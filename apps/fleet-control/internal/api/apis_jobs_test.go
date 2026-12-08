@@ -406,7 +406,7 @@ func TestRealPostgresAgentJobUnverifiedProfile(t *testing.T) {
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	base := nsBase + "team-a/agentjobs"
 	e.want(201, "POST", base, delegated("A333333"), jobJSON("team-a", "first", ""))
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET identity_verified_at = NULL`); err != nil {
+	if _, err := e.db.pool.Exec(context.Background(), `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`); err != nil {
 		t.Fatal(err)
 	}
 	e.apps.set("dev-gcp:team-a:studio-api", "", nil)

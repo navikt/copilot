@@ -70,6 +70,9 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller,
 	if err := validateMeta(in.Metadata); err != nil {
 		return err
 	}
+	if len(in.Metadata.Labels) > 0 || len(in.Metadata.Annotations) > 0 {
+		return invalid("metadata", "labels and annotations are not supported on RepositoryBinding")
+	}
 	if s.githubOrgID <= 0 {
 		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the GitHub organisation id is not configured")
 	}

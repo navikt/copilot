@@ -26,7 +26,7 @@ const nsBase = apisPrefix + "/namespaces/"
 var apisTeams = staticTeams{
 	"team-a":       {"A111111", "A222222", "A333333"},
 	"copilot":      {"A111111", "C222222"},
-	"aksel-studio": {"A111111", "A555555"},
+	"aksel-studio": {"A111111", "A555555", "A666666"},
 	"team-b":       {"B444444", "B555555"},
 	"platform":     {"P999999"},
 }
@@ -319,10 +319,10 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	e.want(404, "GET", base+"/svc", person("B444444"), "")
 	e.want(400, "POST", base, person("A111111"), serverJSON("team-b", "svc", "", "search"))
 	e.want(400, "POST", base, person("A111111"), strings.Replace(serverJSON("team-a", "svc", "", "search"), `"spec"`, `"bogus":1,"spec"`, 1))
+	e.want(400, "POST", base, person("A111111"), strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory"`, `"authorization":{"action":"Allow"},"dataCategory"`, 1))
 	for name, body := range map[string]string{
 		"strengt fortrolig": strings.Replace(serverJSON("team-a", "svc", "", "search"), "Intern", "StrengtFortrolig", 1),
 		"no dataCategory":   strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory":"Intern",`, "", 1),
-		"authorization":     strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory"`, `"authorization":{"action":"Allow"},"dataCategory"`, 1),
 		"wildcard tool":     serverJSON("team-a", "svc", "", "*"),
 		"foreign host":      strings.Replace(serverJSON("team-a", "svc", "", "search"), "svc.team-a", "svc.team-b", 1),
 	} {
@@ -762,12 +762,12 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		"write risk":         strings.Replace(body, `"Read"`, `"Write"`, 1),
 		"agent principal":    strings.Replace(body, `"Delegated"`, `"Autonomous"`, 1),
 		"wildcard":           profileJSON("aksel-studio", "assistant", "", "copilot/dolly=*"),
-		"sts subject":        strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1),
 	} {
 		if code, out := e.do("POST", base, person("A111111"), b); code != 422 {
 			t.Errorf("%s: want 422, got %d %s", name, code, out)
 		}
 	}
+	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1))
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
 	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOf(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOf(p.Status.Conditions, "IdentityVerified").Status != "True" {
 		t.Fatalf("created: %+v", p.Status)
@@ -994,14 +994,20 @@ func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
-	// Migrated v0: hash on a revoked generation still blocks the same spec on resubmit.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v0:sha256:legacy' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	// A hash outside the canon prefix on a revoked generation blocks any content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'x:sha256:other' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
-	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
-	// Corrupt spec on a non-v1 hash fails closed even for different content.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec = '{}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	// A malformed hash with the current prefix blocks any content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
+
+	// A spec that does not decode fails closed even for different content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:`+strings.Repeat("0", 64)+`', spec = '{"identity":"bad"}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
@@ -1101,6 +1107,12 @@ func TestRealPostgresGrantProfileRefusesPreRevokePending(t *testing.T) {
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 		SELECT namespace, name, generation, spec_hash, 'A555555', $1::uuid FROM agent_profile_generations
 		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2 ON CONFLICT DO NOTHING`, testOid("A555555")); err != nil {
+		t.Fatal(err)
+	}
+	// Generation 1 is revoked, so the app is new again (#3715): the operator group approved generation 2.
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		SELECT namespace, name, generation, spec_hash, 'O777777', $1::uuid FROM agent_profile_generations
+		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2`, testOid("O777777")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 2, pending_generation = $1, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`, int(gen3.Metadata.Generation)); err != nil {

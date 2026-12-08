@@ -16,8 +16,8 @@ var (
 	ToolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 )
 
-// ValidateRoute is the one validator for routes, whether they come from an
-// API write or the seed files (#2894). Both are untrusted input. r.Path is
+// ValidateRoute is the one validator for routes from API writes (#2894),
+// which are untrusted input. r.Path is
 // /mcp/<ns>/<name>; the target must be <cluster>:<ns>:<app> in the gateway's
 // own cluster, and the upstream must be that app's service DNS: the gateway
 // resolves service DNS in its cluster and sends the target's token there.

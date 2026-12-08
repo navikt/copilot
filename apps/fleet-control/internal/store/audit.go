@@ -255,13 +255,8 @@ func (t *AuditTracer) TraceQueryEnd(ctx context.Context, c *pgx.Conn, d pgx.Trac
 // them the archive cannot tell two lapsed grants on one generation apart.
 func logAudit(e loggedAudit) {
 	r := e.r
-	// The seed row leaves actor_kind NULL: Seed can run against a pre-005
-	// schema (TestRealPostgresMigration005), so its kind is set here.
 	kind := r.ActorKind
-	switch {
-	case kind == "" && r.Actor == "seed":
-		kind = "System"
-	case kind == "":
+	if kind == "" {
 		kind = "User"
 	}
 	gen := r.Generation

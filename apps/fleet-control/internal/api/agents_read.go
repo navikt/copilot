@@ -54,7 +54,7 @@ type profileGen struct {
 	GrantHashes           map[string]string
 	grants                map[string]grantRow
 	team                  *grantRow
-	// appNew: no other generation for (namespace, cluster, app) was ever published (#3674).
+	// appNew: no other live generation for (namespace, cluster, app) has this generation's verified client id (#3674, #3715).
 	appNew bool
 	app    *grantRow
 }

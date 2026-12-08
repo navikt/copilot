@@ -1,6 +1,6 @@
 # Dev only (copilot-dev-e17a). No ingress and no database: the runtime plan (#2686, step 1.6)
 # adds the ingress in a later PR, after the Nais and Digital sikkerhet answers. Azure gives the
-# Vertex proxy (#3369) Texas for token checks and its own token for fleet-control's lease lookup.
+# Vertex proxy (#3369) its own token for fleet-control's lease lookup; callers use actor JWTs (#3575).
 apiVersion: nais.io/v1alpha1
 kind: Application
 metadata:
@@ -35,7 +35,8 @@ spec:
     - name: RUNTIME_ENABLED
       value: "false"
     # FLEET_VERTEX_PROXY is deliberately not set: the Vertex proxy is off. Turning it on
-    # also needs FLEET_VERTEX_PRICE_*_MICRO_USD and FLEET_VERTEX_ROLE, or startup stops.
+    # also needs FLEET_VERTEX_PRICE_*_MICRO_USD, ACTOR_JWT_ISSUER, ACTOR_JWT_AUDIENCE and an
+    # outbound rule to the issuer, or startup stops.
   azure:
     application:
       enabled: true

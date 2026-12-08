@@ -25,7 +25,9 @@ func TestRealPostgresOrderResolvesIdentity(t *testing.T) {
 	ctx := context.Background()
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
-	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL, entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
+	// An unverified generation first; a verified one keeps its client id (#3715).
+	e.exec(`ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`)
+	e.exec(`UPDATE agent_profile_generations SET entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
 	const app = "dev-gcp:team-a:studio-api"
 	orders := nsBase + "team-a/agentjobs"
 
@@ -54,15 +56,17 @@ func TestRealPostgresDelegatedOrderResolvesIdentity(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
 	e.exec(`UPDATE agent_profile_resources SET published_client_id = NULL`)
-	e.exec(`UPDATE agent_profile_generations SET identity_verified_at = NULL, entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
+	// An unverified generation first; a verified one keeps its client id (#3715).
+	e.exec(`ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`)
+	e.exec(`UPDATE agent_profile_generations SET entra_client_id = NULL, identity_issuer = NULL, identity_subject = NULL`)
 	orders := nsBase + "team-a/agentjobs"
 	e.want(201, "POST", orders, delegated("A333333"), jobJSON("team-a", "first", ""))
 
 	const rotated = "66666666-6666-4666-8666-666666666666"
 	e.apps.set("dev-gcp:team-a:studio-api", rotated, nil)
 	e.wantReason(401, ReasonUnknownClient, "POST", orders, delegated("A333333"), jobJSON("team-a", "moved", ""))
-	// The app's new id finds the profile although the old one is published.
-	e.want(201, "POST", orders, "user:"+rotated+":A333333", jobJSON("team-a", "rotated", ""))
+	// A new client id is a new app for the operator group (#3715): no rebinding at order.
+	e.wantReason(403, ReasonUnknownClient, "POST", orders, "user:"+rotated+":A333333", jobJSON("team-a", "rotated", ""))
 
 	// Two profiles for the same app are ambiguous.
 	liveProfile(t, e.db, "team-a", "twin", "77777777-7777-4777-8777-777777777777", "Read")

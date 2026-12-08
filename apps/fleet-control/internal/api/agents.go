@@ -37,14 +37,12 @@ type AgentProfile struct {
 	NeedsResubmit bool `json:"needsResubmit,omitempty"`
 }
 
-// AgentIdentity is the caller app. StsSubject is reserved for the Nais STS
-// workload identity and must stay empty until that issuer is chosen.
+// AgentIdentity is the caller app.
 type AgentIdentity struct {
 	Cluster       string `json:"cluster"`
 	Namespace     string `json:"namespace"`
 	App           string `json:"app"`
 	EntraClientID string `json:"entra_client_id"`
-	StsSubject    string `json:"sts_subject,omitempty"`
 }
 
 // AgentGrant lists the tools allowed on one route, "<namespace>/<name>".
@@ -110,9 +108,6 @@ func (p AgentProfile) validate() error {
 	}
 	if !uuidRe.MatchString(p.Identity.EntraClientID) {
 		return badf("identity.entra_client_id must be a lowercase UUID")
-	}
-	if p.Identity.StsSubject != "" {
-		return badf("identity.sts_subject is not supported yet")
 	}
 	if p.Mode != "delegated" {
 		return badf("mode must be delegated; agent principals are not allowed in phase 1")

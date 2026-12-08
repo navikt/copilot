@@ -139,6 +139,32 @@ func TestRealPostgresApprovalModel(t *testing.T) {
 			t.Errorf("%s: self-approval audit %q", ns, o)
 		}
 	}
+	// #3715 S7: a /fleet submission is person origin; a CI submission is never self-approved, by another person it is.
+	ciSrv := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), readServerJSON("team-a", "ci", "", "", "t1")))
+	var origin string
+	if err := e.db.pool.QueryRow(ctx, `SELECT origin FROM server_versions WHERE namespace = 'team-a' AND name = 'ci'`).Scan(&origin); err != nil || origin != originPerson {
+		t.Fatalf("a /fleet submission must be person origin: %q %v", origin, err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET origin = 'ci' WHERE namespace = 'team-a' AND name = 'ci'`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(403, ReasonSelfApproval, "POST", nsBase+"team-a/mcpservers/ci/approval", person("A111111"), approval(1, ciSrv.Status.Pending.ContentHash))
+	e.want(200, "POST", nsBase+"team-a/mcpservers/ci/approval", person("C222222"), approval(1, ciSrv.Status.Pending.ContentHash))
+	// The database refuses a self-approved CI row from an older replica.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = true, approved_by = submitted_by, approved_by_oid = submitted_by_oid WHERE namespace = 'team-a' AND name = 'ci'`); err == nil {
+		t.Error("the database accepted a self-approved CI generation")
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = false, approved_by = submitted_by, approved_by_oid = NULL WHERE namespace = 'team-a' AND name = 'ci'`); err == nil {
+		t.Error("the database accepted a CI generation approved by its submitter without an oid")
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET self_approved = false, approved_via = NULL, approved_by = submitted_by, approved_by_oid = NULL WHERE namespace = 'team-a' AND name = 'ci'`); err == nil {
+		t.Error("the database accepted a CI generation approved by its submitter with no approved_via")
+	}
+	// An insert that does not name its origin, from an older replica, is CI.
+	var def string
+	if err := e.db.pool.QueryRow(ctx, `SELECT column_default FROM information_schema.columns WHERE table_name = 'server_versions' AND column_name = 'origin'`).Scan(&def); err != nil || !strings.HasPrefix(def, "'ci'") {
+		t.Errorf("origin default: %q %v", def, err)
+	}
 
 	// The database keeps the self_approved mark and auto rows consistent.
 	for _, q := range []string{

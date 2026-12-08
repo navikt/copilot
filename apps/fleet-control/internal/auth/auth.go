@@ -239,7 +239,7 @@ type TokenClaims struct {
 	Email string `json:"preferred_username"`
 	Tid   string `json:"tid"`
 	// Oid is the Entra object id of a person. The two-person rule in
-	// v1alpha1 compares it; /admin/v1 does not read it.
+	// v1alpha1 compares it.
 	Oid string `json:"oid"`
 	// acct is an optional Entra claim: 0 member, 1 guest. Nais does not
 	// document it, so it may be absent.

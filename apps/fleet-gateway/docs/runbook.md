@@ -216,7 +216,7 @@ Done: prod reads routes from fleet-control since 2026-11-26 (#3059, merged 11:37
 
 ### Seeding
 
-fleet-control seeds itself; no separate tool. The image carries `pilot-routes.prod.yaml` (`apps/fleet-control/Dockerfile`), and `SEED_ROUTES_FILE` points at `pilot-routes.{{env}}.yaml`. `seedFromEnv` imports routes only when the database has no servers, so it never overwrites. `seed_test.go` parses both the dev and the prod file. After the first prod deploy, freeze `pilot-routes.prod.yaml`: route changes go through fleet-control. A change to the file after seeding does not reach the database.
+fleet-control no longer seeds routes from the file (#3609). A fresh database starts empty; routes are created through fleet-control's write API.
 
 Decision (#2760): prod seeded once from the file on 2026-11-25 (4 servers) and is not seeded again. `pilot-routes.prod.yaml` is frozen from the switch on. New and changed routes go through fleet-control's write API with approval; only approved and published routes reach the snapshot. `TestProdRoutesFileFrozenAfterSwitch` (`routes_freeze_test.go`) fails CI when the file changes while `.nais/prod-gcp.yaml` has `routes_source: fleet-control`. The gateway still reads the file for one value: the primary resource, which a snapshot may not drop. A rollback that reverts `routes_source` in the same PR is allowed to edit the file.
 

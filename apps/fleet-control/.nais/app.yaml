@@ -70,8 +70,6 @@ spec:
     - name: FLEET_NODSTOPP
       value: "on"
 {{/if}}
-    - name: SEED_ROUTES_FILE
-      value: /app/seed/pilot-routes.{{env}}.yaml
     # Agent profile drafts, dev only (#2582). Empty: no seed.
     - name: SEED_AGENTS_FILE
       value: "{{ seed_agents_file }}"

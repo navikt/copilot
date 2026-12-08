@@ -283,6 +283,22 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			return
 		}
 
+		// TODO(#3745): RiskCaller does not identify agent runs yet; nil means a
+		// logged-in human. An agent caller without its run or max_risk is refused.
+		rc := policy.Caller{}
+		if g.RiskCaller != nil {
+			rc = g.RiskCaller(r)
+		}
+		if rc.Agent && !rc.AgentComplete() {
+			outcome = "agent_identity_incomplete"
+			httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
+				"error":   "forbidden",
+				"message": "agent caller has no profile, job, attempt or max_risk",
+			})
+			return
+		}
+		sessionOwner := rc.SessionOwner(sess.NAVIdent)
+
 		if len(r.Header.Values("Mcp-Session-Id")) > 1 {
 			outcome = "bad_request"
 			httpx.WriteJSON(w, http.StatusBadRequest, map[string]string{
@@ -323,7 +339,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 				return
 			}
 			if found {
-				if string(owner) != sess.NAVIdent {
+				if string(owner) != sessionOwner {
 					outcome = "mcp_session_mismatch"
 					slog.Warn("mcp session id belongs to another user",
 						"navident", audit.Sanitize(caller.Subject),
@@ -336,6 +352,15 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 					return
 				}
 				ownsReqSession = true
+			} else if rc.Agent {
+				// An agent may only use sessions bound to its own run; an unbound
+				// id could be another caller's live upstream session.
+				outcome = "mcp_session_mismatch"
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
+					"error":   "forbidden",
+					"message": "Mcp-Session-Id is not bound to this agent run",
+				})
+				return
 			}
 		}
 
@@ -412,7 +437,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			return
 		}
 
-		pd := policy.Decide(r.Method, route.AllowedTools, route.Extensions, r.Header, reqBody)
+		pd := policy.Decide(r.Method, route.AllowedTools, route.Extensions, r.Header, reqBody, rc.Agent)
 		rpcMethod, toolName, scanIncomplete, headerMismatch = pd.Method, pd.Tool, pd.ScanIncomplete, pd.HeaderMismatch
 		rawTool = pd.RawTool
 		decision, decisionReason = "allow", pd.Reason
@@ -443,12 +468,6 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 
 		// Tool risk at tools/call (#2964). A batch with a call counts as write.
 		if pd.RawTool != "" || (pd.Method == "batch" && pd.Tool != "") {
-			// TODO(#2964): the gateway does not identify agent profiles yet, so
-			// every caller is treated as a logged-in human by default.
-			rc := policy.Caller{}
-			if g.RiskCaller != nil {
-				rc = g.RiskCaller(r)
-			}
 			toolRisks := route.ToolRisk
 			if pd.Method == "batch" {
 				toolRisks = nil
@@ -458,7 +477,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			metrics.ObserveRiskDecision(route, pd.RawTool, callRisk, rc.Kind(), riskDecision)
 			if refuse {
 				outcome, decision, decisionReason = "tool_denied", "deny", policy.ReasonRisk
-				writeRiskDenied(w, pd.RawTool, callRisk, policy.ConfidentialWrite(route.DataClass, callRisk))
+				writeRiskDenied(w, pd.RawTool, callRisk, policy.ConfidentialFor(rc, route.DataClass, callRisk))
 				return
 			}
 		}
@@ -587,7 +606,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			key := route.Route + "\n" + id
 			// Never take over an id another user already owns.
 			owner, found, getErr := g.Store.Get(r.Context(), session.KindMCPSession, key)
-			if getErr != nil || (found && string(owner) != sess.NAVIdent) {
+			if getErr != nil || (found && string(owner) != sessionOwner) {
 				slog.Warn("mcp session bind skipped", "route", route.Route, "owned_by_other", found, "error", getErr)
 				return
 			}
@@ -606,7 +625,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 				slog.Warn("mcp session bind skipped: per-user cap reached", "route", route.Route, "navident", audit.Sanitize(caller.Subject))
 				return
 			}
-			if putErr := g.Store.Put(r.Context(), session.KindMCPSession, key, []byte(sess.NAVIdent), mcpSessionTTL); putErr != nil {
+			if putErr := g.Store.Put(r.Context(), session.KindMCPSession, key, []byte(sessionOwner), mcpSessionTTL); putErr != nil {
 				slog.Warn("mcp session bind failed", "route", route.Route, "error", putErr)
 				return
 			}
@@ -921,6 +940,9 @@ func writeToolDenied(w http.ResponseWriter, reason string) {
 	status, code, msg := http.StatusForbidden, -32602, "tool is not allowed on this route"
 	if reason == reasonAmbiguous {
 		status, code, msg = http.StatusBadRequest, -32600, "invalid_request: ambiguous JSON-RPC body"
+	}
+	if reason == policy.ReasonAgentMethod {
+		code, msg = -32601, "method is not allowed for agent callers"
 	}
 	if reason == policy.ReasonExtension {
 		msg = "skills and MCP Apps methods are not enabled on this route"

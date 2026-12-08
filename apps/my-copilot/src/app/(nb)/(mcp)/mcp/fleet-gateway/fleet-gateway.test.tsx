@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { render, screen } from "@testing-library/react";
 import FleetGatewayPage from "./page";
 import RetningslinjerPage from "../tilby-server/retningslinjer/page";
@@ -7,14 +5,9 @@ import { PILOT_SERVERS } from "@/components/mcp/servers";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/mcp/fleet-gateway" }));
 
-const prodRoutes = fs.readFileSync(
-  path.resolve(__dirname, "../../../../../../../fleet-gateway/pilot-routes.prod.yaml"),
-  "utf8"
-);
-
 describe("Servere i piloten", () => {
-  it.each(PILOT_SERVERS)("$id has a route in the prod seed file", (server) => {
-    expect(prodRoutes).toContain(`route: ${server.route}\n`);
+  it.each(PILOT_SERVERS)("$id has a gateway route of the form /mcp/<team>/<name>", (server) => {
+    expect(server.route).toMatch(/^\/mcp\/[a-z0-9-]+\/[a-z0-9-]+$/);
   });
 
   it("renders a card with command and collapsed setup per server", () => {

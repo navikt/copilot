@@ -54,11 +54,6 @@ export const ACTIONS: Record<string, string> = {
   agent_profile_access_revoked: "Tilgang fjernet",
   grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
-  // From before v1alpha1, still in the history of older profiles.
-  agent_profile_drafted: "Utkast opprettet",
-  agent_profile_route_approved: "Tilgang gitt",
-  agent_profile_approved: "Profilen godkjent",
-  agent_profile_expired: "Utløpt",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (
@@ -545,8 +540,12 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
   const router = useRouter();
   const [error, setError] = useState<FleetError>();
   const [busy, setBusy] = useState(false);
+  // A ref, not busy: a second click before the re-render must not send a second request.
+  const inFlight = useRef(false);
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(undefined);
     const body: Record<string, unknown> = { action };
@@ -579,6 +578,7 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
       setError({ message: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
       if (refreshOnError) router.refresh();
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

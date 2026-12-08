@@ -13,20 +13,37 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
 const (
 	leaseLookupPath  = "/internal/v1/runtime/leases"
-	runtimeGatewayID = "55555555-5555-4555-8555-555555555555"
+	runtimeGatewayID = "88888888-8888-4888-8888-888888888888" // distinct from appClientID, so the profile client cannot come from the caller
 )
 
-func lookupLease(t *testing.T, h http.Handler, id int64, clientID, token string) *httptest.ResponseRecorder {
+// lookupLease asks for attempt 1 of a team-a job, the lease claimedLeaseForLookup creates.
+func lookupLease(t *testing.T, h http.Handler, id int64, token string) *httptest.ResponseRecorder {
 	t.Helper()
-	return do(t, h, http.MethodGet, fmt.Sprintf("%s?job_id=%d&client_id=%s", leaseLookupPath, id, clientID), token, "")
+	return lookupAttempt(t, h, id, "team-a", 1, token)
+}
+
+func lookupAttempt(t *testing.T, h http.Handler, id int64, team string, attempt int, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	return do(t, h, http.MethodGet, fmt.Sprintf("%s?job_id=%d&team=%s&attempt=%d", leaseLookupPath, id, team, attempt), token, "")
+}
+
+func runtimeGatewayAuthz(t *testing.T) *auth.Authz {
+	t.Helper()
+	a := testAuthz(t)
+	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	return a
 }
 
 func TestLeaseLookupConfig(t *testing.T) {
-	a := testAuthz(t)
+	a := runtimeGatewayAuthz(t)
 	t.Setenv("FLEET_RUNTIME_CLIENT_IDS", "")
 	t.Setenv("FLEET_RUNTIME_SWEEP_INTERVAL", "")
 	for _, tc := range []struct {
@@ -49,7 +66,7 @@ func TestLeaseLookupConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := lookupLease(t, api.Handler(), 1, appClientID, gatewayID).Code; got != tc.want {
+			if got := lookupLease(t, api.Handler(), 1, runtimeGatewayID).Code; got != tc.want {
 				t.Errorf("lookup status = %d, want %d", got, tc.want)
 			}
 		})
@@ -59,20 +76,22 @@ func TestLeaseLookupConfig(t *testing.T) {
 func TestLeaseLookupAuth(t *testing.T) {
 	s := newServer()
 	s.leaseLookup = true
-	h := s.routes(testAuthz(t), "", nil, nil)
-	const gatewayClaims = `claims:{"idtyp":"app","azp":"` + gatewayID + `",`
+	h := s.routes(runtimeGatewayAuthz(t), "", nil, nil)
+	const rtClaims = `claims:{"idtyp":"app","azp":"` + runtimeGatewayID + `",`
 	for _, tc := range []struct {
 		name, token string
 		want        int
 	}{
 		{"missing", "", http.StatusUnauthorized},
+		// Only the Vertex proxy may look up leases (#3575); the fleet-gateway row was removed.
+		{"gateway", gatewayID, http.StatusForbidden},
 		{"registry", registryID, http.StatusForbidden},
 		{"profile", appClientID, http.StatusForbidden},
-		{"audience", gatewayClaims + `"aud":"unexpected"}`, http.StatusUnauthorized},
-		{"issuer", gatewayClaims + `"iss":"https://unexpected.example"}`, http.StatusUnauthorized},
+		{"audience", rtClaims + `"aud":"unexpected"}`, http.StatusUnauthorized},
+		{"issuer", rtClaims + `"iss":"https://unexpected.example"}`, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := lookupLease(t, h, 1, appClientID, tc.token).Code; got != tc.want {
+			if got := lookupLease(t, h, 1, tc.token).Code; got != tc.want {
 				t.Errorf("lookup status = %d, want %d", got, tc.want)
 			}
 		})
@@ -82,21 +101,27 @@ func TestLeaseLookupAuth(t *testing.T) {
 func TestLeaseLookupBadParams(t *testing.T) {
 	s := newServer()
 	s.leaseLookup = true
-	h := s.routes(testAuthz(t), "", nil, nil)
-	const validUUID = "55555555-5555-4555-8555-55555555555a"
-	for _, tc := range []struct{ name, jobID, clientID string }{
-		{"missing_job", "", validUUID},
-		{"zero_job", "0", validUUID},
-		{"negative_job", "-1", validUUID},
-		{"non_integer_job", "1.5", validUUID},
-		{"overflow_job", "9223372036854775808", validUUID},
-		{"missing_client", "1", ""},
-		{"malformed_client", "1", "not-a-uuid"},
-		{"uppercase_client", "1", "55555555-5555-4555-8555-55555555555A"},
+	h := s.routes(runtimeGatewayAuthz(t), "", nil, nil)
+	for _, tc := range []struct{ name, jobID, team, attempt string }{
+		{"missing_job", "", "team-a", "1"},
+		{"zero_job", "0", "team-a", "1"},
+		{"negative_job", "-1", "team-a", "1"},
+		{"non_integer_job", "1.5", "team-a", "1"},
+		{"plus_job", "+1", "team-a", "1"},
+		{"leading_zero_job", "01", "team-a", "1"},
+		{"overflow_job", "9223372036854775808", "team-a", "1"},
+		{"missing_team", "1", "", "1"},
+		{"uppercase_team", "1", "Team-a", "1"},
+		{"dash_team", "1", "-team", "1"},
+		{"long_team", "1", strings.Repeat("a", 64), "1"},
+		{"missing_attempt", "1", "team-a", ""},
+		{"zero_attempt", "1", "team-a", "0"},
+		{"leading_zero_attempt", "1", "team-a", "01"},
+		{"int32_overflow_attempt", "1", "team-a", "2147483648"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := leaseLookupPath + "?job_id=" + tc.jobID + "&client_id=" + tc.clientID
-			if got := do(t, h, http.MethodGet, path, gatewayID, "").Code; got != http.StatusBadRequest {
+			path := leaseLookupPath + "?job_id=" + tc.jobID + "&team=" + tc.team + "&attempt=" + tc.attempt
+			if got := do(t, h, http.MethodGet, path, runtimeGatewayID, "").Code; got != http.StatusBadRequest {
 				t.Errorf("lookup status = %d, want 400", got)
 			}
 		})
@@ -109,13 +134,9 @@ func claimedLeaseForLookup(t *testing.T) (*jobEnv, Lease, string) {
 	s := newServer()
 	s.leaseLookup = true
 	s.store.Store(&storeBox{e.db})
-	a := testAuthz(t)
-	if err := a.WithRuntimeGateway(runtimeGatewayID, "dev-gcp"); err != nil {
-		t.Fatal(err)
-	}
-	e.h = s.routes(a, adminID, testTeams, testRuntimeAuth(t))
+	e.h = s.routes(runtimeGatewayAuthz(t), adminID, testTeams, testRuntimeAuth(t))
 	e.srv = s
-	id := e.createJob(`{"kind":"review","params":{"repo":"navikt/lease-test"}}`)
+	id := e.createJob(`{"kind":"review","params":{"repo":"navikt/lease-test"},"max_attempts":3}`)
 	token := tok(1)
 	code, l := e.claim(token)
 	if code != http.StatusOK || l.JobID != id || l.LeaseID == "" {
@@ -125,8 +146,8 @@ func claimedLeaseForLookup(t *testing.T) (*jobEnv, Lease, string) {
 }
 
 func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
-	e, claim, token := claimedLeaseForLookup(t)
-	r := lookupLease(t, e.h, claim.JobID, appClientID, gatewayID)
+	e, claim, _ := claimedLeaseForLookup(t)
+	r := lookupLease(t, e.h, claim.JobID, runtimeGatewayID)
 	if r.Code != http.StatusOK || r.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("lookup status = %d, Cache-Control = %q; want 200, no-store", r.Code, r.Header().Get("Cache-Control"))
 	}
@@ -135,11 +156,11 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	if json.Unmarshal(r.Body.Bytes(), &l) != nil || json.Unmarshal(r.Body.Bytes(), &fields) != nil {
 		t.Fatal("invalid lease JSON")
 	}
-	if len(fields) != 7 || fields["params"] != nil || l.Command != "continue" {
-		t.Fatal("lookup returned fields outside the lease contract")
+	if _, ok := fields["claim_token"]; ok || len(fields) != 8 || fields["params"] != nil || l.Command != "continue" {
+		t.Fatalf("lookup returned fields outside the lease contract: %s", r.Body)
 	}
-	if l.ClaimToken != token {
-		t.Error("claim token differs from the original claim")
+	if l.Attempt != 1 || l.ProfileClientID != appClientID {
+		t.Errorf("attempt %d, profile client %q; want 1 and the profile's published client", l.Attempt, l.ProfileClientID)
 	}
 	if l.JobID != claim.JobID || l.Team != claim.Team || l.LeaseID != claim.LeaseID ||
 		!l.LeaseExpiresAt.Equal(claim.LeaseExpiresAt) || l.LeaseTTLSeconds <= 0 || l.LeaseTTLSeconds > claim.LeaseTTLSeconds {
@@ -147,45 +168,63 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 	}
 }
 
-func TestRealPostgresLeaseLookupClient(t *testing.T) {
-	for _, tc := range []struct{ name, client, sql string }{
-		{"unknown", registryID, ""},
-		{"unverified", appClientID, `UPDATE agent_profile_generations SET identity_verified_at = NULL`},
-		{"generation_client_mismatch", appClientID, `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`},
-		{"published_client_missing", appClientID, `UPDATE agent_profile_resources SET published_client_id = NULL`},
-		{"already_revoked", appClientID, `UPDATE agent_profile_resources SET revoked = true`},
+// The profile client comes from the core's own profile row; a profile that is not live answers 404 like no lease.
+func TestRealPostgresLeaseLookupProfile(t *testing.T) {
+	for _, tc := range []struct{ name, sql string }{
+		{"unverified", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed; UPDATE agent_profile_generations SET identity_verified_at = NULL; ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
+		{"generation_client_mismatch", `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
+			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
+			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`},
+		{"published_client_missing", `UPDATE agent_profile_resources SET published_client_id = NULL`},
+		{"already_revoked", `UPDATE agent_profile_resources SET revoked = true`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
-			if tc.sql != "" {
-				e.exec(tc.sql)
-			}
-			if got := lookupLease(t, e.h, l.JobID, tc.client, gatewayID).Code; got != http.StatusUnauthorized {
-				t.Errorf("lookup status = %d, want 401", got)
+			e.exec(tc.sql)
+			if got := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {
+				t.Errorf("lookup status = %d, want 404", got)
 			}
 		})
+	}
+}
+
+// A token for an earlier attempt must not reach the lease of a later one, and a future attempt matches nothing.
+func TestRealPostgresLeaseLookupAttempt(t *testing.T) {
+	e, l, _ := claimedLeaseForLookup(t)
+	if got := lookupAttempt(t, e.h, l.JobID, "team-a", 2, runtimeGatewayID).Code; got != http.StatusNotFound {
+		t.Errorf("future attempt = %d, want 404", got)
+	}
+	e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second' WHERE job_id = $1`, l.JobID)
+	if c, again := e.claim(tok(2)); c != http.StatusOK || again.Attempt != 2 {
+		t.Fatalf("reclaim = %d %+v, want attempt 2", c, again)
+	}
+	if got := lookupAttempt(t, e.h, l.JobID, "team-a", 1, runtimeGatewayID).Code; got != http.StatusNotFound {
+		t.Errorf("stale attempt = %d, want 404", got)
+	}
+	if got := lookupAttempt(t, e.h, l.JobID, "team-a", 2, runtimeGatewayID).Code; got != http.StatusOK {
+		t.Errorf("current attempt = %d, want 200", got)
 	}
 }
 
 func TestRealPostgresLeaseLookupScope(t *testing.T) {
 	const otherClient = "66666666-6666-4666-8666-666666666666"
 	for _, tc := range []struct {
-		name, client string
-		change       func(*jobEnv)
+		name, team string
+		change     func(*jobEnv)
 	}{
-		{"other_team", otherClient, func(e *jobEnv) { liveProfile(e.t, e.db, "team-b", "studio", otherClient, "Read") }},
-		{"other_name", otherClient, func(e *jobEnv) { liveProfile(e.t, e.db, "team-a", "other", otherClient, "Read") }},
-		{"wrong_job_team", appClientID, func(e *jobEnv) { e.exec(`UPDATE runtime_jobs SET team = 'team-b'`) }},
-		{"wrong_spec_namespace", appClientID, func(e *jobEnv) {
+		{"other_team_param", "team-b", func(e *jobEnv) { liveProfile(e.t, e.db, "team-b", "studio", otherClient, "Read") }},
+		{"unknown_team_param", "team-zz", func(*jobEnv) {}},
+		{"wrong_job_team", "team-a", func(e *jobEnv) { e.exec(`UPDATE runtime_jobs SET team = 'team-b'`) }},
+		{"wrong_spec_namespace", "team-a", func(e *jobEnv) {
 			liveProfile(e.t, e.db, "team-b", "studio", otherClient, "Read")
 			e.exec(`UPDATE runtime_jobs SET submitted_spec = '{"agentProfile":{"namespace":"team-b","name":"studio"}}'`)
 		}},
-		{"replaced_generation", appClientID, (*jobEnv).replaceGen1},
+		{"replaced_generation", "team-a", (*jobEnv).replaceGen1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
 			tc.change(e)
-			if got := lookupLease(t, e.h, l.JobID, tc.client, gatewayID).Code; got != http.StatusNotFound {
+			if got := lookupAttempt(t, e.h, l.JobID, tc.team, 1, runtimeGatewayID).Code; got != http.StatusNotFound {
 				t.Errorf("lookup status = %d, want 404", got)
 			}
 		})
@@ -206,7 +245,7 @@ func TestRealPostgresLeaseLookupInactive(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
 			e.exec(tc.sql)
-			if got := lookupLease(t, e.h, l.JobID, appClientID, gatewayID).Code; got != http.StatusNotFound {
+			if got := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {
 				t.Errorf("lookup status = %d, want 404", got)
 			}
 		})
@@ -215,7 +254,7 @@ func TestRealPostgresLeaseLookupInactive(t *testing.T) {
 
 func TestRealPostgresLeaseLookupMissing(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
-	if got := lookupLease(t, e.h, l.JobID+1, appClientID, gatewayID).Code; got != http.StatusNotFound {
+	if got := lookupLease(t, e.h, l.JobID+1, runtimeGatewayID).Code; got != http.StatusNotFound {
 		t.Errorf("lookup status = %d, want 404", got)
 	}
 }
@@ -227,7 +266,7 @@ func TestRealPostgresLeaseLookupFinished(t *testing.T) {
 	}
 	// Restore the job state to exercise the lease's ended_at guard on its own.
 	e.exec(`UPDATE runtime_jobs SET state = 'leased'`)
-	if got := lookupLease(t, e.h, l.JobID, appClientID, gatewayID).Code; got != http.StatusNotFound {
+	if got := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {
 		t.Errorf("lookup status = %d, want 404", got)
 	}
 }
@@ -235,16 +274,16 @@ func TestRealPostgresLeaseLookupFinished(t *testing.T) {
 func TestRealPostgresLeaseLookupKilled(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
 	by := caller{Ident: "A111111"}
-	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", true, "test", false); err != nil {
+	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", true, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if code, cmd := e.heartbeat(l.LeaseID); code != http.StatusOK || cmd != cmdKill {
 		t.Fatalf("heartbeat = %d %q, want 200 kill", code, cmd)
 	}
-	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", false, "", false); err != nil {
+	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := lookupLease(t, e.h, l.JobID, appClientID, gatewayID).Code; got != http.StatusNotFound {
+	if got := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {
 		t.Errorf("lookup status = %d, want 404", got)
 	}
 }
@@ -267,19 +306,13 @@ func TestRealPostgresLeaseLookupProfileChangesBetweenReads(t *testing.T) {
 			e.exec(`UPDATE agent_profile_resources SET revoked = true`)
 		})
 	})
-	t.Run("generation_mismatch", func(t *testing.T) {
-		e, l, _ := claimedLeaseForLookup(t)
-		assertLeaseLookupAfterProfileRead(t, e, l, func() {
-			// Make the job live under generation 2 so only the generation read by the lookup rejects it.
-			e.replaceGen1()
-			e.exec(`UPDATE runtime_jobs SET agent_profile_generation = 2`)
-		})
-	})
-	// The profile stays live under a new identity; only the client recheck in the lease read rejects it.
+	// The profile stays live under a new identity; the client check in the lease read rejects it.
 	// One column at a time, so each predicate has its own test.
 	for name, sql := range map[string]string{
-		"published_client_changes":  `UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`,
-		"generation_client_changes": `UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666'`,
+		"published_client_changes": `UPDATE agent_profile_resources SET published_client_id = '66666666-6666-4666-8666-666666666666'`,
+		"generation_client_changes": `ALTER TABLE agent_profile_generations DISABLE TRIGGER agent_profile_client_fixed;
+			UPDATE agent_profile_generations SET entra_client_id = '66666666-6666-4666-8666-666666666666';
+			ALTER TABLE agent_profile_generations ENABLE TRIGGER agent_profile_client_fixed`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, l, _ := claimedLeaseForLookup(t)
@@ -304,7 +337,7 @@ func assertLeaseLookupAfterProfileRead(t *testing.T, e *jobEnv, l Lease, change 
 	s := newServer()
 	s.leaseLookup = true
 	s.store.Store(&storeBox{&DB{pool: pool}})
-	if got := lookupLease(t, s.routes(testAuthz(t), "", nil, nil), l.JobID, appClientID, gatewayID).Code; got != http.StatusNotFound {
+	if got := lookupLease(t, s.routes(runtimeGatewayAuthz(t), "", nil, nil), l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {
 		t.Errorf("lookup status = %d, want 404", got)
 	}
 	if !changed {
@@ -316,7 +349,7 @@ func TestRealPostgresLeaseLookupHeartbeatRace(t *testing.T) {
 	e, claim, _ := claimedLeaseForLookup(t)
 	e.exec(`UPDATE runtime_leases SET expires_at = now() + interval '30 seconds'`)
 	lookup := func() *httptest.ResponseRecorder {
-		return lookupLease(t, e.h, claim.JobID, appClientID, gatewayID)
+		return lookupLease(t, e.h, claim.JobID, runtimeGatewayID)
 	}
 	readLive := func(r *httptest.ResponseRecorder) ActiveLease {
 		var l ActiveLease
@@ -372,14 +405,10 @@ func TestRealPostgresLeaseLookupHeartbeatRace(t *testing.T) {
 // The runtime gateway (dev, #3369) may read the lease lookup and nothing else.
 func TestRuntimeGatewayOnlyOnLeaseLookup(t *testing.T) {
 	const rtID = runtimeGatewayID
-	a := testAuthz(t)
-	if err := a.WithRuntimeGateway(rtID, "dev-gcp"); err != nil {
-		t.Fatal(err)
-	}
 	s := newServer()
 	s.leaseLookup = true
-	h := s.routes(a, "", nil, nil)
-	if got := lookupLease(t, h, 1, appClientID, rtID).Code; got == http.StatusUnauthorized || got == http.StatusForbidden {
+	h := s.routes(runtimeGatewayAuthz(t), "", nil, nil)
+	if got := lookupLease(t, h, 1, rtID).Code; got == http.StatusUnauthorized || got == http.StatusForbidden {
 		t.Errorf("runtime gateway on lease lookup = %d, want past the guard", got)
 	}
 	for _, p := range []string{"/internal/v1/snapshots/routes", "/internal/v1/snapshots/registry"} {
@@ -387,7 +416,7 @@ func TestRuntimeGatewayOnlyOnLeaseLookup(t *testing.T) {
 			t.Errorf("runtime gateway on %s = %d, want 403", p, got)
 		}
 	}
-	if got := do(t, h, http.MethodPost, leaseLookupPath+"?job_id=1&client_id="+appClientID, rtID, "").Code; got != http.StatusMethodNotAllowed {
+	if got := do(t, h, http.MethodPost, leaseLookupPath+"?job_id=1&team=team-a&attempt=1", rtID, "").Code; got != http.StatusMethodNotAllowed {
 		t.Errorf("POST lease lookup = %d, want 405", got)
 	}
 }
@@ -396,56 +425,9 @@ func TestRuntimeGatewayOnlyOnLeaseLookup(t *testing.T) {
 func TestRealPostgresLeaseLookupShowsCancel(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
 	e.exec(`UPDATE runtime_jobs SET command = 'cancel'`)
-	r := lookupLease(t, e.h, l.JobID, appClientID, gatewayID)
+	r := lookupLease(t, e.h, l.JobID, runtimeGatewayID)
 	var got ActiveLease
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &got) != nil || got.Command != "cancel" {
 		t.Errorf("lookup = %d %s, want 200 with command cancel", r.Code, r.Body)
 	}
-}
-
-// The runtime gateway gets the lease without the worker's claim token; the gateway's answer is unchanged.
-func TestRealPostgresLeaseLookupRuntimeHasNoClaimToken(t *testing.T) {
-	e, l, _ := claimedLeaseForLookup(t)
-	r := lookupLease(t, e.h, l.JobID, appClientID, runtimeGatewayID)
-	var fields map[string]json.RawMessage
-	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &fields) != nil {
-		t.Fatalf("lookup = %d %s", r.Code, r.Body)
-	}
-	if _, ok := fields["claim_token"]; ok || len(fields) != 6 || string(fields["lease_id"]) != `"`+l.LeaseID+`"` {
-		t.Errorf("runtime lease fields = %v, want the six without claim_token", fields)
-	}
-	if g := lookupLease(t, e.h, l.JobID, appClientID, gatewayID); !strings.Contains(g.Body.String(), `"claim_token"`) {
-		t.Error("gateway answer lost claim_token")
-	}
-}
-
-// claim_token is allowlisted to the gateway: the runtime gateway and a handler reached without a caller never get it,
-// and the runtime gateway's answer still carries command, also when the job is cancelled.
-func TestRealPostgresLeaseLookupClaimTokenAllowlist(t *testing.T) {
-	e, l, _ := claimedLeaseForLookup(t)
-	noToken := func(name string, body []byte, wantCommand string) {
-		t.Helper()
-		var f map[string]json.RawMessage
-		if json.Unmarshal(body, &f) != nil {
-			t.Fatalf("%s: invalid JSON %s", name, body)
-		}
-		if _, ok := f["claim_token"]; ok {
-			t.Errorf("%s: answer has claim_token", name)
-		}
-		if string(f["command"]) != `"`+wantCommand+`"` {
-			t.Errorf("%s: command = %s, want %q", name, f["command"], wantCommand)
-		}
-	}
-	r := httptest.NewRecorder()
-	e.srv.activeLease(r, httptest.NewRequest(http.MethodGet, fmt.Sprintf("%s?job_id=%d&client_id=%s", leaseLookupPath, l.JobID, appClientID), nil))
-	if r.Code != http.StatusOK {
-		t.Fatalf("no caller: %d %s", r.Code, r.Body)
-	}
-	noToken("no caller", r.Body.Bytes(), "continue")
-	e.exec(`UPDATE runtime_jobs SET command = 'cancel'`)
-	rt := lookupLease(t, e.h, l.JobID, appClientID, runtimeGatewayID)
-	if rt.Code != http.StatusOK {
-		t.Fatalf("runtime gateway, cancelled: %d", rt.Code)
-	}
-	noToken("runtime gateway, cancelled", rt.Body.Bytes(), "cancel")
 }

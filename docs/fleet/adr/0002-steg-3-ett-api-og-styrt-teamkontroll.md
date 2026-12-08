@@ -6,7 +6,7 @@ Forslag 4. desember 2026, oppdatert samme dag med Carbon i stedet for Argon og 6
 
 ## Kontekst
 
-Steg 3 skal la team lese og endre MCP-servere i dev og prod gjennom `/api/fleet/v1`, med `environment` som felt. Prod-my-copilot kaller dev-fleet-control. Eier bestemte 4. desember at steg 3 starter nå, bak en bryter som er av i prod, uten ventetid. Eier ønsker også mest mulig styrt kontroll for team over agentprofiler og modellvalg i stedet for sentral policy. Kontrakten er i [fleet-v1-contract.md](../../../apps/fleet-control/docs/fleet-v1-contract.md).
+Steg 3 skal la team lese og endre MCP-servere i dev og prod gjennom `/api/fleet/v1`, med `environment` som felt. Prod-my-copilot kaller dev-fleet-control. Eier bestemte 4. desember at steg 3 starter nå, bak en bryter som er av i prod, uten ventetid. Eier ønsker også mest mulig styrt kontroll for team over agentprofiler og modellvalg i stedet for sentral policy. Kontrakten er i [fleet-v1-contract.md](../../../apps/my-copilot/docs/fleet-v1-contract.md).
 
 ## Beslutning
 
