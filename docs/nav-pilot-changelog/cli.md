@@ -6,6 +6,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 - Når nav-pilot avsluttes i en økt uten kontrollerende terminal, ber cplt sin direkte barneprosess stoppe. Hvis prosessen ikke stopper innen to sekunder, tvangsavslutter cplt den. Dette krever cplt `2026.12.08-081233` eller nyere ([cplt#1335](https://github.com/navikt/cplt/issues/1335)).
 - Med en eldre cplt starter nav-pilot som før, men uten denne beskyttelsen. Du får én advarsel som viser kommandoen som oppdaterer cplt. Oppstart i en terminal er uendret.
+- Nav-pilot starter igjen i containere der `/dev/tty` mangler eller ikke kan leses. Nav-pilot sender bare `--supervisor-fd` når åpning av `/dev/tty` gir `ENXIO`, som bekrefter at økten ikke har en kontrollerende terminal. Ved andre feil starter nav-pilot uten overvåkingsrøret og uten advarsel om cplt-versjonen.
 
 ## 2026-12-07
 

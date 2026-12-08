@@ -56,6 +56,12 @@ export function bindingState(
       variant: "success",
       next: `Appene kan bestille agentjobber med agentprofilen ${profile}.`,
     };
+  if (published && cond(b, "Ready")?.reason === "ProfilePrincipalChanged")
+    return {
+      label: "Agentprofilen har byttet type",
+      variant: "warning",
+      next: `Velg «Endre» og send inn App-tilgangen på nytt. En annen på ${team} må godkjenne den.`,
+    };
   if (published && cond(b, "Ready")?.reason === "AgentProfileNotReady")
     return {
       label: "Agentprofilen er ikke klar",

@@ -18,6 +18,12 @@ import (
 )
 
 func TestCpltSupervisorEOFOnDeath(t *testing.T) {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
+	if err == nil {
+		_ = tty.Close()
+	} else if !errors.Is(err, unix.ENXIO) {
+		t.Skipf("cannot verify absence of a controlling terminal: %v", err)
+	}
 	bin := binary(t)
 	e := newEnv(t)
 	src := e.pakke("plattform", "grillmester")
