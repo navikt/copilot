@@ -8,6 +8,7 @@ const reasons: string[] = JSON.parse(
 );
 const outOfScope = [
   "AlreadyKilling",
+  "AppAlreadyKnown",
   "JobNotActive",
   "KillSwitchOn",
   "LeaseEnded",

@@ -138,7 +138,7 @@ issuer and subject come in pairs
 (`store/migrations/012_identity_issuer_subject.sql:13-17`).
 
 Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
-(`AwaitingGrant`, `AwaitingTeamApproval` once every grant is given), `Revoked`, `Expired` (`ApprovalExpired`),
+(`AwaitingGrant`, `AwaitingTeamApproval` once every grant is given, `AwaitingAppApproval` once the team has approved a new app), `Revoked`, `Expired` (`ApprovalExpired`),
 `IdentityVerified` (`ClientIDMatchesApp`), `Ready`
 (`Serving`/`ToolsMissing`/`NotVerified`/`Expired`/`Revoked`/`PendingApproval`).
 
@@ -151,7 +151,8 @@ Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
 | P3 | any (Draft, Published, Revoked, Expired) | `PUT`, new generation | same + pending (replaces older pending; its grants lapse) | owner team | as P1 plus resourceVersion | `grant_lapsed` per unrevoked grant in the replaced generation, once; `agent_profile_submitted` | 200 |
 | P4 | pending | `POST …/approval` with `serverRef`, not the last approval | Partially granted | owner team of the granted MCP server | grantTeamGuard: profile team gets 403 `NotServerOwnerTeam`, others 404 (`api/agents_http.go`); grantVisible 404 before any state is revealed (`api/agents_lifecycle.go`); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`, before any hash or state conflict; grant in generation, else 409 `GrantNotInGeneration`; created after the latest revocation, else 409 `ProfileRevoked`; not expired (P6); grant hash and `spec_hash` valid, else 409 `ContentHashMismatch`; granter is not the submitter, else 403 `SelfApproval`; not blocked or previously revoked content, else 422 `ContentBlocked`; server still published with the tools; not granted twice, else 409 `AlreadyGranted` | `agent_profile_access_granted` | 200 |
 | P4b | pending | `POST …/approval` without `serverRef` (team approval, #3583) | Team-approved | another member of the profile's team | member of ns, else 404 (`api/agents_http.go`); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`; created after the latest revocation, else 409 `ProfileRevoked`; not expired, else 410 `Expired`; `contentHash` is the generation's whole-spec hash, else 409 `ContentHashMismatch`; approver is not the submitter by oid or NAVident, else 403 `SelfApproval`; not blocked content, else 422 `ContentBlocked`; once per generation, else 409 `AlreadyGranted` (`api/agents_lifecycle.go`) | `agent_profile_team_approved` | 200 |
-| P5 | pending | grant or team approval, the last of them | Published, pending cleared, `revoked = false` | owner team of the server, or the profile's team (P4b) | as P4 or P4b; publishes only when every grant and the team approval exist; all servers locked and rechecked; no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval`; client id free, else 409 `ClientIDInUse`; sets `expires_at` | `agent_profile_access_granted` or `agent_profile_team_approved`, then `agent_profile_published` | 200 |
+| P4c | pending | `POST …/appapproval` (new app, #3674) | App-approved | operator group (routeTable), never the submitter | token without oid 401 `PersonTokenRequired` (gate); pending generation, else 409 `GenerationNotPending`; submitter is a User with oid, else 403 `SubmitterNotPerson`; created after the latest revocation, else 409 `ProfileRevoked`; not expired, else 410 `Expired`; whole-spec `contentHash`, else 409 `ContentHashMismatch`; approver is not the submitter by oid or NAVident, else 403 `SelfApproval`; app (namespace, cluster, app) has no other published generation, else 409 `AppAlreadyKnown`; not blocked content, else 422 `ContentBlocked`; once per generation, else 409 `AlreadyGranted` (`api/agents_lifecycle.go`) | `agent_profile_app_approved` | 200 |
+| P5 | pending | grant, team or app approval, the last of them | Published, pending cleared, `revoked = false` | owner team of the server, or the profile's team (P4b) | as P4 or P4b; publishes only when every grant and the team approval exist, and for a new app the operator group's approval (a database trigger refuses it otherwise); all servers locked and rechecked; no grant revoked and no server revoked since its grant, else 409 `GrantRevokedSinceApproval`; client id free, else 409 `ClientIDInUse`; sets `expires_at` | `agent_profile_access_granted` or `agent_profile_team_approved`, then `agent_profile_published` | 200 |
 | P6 | pending expired | grant or team approval | unchanged; earlier grants lapse | owner team of the server, or the profile's team | as P4 or P4b up to the expiry check | `grant_lapsed` per unrevoked grant in the expired generation, once; `approval_expired` | 410 `Expired` |
 | P7 | Published | `POST …/revocation` without `serverRef` | Revoked, pending cleared, generation blocked, client id released | profile's owner team or platform team | operatorOr (`api/agents_http.go`); reason; published and not revoked, else 409 `NotPublished` (`api/agents_lifecycle.go`) | `agent_profile_revoked` with `reason`, `blocked: true`, `by` | 200 |
 | P8 | Published | `POST …/revocation` with `serverRef` | Published, grant revoked | owner team of the server | grantTeamGuard (`:424`); grantVisible (`:985`); published (`:989`); active grant, else 409 `NoActiveGrant` (`:993-1000`) | `agent_profile_access_revoked` (`:1005`) | 200 |
@@ -181,8 +182,8 @@ stateDiagram-v2
 and `command IN ('continue','cancel','kill')`
 (`store/migrations/004_runtime_jobs.sql:9-15`). Leases in `runtime_leases`.
 Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
-(`004_runtime_jobs.sql:39-40`). Conditions: `Running`, `Complete`, `Failed`
-(`api/apis_jobs.go:192-201`).
+(`004_runtime_jobs.sql:39-40`). Conditions: `Queued`, `Running`, `Succeeded`, `Failed` (also for `cancelled`, reason `Cancelled`), `Killed`
+(`scanJob` in `api/apis_jobs.go`).
 
 ### Transitions
 
@@ -194,21 +195,20 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | J4 | leased | heartbeat, command cancel | leased, lease capped at one TTL | runtime | as J3 | `cancel_delivered` on first delivery (`:523-534`) | 200 |
 | J5 | leased | heartbeat, command kill or kill switch on | killed, lease ended | runtime | as J3 (`:486-518`) | `kill_delivered` (`:517`) | 200 |
 | J6 | leased | `complete`/`fail`, kill pending or switch on | killed | runtime | as J3; kill wins over the reported result (`:549-565`) | `job_killed` (`:573`) | 200 |
-| J7 | leased | `complete`/`fail`, cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:553-562`) | `job_cancelled` | 200 |
+| J7 | leased | `complete`/`fail` (not `sandbox_rejected`), cancel pending or `jobProfileLive` false | cancelled | runtime | as J3 (`:553-562`) | `job_cancelled` | 200 |
 | J8 | leased | `complete` | succeeded | runtime | as J3, and `jobProfileLive` true | `job_succeeded` | 200 |
-| J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true | `job_failed` | 200 |
+| J9 | leased | `fail` | failed | runtime | as J3, and `jobProfileLive` true, or code `sandbox_rejected` (never requeued, beats cancel, #3566) | `job_failed` | 200 |
 | J10 | leased | lease expires (sweeper or claim) | killed / cancelled / queued (requeue, attempts left) / failed | system | `SKIP LOCKED` sweep under shared kill-switch lock; active kill switch kills instead of requeueing, and `NOT EXISTS (jobProfileLive)` cancels instead of requeueing (`api/jobs.go:256-304`, `:291-293`) | `lease_expired` with `after` (`:299`) | n/a |
 | J11 | queued | `POST …/termination` Cancel | cancelled | orderer (same client and subject) | jobScope (`api/apis_jobs.go:464`, checks profile only, not individual grants/servers); mode and reason ≤ 500, else 400 (`:471-474`); own job by name, else 404 (`:477-480`) | `job_cancel` (`api/jobs.go:172`) | 200 |
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
 | J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:162-165`) | `job_cancel`/`job_kill` | 200 |
 | J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:166-167`) | none | 409 |
-| J15 | queued | `PUT /admin/v1/jobs/{namespace}/kill-switch` (`on: true`) | cancelled | team member or platform team | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:185-251`) | `kill_switch` (`:218`) + batched `job_cancel` per job (`:245-249`) | 204 |
+| J15 | queued | `POST …/killswitches/{global,team}/engage` | cancelled | operator group | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:185-251`) | `kill_switch` (`:218`) + batched `job_cancel` per job (`:245-249`) | 200 |
 
-Kill switch: `PUT /admin/v1/jobs/{namespace}/kill-switch`
-(`api/handlers.go:36`), reason required (`api/jobs.go:753`); the global switch
-and other teams' switches need the operator team, else 403
-`NotOperatorTeam` (`:763`); a switch the operator team set only it clears
-(`:209-211`). Audit `kill_switch` (`:217`). Turning a switch on cancels every
+Kill switch: `POST …/killswitches/global/{engage,release}` and
+`…/namespaces/{ns}/killswitches/team/{engage,release}` (`api/killswitch.go`),
+operator group only, else 403 `NotOperatorTeam`; reason required. The
+`PUT /admin/v1` route is removed (#3640). Audit `kill_switch` (`:217`). Turning a switch on cancels every
 queued job in scope with a `job_cancel` audit row each (J15), blocks J1 and J2
 under the shared kill-switch lock, and kills leased jobs on J5, J6 and J10.
 

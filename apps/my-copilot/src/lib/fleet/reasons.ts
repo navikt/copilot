@@ -40,6 +40,9 @@ export const REASONS = {
   },
   AlreadyGranted: { team: () => "Profilen er allerede godkjent av teamet.", v1: [409, "already_exists"] },
   AlreadyKilling: {},
+  AppAlreadyKnown: {
+    text: () => "Appen har allerede en publisert profil. Send inn profilen på nytt; teamets godkjenning er nok.",
+  },
   AppNotPreAuthorized: {
     text: () =>
       "Agentappen har ikke tilgang til fleet-control. Appen må stå i inbound-reglene i Nais-manifestet til fleet-control. Ta kontakt med team copilot.",
@@ -158,20 +161,3 @@ export type Reason = keyof typeof REASONS;
 /** The entry for a controller-supplied reason; the reason is data, never a property name on the table. */
 export const reasonEntry = (reason: string | undefined): Entry | undefined =>
   reason && Object.hasOwn(REASONS, reason) ? (REASONS as Record<string, Entry>)[reason] : undefined;
-
-/** fleet-v1 codes as the edit form shows them. */
-export const V1_TEXT: Record<string, string> = {
-  stale_precondition: "Noen andre har endret serveren. Last inn siden på nytt og gjør endringen igjen.",
-  approval_expired: "Versjonen som ventet, har utløpt. Last inn siden på nytt og send inn på nytt.",
-  already_exists: "Serveren finnes allerede.",
-  registry_name_taken: "Navnet i registeret er tatt. Velg et annet navn.",
-  blocked: "Endringen er stoppet av en regel i Fleet. Be team copilot om hjelp.",
-  forbidden: "Du har ikke lov til å endre denne serveren. Bare eierteamet kan det.",
-  invalid_credentials: "Innloggingen er utløpt. Last inn siden på nytt og logg inn.",
-  invalid_spec: "Fleet avviste innholdet. Sjekk feltene og prøv igjen.",
-  request_too_large: "Endringen er for stor. Korte ned teksten og prøv igjen.",
-  rate_limited: "Det er for mange endringer akkurat nå. Prøv igjen om litt.",
-  not_found: "Serveren finnes ikke i dette miljøet, eller du har ikke tilgang.",
-  write_outcome_unknown:
-    "Vi vet ikke om endringen ble lagret. Last inn siden på nytt og sjekk serveren før du prøver igjen.",
-};

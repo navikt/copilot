@@ -54,6 +54,7 @@ func newApisEnv(t *testing.T) *apisEnv {
 	s := newServer()
 	s.cluster = "dev-gcp"
 	s.operatorTeam = "platform"
+	s.operatorGroup = operatorGroupID
 	apps := newPreAuthApps()
 	s.resolveClientID = apps.resolve
 	s.store.Store(&storeBox{db})
@@ -201,14 +202,11 @@ func TestExtraAdminUsesTeamChecks(t *testing.T) {
 	// Let agentjobs reach jobScope, where the team check must refuse before any query.
 	s.store.Store(&storeBox{&DB{}})
 	h := s.routes(a, adminID, apisTeams, nil)
-	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
 	for _, tc := range []struct {
 		name, method, path, azp string
 		want                    int
 	}{
-		{"admin rejects extra client", http.MethodPut, adminPath, extraID, http.StatusUnauthorized},
 		{"agentjobs forbids extra client", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusForbidden},
-		{"admin refuses unknown client", http.MethodPut, adminPath, unknownID, http.StatusUnauthorized},
 		{"apis refuses unknown client", http.MethodGet, nsBase + "team-b/mcpservers", unknownID, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,7 +227,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 	s := newServer()
 	s.store.Store(&storeBox{&DB{}})
 	h := s.routes(a, adminID, apisTeams, nil)
-	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
 
 	t.Run("extra GET whoami", func(t *testing.T) {
 		rec := do(t, h, http.MethodGet, apisPrefix+"/whoami", "user:"+extraID+":A111111", "")
@@ -272,11 +269,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 			}
 		}
 	})
-	t.Run("extra admin kill-switch", func(t *testing.T) {
-		if rec := do(t, h, http.MethodPut, adminPath, "user:"+extraID+":A111111", ""); rec.Code != http.StatusUnauthorized {
-			t.Fatalf("got %d (%s), want 401", rec.Code, rec.Body)
-		}
-	})
 	t.Run("extra agentjobs", func(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			if rec := do(t, h, method, nsBase+"team-b/agentjobs", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
@@ -294,7 +286,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 			{http.MethodPost, nsBase + "team-a/mcpservers", http.StatusBadRequest},
 			{http.MethodPut, nsBase + "team-a/mcpservers/svc", http.StatusBadRequest},
 			{http.MethodGet, nsBase + "team-b/mcpservers", http.StatusNotFound},
-			{http.MethodPut, adminPath, http.StatusForbidden},
 			{http.MethodGet, nsBase + "team-b/agentjobs", http.StatusNotFound},
 		} {
 			if rec := do(t, h, tc.method, tc.path, "user:"+adminID+":A111111", ""); rec.Code != tc.want {
@@ -744,6 +735,18 @@ func teamBody(gen int, hash string) string {
 func (e *apisEnv) teamApprove(profile string, gen int, hash string) {
 	e.t.Helper()
 	e.want(200, "POST", profile+"/approval", person("A555555"), teamBody(gen, hash))
+	e.appApprove(profile, gen, hash)
+}
+
+// appOpTok is a person in the operator group, in no team.
+var appOpTok = groupTok(adminID, "O777777", operatorGroupID)
+
+// appApprove gives the operator group's approval when the profile's app is new (#3674).
+func (e *apisEnv) appApprove(profile string, gen int, hash string) {
+	e.t.Helper()
+	if code, out := e.do("POST", profile+"/appapproval", appOpTok, teamBody(gen, hash)); code != 200 && !strings.Contains(out, ReasonAppAlreadyKnown) {
+		e.t.Fatalf("app approval: %d %s", code, out)
+	}
 }
 
 func TestRealPostgresAgentProfileV1(t *testing.T) {

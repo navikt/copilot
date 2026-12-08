@@ -82,6 +82,10 @@ Send `POST /runtime/v1/complete` for success or `POST /runtime/v1/fail` for fail
 
 Both return `204 No Content` with an empty body after ending the lease. Fleet-control keeps the reported result. A pending kill or active kill switch sets `killed`; a pending cancel or dead profile or grant otherwise sets `cancelled`. Without an override, complete sets `succeeded` and fail sets `failed`. A retry after finish returns `410`.
 
+### Sandbox rejection
+
+When the sandbox refuses or stops the actor, send `POST /runtime/v1/fail` with `"code":"sandbox_rejected"`. The job ends `failed` for good: it is never requeued, whatever `onExpiry` says, and a pending cancel or dead profile or grant does not turn it into `cancelled`. Only a pending kill or active kill switch wins and sets `killed`. The audit row `job_failed` keeps the code. `complete` refuses this code with `400`. Only the runtime that holds the lease can report it; a retry after the first report returns `410`, which the worker treats as done. Report the rejection before the lease expires: an expired lease follows the expiry rules above.
+
 ## Active lease lookup (internal)
 
 The gateway side asks fleet-control which lease a job holds: `GET /internal/v1/runtime/leases?job_id=<n>&client_id=<agent profile app client id>`. The route is off unless `FLEET_LEASE_LOOKUP=on` (empty is off; any other value fails startup). It has no ingress and accepts the fleet-gateway Entra app token and, in dev clusters only, the fleet-gateway-runtime token (the Vertex proxy, #3369), checked like every `/internal` route (Texas, plus `aud` and `iss` in fleet-control).
@@ -150,6 +154,7 @@ No runtime ingress manifest exists yet. The existing fleet-control dev ingress i
 | Unknown and unverified profiles give `401 UnknownClient`; wrong namespace gives `404` | `TestRealPostgresAgentJobDelegated`, `TestRealPostgresAgentJobUnverifiedProfile` |
 | Invalid job specs or profile references return `422 Invalid` | `TestRealPostgresAgentJobPerson`, `TestRealPostgresAgentJobDelegated` |
 | Expired profiles, revoked grants or servers, and malformed grant rows block job creation with `422 Invalid` when the caller can still reach create | `TestRealPostgresAgentJobExpiredProfile`, `TestRealPostgresCreateJobBlockedByRevokedGrantOrServer`, `TestRealPostgresCreateJobFailsClosedOnMalformedRows` |
+| A `sandbox_rejected` fail ends the job: no requeue or new claim, beats cancel, refused on complete | `TestRealPostgresSandboxRejectionEndsJob` |
 | Worker app outside the allowlist gets `403` | `TestRuntimeGuardsFailClosed` |
 | Write and Propose profiles default to one attempt and reject two with `422 Invalid` | `TestRealPostgresAgentJobWriteProfile/Write`, `TestRealPostgresAgentJobWriteProfile/Propose` |
 | Kill is delivered by heartbeat; the ended lease returns `410` | `TestRealPostgresHeartbeatAndKill`, `TestRealPostgresKillSwitches`, `TestStubRuntimeStopsOnKill` |
