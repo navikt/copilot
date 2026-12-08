@@ -269,3 +269,35 @@ func TestRefreshToken_RevokeSurvivesLoweredThenRaisedHardCap(t *testing.T) {
 		t.Fatalf("want family_revoked (denylist path), got %s", got)
 	}
 }
+
+// An Entra RT that seals past MaxRefreshTokenLen must not yield a refresh token
+// that refresh and revoke would refuse later: login still succeeds without one.
+func TestRefreshToken_OversizedAtIssuanceIsOmitted(t *testing.T) {
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	te.mu.Lock()
+	te.entraRefreshToken = strings.Repeat("r", server.MaxRefreshTokenLen)
+	te.mu.Unlock()
+
+	at, rt, _ := te.obtainTokensForResource(te.resource)
+	if at == "" || rt != "" {
+		t.Fatalf("want access token and no refresh token, got at=%q rt len=%d", at, len(rt))
+	}
+}
+
+// A rotation whose new Entra RT seals past the limit ends the family with
+// invalid_grant (client logs in again), never a 500 or an unusable token.
+func TestRefreshToken_OversizedAtRotationIsInvalidGrant(t *testing.T) {
+	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
+	_, rt, _ := te.obtainTokensForResource(te.resource)
+	if rt == "" {
+		t.Fatal("expected refresh token")
+	}
+	te.mu.Lock()
+	te.entraRotatedRT = strings.Repeat("r", server.MaxRefreshTokenLen)
+	te.mu.Unlock()
+
+	status, body := te.refresh(rt)
+	if status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+		t.Fatalf("want 400 invalid_grant, got %d (%v)", status, body)
+	}
+}

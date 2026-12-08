@@ -34,6 +34,10 @@ const (
 	RefreshPendingTTL = 60 * time.Second
 )
 
+// ErrRefreshTokenTooLarge means the sealed token would exceed
+// MaxRefreshTokenLen, so refresh and revoke would refuse it later.
+var ErrRefreshTokenTooLarge = errors.New("sealed refresh token exceeds MaxRefreshTokenLen")
+
 // RTPayload is the plaintext of a sealed refresh token.
 type RTPayload struct {
 	V        int    `json:"v"`
@@ -61,7 +65,11 @@ func (g *Server) SealRefreshToken(p RTPayload) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return base64.RawURLEncoding.EncodeToString(blob), nil
+	tok := base64.RawURLEncoding.EncodeToString(blob)
+	if len(tok) > MaxRefreshTokenLen {
+		return "", ErrRefreshTokenTooLarge
+	}
+	return tok, nil
 }
 
 // OpenRefreshToken opens a client refresh token.
@@ -307,11 +315,19 @@ func (g *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 			NAVIdent: issued.Session.NAVIdent,
 			EntraRT:  issued.EntraRT,
 		})
+		if errors.Is(err, ErrRefreshTokenTooLarge) {
+			// No refresh token: the client logs in again when the access token expires.
+			slog.Warn("refresh token not issued: sealed size over limit", "client_id", issued.Session.ClientID)
+			refreshToken, fid = "", ""
+			err = nil
+		}
 		if err != nil {
 			bad(http.StatusInternalServerError, "server_error", "failed to issue token")
 			return
 		}
-		issued.Session.FID = fid
+		if refreshToken != "" {
+			issued.Session.FID = fid
+		}
 	}
 
 	if err := g.PutSession(r.Context(), oauth.HashToken(accessToken), &issued.Session, ttl); err != nil {
@@ -638,6 +654,11 @@ func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		NAVIdent: payload.NAVIdent,
 		EntraRT:  newEntraRT,
 	})
+	if errors.Is(err, ErrRefreshTokenTooLarge) {
+		outcome = "rt_too_large"
+		bad(http.StatusBadRequest, "invalid_grant", "refresh token too large, log in again")
+		return
+	}
 	if err != nil {
 		outcome = "server_error"
 		bad(http.StatusInternalServerError, "server_error", "failed to issue token")

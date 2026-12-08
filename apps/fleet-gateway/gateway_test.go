@@ -38,6 +38,7 @@ type testEnv struct {
 	mu                 sync.Mutex
 	entraToken         string
 	entraRefreshToken  string
+	entraRotatedRT     string // overrides the rotated Entra RT on refresh
 	entraStatus        int
 	entraRefreshStatus int
 	entraRefreshCount  int
@@ -159,6 +160,7 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 					status = te.entraStatus
 				}
 				omitRT := te.entraRefreshOmitRT
+				rotatedRT := te.entraRotatedRT
 				expiresIn := te.entraExpiresIn
 				hook := te.entraRefreshHook
 				te.mu.Unlock()
@@ -182,6 +184,9 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 				}
 				if !omitRT {
 					resp["refresh_token"] = fmt.Sprintf("entra-rotated-refresh-%d", idx)
+					if rotatedRT != "" {
+						resp["refresh_token"] = rotatedRT
+					}
 				}
 				httpx.WriteJSON(w, http.StatusOK, resp)
 				return
