@@ -470,6 +470,7 @@ func launchViaCplt(spec cpltLaunch) error {
 	cmd.Env = spec.env
 
 	if supervision != nil {
+		_ = supervision.writer.Close()
 		err = checked.start(cmd, supervision.reader)
 		if err == nil {
 			err = cmd.Wait()
