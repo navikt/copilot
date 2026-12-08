@@ -285,6 +285,9 @@ func TestNewVertexProxyRequiresCacheDisabled(t *testing.T) {
 		"missing field": {200, `{"name":"projects/copilot-dev-e17a/cacheConfig"}`, false},
 		"malformed":     {200, `{"disableCache":true`, false},
 		"forbidden":     {403, `{"disableCache":true}`, false},
+		"other case":    {200, `{"DisableCache":true}`, false},
+		"string true":   {200, `{"disableCache":"true"}`, false},
+		"null":          {200, `{"disableCache":null}`, false},
 	} {
 		f := newFakeNais(t)
 		f.cacheStatus.Store(tc.status)
@@ -299,6 +302,12 @@ func TestNewVertexProxyRequiresCacheDisabled(t *testing.T) {
 	s.cacheConfig = "http://127.0.0.1:1/cache" // read error
 	if _, err := newVertexProxy(t.Context(), f.env(nil), s); err == nil {
 		t.Error("read error: proxy built")
+	}
+	f = newFakeNais(t)
+	s = f.seams()
+	s.metadata = f.srv.URL + "/nope" // token error
+	if _, err := newVertexProxy(t.Context(), f.env(nil), s); err == nil {
+		t.Error("token error: proxy built")
 	}
 }
 

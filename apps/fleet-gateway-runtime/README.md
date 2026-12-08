@@ -46,9 +46,9 @@ Custom role `fleetGatewayRuntimePredict` (`aiplatform.endpoints.predict` only) o
 
 ## Zero data retention: implicit caching off (owner step)
 
-With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a` with the service account token and refuses to start unless `disableCache` is `true`. A read error, a non-200 answer, malformed JSON, a missing field or `false` all refuse. Until both steps below are done, the dev deploy fails closed.
+With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a` with the service account token and refuses to start unless `disableCache` is `true`. A read error, a non-200 answer, malformed JSON, a missing field or `false` all refuse. Until both steps below are done, the dev deploy fails closed. Egress to `us-central1-aiplatform.googleapis.com` is in `.nais/app.yaml`; model calls stay on the EU endpoint.
 
-1. Turn caching off (needs `roles/aiplatform.admin` on the project):
+1. Turn caching off. This needs `aiplatform.cacheConfigs.update`; Google's page names `roles/aiplatform.admin`:
 
    ```sh
    curl -X PATCH \
@@ -67,7 +67,7 @@ With `FLEET_VERTEX_PROXY=on`, startup reads `cacheConfig` for `copilot-dev-e17a`
 
    The answer must contain `"disableCache": true`.
 
-2. Let `fleet-gateway-runtime@copilot-dev-e17a` read it: permission `aiplatform.cacheConfigs.get`. Add it to the custom role `fleetGatewayRuntimePredict`. The narrowest predefined role that holds it is `roles/aiplatform.viewer` (Agent Platform Viewer), which also grants read access to the rest of Vertex in the project.
+2. Let `fleet-gateway-runtime@copilot-dev-e17a` read it: permission `aiplatform.cacheConfigs.get`. Add it to the custom role `fleetGatewayRuntimePredict`, which then holds `aiplatform.endpoints.predict` and `aiplatform.cacheConfigs.get`. The narrowest predefined role that holds it is `roles/aiplatform.viewer` (Agent Platform Viewer), which also grants read access to the rest of Vertex in the project.
 
 Sources: [data governance, turn off caching](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance), [access control](https://docs.cloud.google.com/vertex-ai/docs/general/access-control).
 

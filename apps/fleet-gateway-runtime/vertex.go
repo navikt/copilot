@@ -114,13 +114,12 @@ func requireCacheDisabled(ctx context.Context, c *http.Client, u string, tokens 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("cacheConfig: status %d", resp.StatusCode)
 	}
-	var cc struct {
-		DisableCache *bool `json:"disableCache"`
-	}
+	// A map, not a struct: struct decoding matches keys case-insensitively.
+	var cc map[string]any
 	if err := decodeLimited(resp.Body, &cc); err != nil {
 		return fmt.Errorf("cacheConfig: %w", err)
 	}
-	if cc.DisableCache == nil || !*cc.DisableCache {
+	if cc["disableCache"] != true {
 		return fmt.Errorf("cacheConfig: implicit caching is not disabled in %s; zero data retention requires disableCache: true", vertexproxy.DevProject)
 	}
 	return nil
