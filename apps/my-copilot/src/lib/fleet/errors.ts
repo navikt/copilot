@@ -125,13 +125,30 @@ export function teamApprovalFailure(err: unknown, team: string, name: string, ge
   return failure(err, team, name, generation, "agentprofilen");
 }
 
-/** The operator group's approval of a new app (#3674): the reason picks the message; anything else falls back to failure. */
-export function appApprovalFailure(err: unknown, team: string, name: string, generation: number) {
+/**
+ * App-tilgang (WorkloadBinding): the reason picks the message. An unknown reason never reaches the page: it gets a
+ * safe default by status, since the reason is fleet-control's data.
+ */
+export function workloadFailure(err: unknown, team: string, name: string, generation: number, operator = false) {
   const fce = err instanceof FleetControlError ? err : null;
-  const text = reasonEntry(fce?.reason)?.app?.({ team, name, generation });
-  if (fce && text) return fail(text, fce.status);
-  if (fce?.status === 403) return fail(REASONS.NotOperatorTeam.app(), 403);
-  return failure(err, team, name, generation, "agentprofilen");
+  const status = fce?.status ?? 0;
+  if (status === 401) return fail("Du er logget ut. Last inn siden på nytt og logg inn.", 401);
+  const text = reasonEntry(fce?.reason)?.workload?.({ team, name, generation });
+  if (fce && text) return fail(text, status);
+  if (status === 403)
+    return fail(operator ? REASONS.NotOperatorTeam.workload() : `Bare medlemmer av ${team} kan gjøre dette.`, 403);
+  if (status === 404) return fail(REASONS.NotFound.workload(), 404);
+  if (status === 409) return fail(REASONS.StaleResourceVersion.workload(), 409);
+  if (status === 410) return fail(REASONS.Expired.workload({ team, name, generation }), 410);
+  if (status === 400 || status === 422) {
+    const f = fce?.fields ?? [];
+    if (f.some((x) => x.startsWith("spec.profileRef")))
+      return fail(`Velg en agentprofil i ${team}.`, 422, undefined, { profile: `Velg en agentprofil i ${team}.` });
+    if (f.some((x) => x.startsWith("spec.workloads")))
+      return fail(`Velg 1 til 20 apper i ${team}.`, 422, undefined, { workloads: `Velg 1 til 20 apper i ${team}.` });
+    return fail("Fleet godtok ikke endringen. Last inn siden på nytt og prøv igjen.", 422);
+  }
+  return fail("Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.", 502);
 }
 
 export function bindingFailure(err: unknown) {

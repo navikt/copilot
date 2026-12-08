@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { BodyLong, Heading, HStack, VStack } from "@navikt/ds-react";
+import { Alert, BodyLong, Heading, HStack, VStack } from "@navikt/ds-react";
 import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { fullName, getUser } from "@/lib/auth";
 import { TEAM_COOKIE } from "@/lib/fleet-names";
@@ -13,6 +13,7 @@ import { environmentsForCaller, loadDevServers } from "@/lib/fleet-v1/page";
 import { localEnvironment } from "@/lib/fleet-v1/env";
 import { TeamChooser, UnknownTeam } from "./catalog";
 import { approvalRule, PLATFORM_TEAM } from "@/lib/fleet-approval";
+import { BindingList } from "./app-tilgang";
 
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -65,6 +66,13 @@ export default async function FleetPage({ searchParams }: Props) {
     picked && (await environmentsForCaller()).includes("dev-gcp") && localEnvironment() === "prod-gcp"
       ? await loadDevServers(picked.team)
       : undefined;
+  // App-tilgang is a section of its own: a failed read leaves the rest of the page.
+  const bindings = picked
+    ? await fleetApi.bindings(picked.team).then(
+        (l) => l.items,
+        () => null
+      )
+    : null;
 
   return (
     <FleetFrame
@@ -112,6 +120,13 @@ export default async function FleetPage({ searchParams }: Props) {
             </VStack>
           )}
           <TeamSections teams={[picked]} approver={approver} devServers={devServers} />
+          {bindings ? (
+            <BindingList bindings={bindings} team={picked.team} />
+          ) : (
+            <Alert variant="warning" size="small">
+              Vi fikk ikke hentet App-tilgang for {picked.team}. Last inn siden på nytt om litt.
+            </Alert>
+          )}
           <KortFortalt collapsed>
             <BodyLong>
               Teamet registrerer en <strong>MCP-server</strong>. Team copilot godkjenner. Kjører den gjennom Fleet, får
@@ -121,6 +136,10 @@ export default async function FleetPage({ searchParams }: Props) {
             <BodyLong>
               En <strong>agentprofil</strong> bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere,
               på vegne av en innlogget bruker. Teamet bak MCP-serveren godkjenner tilgangen.
+            </BodyLong>
+            <BodyLong>
+              <strong>App-tilgang</strong> sier hvilke Nais-apper som kan bestille agentjobber med en agentprofil. En
+              annen på teamet godkjenner. Er appen ny i Fleet, godkjenner team copilot også.
             </BodyLong>
           </KortFortalt>
         </>

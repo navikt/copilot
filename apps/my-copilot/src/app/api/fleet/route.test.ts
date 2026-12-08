@@ -850,48 +850,88 @@ describe("POST /api/fleet", () => {
     await expect(res.json()).resolves.toMatchObject({ error });
   });
 
-  const appApprove = { ...teamApprove, action: "appApprove" };
+  const wbApprove = { ...teamApprove, action: "wbApprove", name: "app" };
+  const WB = "http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/workloadbindings/app";
 
-  it("approves a new app with the generation and hash the page showed", async () => {
-    await expect((await post(appApprove)).json()).resolves.toEqual({ href: "/fleet" });
-    const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/appapproval");
-    expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
-    expect((await post({ ...appApprove, contentHash: "" })).status).toBe(400);
+  it("approves App-tilgang with the generation and hash the page showed, never refetched", async () => {
+    await expect((await post(wbApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang/team-a/app" });
+    await expect((await post({ ...wbApprove, action: "wbOperatorApprove" })).json()).resolves.toEqual({
+      href: "/fleet/app-tilgang",
+    });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([`${WB}/approval`, `${WB}/operatorapproval`]);
+    for (const [, init] of fetch.mock.calls)
+      expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
+    expect((await post({ ...wbApprove, contentHash: "" })).status).toBe(400);
+    for (const generation of ["", "0", "1.5", undefined])
+      expect((await post({ ...wbApprove, generation })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  const wbSubmit = {
+    action: "wbSubmit",
+    namespace: "team-a",
+    name: "app",
+    profile: "agent",
+    workloads: ["dev-gcp/web", "prod-gcp/web"],
+  };
+
+  it("submits App-tilgang in the team's namespace, and edits with the loaded resourceVersion", async () => {
+    await expect((await post(wbSubmit)).json()).resolves.toEqual({ href: "/fleet/app-tilgang/team-a/app" });
+    await post({ ...wbSubmit, workloads: "dev-gcp/web", edit: "true", resourceVersion: "7" });
+    const [[u1, i1], [u2, i2]] = fetch.mock.calls;
+    expect([u1, i1.method, u2, i2.method]).toEqual([WB.replace("/app", ""), "POST", WB, "PUT"]);
+    expect(JSON.parse(i1.body).spec).toEqual({
+      profileRef: { name: "agent" },
+      workloads: [
+        { cluster: "dev-gcp", namespace: "team-a", app: "web" },
+        { cluster: "prod-gcp", namespace: "team-a", app: "web" },
+      ],
+    });
+    expect(JSON.parse(i2.body).metadata.resourceVersion).toBe("7");
+    for (const bad of [
+      { workloads: [] },
+      { workloads: ["dev-gcp/web", "dev-gcp/web"] },
+      { workloads: ["team-b/x/web"] },
+      { workloads: Array.from({ length: 21 }, (_, i) => `dev-gcp/a${i}`) },
+      { profile: "" },
+      { edit: "true", resourceVersion: "" },
+    ])
+      expect((await post({ ...wbSubmit, ...bad })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("revokes App-tilgang with a reason counted in bytes", async () => {
+    await post({ action: "wbRevoke", namespace: "team-a", name: "app", reason: "ikke i bruk" });
+    expect(fetch.mock.calls[0][0]).toBe(`${WB}/revocation`);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reason: "ikke i bruk" });
+    expect((await post({ action: "wbRevoke", namespace: "team-a", name: "app", reason: "æ".repeat(251) })).status).toBe(
+      400
+    );
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    [409, "AppAlreadyKnown", "Workloaden er allerede i bruk med samme klient-ID, så teamets godkjenning er nok."],
-    [409, "GenerationNotPending", "Versjonen er endret eller allerede avgjort, kanskje av en annen på team copilot."],
-    [409, "ContentHashMismatch", "Profilen er endret siden du åpnet siden."],
-    [409, "AlreadyGranted", "Appen er allerede godkjent."],
-    [
-      409,
-      "ProfileRevoked",
-      "Profilen er avpublisert og kan ikke godkjennes. Noen på team-a må sende inn en ny versjon.",
-    ],
-    [
-      403,
-      "SelfApproval",
-      "Du sendte inn denne versjonen selv. En annen på team copilot må godkjenne appen som bestiller.",
-    ],
-    [403, "SubmitterNotPerson", "Ingen person sendte inn versjon 3. Noen på team-a må sende den inn på nytt."],
-    [403, "NotOperatorTeam", "Bare team copilot kan godkjenne appen som bestiller."],
-    [410, "Expired", "Versjonen er utløpt. Noen på team-a må sende inn profilen på nytt."],
-    [
-      422,
-      "ContentBlocked",
-      "Innholdet er sperret og kan ikke godkjennes. Noen på team-a må sende inn en endret profil.",
-    ],
-    [401, "PersonTokenRequired", "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen."],
-    [409, "SomethingNew", "Fleet avviste endringen (SomethingNew). Last inn siden på nytt og prøv igjen."],
-    [403, "SomethingNew", "Bare team copilot kan godkjenne appen som bestiller."],
-  ])("maps app approval %i %s", async (code, reason, error) => {
+    [409, "ContentHashMismatch", "App-tilgangen er endret siden du åpnet siden."],
+    [409, "GenerationNotPending", "Versjonen er endret eller allerede godkjent av en annen."],
+    [409, "ClientIDChanged", "Klient-ID-en til en av appene er endret siden versjon 3 ble sendt inn."],
+    [409, "WorkloadInUse", "En av appene har allerede App-tilgang med en annen agentprofil."],
+    [409, "AppAlreadyKnown", "så godkjenningen fra team-a er nok."],
+    [403, "SelfApproval", "Du sendte inn eller har allerede godkjent versjon 3. En annen person må godkjenne."],
+    [403, "SomethingNew", "Bare medlemmer av team-a kan gjøre dette."],
+    [409, "SomethingNew", "Noen andre har endret App-tilgangen. Last inn siden på nytt."],
+    [500, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå."],
+  ])("maps App-tilgang approval %i %s, never the raw reason", async (code, reason, error) => {
     fetch.mockResolvedValueOnce(status(code, reason, "x"));
-    const res = await post(appApprove);
-    expect(res.status).toBe(code);
-    expect((await res.json()).error).toContain(error);
+    const res = await post(wbApprove);
+    const body = await res.json();
+    expect(body.error).toContain(error);
+    expect(body.error).not.toContain("SomethingNew");
+  });
+
+  it("names team copilot when an operator approval is refused", async () => {
+    fetch.mockResolvedValueOnce(status(403, "SomethingNew", "x"));
+    const res = await post({ ...wbApprove, action: "wbOperatorApprove" });
+    expect((await res.json()).error).toBe("Bare team copilot kan godkjenne dette.");
   });
 
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {
