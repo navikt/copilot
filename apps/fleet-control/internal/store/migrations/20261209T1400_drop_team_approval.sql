@@ -11,6 +11,45 @@ LOCK TABLE repository_bindings, workload_binding_resources, agent_profile_resour
 
 ALTER TABLE repository_bindings DROP CONSTRAINT repository_bindings_four_eyes;
 
+-- The team role is gone (F180). No rows in dev or prod on 2026-12-08; any left are dropped, and new ones refused.
+LOCK TABLE workload_binding_approvals, agent_profile_operator_approvals IN EXCLUSIVE MODE;
+DELETE FROM workload_binding_approvals WHERE role <> 'operator';
+ALTER TABLE workload_binding_approvals DROP CONSTRAINT workload_binding_approvals_role_check;
+ALTER TABLE workload_binding_approvals ADD CONSTRAINT workload_binding_approvals_role_check CHECK (role = 'operator');
+
+-- F181, fail closed: an operator approval by the generation's submitter never counts, so it is dropped and refused.
+DELETE FROM workload_binding_approvals a USING workload_binding_generations g
+    WHERE g.namespace = a.namespace AND g.name = a.name AND g.generation = a.generation
+      AND (a.approved_by_oid = g.submitted_by_oid OR a.approved_by = g.submitted_by);
+DELETE FROM agent_profile_operator_approvals a USING agent_profile_generations g
+    WHERE g.namespace = a.namespace AND g.name = a.name AND g.generation = a.generation
+      AND (a.approved_by_oid = g.submitted_by_oid OR a.approved_by = g.submitted_by);
+
+CREATE FUNCTION operator_approval_not_submitter() RETURNS trigger AS $$
+DECLARE
+    sub TEXT;
+    sub_oid UUID;
+BEGIN
+    IF TG_TABLE_NAME = 'workload_binding_approvals' THEN
+        SELECT submitted_by, submitted_by_oid INTO sub, sub_oid FROM workload_binding_generations
+            WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.generation;
+    ELSE
+        SELECT submitted_by, submitted_by_oid INTO sub, sub_oid FROM agent_profile_generations
+            WHERE namespace = NEW.namespace AND name = NEW.name AND generation = NEW.generation;
+    END IF;
+    IF NEW.approved_by_oid = sub_oid OR NEW.approved_by = sub THEN
+        RAISE EXCEPTION '%/% generation %: the submitter cannot approve as team copilot', NEW.namespace, NEW.name, NEW.generation
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER workload_binding_approvals_not_submitter BEFORE INSERT OR UPDATE ON workload_binding_approvals
+    FOR EACH ROW EXECUTE FUNCTION operator_approval_not_submitter();
+CREATE TRIGGER agent_profile_operator_approvals_not_submitter BEFORE INSERT OR UPDATE ON agent_profile_operator_approvals
+    FOR EACH ROW EXECUTE FUNCTION operator_approval_not_submitter();
+
 DROP TRIGGER agent_profile_publish_needs_team ON agent_profile_resources;
 DROP FUNCTION agent_profile_publish_needs_team();
 

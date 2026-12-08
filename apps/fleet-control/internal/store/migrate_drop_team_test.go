@@ -40,6 +40,9 @@ func TestMigrationDropTeamApprovalSweep(t *testing.T) {
 			('t', 'w1', 1, 'dev-gcp', 't', 'app1', '11111111-1111-4111-8111-111111111111', now(), false),
 			('t', 'w2', 1, 'dev-gcp', 't', 'app2', '22222222-2222-4222-8222-222222222222', now(), false)`,
 		`UPDATE workload_binding_resources SET pending_generation = 1 WHERE name IN ('w1', 'w2')`,
+		// Left over: a team row, and an operator row by the submitter; both go.
+		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES
+			('t', 'w2', 1, 'team', 'v1:w2', 'B222222', '` + oidB1 + `'), ('t', 'w2', 1, 'operator', 'v1:w2', 'A111111', '` + oidA + `')`,
 
 		// pteam has every grant; pcross waits for team o, by a person; pmixed too, seeded.
 		`INSERT INTO agent_profile_resources (namespace, name) VALUES ('t', 'pteam'), ('t', 'pcross'), ('t', 'pmixed')`,
@@ -49,6 +52,7 @@ func TestMigrationDropTeamApprovalSweep(t *testing.T) {
 			('t', 'pmixed', 1, '` + spec("t/s1", "o/s2") + `', 'v1:c', 'seed', 'System', NULL, '{"t/s1":"h1","o/s2":"h2"}')`,
 		`INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_oid) VALUES ('t', 'pteam', 1, 't/s1', 'h1', 'B222222', '` + oidB1 + `')`,
 		`UPDATE agent_profile_resources SET pending_generation = 1`,
+		`INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ('t', 'pcross', 1, 'v1:b', 'A111111', '` + oidA + `')`,
 	} {
 		if _, err := db.pool.Exec(ctx, q); err != nil {
 			t.Fatal(q, err)
@@ -78,6 +82,8 @@ func TestMigrationDropTeamApprovalSweep(t *testing.T) {
 		`SELECT count(*) FROM agent_profile_resources WHERE name = 'pmixed' AND pending_generation IS NULL`:                                         1,
 		`SELECT count(*) FROM audit_events WHERE action = 'pending_closed' AND actor_kind = 'System'`:                                               3,
 		`SELECT count(*) FROM audit_events WHERE action = 'repository_binding_revoked' AND name = 'pending'`:                                        1,
+		`SELECT count(*) FROM workload_binding_approvals`:                                                                                           0,
+		`SELECT count(*) FROM agent_profile_operator_approvals`:                                                                                     0,
 	} {
 		if got := count(q); got != want {
 			t.Errorf("%s: got %d, want %d", q, got, want)

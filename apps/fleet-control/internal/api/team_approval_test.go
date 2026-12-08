@@ -267,3 +267,34 @@ func TestRealPostgresRevokedAutonomousNeedsOperator(t *testing.T) {
 		t.Fatalf("a revoked Autonomous binding came back without team copilot: %+v", a.Status)
 	}
 }
+
+// A type change voids a pending binding generation: the same spec afterwards is a new generation.
+func TestRealPostgresWBPendingVoidAfterTypeChange(t *testing.T) {
+	e := newWBEnv(t)
+	twin := "dev-gcp:aksel-studio:twin-api"
+	c := e.submitBinding(201, "c", "", "assistant", twin)
+	if c.Status.Pending == nil || c.Status.Pending.Generation != 1 {
+		t.Fatalf("an unknown app published: %+v", c.Status)
+	}
+	e.exec(`UPDATE agent_profile_resources SET principal_changed_at = clock_timestamp() WHERE name = 'assistant'`)
+	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, "assistant", twin)
+	if c.Status.Pending == nil || c.Status.Pending.Generation != 2 {
+		t.Fatalf("a pending generation from before the type change was reused: %+v", c.Status.Pending)
+	}
+}
+
+// F181 in the database: the submitter's own operator row is refused on both tables.
+func TestRealPostgresOperatorRowNotSubmitter(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.submitBinding(201, "b", "", "assistant", "dev-gcp:aksel-studio:twin-api")
+	p := decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", "")))
+	for _, q := range []string{
+		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ('aksel-studio', 'b', 1, 'operator', '` + b.Status.Pending.ContentHash + `', 'X000000', '` + testOid("A111111") + `')`,
+		`INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid) VALUES ('aksel-studio', 'a', 1, '` + p.Status.Pending.ContentHash + `', 'A111111', '` + testOid("O777777") + `')`,
+		`INSERT INTO workload_binding_approvals (namespace, name, generation, role, content_hash, approved_by, approved_by_oid) VALUES ('aksel-studio', 'b', 1, 'team', '` + b.Status.Pending.ContentHash + `', 'A555555', '` + testOid("A555555") + `')`,
+	} {
+		if _, err := e.db.pool.Exec(context.Background(), q); err == nil {
+			t.Errorf("accepted: %s", q)
+		}
+	}
+}

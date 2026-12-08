@@ -28,6 +28,11 @@ type WorkloadRef struct {
 	App       string `json:"app"`
 }
 
+// pendingFreshSQL: a pending generation submitted before its profile's last type change is void;
+// the same spec afterwards is a new generation (F180).
+const pendingFreshSQL = `NOT EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE spr.namespace = g.namespace
+	AND spr.name = g.spec->'profileRef'->>'name' AND spr.principal_changed_at IS NOT NULL AND g.created_at <= spr.principal_changed_at)`
+
 func (w WorkloadRef) key() string { return w.Cluster + ":" + w.Namespace + ":" + w.App }
 
 // LocalProfileRef names an AgentProfile. Namespace, if set, must be the binding's.
@@ -321,14 +326,14 @@ func (d *DB) submitBinding(ctx context.Context, c caller, m ObjectMeta, spec Wor
 			var same bool
 			// A published generation approved before the profile's type change does not count: the spec goes for approval again.
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.spec_hash = $5
-				AND ((g.generation = $4 AND NOT `+bindingStaleSQL+`) OR (g.generation = $3 AND g.created_at > now() - $6::interval)))`,
+				AND ((g.generation = $4 AND NOT `+bindingStaleSQL+`) OR (g.generation = $3 AND g.created_at > now() - $6::interval AND `+pendingFreshSQL+`)))`,
 				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
 				return err
 			}
 			if same && !row.Revoked {
 				var pendSame bool
 				if row.Pending != nil {
-					if err := tx.QueryRow(ctx, `SELECT spec_hash = $4 AND created_at > now() - $5::interval FROM workload_binding_generations WHERE namespace = $1 AND name = $2 AND generation = $3`,
+					if err := tx.QueryRow(ctx, `SELECT g.spec_hash = $4 AND g.created_at > now() - $5::interval AND `+pendingFreshSQL+` FROM workload_binding_generations g WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3`,
 						ns, name, *row.Pending, hash, pendingValidity).Scan(&pendSame); err != nil {
 						return err
 					}
