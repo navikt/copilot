@@ -144,16 +144,6 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "only GET, POST and DELETE are supported")
 		return
 	}
-	path := "/mcp/" + r.PathValue("ns") + "/" + r.PathValue("name")
-	route, ok := g.table().RoutesByPath[path]
-	if !ok {
-		agentStatus(w, http.StatusNotFound, "NotFound", "no such route")
-		return
-	}
-	if g.cfg.GatewayDisabled || route.Disabled() || g.cfg.DisabledRoutes[route.Route] {
-		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "this route is temporarily disabled by the gateway operator")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*agentLookupTimeout)
 	defer cancel()
 
@@ -164,6 +154,20 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 			slog.Error("agent ingress: token introspection failed", "error", err)
 			agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "token check unavailable")
 		}
+		return
+	}
+	// After authentication, so an unknown caller learns nothing about routes.
+	table := g.table()
+	route, ok := table.RoutesByPath["/mcp/"+r.PathValue("ns")+"/"+r.PathValue("name")]
+	switch {
+	case !ok && len(table.Routes) == 0:
+		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "route table not loaded yet")
+		return
+	case !ok:
+		agentStatus(w, http.StatusNotFound, "NotFound", "no such route")
+		return
+	case g.cfg.GatewayDisabled || route.Disabled() || g.cfg.DisabledRoutes[route.Route]:
+		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "this route is temporarily disabled by the gateway operator")
 		return
 	}
 	// Trusted only from the runtime's verified app; phase 1 knows two values.
@@ -201,8 +205,8 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 		agentStatus(w, http.StatusServiceUnavailable, "ServiceUnavailable", "fleet-control unavailable")
 		return
 	}
-	// cancel: the job is stopping and starts no new MCP call. Checked before the principal, so it says nothing more.
-	if lease.Command != "continue" {
+	// cancel or kill: the job is stopping, and a lease past its TTL counts from the send time is no verdict either and starts no new MCP call. Checked before the principal, so it says nothing more.
+	if lease.Command != "continue" || !a.now().Before(lease.validUntil) {
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	}
@@ -273,7 +277,7 @@ func (a *agentIngress) checkCaller(ctx context.Context, header []string) error {
 		Exp    int64           `json:"exp"`
 		Nbf    int64           `json:"nbf"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, agentMaxAnswerBytes)).Decode(&c); err != nil {
+	if err := decodeWhole(resp.Body, &c); err != nil {
 		return fmt.Errorf("decode introspection: %w", err)
 	}
 	var aud string
@@ -287,14 +291,15 @@ func (a *agentIngress) checkCaller(ctx context.Context, header []string) error {
 
 // agentLease is fleet-control's lease lookup answer, as far as the agent path reads it.
 type agentLease struct {
-	JobID     int64  `json:"job_id"`
-	Team      string `json:"team"`
-	Attempt   int    `json:"attempt"`
-	LeaseID   string `json:"lease_id"`
-	TTL       *int   `json:"lease_ttl_seconds"`
-	Command   string `json:"command"`
-	Principal string `json:"principal"`
-	Profile   struct {
+	JobID      int64  `json:"job_id"`
+	Team       string `json:"team"`
+	Attempt    int    `json:"attempt"`
+	LeaseID    string `json:"lease_id"`
+	TTL        *int   `json:"lease_ttl_seconds"`
+	Command    string `json:"command"`
+	validUntil time.Time
+	Principal  string `json:"principal"`
+	Profile    struct {
 		Namespace  string `json:"namespace"`
 		Name       string `json:"name"`
 		Generation int    `json:"generation"`
@@ -314,7 +319,7 @@ type agentGrant struct {
 // grant is the lease's grant for route, if any. max_risk must be a known level (phase 1: read only).
 func (l *agentLease) grant(route string) (agentGrant, bool) {
 	for _, g := range l.Grants {
-		if g.Route != route || g.MaxRisk != "read" {
+		if g.Route != route {
 			continue
 		}
 		tools := make(map[string]bool, len(g.Tools))
@@ -333,6 +338,8 @@ var errNoAgentLease = errors.New("no live lease for this attempt")
 func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*agentLease, error) {
 	ctx, cancel := context.WithTimeout(ctx, agentLookupTimeout)
 	defer cancel()
+	// The TTL counts from before the request leaves, so a slow answer cannot stretch the lease.
+	sent := a.now()
 	tok, err := a.fleetControl.m2mToken(ctx)
 	if err != nil {
 		return nil, err
@@ -357,21 +364,38 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor) (*ag
 		return nil, fmt.Errorf("lease lookup: status %d", resp.StatusCode)
 	}
 	var l agentLease
-	if err := json.NewDecoder(io.LimitReader(resp.Body, agentMaxAnswerBytes)).Decode(&l); err != nil {
+	if err := decodeWhole(resp.Body, &l); err != nil {
 		return nil, fmt.Errorf("lease lookup: %w", err)
 	}
 	// fleet-control matched job, team and attempt; this is the second check, and the answer must be whole.
 	routes := map[string]bool{}
 	for _, g := range l.Grants {
-		if routes[g.Route] {
-			return nil, errors.New("lease lookup: duplicate grant")
+		// Phase 1 grants are read only; anything else is a malformed answer, never a different grant.
+		if g.Route == "" || routes[g.Route] || g.MaxRisk != "read" {
+			return nil, errors.New("lease lookup: malformed grant")
 		}
 		routes[g.Route] = true
 	}
 	if strconv.FormatInt(l.JobID, 10) != act.JobID || l.Team != act.Team || strconv.Itoa(l.Attempt) != act.Attempt ||
-		l.LeaseID == "" || l.TTL == nil || *l.TTL <= 0 || l.Profile.Namespace == "" || l.Profile.Name == "" || l.Profile.Generation <= 0 ||
-		(l.Command != "continue" && l.Command != "cancel") || (l.Principal != "Delegated" && l.Principal != "Autonomous") {
+		l.LeaseID == "" || l.TTL == nil || *l.TTL < 0 || l.Profile.Namespace == "" || l.Profile.Name == "" || l.Profile.Generation <= 0 ||
+		(l.Command != "continue" && l.Command != "cancel" && l.Command != "kill") || (l.Principal != "Delegated" && l.Principal != "Autonomous") {
 		return nil, errors.New("lease lookup: malformed answer")
 	}
+	if *l.TTL == 0 {
+		return nil, errNoAgentLease
+	}
+	l.validUntil = sent.Add(time.Duration(*l.TTL) * time.Second)
 	return &l, nil
+}
+
+// decodeWhole reads one JSON value of at most agentMaxAnswerBytes with nothing after it.
+func decodeWhole(r io.Reader, v any) error {
+	b, err := io.ReadAll(io.LimitReader(r, agentMaxAnswerBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(b) > agentMaxAnswerBytes {
+		return errors.New("answer too large")
+	}
+	return json.Unmarshal(b, v)
 }

@@ -215,6 +215,40 @@ func TestAgent_M2MRefused(t *testing.T) {
 	}
 }
 
+// Route existence and state are only shown to an authenticated caller.
+func TestAgent_AuthBeforeRoute(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	rec := e.do(t, func(r *http.Request) {
+		r.URL.Path = "/agent/v1/mcp/team-etterlevelse/nope"
+		r.Header.Set("Authorization", "Bearer other")
+	})
+	wantStatus(t, rec, http.StatusUnauthorized, "Unauthorized")
+	if rec.Header().Get("WWW-Authenticate") == "" {
+		t.Error("401 without WWW-Authenticate")
+	}
+	wantStatus(t, e.do(t, func(r *http.Request) { r.URL.Path = "/agent/v1/mcp/team-etterlevelse/nope" }), http.StatusNotFound, "NotFound")
+}
+
+// A lease answer that arrives after its own TTL is no verdict.
+func TestAgent_LateLeaseAnswerRefused(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	e.lease["lease_ttl_seconds"] = 1
+	base := e.te.gw.now()
+	calls := 0
+	e.te.gw.agent.now = func() time.Time { calls++; return base.Add(time.Duration(calls-1) * 2 * time.Second) }
+	wantStatus(t, e.do(t, nil), http.StatusForbidden, "Forbidden")
+}
+
+func TestAgent_TrailingDataInLease503(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	b, _ := json.Marshal(e.lease)
+	e.te.gw.agent.fleetControl.cfg.FleetControlURL = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(append(b, []byte(` {"x":1}`)...))
+	})).URL
+	wantStatus(t, e.do(t, nil), http.StatusServiceUnavailable, "ServiceUnavailable")
+}
+
 func TestAgent_TexasDown503(t *testing.T) {
 	e := newAgentEnv(t, actorSub, agentMCPAud)
 	e.texasCode = http.StatusBadGateway
@@ -283,13 +317,19 @@ func TestAgent_LeaseVerdicts(t *testing.T) {
 		"other job":         {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["job_id"] = 43 }, want: http.StatusServiceUnavailable},
 		"other attempt":     {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["attempt"] = 2 }, want: http.StatusServiceUnavailable},
 		"no lease id":       {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_id"] = "" }, want: http.StatusServiceUnavailable},
-		"ttl zero":          {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = 0 }, want: http.StatusServiceUnavailable},
+		"ttl zero":          {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = 0 }, want: http.StatusForbidden},
+		"ttl negative":      {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = -1 }, want: http.StatusServiceUnavailable},
+		"other team":        {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["team"] = "team-other" }, want: http.StatusServiceUnavailable},
 		"unknown principal": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["principal"] = "" }, want: http.StatusServiceUnavailable},
-		"unknown command":   {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["command"] = "kill" }, want: http.StatusServiceUnavailable},
+		"unknown command":   {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["command"] = "pause" }, want: http.StatusServiceUnavailable},
+		"kill":              {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["command"] = "kill" }, want: http.StatusForbidden},
 		"cancel":            {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["command"] = "cancel" }, want: http.StatusForbidden},
 		"route not granted": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"] = []any{} }, want: http.StatusForbidden},
-		"grant above read":  {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["max_risk"] = "write" }, want: http.StatusForbidden},
-		"duplicate grant":   {code: http.StatusOK, noStore: true, change: func(l map[string]any) { g := l["grants"].([]map[string]any); l["grants"] = append(g, g[0]) }, want: http.StatusServiceUnavailable},
+		"grant above read":  {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["max_risk"] = "write" }, want: http.StatusServiceUnavailable},
+		"other grant malformed": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
+			l["grants"] = append(l["grants"].([]map[string]any), map[string]any{"route": "x/y", "max_risk": "admin"})
+		}, want: http.StatusServiceUnavailable},
+		"duplicate grant": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { g := l["grants"].([]map[string]any); l["grants"] = append(g, g[0]) }, want: http.StatusServiceUnavailable},
 		"profile without name": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
 			l["profile"] = map[string]any{"namespace": "team-etterlevelse", "generation": 3}
 		}, want: http.StatusServiceUnavailable},
