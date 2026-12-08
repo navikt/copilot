@@ -134,7 +134,7 @@ func callCtx(ctx context.Context) (context.Context, context.CancelFunc, bool) {
 type sealedToken struct {
 	sealed    []byte
 	expiresAt time.Time
-	reason    string
+	cause     string
 }
 
 // prepare exchanges and seals for job before any lock is taken, so Texas and KMS latency never holds
@@ -143,17 +143,17 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization string, job i
 	cctx, cancel, ok := callCtx(ctx)
 	if !ok {
 		cancel()
-		return sealedToken{reason: "obo_failed"}
+		return sealedToken{cause: "obo_failed"}
 	}
 	userToken, _ := strings.CutPrefix(authorization, "Bearer ")
 	tok, err := o.obo.Exchange(cctx, userToken)
 	cancel()
 	if err != nil {
-		return sealedToken{reason: "obo_failed"}
+		return sealedToken{cause: "obo_failed"}
 	}
 	exp, err := tokenExp(tok)
 	if err != nil {
-		return sealedToken{reason: "token_invalid"}
+		return sealedToken{cause: "token_invalid"}
 	}
 	// Never longer than the job may run; whole seconds, because expires_at is in the AAD.
 	expiresAt := deadline
@@ -162,16 +162,16 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization string, job i
 	}
 	expiresAt = expiresAt.Truncate(time.Second)
 	if !expiresAt.After(time.Now()) {
-		return sealedToken{reason: "token_invalid"}
+		return sealedToken{cause: "token_invalid"}
 	}
 	cctx, cancel, ok = callCtx(ctx)
 	defer cancel()
 	if !ok {
-		return sealedToken{reason: "kms_failed"}
+		return sealedToken{cause: "kms_failed"}
 	}
 	sealed, err := o.sealer.Seal(cctx, []byte(tok), ordererAAD(job, oid, ordererAttempt, expiresAt))
 	if err != nil {
-		return sealedToken{reason: "kms_failed"}
+		return sealedToken{cause: "kms_failed"}
 	}
 	return sealedToken{sealed: sealed, expiresAt: expiresAt}
 }
@@ -179,12 +179,12 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization string, job i
 // persist writes the prepared token, or the reason there is none, in the order's transaction, so a job
 // is never claimable before its MCP state is final. Plaintext is never stored.
 func (st sealedToken) persist(ctx context.Context, tx pgx.Tx, job int64, team string) error {
-	if st.reason != "" {
-		slog.Warn("job ordered without MCP", "job", job, "team", team, "reason", st.reason)
-		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, st.reason); err != nil {
+	if st.cause != "" {
+		slog.Warn("job ordered without MCP", "job", job, "team", team, "reason", st.cause)
+		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, st.cause); err != nil {
 			return err
 		}
-		return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": st.reason})
+		return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": st.cause})
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, st.sealed, st.expiresAt); err != nil {
 		return err
