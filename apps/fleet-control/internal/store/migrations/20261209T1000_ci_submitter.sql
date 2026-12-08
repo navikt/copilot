@@ -8,13 +8,16 @@ ALTER TABLE server_versions
 ALTER TABLE server_versions DROP CONSTRAINT server_versions_submitted_by_kind_check;
 ALTER TABLE server_versions ADD CONSTRAINT server_versions_submitted_by_kind_check
     CHECK (submitted_by_kind IN ('User', 'Application', 'System', 'CI'));
--- CI: origin ci, oid NULL, binding set. Nothing else carries a binding.
--- NOT VALID: old User rows without an oid stay; every new row is checked.
+-- CI: origin ci, oid NULL, binding and actor set. No other kind carries
+-- either. User rows keep their old rules (code and S7 require the oid).
 ALTER TABLE server_versions ADD CONSTRAINT server_versions_ci_submitter
-    CHECK (CASE submitted_by_kind
-        WHEN 'CI' THEN submitted_by_oid IS NULL AND binding_uid IS NOT NULL AND ci_actor_id IS NOT NULL AND origin = 'ci'
-        WHEN 'User' THEN submitted_by_oid IS NOT NULL AND binding_uid IS NULL
-        ELSE binding_uid IS NULL END) NOT VALID;
+    CHECK (CASE WHEN submitted_by_kind = 'CI'
+        THEN submitted_by_oid IS NULL AND binding_uid IS NOT NULL AND ci_actor_id IS NOT NULL AND origin = 'ci'
+        ELSE binding_uid IS NULL AND ci_actor_id IS NULL END);
+-- A platform-approved CI generation names its approver, with oid, never self-approved.
+ALTER TABLE server_versions ADD CONSTRAINT server_versions_ci_approval
+    CHECK (submitted_by_kind IS DISTINCT FROM 'CI' OR approved_via IS DISTINCT FROM 'platform'
+        OR (approved_by IS NOT NULL AND approved_by_oid IS NOT NULL AND self_approved IS NOT TRUE));
 -- S7 with CI: a person-approved CI generation needs an approver oid; a CI
 -- submitter has no oid, so only the User branch compares the two.
 ALTER TABLE server_versions DROP CONSTRAINT server_versions_self_approval_person;

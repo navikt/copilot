@@ -193,6 +193,8 @@ type caller struct {
 	// binding it came through and GitHub's numeric actor_id.
 	BindingUID string
 	CIActorID  int64
+	// CIAudit is added to every audit row a CI caller writes (sha, run_id, ...).
+	CIAudit map[string]any
 }
 
 // An MCPServer generation's origin: a person in /fleet, or CI. CI is never
