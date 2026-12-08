@@ -104,6 +104,18 @@ spec:
     # audit_events older than 90 days.
     - name: FLEET_AUDIT_RETENTION_DELETE
       value: "true"
+{{#if fleet_gateway_runtime_dev}}
+    # Dev only (#3807): lease lookup for the gateways. Also mounts the runtime's
+    # budget write, POST /internal/v1/runtime/leases/{jobId}/budget.
+    - name: FLEET_LEASE_LOOKUP
+      value: "on"
+{{#if runtime_client_ids}}
+    # Dev only (#3807): smoke worker as <client-id>=<team>. Empty: the
+    # /runtime routes are not mounted.
+    - name: FLEET_RUNTIME_CLIENT_IDS
+      value: "{{ runtime_client_ids }}"
+{{/if}}
+{{/if}}
   accessPolicy:
     # Nais Console API for team membership (#2625), with the service account
     # bound to this workload in Console.

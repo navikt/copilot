@@ -396,3 +396,41 @@ func TestOperatorGroupRendersInDevAndProd(t *testing.T) {
 		}
 	}
 }
+
+// Lease lookup and the runtime worker list are dev only (#3807): FLEET_LEASE_LOOKUP also
+// mounts the runtime's budget write, so prod must render neither, even if a var leaks.
+func TestRuntimeLeaseEnvIsDevOnly(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	prod := readManifestVars(t, "prod-gcp.yaml")
+	for key := range dev {
+		if _, ok := prod[key]; !ok {
+			prod[key] = nil
+		}
+	}
+	const lookup = "name: FLEET_LEASE_LOOKUP\n      value: \"on\"\n"
+	const ids = "name: FLEET_RUNTIME_CLIENT_IDS"
+	out := renderManifest(t, app, dev)
+	if strings.Count(out, lookup) != 1 {
+		t.Error("dev must render FLEET_LEASE_LOOKUP=on once")
+	}
+	if strings.Contains(out, ids) {
+		t.Error("dev renders FLEET_RUNTIME_CLIENT_IDS while runtime_client_ids is empty")
+	}
+	filled := maps.Clone(dev)
+	filled["runtime_client_ids"] = "worker=test-team"
+	if !strings.Contains(renderManifest(t, app, filled), ids+"\n      value: \"worker=test-team\"\n") {
+		t.Error("dev with runtime_client_ids does not render FLEET_RUNTIME_CLIENT_IDS")
+	}
+	if strings.Contains(string(readManifestFile(t, "prod-gcp.yaml")), "runtime_client_ids") {
+		t.Error("prod-gcp.yaml sets runtime_client_ids")
+	}
+	leaked := maps.Clone(prod)
+	leaked["runtime_client_ids"] = "worker=test-team"
+	out = renderManifest(t, app, leaked)
+	for _, name := range []string{"FLEET_LEASE_LOOKUP", "FLEET_RUNTIME_CLIENT_IDS"} {
+		if strings.Contains(out, "name: "+name) {
+			t.Errorf("prod renders %s", name)
+		}
+	}
+}
