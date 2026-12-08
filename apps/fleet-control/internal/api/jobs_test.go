@@ -310,6 +310,20 @@ func (e *jobEnv) command(team, ident string, id int64, cmd string) error {
 	return e.db.SetJobCommand(context.Background(), caller{Ident: ident}, team, id, cmd, "")
 }
 
+// sw sets a kill switch through SetKillSwitch, as the operator routes do, and returns 204 or the refusal's status.
+func (e *jobEnv) sw(ident, scope string, on bool, reason string, byOperator bool) int {
+	e.t.Helper()
+	err := e.db.SetKillSwitch(context.Background(), caller{Ident: ident}, scope, on, reason, byOperator)
+	if err == nil {
+		return http.StatusNoContent
+	}
+	if apiErr, ok := errors.AsType[*apiError](err); ok {
+		return apiErr.code
+	}
+	e.t.Fatalf("SetKillSwitch: %v", err)
+	return 0
+}
+
 func (e *jobEnv) claim(token string) (int, Lease) {
 	e.t.Helper()
 	rec := do(e.t, e.h, http.MethodPost, "/runtime/v1/claim", runtimeID, `{"claim_token":"`+token+`"}`)
@@ -578,16 +592,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	id := e.createJob(`{"kind":"review"}`)
 	queued := e.createJob(`{"kind":"review"}`)
 	_, l := e.claim(tok(1))
-	sw := func(team, ident, body string) int {
-		return do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+team+"/kill-switch", userTok(ident), body).Code
-	}
-	if c := sw("team-a", "A111111", `{"scope":"global","on":true,"reason":"x"}`); c != 403 {
-		t.Errorf("global by non-operator: %d", c)
-	}
-	if c := sw("team-a", "A111111", `{"scope":"team","on":true}`); c != 400 {
-		t.Errorf("no reason: %d", c)
-	}
-	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"incident"}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "incident", false); c != 204 {
 		t.Fatalf("team switch: %d", c)
 	}
 	if st, _ := e.state(queued); st != "cancelled" {
@@ -602,7 +607,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if c, _ := e.claim(tok(2)); c != 204 {
 		t.Errorf("claim while team switch on: %d", c)
 	}
-	if c := sw("team-a", "A111111", `{"scope":"team","on":false}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", false, "", false); c != 204 {
 		t.Fatalf("team switch off: %d", c)
 	}
 	if c, _ := e.claim(tok(3)); c != 204 {
@@ -613,7 +618,7 @@ func TestRealPostgresKillSwitches(t *testing.T) {
 	if c != 200 || l2.JobID != after {
 		t.Fatalf("claim fresh job after switch off: %d %+v", c, l2)
 	}
-	if c := sw("team-b", "B111111", `{"scope":"global","on":true,"reason":"incident"}`); c != 204 {
+	if c := e.sw("B111111", "global", true, "incident", true); c != 204 {
 		t.Fatalf("global switch: %d", c)
 	}
 	if c, cmd := e.heartbeat(l2.LeaseID); c != 200 || cmd != cmdKill {
@@ -956,7 +961,7 @@ func TestRealPostgresKillWinsOverFinish(t *testing.T) {
 	e := newJobEnv(t)
 	id := e.createJob(`{"kind":"review"}`)
 	_, l := e.claim(tok(1))
-	if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"team","on":true,"reason":"x"}`).Code; c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "x", false); c != 204 {
 		t.Fatalf("switch: %d", c)
 	}
 	_ = do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, `{"lease_id":"`+l.LeaseID+`","code":"ok"}`)
@@ -1054,16 +1059,7 @@ func TestRuntimeContractAwaitingInputNotClaimable(t *testing.T) {
 // switch back on by itself, nor downgrade it by setting it again (#2854).
 func TestRealPostgresKillSwitchOperatorSetStays(t *testing.T) {
 	e := newJobEnv(t) // operator team is team-b
-	sw := func(team, ident, body string) int {
-		return do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+team+"/kill-switch", userTok(ident), body).Code
-	}
-	if c := sw("team-a", "A111111", `{"scope":"team:team-b","on":true,"reason":"x"}`); c != 403 {
-		t.Errorf("another team's switch by non-operator: %d", c)
-	}
-	if c := sw("team-b", "B111111", `{"scope":"team:Bad_Name","on":true,"reason":"x"}`); c != 400 {
-		t.Errorf("bad team name: %d", c)
-	}
-	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":true,"reason":"incident"}`); c != 204 {
+	if c := e.sw("B111111", "team:team-a", true, "incident", true); c != 204 {
 		t.Fatalf("operator sets team-a: %d", c)
 	}
 	readSwitch := func() (reason, setBy string, setAt time.Time, byOp bool) {
@@ -1076,41 +1072,41 @@ func TestRealPostgresKillSwitchOperatorSetStays(t *testing.T) {
 		return
 	}
 	_, _, opSetAt, _ := readSwitch()
-	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"again"}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "again", false); c != 204 {
 		t.Fatalf("team re-sets: %d", c)
 	}
 	if reason, setBy, setAt, byOp := readSwitch(); reason != "incident" || setBy != "B111111" || !setAt.Equal(opSetAt) || !byOp {
 		t.Errorf("team overwrote operator switch: reason=%q set_by=%q set_at=%v (want %v) by_op=%v", reason, setBy, setAt, opSetAt, byOp)
 	}
-	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":true,"reason":"updated"}`); c != 204 {
+	if c := e.sw("B111111", "team:team-a", true, "updated", true); c != 204 {
 		t.Fatalf("operator updates team-a: %d", c)
 	}
 	if reason, setBy, _, byOp := readSwitch(); reason != "updated" || setBy != "B111111" || !byOp {
 		t.Errorf("operator update did not stick: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
 	}
-	if c := sw("team-a", "A111111", `{"scope":"team","on":false}`); c != 403 {
+	if c := e.sw("A111111", "team:team-a", false, "", false); c != 403 {
 		t.Errorf("team cleared the operator's switch: %d", c)
 	}
 	e.createJob(`{"kind":"review"}`)
 	if c, _ := e.claim(tok(1)); c != 204 {
 		t.Errorf("claim while operator switch on: %d", c)
 	}
-	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":false}`); c != 204 {
+	if c := e.sw("B111111", "team:team-a", false, "", true); c != 204 {
 		t.Fatalf("operator clears: %d", c)
 	}
 	if c, _ := e.claim(tok(2)); c != 200 {
 		t.Errorf("claim after clear: %d", c)
 	}
-	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"self"}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "self", false); c != 204 {
 		t.Fatalf("team sets own switch: %d", c)
 	}
-	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"self2"}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "self2", false); c != 204 {
 		t.Fatalf("team updates own switch: %d", c)
 	}
 	if reason, setBy, _, byOp := readSwitch(); reason != "self2" || setBy != "A111111" || byOp {
 		t.Errorf("team update of own switch: reason=%q set_by=%q by_op=%v", reason, setBy, byOp)
 	}
-	if c := sw("team-b", "B111111", `{"scope":"team:team-a","on":true,"reason":"escalated"}`); c != 204 {
+	if c := e.sw("B111111", "team:team-a", true, "escalated", true); c != 204 {
 		t.Fatalf("operator upgrades team switch: %d", c)
 	}
 	if reason, setBy, _, byOp := readSwitch(); reason != "escalated" || setBy != "B111111" || !byOp {
@@ -1174,9 +1170,6 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	e := newJobEnv(t)
 	ctx := context.Background()
 	liveProfile(t, e.db, "team-b", "studio", "66666666-6666-4666-8666-666666666666", "Read")
-	sw := func(team, ident, body string) int {
-		return do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+team+"/kill-switch", userTok(ident), body).Code
-	}
 	createLegacy := func(team string) int64 {
 		var id int64
 		if err := e.db.pool.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by) VALUES ($1, 'review', '{}', 'requeue', 3, 'A111111') RETURNING id`, team).Scan(&id); err != nil {
@@ -1230,7 +1223,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	bLegacy := createLegacy("team-b")
 
 	// Team switch cancels only team-a's queued jobs (including legacy NULL rows).
-	if c := sw("team-a", "A111111", `{"scope":"team","on":true,"reason":"team incident"}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", true, "team incident", false); c != 204 {
 		t.Fatalf("team-a switch on: %d", c)
 	}
 	for _, id := range []int64{aQueued1, aQueued2, aLegacy} {
@@ -1248,7 +1241,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 		}
 	}
 	// Turning team-a off leaves cancelled jobs dead.
-	if c := sw("team-a", "A111111", `{"scope":"team","on":false}`); c != 204 {
+	if c := e.sw("A111111", "team:team-a", false, "", false); c != 204 {
 		t.Fatalf("team-a switch off: %d", c)
 	}
 	if c, _ := e.claim(tok(3)); c != 204 {
@@ -1257,7 +1250,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 
 	// Global switch cancels queued jobs across every team (including legacy rows).
 	aFresh := e.createJob(`{"kind":"review"}`)
-	if c := sw("team-b", "B111111", `{"scope":"global","on":true,"reason":"global stop"}`); c != 204 {
+	if c := e.sw("B111111", "global", true, "global stop", true); c != 204 {
 		t.Fatalf("global switch on: %d", c)
 	}
 	checkCancelled(aFresh, "B111111", "team-a", "global", "global stop")
@@ -1265,7 +1258,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	checkCancelled(bLegacy, "B111111", "team-b", "global", "global stop")
 
 	// Re-setting an active switch does not duplicate cancel audit rows.
-	if c := sw("team-b", "B111111", `{"scope":"global","on":true,"reason":"still down"}`); c != 204 {
+	if c := e.sw("B111111", "global", true, "still down", true); c != 204 {
 		t.Fatalf("global switch re-set: %d", c)
 	}
 	var cancelRows int
@@ -1274,7 +1267,7 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 	}
 
 	// Turning global off does not revive cancelled jobs in either team.
-	if c := sw("team-b", "B111111", `{"scope":"global","on":false}`); c != 204 {
+	if c := e.sw("B111111", "global", false, "", true); c != 204 {
 		t.Fatalf("global switch off: %d", c)
 	}
 	if c, _ := e.claim(tok(4)); c != 204 {
@@ -1296,12 +1289,12 @@ func TestRealPostgresKillSwitchCancelsQueuedJobs(t *testing.T) {
 // requeued, and an in-flight switch blocks requeue via the shared lock (#3150).
 func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 	for name, tc := range map[string]struct {
-		team, ident, body string
-		legacy            bool
+		scope  string
+		legacy bool
 	}{
-		"team":       {"team-a", "A111111", `{"scope":"team","on":true,"reason":"stop"}`, false},
-		"global":     {"team-b", "B111111", `{"scope":"global","on":true,"reason":"stop"}`, false},
-		"legacy row": {"team-a", "A111111", `{"scope":"team","on":true,"reason":"stop"}`, true},
+		"team":       {"team:team-a", false},
+		"global":     {"global", false},
+		"legacy row": {"team:team-a", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newJobEnv(t)
@@ -1313,7 +1306,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 			if tc.legacy {
 				e.exec(`UPDATE runtime_jobs SET submitted_spec = NULL, agent_profile_generation = NULL`)
 			}
-			if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+tc.team+"/kill-switch", userTok(tc.ident), tc.body).Code; c != 204 {
+			if c := e.sw("B111111", tc.scope, true, "stop", true); c != 204 {
 				t.Fatalf("switch on: %d", c)
 			}
 			e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
@@ -1327,11 +1320,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 			if err := e.db.pool.QueryRow(ctx, `SELECT detail->>'after' FROM audit_events WHERE action = 'lease_expired' AND name = $1`, fmt.Sprintf("job/%d", id)).Scan(&after); err != nil || after != "killed" {
 				t.Errorf("lease_expired audit after=%q err=%v", after, err)
 			}
-			offBody := `{"scope":"team","on":false}`
-			if name == "global" {
-				offBody = `{"scope":"global","on":false}`
-			}
-			if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/"+tc.team+"/kill-switch", userTok(tc.ident), offBody).Code; c != 204 {
+			if c := e.sw("B111111", tc.scope, false, "", true); c != 204 {
 				t.Fatalf("switch off: %d", c)
 			}
 			if c, _ := e.claim(tok(2)); c != 204 {
@@ -1346,7 +1335,7 @@ func TestRealPostgresExpiryDuringKillSwitchKillsJob(t *testing.T) {
 		if c, _ := e.claim(tok(1)); c != 200 {
 			t.Fatalf("claim: %d", c)
 		}
-		if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"team","on":true,"reason":"b only"}`).Code; c != 204 {
+		if c := e.sw("B111111", "team:team-b", true, "b only", true); c != 204 {
 			t.Fatalf("team-b switch on: %d", c)
 		}
 		e.exec(`UPDATE runtime_leases SET expires_at = now() - interval '1 second'`)
@@ -1477,7 +1466,7 @@ func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
 	}{
 		"team switch": {
 			act: func(t *testing.T, e *jobEnv, _ int64) {
-				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"team","on":true,"reason":"stop"}`).Code; c != 204 {
+				if c := e.sw("A111111", "team:team-a", true, "stop", false); c != 204 {
 					t.Fatalf("team switch: %d", c)
 				}
 			},
@@ -1485,7 +1474,7 @@ func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
 		},
 		"global switch": {
 			act: func(t *testing.T, e *jobEnv, _ int64) {
-				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"global","on":true,"reason":"stop"}`).Code; c != 204 {
+				if c := e.sw("B111111", "global", true, "stop", true); c != 204 {
 					t.Fatalf("global switch: %d", c)
 				}
 			},
@@ -1501,7 +1490,7 @@ func TestRealPostgresLeaseByTokenEndedOnKillOrSwitch(t *testing.T) {
 		},
 		"unrelated team switch": {
 			act: func(t *testing.T, e *jobEnv, _ int64) {
-				if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), `{"scope":"team","on":true,"reason":"b only"}`).Code; c != 204 {
+				if c := e.sw("B111111", "team:team-b", true, "b only", true); c != 204 {
 					t.Fatalf("team-b switch: %d", c)
 				}
 			},

@@ -120,12 +120,9 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		t.Errorf("list without the group: %d", c)
 	}
 
-	// A team switch the operator group set, a team member cannot clear.
+	// The operator group sets a team switch.
 	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-a/killswitches/team/engage", op, reason).Code; c != 200 {
 		t.Fatalf("team engage: %d", c)
-	}
-	if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"team","on":false}`).Code; c != 403 {
-		t.Errorf("team member clears operator switch: %d", c)
 	}
 	// Each request uses its own namespace: a second team must not hit the first team's switch.
 	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/engage", op, reason).Code; c != 200 {
@@ -136,12 +133,6 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	}
 	if c := do(t, e.h, http.MethodPost, apisPrefix+"/namespaces/team-c/killswitches/team/release", op, reason).Code; c != 200 {
 		t.Fatalf("second team release: %d", c)
-	}
-	// With the group configured, Console membership of the operator team is no operator right on the PUT route.
-	for _, body := range []string{`{"scope":"global","on":false}`, `{"scope":"global","on":true,"reason":"x"}`} {
-		if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", userTok("B111111"), body).Code; c != 403 {
-			t.Errorf("Console operator-team member without the group, %s: %d", body, c)
-		}
 	}
 	for _, p := range []string{release, apisPrefix + "/namespaces/team-a/killswitches/team/release"} {
 		if c := do(t, e.h, http.MethodPost, p, op, `{"reason":"done"}`).Code; c != 200 {
@@ -181,24 +172,6 @@ func TestRealPostgresUnreadableKillSwitchRefuses(t *testing.T) {
 	}
 	if c, _ := e.claim(tok(1)); c == 200 {
 		t.Error("claim succeeded while the switch was unreadable")
-	}
-}
-
-func TestRealPostgresKillSwitchNeedsExplicitOn(t *testing.T) {
-	e := newJobEnv(t)
-	sw := func(body string) int {
-		return do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), body).Code
-	}
-	if c := sw(`{"scope":"team","on":true,"reason":"x"}`); c != 204 {
-		t.Fatalf("on: %d", c)
-	}
-	if c := sw(`{"scope":"team","reason":"x"}`); c != 400 {
-		t.Errorf("missing on: %d", c)
-	}
-	var n int
-	_ = e.db.pool.QueryRow(context.Background(), `SELECT count(*) FROM runtime_kill_switches`).Scan(&n)
-	if n != 1 {
-		t.Errorf("switch cleared by a body without on")
 	}
 }
 
@@ -262,8 +235,8 @@ func TestRealPostgresBreakGlassOnlyEngages(t *testing.T) {
 		t.Errorf("audit via=%q actor=%q", via, actor)
 	}
 	// Only the operator group releases a break-glass stop.
-	if c := do(t, e.h, http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111"), `{"scope":"global","on":false}`).Code; c != 403 {
-		t.Errorf("non-operator release: %d", c)
+	if c := do(t, e.h, http.MethodPost, apisPrefix+"/killswitches/global/release", groupTok(adminID, "A111111", "11111111-1111-4111-8111-111111111111"), `{"reason":"over"}`).Code; c != 403 {
+		t.Errorf("release without the group: %d", c)
 	}
 	if c := do(t, e.h, http.MethodPost, apisPrefix+"/killswitches/global/release", groupTok(adminID, "C111111", operatorGroupID), `{"reason":"over"}`).Code; c != 200 {
 		t.Errorf("operator release: %d", c)

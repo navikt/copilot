@@ -18,7 +18,7 @@ Missing or invalid token, or a user token: 401. Valid app token from another cal
 
 ## Write API
 
-Teams register and change servers through `/apis/fleet.nav.no/v1alpha1` (see below). Of `/admin/v1`, only the job kill switch is left (#2895); every other `/admin/v1` route answers 404 or 405.
+Teams register and change servers through `/apis/fleet.nav.no/v1alpha1` (see below). Every `/admin/v1` route is gone and answers 404 or 405 (#2895, #3640).
 
 Every request needs a person's Entra token that my-copilot obtained on their behalf (OBO), with `azp` equal to `MY_COPILOT_CLIENT_ID` (in dev, prod my-copilot is also accepted, for `GET .../whoami` only unless `FLEET_PROD_CALLER_ROUTES` opens more, see below), a `NAVident` and a `preferred_username` (used for team membership). App tokens and guest accounts are refused: `idtyp` must be absent or `user`, and `acct` must be 0 when present; without `acct` the token needs `tid` equal to `AZURE_APP_TENANT_ID` and no `#EXT#` in `preferred_username`. Input is validated like the seed: names, target, upstream URL, tools and the registry entry. A registry name belongs to the team (#2853): team `<ns>` may use `no.nav.<ns>/<name>` or `io.github.navikt/<ns>`. Other names, vendor names such as `com.microsoft/*` included, belong to the platform team (`FLEET_CONTROL_OPERATOR_TEAM`). Registry names are unique regardless of case. Names published before this rule stay; startup logs them as `published registry names outside their team's prefix`, and a rollback to one is refused. Every change writes a row to `audit_events` with the actor and the state before and after, in the same transaction as the change. Writes to one server lock its row, so concurrent approvals publish once.
 
@@ -69,7 +69,7 @@ Agent profiles are written through `/apis/fleet.nav.no/v1alpha1/namespaces/{name
 
 ### AgentJob
 
-`namespaces/{ns}/agentjobs` has list, `GET`, `POST` and `POST {name}/termination` (`{"mode": "Cancel"|"Kill", "reason": "..."}`). Input, output and `AwaitingInput` come in a later PR, and the kill switch stays on `PUT /admin/v1/jobs/{ns}/kill-switch`.
+`namespaces/{ns}/agentjobs` has list, `GET`, `POST` and `POST {name}/termination` (`{"mode": "Cancel"|"Kill", "reason": "..."}`). Input, output and `AwaitingInput` come in a later PR. The kill switch is on the operator group routes (see Job API for fleet-runtime).
 
 - **Orderers.** A person in `{ns}` orders through my-copilot and must name a published profile in `{ns}` in `spec.agentProfile`. A person can also order through another app (delegated): an OBO token whose `azp` is the client id fleet-control resolves for the app of a published, unexpired and unrevoked profile in `{ns}`, looked up on every order. Otherwise the app gets 401, and 404 in another namespace. Delegated tokens reach only `agentjobs`. The app is `status.orderer`; the person is `status.createdBy`, with the token's `azp` as `clientID`. Every job records the person `(team, azp, oid)` from the token, never from the body, and the audit names who ordered and who stopped it. A job without a recorded person shows `createdBy.kind: Unknown`, and the team can still stop it. An `oid` is never shown.
 - **Preauthorize each app by hand.** A delegated app needs fleet-control's `accessPolicy.inbound` to list it, or Texas refuses its token. Texas and fleet-control check the audience, so this list is the only gate before fleet-control checks the agent profile. Add apps there one at a time after their agent profile is approved. None is listed yet.
@@ -105,11 +105,9 @@ Publish and rollback return 409 when the routes snapshot would pass 960 KiB, und
 
 fleet-runtime has no inbound surface. It fetches its work from fleet-control: it claims a job, holds a lease by heartbeat, and reads cancel and kill from the heartbeat answer (#2689). The Go types in `jobs.go` are the contract.
 
-Teams queue jobs through `/apis` `namespaces/{ns}/agentjobs`, which requires an agent profile. Cancel and kill go through `POST {name}/termination`: a queued job stops at once, a leased one gets the command on its next heartbeat. The kill switch keeps its own route, with the admin auth above (team member, dev only):
+Teams queue jobs through `/apis` `namespaces/{ns}/agentjobs`, which requires an agent profile. Cancel and kill go through `POST {name}/termination`: a queued job stops at once, a leased one gets the command on its next heartbeat. The kill switch is only on the operator group routes below (#3640).
 
-- `PUT /admin/v1/jobs/{namespace}/kill-switch` with `{"scope": "team" | "team:<name>" | "global", "on": true | false, "reason": "..."}`. `on` is required: a body without it is 400 and changes nothing. While a switch is on, no job in scope is claimed or created, and every leased one gets kill on its next heartbeat. Only `FLEET_CONTROL_OPERATOR_TEAM` may set `global` or another team's switch (`team:<name>`). A switch the operator team set, only the operator team can turn off. Once `FLEET_CONTROL_OPERATOR_GROUP_ID` is set, this route gives the operator team no such rights: global, other teams and operator-set switches go through the group routes below.
-
-The operator group has its own routes under `/apis/fleet.nav.no/v1alpha1`, for the button in `/fleet`. They need a person's OBO token from my-copilot whose `groups` claim holds `FLEET_CONTROL_OPERATOR_GROUP_ID`, and do no Nais Console lookup, so a Console outage cannot block a stop. A token without the group is 403, also when the claim is missing. The group must be listed under `azure.application.claims.groups` in the manifest; Nais then sends it for direct members only.
+The kill switch routes are under `/apis/fleet.nav.no/v1alpha1`, for the button in `/fleet`, and are mounted only when `FLEET_CONTROL_OPERATOR_GROUP_ID` is set (dev today; prod has no job runtime yet, #3609). While a switch is on, no job in scope is claimed or created, and every leased one gets kill on its next heartbeat. They need a person's OBO token from my-copilot whose `groups` claim holds `FLEET_CONTROL_OPERATOR_GROUP_ID`, and do no Nais Console lookup, so a Console outage cannot block a stop. A token without the group is 403, also when the claim is missing. The group must be listed under `azure.application.claims.groups` in the manifest; Nais then sends it for direct members only.
 
 - `POST killswitches/global/engage` and `POST namespaces/{ns}/killswitches/team/engage` with `{"reason": "..."}`: turn the switch on and answer with the active switches. Never takes a `resourceVersion` and never answers 409, so two operators or an old tab can always stop. The switch is marked as set by the operator team.
 - `POST .../release` with `{"reason": "..."}`: turn it off, same answer.
@@ -155,7 +153,9 @@ The kill switch stays the only pause, and it fails closed: claim, heartbeat and 
 
 #### Pause and resume (runbook)
 
-Only the operator team (`FLEET_CONTROL_OPERATOR_TEAM`, `copilot`) can set the global switch. The endpoint takes a person's OBO token issued through my-copilot (see [Write API](#write-api)). `/admin/v1` has no ingress, so reach the service from the cluster. Take the cluster from the alert, and check it before you send anything: in prod the pause stops the real pilot and cancels its queued jobs.
+The kill switch cannot pause prod yet: prod does not set `operator_group_id`, so the routes are not mounted there and answer 404 until #3609 turns them on. The commands below work in dev only for now.
+
+Only a direct member of the operator group (`FLEET_CONTROL_OPERATOR_GROUP_ID`) can pause. Use the button in `/fleet`. Without it, send a person's OBO token issued through my-copilot whose `groups` claim holds the group, and reach the service from the cluster. Take the cluster from the alert, and check it before you send anything: in prod the pause stops the real pilot and cancels its queued jobs.
 
 Dev alert:
 
@@ -163,7 +163,7 @@ Dev alert:
 kubectl --context dev-gcp -n copilot port-forward svc/fleet-control 8080:80
 ```
 
-**Prod alert** (stops the production pilot):
+**Prod alert** (once #3609 is done, this stops the production pilot):
 
 ```sh
 kubectl --context prod-gcp -n copilot port-forward svc/fleet-control 8080:80
@@ -172,9 +172,9 @@ kubectl --context prod-gcp -n copilot port-forward svc/fleet-control 8080:80
 Pause: new claims get 204, the next heartbeat answers `kill`, and queued jobs are cancelled. Give the alert and criterion as the reason (1 to 500 characters).
 
 ```sh
-curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
+curl -fsS -w '%{http_code}\n' -X POST http://localhost:8080/apis/fleet.nav.no/v1alpha1/killswitches/global/engage \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"scope":"global","on":true,"reason":"FleetNodstoppSignal security_incident team-x"}'
+  -d '{"reason":"FleetNodstoppSignal security_incident team-x"}'
 ```
 
 Confirm the stop after 2 × lease TTL, before you resume: no lease in the paused scope is active (SQL: `SELECT count(*) FROM runtime_leases l JOIN runtime_jobs j ON j.id = l.job_id WHERE l.ended_at IS NULL`, add `AND j.team = '<team>'` for a team pause), **and** the runtime pods are stopped or Substrate has no actors in `RUNNING`. The lease lookup endpoint cannot show this, and an empty lease table alone does not prove a runtime stopped. If either check fails, stop the runtime app (`kubectl scale --replicas=0`).
@@ -182,9 +182,9 @@ Confirm the stop after 2 × lease TTL, before you resume: no lease in the paused
 Resume once the cause is fixed. Cancelled jobs do not come back; the team queues them again.
 
 ```sh
-curl -fsS -w '%{http_code}\n' -X PUT http://localhost:8080/admin/v1/jobs/copilot/kill-switch \
+curl -fsS -w '%{http_code}\n' -X POST http://localhost:8080/apis/fleet.nav.no/v1alpha1/killswitches/global/release \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"scope":"global","on":false}'
+  -d '{"reason":"cause fixed"}'
 ```
 
 Acknowledge the signals once you have handled them, so the alert clears. Use the database (`nais postgres proxy`). List the open rows, then acknowledge only the refs you reviewed, so evidence that arrived later stays open:
@@ -195,7 +195,7 @@ UPDATE nodstopp_signals SET acked_at = now(), acked_by = '<your NAV ident>'
 WHERE acked_at IS NULL AND criterion = 'security_incident' AND ref IN ('<ref>', '<ref>');
 ```
 
-Both answer 204; `-f` makes curl fail on 403 or 503. 204 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `{"scope":"team:<name>",...}`.
+Both answer 200 with the active switches, or with a success `Status` if the change committed but the list could not be read; `-f` makes curl fail on 401, 403 or 503. 200 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `namespaces/<team>/killswitches/team/engage` and `.../release`.
 
 Not built yet: the public ingress fleet-runtime will reach this through (#2686), LISTEN/NOTIFY instead of polling every second, a four-eyes step for jobs, and a read API for job status.
 
@@ -208,7 +208,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `NAIS_TOKEN_INTROSPECTION_ENDPOINT`       | Texas, set by Nais                                                                                                                                                                                                                                                                                                                                                                          |
 | `SEED_ROUTES_FILE` | Imports routes from `pilot-routes.<env>.yaml` when the database has no servers. Publish registry entries through Fleet after seeding a fresh database. |
 | `READWRITE_PG*`                           | The runtime role's connection, set by Nais. Missing in Nais (`NAIS_CLUSTER_NAME` set): startup fails instead of running as the owner role (#2854). Outside Nais, `DB_URL` is used                                                                                                                                                                                                           |
-| `MY_COPILOT_CLIENT_ID`                    | my-copilot's Entra client id. Unset: no `/admin` routes                                                                                                                                                                                                                                                                                                                                     |
+| `MY_COPILOT_CLIENT_ID`                    | my-copilot's Entra client id, fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Neither gives it: no `/apis` routes                                                                                                                                                                                                                                                                                                                                   |
 | `NAIS_SERVICE_ACCOUNT_TOKEN_PATH`         | Set by Nais when a service account is bound to the workload in Console. When set, team membership comes from the Nais Console GraphQL API (`user(email).teams`), keyed on the token's `preferred_username`, trimmed and lowercased. Answers are cached for one minute; errors are not cached. An unreachable API, a rejected or missing token, a GraphQL error or an empty answer gives 503 |
 | `FLEET_CONTROL_STATIC_TEAMS`              | Local fallback without a service account token path: JSON mapping teams to member emails. The app trims emails and matches them case-insensitively against the token's `preferred_username`. Setting this variable when `NAIS_CLUSTER_NAME` is set, even empty, stops startup, even if the variable is empty or a service account token path is set. |
 | `FLEET_RUNTIME_CLIENT_IDS`                | fleet-runtime's Entra client ids, comma-separated: `<client-id>=<team>[\|<team>...]`. Only these clients may hold a `RuntimeBinding`. The teams seed a binding for a client with none; after that the binding decides. An entry without teams stops startup. Unset: no `/runtime` routes                                                                                                                                                                                                         |
@@ -218,7 +218,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
 | `FLEET_NODSTOPP`                          | `on` runs the nødstopp detector, which only alerts; it needs `FLEET_RUNTIME_CLIENT_IDS`. Unset: no detector. Anything else, `off` included, stops startup |
-| `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names, global job kill switch. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
+| `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names. Dev and prod: `copilot`. Unset: nobody                                                                                                                                                                                                                                                                                                                     |
 | `FLEET_CONTROL_OPERATOR_GROUP_ID`         | Entra group object id whose direct members engage and release the kill switch from `/fleet`, read from the token's `groups` claim. Needs `FLEET_CONTROL_OPERATOR_TEAM` too. Unset: those routes are not mounted. Not a UUID: startup fails |
 | `NAIS_CLUSTER_NAME`                       | Set by Nais. Route targets must be in this cluster |
 
@@ -226,7 +226,7 @@ Client ids come from `AZURE_APP_PRE_AUTHORIZED_APPS` (set by Nais from `accessPo
 
 The snapshot, lease lookup, runtime and kill switch routes are authorised only through one table in code, route × caller type (`internal/api/authtable.go`, #3602). A route missing from the table cannot be mounted, and a caller missing from its row is refused: 401 for the wrong token kind (an app token on the kill switch, a person token elsewhere), 403 for an app the row does not list.
 
-Admin routes require the local my-copilot id. In `dev-*`, the exact `prod-gcp:copilot:my-copilot` entry adds a second admin id. If that entry is missing, is not one lowercase UUID, appears with two different ids, or `AZURE_APP_PRE_AUTHORIZED_APPS` is invalid JSON, startup fails (ADR 0002). The id is read once per process, so a failed start leaves the old pod serving with its old config. If the extra id matches the gateway, registry or local my-copilot id, startup fails. The extra id (prod my-copilot) may call only `GET /apis/fleet.nav.no/v1alpha1/whoami` (#3321) unless `FLEET_PROD_CALLER_ROUTES` is `v1-servers` (default empty, any other value counts as empty). Then it may also call these routes, matched by exact mux pattern and method: `GET mcpservers`, `GET|POST namespaces/{ns}/mcpservers`, `GET|PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}`, `GET namespaces/{ns}/mcpservercatalogentries/{name}` and `GET namespaces/{ns}/apps` (#3322). `GET mcpservers` takes only `limit` (1 to 200) and `cursor`, once each; every other route takes no query, and any other parameter, such as `?all=true`, is 400 `BadRequest`. Every other registered `/apis` route answers 403 `UnknownClient`, before name validation, and `/admin` routes answer 401. A pattern that is not registered is 404 for every caller. It never takes the delegated `agentjobs` branch. Person tokens from the local my-copilot id go through team checks on every route. Every route the prod my-copilot client may call except `whoami` also needs the person behind the token to be listed in `FLEET_PROD_CALLER_SUBS` (ADR 0002, second layer): a comma list of lowercase SHA-256 hex of the Entra `oid` claim, or exactly `all`. Empty or unset means nobody, so those routes are 403 `UnknownClient`; a malformed entry (uppercase, wrong length, `all` mixed with hashes) stops startup. A token without `oid` is 401. Prod uses only its local my-copilot id.
+The `/apis` routes are mounted only with the local my-copilot id. In `dev-*`, the exact `prod-gcp:copilot:my-copilot` entry adds a second admin id. If that entry is missing, is not one lowercase UUID, appears with two different ids, or `AZURE_APP_PRE_AUTHORIZED_APPS` is invalid JSON, startup fails (ADR 0002). The id is read once per process, so a failed start leaves the old pod serving with its old config. If the extra id matches the gateway, registry or local my-copilot id, startup fails. The extra id (prod my-copilot) may call only `GET /apis/fleet.nav.no/v1alpha1/whoami` (#3321) unless `FLEET_PROD_CALLER_ROUTES` is `v1-servers` (default empty, any other value counts as empty). Then it may also call these routes, matched by exact mux pattern and method: `GET mcpservers`, `GET|POST namespaces/{ns}/mcpservers`, `GET|PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}`, `GET namespaces/{ns}/mcpservercatalogentries/{name}` and `GET namespaces/{ns}/apps` (#3322). `GET mcpservers` takes only `limit` (1 to 200) and `cursor`, once each; every other route takes no query, and any other parameter, such as `?all=true`, is 400 `BadRequest`. Every other registered `/apis` route answers 403 `UnknownClient`, before name validation. A pattern that is not registered is 404 for every caller. It never takes the delegated `agentjobs` branch. Person tokens from the local my-copilot id go through team checks on every route. Every route the prod my-copilot client may call except `whoami` also needs the person behind the token to be listed in `FLEET_PROD_CALLER_SUBS` (ADR 0002, second layer): a comma list of lowercase SHA-256 hex of the Entra `oid` claim, or exactly `all`. Empty or unset means nobody, so those routes are 403 `UnknownClient`; a malformed entry (uppercase, wrong length, `all` mixed with hashes) stops startup. A token without `oid` is 401. Prod uses only its local my-copilot id.
 
 If no Console service account token path or local static list is configured, the app starts, every team lookup answers 503, and `/ready` reports it while still returning 200. A change rolls out pod by pod, so for a short time old and new replicas may accept different callers.
 

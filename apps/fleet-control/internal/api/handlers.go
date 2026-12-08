@@ -21,10 +21,8 @@ import (
 // only through routeTable (authtable.go). Prod has no ingress; dev exposes only the
 // /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
-// Entra app token (#2623). The /admin write routes exist only when
-// adminClientID is set, and need a person's token obtained by that primary
-// client; extra admin clients (Authz.WithAdmins) may only call
-// GET /apis/fleet.nav.no/v1alpha1/whoami.
+// Entra app token (#2623). The /apis routes exist only when adminClientID
+// is set; which callers each admits is in apis.go.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
 // and need an Entra app token from an allowlisted fleet-runtime client with an
@@ -41,10 +39,6 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
 		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
-	}
-	if adminClientID != "" {
-		// The only /admin/v1 route left (#2895): everything else is under /apis.
-		g.handle("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(teams, putKillSwitch(s.legacyOperatorTeam())))
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
 	if adminClientID != "" && s.operatorGroup != "" {
@@ -63,16 +57,6 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
 	return metrics.Instrument(mux)
-}
-
-// legacyOperatorTeam is the team the PUT kill switch route treats as operator.
-// Once the operator group is configured, Console membership no longer grants
-// operator rights there: only the group may set global or release an operator stop.
-func (s *server) legacyOperatorTeam() string {
-	if s.operatorGroup != "" {
-		return ""
-	}
-	return s.operatorTeam
 }
 
 // ready accepts an empty registry so Fleet can publish its first entry.

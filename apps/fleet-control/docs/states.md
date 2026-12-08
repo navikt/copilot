@@ -202,13 +202,12 @@ Kill switches in `runtime_kill_switches`, scope `global` or `team:<name>`
 | J12 | queued | termination Kill | killed | orderer | as J11 | `job_kill` | 200 |
 | J13 | leased | termination Cancel or Kill | leased, command set | orderer | as J11; kill already set, else 409 `AlreadyKilling` (`api/jobs.go:162-165`) | `job_cancel`/`job_kill` | 200 |
 | J14 | terminal | termination | unchanged | orderer | 409 `JobNotActive` (`api/jobs.go:166-167`) | none | 409 |
-| J15 | queued | `PUT /admin/v1/jobs/{namespace}/kill-switch` (`on: true`) | cancelled | team member or platform team | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:185-251`) | `kill_switch` (`:218`) + batched `job_cancel` per job (`:245-249`) | 204 |
+| J15 | queued | `POST …/killswitches/{global,team}/engage` | cancelled | operator group | exclusive kill-switch lock; team scope cancels that team's queued jobs, global cancels all queued jobs (`api/jobs.go:185-251`) | `kill_switch` (`:218`) + batched `job_cancel` per job (`:245-249`) | 200 |
 
-Kill switch: `PUT /admin/v1/jobs/{namespace}/kill-switch`
-(`api/handlers.go:36`), reason required (`api/jobs.go:753`); the global switch
-and other teams' switches need the operator team, else 403
-`NotOperatorTeam` (`:763`); a switch the operator team set only it clears
-(`:209-211`). Audit `kill_switch` (`:217`). Turning a switch on cancels every
+Kill switch: `POST …/killswitches/global/{engage,release}` and
+`…/namespaces/{ns}/killswitches/team/{engage,release}` (`api/killswitch.go`),
+operator group only, else 403 `NotOperatorTeam`; reason required. The
+`PUT /admin/v1` route is removed (#3640). Audit `kill_switch` (`:217`). Turning a switch on cancels every
 queued job in scope with a `job_cancel` audit row each (J15), blocks J1 and J2
 under the shared kill-switch lock, and kills leased jobs on J5, J6 and J10.
 
