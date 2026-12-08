@@ -18,7 +18,7 @@ import (
 )
 
 const supervisorVersion = "cplt 2026.12.08-081233-8c7c175"
-const wantUnverifiedSupervisorWarning = "kunne ikke bekrefte cplt-versjonen, så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser.\n"
+const wantUnverifiedSupervisorWarning = "Nav-pilot kunne ikke bekrefte cplt-versjonen. Prosesser kan fortsette å kjøre etter at nav-pilot avsluttes.\n"
 
 func fakeSupervisorCplt(t *testing.T, body string) string {
 	t.Helper()

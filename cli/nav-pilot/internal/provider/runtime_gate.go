@@ -33,9 +33,8 @@ import (
 // The compatibility range is enforced on the Tier 1 / legacy path too, through
 // [CheckPakkeClientCompatibility] at the common launch boundary: a range on a
 // Tier 1 client entry used to validate, install and then do nothing (#800).
-// The cplt floor stays a Tier 2 requirement — a Tier 1 launch stages no
-// payload — and the Tier 1 probe runs the binary that launch will really run,
-// not cplt (see probeLaunchClientVersion).
+// The cplt floor stays a Tier 2 requirement because a Tier 1 launch stages
+// no payload.
 //
 // Everything uncertain is fatal here, not a warning. This is past the tier
 // gate, where fail-closed is the rule (agentpakke-beslutninger.md §4), and a
@@ -202,28 +201,17 @@ var probeClientVersion = func(client string) (string, error) {
 		"--project-dir", dir, "--", "--version")
 }
 
-// probeLaunchClientVersion probes the binary a non-staged launch is about to
-// run. Which binary that is differs from the staged path, and probing through
-// cplt regardless refused a perfectly valid Tier 1 launch with "cplt not found
-// in PATH" (#815 review): FindCopilotCLI selects the plain `copilot` binary
-// when cplt is absent, and LaunchCopilotResolved then runs it directly.
-//
-// So: copilot is probed through whichever binary FindCopilotCLI selects —
-// sandboxed via probeClientVersion when that is cplt, because the launch is
-// sandboxed too, and directly when it is the plain CLI. Every other client is
-// launched under its own name and probed the same way.
+// probeLaunchClientVersion uses the sandboxed probe for Copilot because its
+// launcher requires cplt. Other clients are probed under their own names.
 var probeLaunchClientVersion = func(client string) (string, error) {
 	if client != "copilot" {
 		return cachedVersion(client, clientProbeTimeout)
 	}
-	path, name := FindCopilotCLI()
-	if path == "" {
-		return "", errors.New("neither cplt nor copilot found in PATH")
+	out, err := probeClientVersion(client)
+	if errors.Is(err, errCpltNotFound) {
+		return "", ErrCpltMissing("Copilot")
 	}
-	if name == "cplt" {
-		return probeClientVersion(client)
-	}
-	return cachedVersion(path, clientProbeTimeout)
+	return out, err
 }
 
 // errCpltNotFound is stagedCpltPath's error when cplt is not on PATH.
@@ -621,8 +609,7 @@ func parseClientVersion(client, out string) (semver3, error) {
 // compatibility range on a Tier 1 client entry validated, installed, and then
 // did nothing — the schema promised a gate that only half the tiers had (#800).
 // The cplt floor is deliberately not checked here: that is a Tier 2 requirement,
-// and a Tier 1 launch does not stage a payload. The probe is the launch-path one
-// for the same reason: this path runs the client cplt may not be in front of.
+// and a Tier 1 launch does not stage a payload.
 func CheckPakkeClientCompatibility(client string) error {
 	compatibility := pakkeCompatibility(client)
 	if compatibility == "" {

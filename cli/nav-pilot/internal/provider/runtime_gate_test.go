@@ -611,9 +611,6 @@ func TestCheckPakkeClientCompatibility(t *testing.T) {
 	})
 }
 
-// The Tier 1 probe has to run the binary the launch runs. Probing through cplt
-// regardless refused a valid Tier 1 launch — plain `copilot` on PATH, no cplt
-// anywhere — with "cplt not found in PATH" (#815 review).
 func TestLaunchProbeFollowsTheSelectedBinary(t *testing.T) {
 	capture := func(t *testing.T) (*string, *[]string) {
 		t.Helper()
@@ -629,17 +626,14 @@ func TestLaunchProbeFollowsTheSelectedBinary(t *testing.T) {
 		return &name, &args
 	}
 
-	t.Run("plain copilot is probed directly", func(t *testing.T) {
+	t.Run("plain copilot is not probed without cplt", func(t *testing.T) {
 		fakeCopilotOnPath(t)
-		name, args := capture(t)
-		if _, err := probeLaunchClientVersion("copilot"); err != nil {
-			t.Fatalf("probeLaunchClientVersion: %v", err)
+		name, _ := capture(t)
+		if _, err := probeLaunchClientVersion("copilot"); err == nil || !strings.Contains(err.Error(), "install cplt to launch Copilot") {
+			t.Errorf("probeLaunchClientVersion = %v, want the cplt install hint", err)
 		}
-		if filepath.Base(*name) != "copilot" {
-			t.Errorf("probe ran %q, want the plain copilot binary", *name)
-		}
-		if !slices.Equal(*args, []string{"--version"}) {
-			t.Errorf("probe args = %v, want just --version", *args)
+		if *name != "" {
+			t.Errorf("unexpected version probe for %q", *name)
 		}
 	})
 

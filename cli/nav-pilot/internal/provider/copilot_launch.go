@@ -92,6 +92,9 @@ var copilotSessionIDSince = semver3{1, 0, 51}
 // unreadable, a cplt installed as copilot among it, answers false, and the
 // launch goes without the flag.
 func CopilotTakesSessionID() bool {
+	if _, name := FindCopilotCLI(); name != "cplt" {
+		return false
+	}
 	out, err := cachedVersion("copilot", clientProbeTimeout)
 	return err == nil && copilotTakesSessionID(out)
 }

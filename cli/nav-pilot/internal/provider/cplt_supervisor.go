@@ -26,7 +26,7 @@ var ErrCpltChanged = errors.New("cplt ble byttet ut under oppstart. Prøv igjen.
 
 func (c checkedCplt) warning() string {
 	if c.skipReason == cpltVersionUnverified {
-		return "kunne ikke bekrefte cplt-versjonen, så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser."
+		return "Nav-pilot kunne ikke bekrefte cplt-versjonen. Prosesser kan fortsette å kjøre etter at nav-pilot avsluttes."
 	}
 	return "cplt er eldre enn " + cpltSupervisorFloor + ", så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser. Oppdater med: " + cpltUpgradeHint()
 }

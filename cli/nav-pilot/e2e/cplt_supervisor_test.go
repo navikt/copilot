@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -106,6 +107,46 @@ exit 1`,
 	_ = cmd.Wait()
 	if !scan.Scan() || scan.Text() != "EOF" {
 		t.Fatalf("fake cplt did not see EOF after nav-pilot died: %q (%v)", scan.Text(), scan.Err())
+	}
+}
+
+func TestCpltSupervisorReaderRejectsControllingTerminal(t *testing.T) {
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Skipf("cannot allocate a controlling terminal: %v", err)
+	}
+	defer master.Close()
+	name, err := ptsName(master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tty, err := os.OpenFile(name, os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, "-test.run=^TestCpltSupervisorReader$")
+	cmd.Stdin = tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	cmd.ExtraFiles = []*os.File{reader}
+	cmd.Env = append(os.Environ(), "NAV_PILOT_TEST_CPLT_FD=3")
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.Contains(string(out), "READY") ||
+		!strings.Contains(string(out), "cannot verify absence of a controlling terminal: <nil>") {
+		t.Fatalf("fake cplt must reject a controlling terminal before READY: %v\n%s", err, out)
 	}
 }
 
