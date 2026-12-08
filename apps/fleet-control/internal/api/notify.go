@@ -120,18 +120,25 @@ func (s *server) notifyServer(ctx context.Context, db *DB, action, ns, name, by 
 // queueNotice writes the team's notice in tx, so it commits with the change
 // or not at all (F180). The sender delivers it later; the change never waits.
 func queueNotice(ctx context.Context, tx pgx.Tx, kind, ns, name string, gen int, change, role string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO notice_outbox (kind, namespace, name, generation, change, role) VALUES ($1, $2, $3, $4, $5, $6)`,
-		kind, ns, name, gen, change, role)
+	return queueNoticeTo(ctx, tx, ns, kind, ns, name, gen, change, role)
+}
+
+// queueNoticeTo is queueNotice for a team other than the resource's own.
+func queueNoticeTo(ctx context.Context, tx pgx.Tx, team, kind, ns, name string, gen int, change, role string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO notice_outbox (team, kind, namespace, name, generation, change, role) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		team, kind, ns, name, gen, change, role)
 	return err
 }
 
 // teamNotice is the Slack line for an outbox row: team, resource and kind of
 // change only, never a person (F181, privacy). The name is in /fleet.
-func teamNotice(kind, ns, name string, gen int, change, role string) string {
-	verb := map[string]string{"created": "opprettet", "published": "publisert", "widened": "utvidet", "revoked": "trukket tilbake"}[change]
-	who := map[string]string{"team-self": "av teamet", "operator": "av team copilot", "grant": "etter tilgang fra eierteamet til MCP-serveren"}[role]
+func teamNotice(team, kind, ns, name string, gen int, change, role string) string {
+	verb := map[string]string{"created": "opprettet", "published": "publisert", "widened": "utvidet", "revoked": "trukket tilbake",
+		"access-revoked": "fikk tilgangen til en MCP-server trukket tilbake"}[change]
+	who := map[string]string{"team-self": "av teamet", "operator": "av team copilot", "grant": "etter tilgang fra eierteamet til MCP-serveren",
+		"owner": "av eierteamet til MCP-serveren"}[role]
 	return fmt.Sprintf("%s %s %s: %s/%s, generasjon %d, team %s",
-		kind, verb, who, slackEscaper.Replace(ns), slackEscaper.Replace(name), gen, slackEscaper.Replace(ns))
+		kind, verb, who, slackEscaper.Replace(ns), slackEscaper.Replace(name), gen, slackEscaper.Replace(team))
 }
 
 const noticeAttemptsBeforeAlert = 5
@@ -144,11 +151,11 @@ func deliverNotices(ctx context.Context, db *DB, n *slackNotifier) (int, error) 
 		done := false
 		err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 			var id int64
-			var kind, ns, name, change, role string
+			var team, kind, ns, name, change, role string
 			var gen, attempts int
-			err := tx.QueryRow(ctx, `SELECT id, kind, namespace, name, generation, change, role, attempts FROM notice_outbox
+			err := tx.QueryRow(ctx, `SELECT id, COALESCE(team, namespace), kind, namespace, name, generation, change, role, attempts FROM notice_outbox
 				WHERE delivered_at IS NULL AND next_attempt_at <= clock_timestamp() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).
-				Scan(&id, &kind, &ns, &name, &gen, &change, &role, &attempts)
+				Scan(&id, &team, &kind, &ns, &name, &gen, &change, &role, &attempts)
 			if errors.Is(err, pgx.ErrNoRows) {
 				done = true
 				return nil
@@ -156,7 +163,7 @@ func deliverNotices(ctx context.Context, db *DB, n *slackNotifier) (int, error) 
 			if err != nil {
 				return err
 			}
-			if sendErr := n.send(teamNotice(kind, ns, name, gen, change, role)); sendErr != nil {
+			if sendErr := n.send(teamNotice(team, kind, ns, name, gen, change, role)); sendErr != nil {
 				notifyFailures.Inc()
 				attempts++
 				if attempts == noticeAttemptsBeforeAlert {
@@ -171,7 +178,7 @@ func deliverNotices(ctx context.Context, db *DB, n *slackNotifier) (int, error) 
 				return err
 			}
 			sent++
-			return auditV1(ctx, tx, caller{Ident: "fleet-control", Kind: "System"}, "notice_delivered", kind, ns, name, &gen, map[string]any{"change": change, "role": role})
+			return auditV1(ctx, tx, caller{Ident: "fleet-control", Kind: "System"}, "notice_delivered", kind, ns, name, &gen, map[string]any{"change": change, "role": role, "team": team})
 		})
 		if err != nil || done {
 			return sent, err
