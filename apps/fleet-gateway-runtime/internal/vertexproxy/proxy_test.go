@@ -1033,3 +1033,53 @@ func TestJobReservationClosedOnEveryPath(t *testing.T) {
 		})
 	}
 }
+
+const overrunReply = `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":9990,"totalTokenCount":10000}}`
+
+type failingSettle struct{ *MemLedger }
+
+func (failingSettle) Settle(context.Context, string, int64) (int64, error) {
+	return 0, errors.New("ledger down")
+}
+
+// The audit row splits a known cost into settled (up to the hold) and overrun, on every path, so a
+// reconciliation from audit rows neither drops nor double counts the excess.
+func TestAuditSplitsKnownCost(t *testing.T) {
+	check := func(t *testing.T, e *env, decision string) {
+		t.Helper()
+		e.audit.mu.Lock()
+		last := e.audit.recs[len(e.audit.recs)-1]
+		e.audit.mu.Unlock()
+		actual := cost(10, e.cfg.Price.InputPerMTok) + cost(9990, e.cfg.Price.OutputPerMTok)
+		if last.Decision != decision || last.SettledMicro != last.ReservedMicro || last.OverrunMicro != actual-last.ReservedMicro {
+			t.Errorf("%s: settled %d overrun %d, want %d and %d", last.Decision, last.SettledMicro, last.OverrunMicro, last.ReservedMicro, actual-last.ReservedMicro)
+		}
+	}
+	t.Run("team settle fails", func(t *testing.T) {
+		e := newEnv(t)
+		e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, overrunReply) }
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: failingSettle{e.ledger}, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.h = h
+		e.do(goodPath, goodBody, nil)
+		check(t, e, "kept")
+	})
+	t.Run("answer withheld", func(t *testing.T) {
+		e := newEnv(t)
+		e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, overrunReply) }
+		e.cfg.RevalidateEvery = 10 * time.Second
+		var g *Lease
+		e.authz.onGrant = func(l *Lease) { g = l }
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{func() { endSilently(g) }}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.h = h
+		if w := e.do(goodPath, goodBody, nil); w.Code != 503 {
+			t.Fatalf("lease lost after the answer: %d %s", w.Code, w.Body)
+		}
+		check(t, e, "settled")
+	})
+}

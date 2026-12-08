@@ -197,7 +197,12 @@ func (d *DB) SetJobCommand(ctx context.Context, by caller, team string, id int64
 }
 
 // killSwitchLock is the advisory lock key: SetKillSwitch holds it
-// exclusively; job insert, claim and lease expiry hold it shared.
+// exclusively; job insert, claim, lease expiry and the budget ledger hold it shared.
+//
+// Lock order, for every transaction that takes more than one of these: the kill-switch
+// lock, then runtime_jobs rows (by id), then runtime_budget_reservations rows. A path
+// that skips a level still takes the rest in this order, so no two paths wait on each
+// other in a cycle (TestRealPostgresBudgetLockOrder).
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
 // SetKillSwitch turns a team or the global kill switch on or off. Turning a
@@ -355,6 +360,10 @@ func (d *DB) expireLeases(ctx context.Context, tx pgx.Tx) (int, error) {
 func (d *DB) SweepLeases(ctx context.Context) (int, error) {
 	var n int
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// Lock order (killSwitchLock): first, so settleAbandoned never holds a reservation while waiting for it.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return err
+		}
 		var err error
 		if n, err = d.expireLeases(ctx, tx); err != nil {
 			return err

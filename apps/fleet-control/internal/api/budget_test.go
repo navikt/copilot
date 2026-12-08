@@ -460,3 +460,57 @@ func TestRealPostgresBudgetHTTP(t *testing.T) {
 		t.Errorf("over the cap: %d %s", w.Code, w.Body)
 	}
 }
+
+// The cycle the lock order prevents: a sweeper holding an abandoned reservation waits for the kill-switch
+// lock, SetKillSwitch (here a transaction holding the lock exclusively) waits for the job, and a late settle
+// holds the job and waits for the reservation. With the order kept, nothing waits in a cycle and all finish.
+func TestRealPostgresBudgetLockOrder(t *testing.T) {
+	e := newJobEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	job, lease := e.leased()
+	r := e.reserve(job, lease, usd)
+	e.exec(`UPDATE runtime_leases SET ended_at = now() - interval '6 minutes' WHERE job_id = $1`, job)
+	ks, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ks.Rollback(context.Background()) }()
+	if _, err := ks.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(n int) {
+		t.Helper()
+		for ctx.Err() == nil {
+			var got int
+			if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got >= n {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("fewer than %d transactions ever waited", n)
+	}
+	errs := make(chan error, 2)
+	go func() { _, err := e.db.SweepLeases(ctx); errs <- err }()
+	waiting(1)
+	go func() { _, err := e.db.CloseReservation(ctx, job, r, BudgetSettle, usd/2); errs <- err }()
+	waiting(2)
+	// SetKillSwitch's next step: lock the job. Out of order, the late settle holds it and this closes the cycle.
+	if _, err := ks.Exec(ctx, `SELECT 1 FROM runtime_jobs WHERE id = $1 FOR UPDATE`, job); err != nil {
+		t.Fatalf("kill switch could not lock the job: %v", err)
+	}
+	if err := ks.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("lock cycle: %v", err)
+		}
+	}
+	if e.used(job) != usd/2 {
+		t.Errorf("used %d, want the late actual", e.used(job))
+	}
+}

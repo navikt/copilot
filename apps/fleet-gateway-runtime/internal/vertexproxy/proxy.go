@@ -266,11 +266,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch reason {
 	case "ok":
 		actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
-		over, err := h.d.Ledger.Settle(detached, callID, actual)
+		_, err := h.d.Ledger.Settle(detached, callID, actual)
 		err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
 		open = false
-		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), over
-		if err != nil { // the audit row keeps the actual cost, so the ledger can be reconciled from it
+		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), max(actual-reserve, 0) // from usage, also when a settle fails
+		if err != nil {                                                                   // the audit row keeps the actual cost, so the ledger can be reconciled from it
 			h.audit(r.Context(), rec, "kept", "settle_failed", start)
 			reply(w, http.StatusBadGateway, "settle_failed")
 			return
@@ -301,10 +301,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		if usage.known { // lease lost or cancelled after the answer was decoded: withhold it, settle its real cost
 			actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
-			over, err := h.d.Ledger.Settle(detached, callID, actual)
+			_, err := h.d.Ledger.Settle(detached, callID, actual)
 			err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
 			open = false
-			rec.SettledMicro, rec.OverrunMicro = actual, over
+			rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), max(actual-reserve, 0)
 			decision := "settled"
 			if err != nil {
 				decision, reason = "kept", "settle_failed"

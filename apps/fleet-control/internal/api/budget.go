@@ -71,7 +71,11 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 	over := false
 	err = pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		var team string
-		// Lock first, then check the lease on the wall clock: a lease that expired while waiting is refused.
+		// Lock order (killSwitchLock): kill switch, job, reservation. Lock first, then check the lease on the
+		// wall clock: a lease that expired while waiting is refused.
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return err
+		}
 		err = tx.QueryRow(ctx, `SELECT j.team FROM runtime_jobs j WHERE j.id = $1 FOR UPDATE`, jobID).Scan(&team)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errV1NotFound
@@ -143,7 +147,10 @@ func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, o
 	outcome := map[string]string{BudgetSettle: "settled", BudgetRelease: "released"}[op]
 	err = pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		var team string
-		// Same lock order as Reserve: the job row, then the reservation.
+		// Lock order (killSwitchLock): kill switch, job, reservation.
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+			return err
+		}
 		err = tx.QueryRow(ctx, `SELECT team FROM runtime_jobs WHERE id = $1 FOR UPDATE`, jobID).Scan(&team)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errV1NotFound
@@ -189,11 +196,19 @@ func (d *DB) CloseReservation(ctx context.Context, jobID int64, reservationID, o
 // settleAbandoned settles, at the full hold, reservations still open budgetSweepGrace after their lease
 // ended, with one audit row each: the proxy that held them is gone and Google may have billed.
 func (d *DB) settleAbandoned(ctx context.Context, tx pgx.Tx) error {
-	rows, err := tx.Query(ctx, `UPDATE runtime_budget_reservations r SET outcome = 'settled', charged = r.reserved, swept = true, closed_at = now()
+	// Lock order (killSwitchLock): the caller holds the kill-switch lock; jobs here, then their reservations.
+	// SKIP LOCKED at both levels: a job or reservation busy elsewhere waits for the next sweep.
+	rows, err := tx.Query(ctx, `WITH jobs AS (
+			SELECT j.id FROM runtime_jobs j WHERE j.id IN (SELECT s.job_id FROM runtime_budget_reservations s
+				JOIN runtime_leases l ON l.id = s.lease_id
+				WHERE s.outcome IS NULL AND COALESCE(l.ended_at, l.expires_at) < clock_timestamp() - make_interval(secs => $1))
+			ORDER BY j.id FOR UPDATE OF j SKIP LOCKED)
+		UPDATE runtime_budget_reservations r SET outcome = 'settled', charged = r.reserved, swept = true, closed_at = now()
 		FROM runtime_jobs j
 		WHERE j.id = r.job_id AND r.reservation_id IN (SELECT s.reservation_id FROM runtime_budget_reservations s
 			JOIN runtime_leases l ON l.id = s.lease_id
-			WHERE s.outcome IS NULL AND COALESCE(l.ended_at, l.expires_at) < clock_timestamp() - make_interval(secs => $1)
+			WHERE s.job_id IN (SELECT id FROM jobs) AND s.outcome IS NULL
+			  AND COALESCE(l.ended_at, l.expires_at) < clock_timestamp() - make_interval(secs => $1)
 			ORDER BY s.reservation_id FOR UPDATE OF s SKIP LOCKED)
 		RETURNING r.reservation_id::text, r.job_id, j.team, r.reserved`, budgetSweepGrace.Seconds())
 	if err != nil {
