@@ -272,12 +272,12 @@ func TestMuxMountsProxyOnlyWhenOn(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
-	newMux(h).ServeHTTP(rec, req)
+	newMux(h, nil).ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized { // reached the proxy, which wants a token
 		t.Errorf("proxy on: %d, want 401", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}")))
+	newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/models/gemini-4-neon:generateContent", strings.NewReader("{}")))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("proxy off: %d, want 404", rec.Code)
 	}
@@ -601,7 +601,7 @@ func TestLimitInFlight(t *testing.T) {
 func TestMuxCapsVertexCalls(t *testing.T) {
 	release := make(chan struct{})
 	var entered, done sync.WaitGroup
-	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }))
+	mux := newMux(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { entered.Done(); <-release }), nil)
 	path := "/v1/models/gemini-4-neon:generateContent"
 	entered.Add(maxVertexInFlight)
 	for range maxVertexInFlight {
