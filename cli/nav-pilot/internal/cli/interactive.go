@@ -1393,6 +1393,9 @@ func startCommand(resolved ResolvedConfig) string {
 	cmd := fmt.Sprintf("cplt --project-dir %s --agent %s", shellQuote(dir), resolved.Client)
 	self := "nav-pilot --auto-launch"
 	for _, f := range resolved.CpltFlags {
+		if providerpkg.IsCpltSupervisorFlag(f) {
+			continue
+		}
 		cmd += " " + shellQuote(f)
 		self += " --cplt " + shellQuote(f)
 	}

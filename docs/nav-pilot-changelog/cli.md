@@ -2,6 +2,11 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-08
+
+- Når nav-pilot avsluttes i en økt uten kontrollerende terminal, ber cplt sin direkte barneprosess stoppe. Hvis prosessen ikke stopper innen to sekunder, tvangsavslutter cplt den. Dette krever cplt `2026.12.08-081233` eller nyere ([cplt#1335](https://github.com/navikt/cplt/issues/1335)).
+- Med en eldre cplt starter nav-pilot som før, men uten denne beskyttelsen. Du får én advarsel som viser kommandoen som oppdaterer cplt. Oppstart i en terminal er uendret.
+
 ## 2026-12-07
 
 - Standardmodellen i nav-pilot-agentpakka er nå GPT-6.2 Sol (`gpt-6.2-sol`, og `github-copilot/gpt-6.2-sol` for OpenCode og pi), ikke GPT-6.1 Sol. Vi bytter fordi GPT-6.1 Sol skal fases ut. GPT-6.2 Sol besto ikke kravet vi satte på forhånd i golden-målingen: den løste 16,7 prosentpoeng færre kodeoppgaver og 15 prosentpoeng færre review-oppgaver enn Opus 5.5 low, og gjorde det dårligere enn GPT-6.1 Sol på koding. Målingen ble kjørt med en eldre klient (#3540).

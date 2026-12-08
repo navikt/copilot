@@ -367,7 +367,7 @@ func startupUpdateCheck() (stop bool, err error) {
 // non-nil error stops run there.
 var parsedOverrides = func(CLIOverrides) error { return nil }
 
-func run(args []string) error {
+func runWithStartup(args []string, startup func()) error {
 	// Per run, not per process: a second run() in one process prints it again.
 	notedProposals = map[string]bool{}
 	armNudges, nudgesReady, wizardShown = false, nil, false
@@ -503,7 +503,6 @@ func run(args []string) error {
 					return fmt.Errorf("--local-dispatch %q is not valid (allowed: %s)", v, strings.Join(validLocalDispatch, ", "))
 				}
 				cliOverrides.LocalDispatch = v
-				local.SetDispatchLevel(v)
 			case "--allow-all-tools":
 				t := true
 				cliOverrides.AllowAllTools = &t
@@ -610,6 +609,12 @@ func run(args []string) error {
 			return fmt.Errorf("%s is a launch flag, and %s does not launch. Run nav-pilot %s without %s", flag, cleanArgs[0], cleanArgs[0], flag)
 		}
 		args = cleanArgs
+	}
+	if startup != nil {
+		startup()
+	}
+	if cliOverrides.LocalDispatch != "" {
+		local.SetDispatchLevel(cliOverrides.LocalDispatch)
 	}
 
 	// Checked here, before any sync or install: cplt would otherwise be handed
@@ -1425,46 +1430,48 @@ func Main(info BuildInfo) {
 
 	// --version and --help answer at once: no config, rtk probe, or telemetry.
 	quick := isQuickCommand(os.Args[1:])
-	if !quick {
-		// Before any provider is consulted: the model picker and every launch path
-		// ask local.IsLocal, and it must already know whether local dispatch is on.
-		applyLocalConfig()
-		rtkStatus := "false"
-		if isRtkInstalled() {
-			rtkStatus = "true"
+	var closeSupervision func()
+	startup := func() {
+		if !quick {
+			closeSupervision = providerpkg.PrepareCpltSupervision()
+			initMainProbes(info)
 		}
-		tel, err := initTelemetry(context.Background(), info.Version, rtkStatus)
-		if err != nil {
-			debugLog("telemetry disabled: %v", err)
+		// The first-run wizard prints the notice below its own header.
+		if !firstRunWizardAhead(os.Args[1:]) {
+			maybeTelemetryNotice()
 		}
-		telemetry = tel
-		providerpkg.SetTelemetry(tel)
-		providerpkg.OpenCodeNavNames = navItemNames
-		for _, p := range allProviders() {
-			telemetry.RecordClientAvailable(p.ID(), p.Available())
-		}
+		local.OnLoopGuard = countLocalTrip
 	}
-	// A launch that opens the first-run wizard says it under the wizard's
-	// header instead, so the header is the first thing a new user reads
-	// (#1962 F19).
-	if !firstRunWizardAhead(os.Args[1:]) {
-		maybeTelemetryNotice()
-	}
-	local.OnLoopGuard = countLocalTrip
-
-	exitCode := 0
-	if err := run(os.Args[1:]); err != nil {
-		exitCode = exitCodeFor(err)
+	exitCode := exitCodeFor(runWithStartup(os.Args[1:], startup))
+	if closeSupervision != nil {
+		closeSupervision()
 	}
 
 	recordHookEvents()
-	// Telemetry goes to the spool and does not wait for the network. Nor does
-	// the exit wait for the version check a command started in the
-	// background: one that has not answered by now is dropped, and a later
-	// command, or a session, which runs long enough, asks again.
+	// Telemetry goes to the spool and does not wait for the network.
 	flushTelemetry(telemetry)
 	if exitCode != 0 {
 		os.Exit(exitCode)
+	}
+}
+
+func initMainProbes(info BuildInfo) {
+	// Before any provider is consulted: the model picker and every launch path
+	// ask local.IsLocal, and it must already know whether local dispatch is on.
+	applyLocalConfig()
+	rtkStatus := "false"
+	if isRtkInstalled() {
+		rtkStatus = "true"
+	}
+	tel, err := initTelemetry(context.Background(), info.Version, rtkStatus)
+	if err != nil {
+		debugLog("telemetry disabled: %v", err)
+	}
+	telemetry = tel
+	providerpkg.SetTelemetry(tel)
+	providerpkg.OpenCodeNavNames = navItemNames
+	for _, p := range allProviders() {
+		telemetry.RecordClientAvailable(p.ID(), p.Available())
 	}
 }
 
@@ -1528,6 +1535,9 @@ func exitCodeFor(err error) int {
 		return 130
 	}
 	prefix := "Error:"
+	if errors.Is(err, providerpkg.ErrCpltChanged) {
+		err = norwegianError{providerpkg.ErrCpltChanged}
+	}
 	if errors.As(err, new(norwegianError)) {
 		prefix = "Feil:"
 	}
@@ -1590,6 +1600,9 @@ func validateCpltArg(v string) error {
 		return fmt.Errorf("--cplt cannot set --project-dir; use nav-pilot's own --project-dir")
 	case v == "-y" || v == "--yes" || v == "--no-audit":
 		return fmt.Errorf("--cplt cannot set %s; nav-pilot sets it when the launch needs it", v)
+	case providerpkg.IsCpltSupervisorFlag(v):
+		//lint:ignore ST1005 This is the complete message printed by the CLI.
+		return norwegianError{errors.New("Du kan ikke sette --supervisor-fd med --cplt. Nav-pilot styrer dette flagget.")}
 	case !strings.HasPrefix(v, "-"):
 		return fmt.Errorf("--cplt %q is not a flag; values go in the same argument, e.g. --cplt --allow-port=8080", v)
 	}
