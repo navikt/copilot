@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/navikt/copilot/fleet-gateway/internal/httpx"
 	"github.com/navikt/copilot/fleet-gateway/internal/policy"
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
+	"github.com/navikt/copilot/fleet-gateway/internal/ttlmap"
 	"github.com/navikt/copilot/lib/actorjwt"
 )
 
@@ -39,31 +41,53 @@ func (f fakeActor) Verify(context.Context, string) (actorjwt.Claims, error) { re
 
 // agentEnv is a gateway with the agent ingress, a fake Texas and a fake fleet-control lease lookup.
 type agentEnv struct {
-	te         *testEnv
-	h          http.Handler
-	mu         sync.Mutex
-	introspect map[string]any // Texas answer for agentM2M
-	texasCode  int
-	lease      map[string]any // fleet-control answer
-	leaseCode  int
-	noStore    bool
-	lookups    []url.Values
-	upstream   *http.Request
+	te          *testEnv
+	h           http.Handler
+	mu          sync.Mutex
+	introspect  map[string]any // Texas answer for agentM2M
+	texasCode   int
+	lease       map[string]any // fleet-control answer
+	leaseCode   int
+	noStore     bool
+	lookups     []url.Values
+	upstream    *http.Request
+	person      map[string]any // fleet-control orderer token answer
+	personCode  int
+	personPlain bool   // answer without Cache-Control: no-store
+	onFetch     func() // runs while fleet-control answers a token fetch
+	fetches     []url.Values
+}
+
+const (
+	agentOrdererOid = "55555555-5555-4555-8555-555555555555"
+	agentLeaseID    = "33333333-3333-4333-8333-333333333333"
+)
+
+// fakePersonToken is an unsigned JWT payload with the claims the gateway reads.
+func fakePersonToken(oid, nav string, exp time.Time) string {
+	p, _ := json.Marshal(map[string]any{"oid": oid, "NAVident": nav, "exp": exp.Unix()})
+	return "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(p) + ".c2ln"
 }
 
 func validLease() map[string]any {
 	return map[string]any{
-		"job_id": 42, "team": "team-etterlevelse", "attempt": 1, "lease_id": "33333333-3333-4333-8333-333333333333",
+		"job_id": 42, "team": "team-etterlevelse", "attempt": 1, "lease_id": agentLeaseID,
 		"lease_ttl_seconds": 50, "command": "continue", "principal": "Delegated",
-		"profile": map[string]any{"namespace": "team-etterlevelse", "name": "reviewer", "generation": 3},
+		"profile": map[string]any{"namespace": "team-etterlevelse", "name": "reviewer", "generation": 3, "uid": "66666666-6666-4666-8666-666666666666"},
 		"grants":  []map[string]any{{"route": "team-etterlevelse/etterlevelse", "tools": []string{"get"}, "max_risk": "read"}},
 	}
 }
 
 func newAgentEnv(t *testing.T, sub, aud string) *agentEnv {
 	t.Helper()
-	e := &agentEnv{te: newTestEnv(t), texasCode: http.StatusOK, leaseCode: http.StatusOK, noStore: true, lease: validLease()}
+	return newAgentEnvWith(t, sub, aud, newTestEnv(t))
+}
+
+func newAgentEnvWith(t *testing.T, sub, aud string, te *testEnv) *agentEnv {
+	t.Helper()
+	e := &agentEnv{te: te, texasCode: http.StatusOK, leaseCode: http.StatusOK, noStore: true, lease: validLease(), personCode: http.StatusOK}
 	now := e.te.gw.now()
+	e.person = map[string]any{"token": fakePersonToken(agentOrdererOid, "Z990001", now.Add(3*time.Hour)), "expires_at": now.Add(3 * time.Hour), "orderer_oid": agentOrdererOid, "lease_id": agentLeaseID}
 	e.introspect = map[string]any{"active": true, "iss": agentEntraIss, "aud": agentGatewayID, "azp": agentRuntimeID, "idtyp": "app", "exp": now.Add(time.Hour).Unix(), "nbf": now.Add(-time.Minute).Unix()}
 	texas := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
@@ -88,7 +112,26 @@ func newAgentEnv(t *testing.T, sub, aud string) *agentEnv {
 	fc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if r.URL.Path != "/internal/v1/runtime/leases" || r.Header.Get("Authorization") != "Bearer gateway-app-token" {
+		if r.Header.Get("Authorization") != "Bearer gateway-app-token" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.URL.Path == "/internal/v1/runtime/orderertokens" {
+			e.fetches = append(e.fetches, r.URL.Query())
+			if e.onFetch != nil {
+				e.onFetch()
+			}
+			if !e.personPlain {
+				w.Header().Set("Cache-Control", "no-store")
+			}
+			if e.personCode != http.StatusOK {
+				w.WriteHeader(e.personCode)
+				return
+			}
+			httpx.WriteJSON(w, http.StatusOK, e.person)
+			return
+		}
+		if r.URL.Path != "/internal/v1/runtime/leases" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -109,7 +152,7 @@ func newAgentEnv(t *testing.T, sub, aud string) *agentEnv {
 		introspectURL: texas.URL + "/introspect", issuer: agentEntraIss, audience: agentGatewayID, clients: map[string]bool{agentRuntimeID: true},
 		actor:       fakeActor{claims: actorjwt.Claims{Issuer: agentActorIss, Subject: sub, Audience: []string{aud}, NotBefore: now.Add(-time.Minute), Expires: now.Add(10 * time.Minute)}},
 		actorIssuer: agentActorIss, actorAudience: agentMCPAud, fleetControl: &fleetControlRoutes{cfg: fcCfg, client: http.DefaultClient},
-		client: http.DefaultClient, now: g.now,
+		client: http.DefaultClient, now: g.now, tokens: ttlmap.New[personToken](100, g.now), evictions: ttlmap.New[uint64](100, g.now),
 	}
 	g.agentUpstream = func(w http.ResponseWriter, r *http.Request, _ routing.Route) {
 		e.upstream = r
@@ -562,5 +605,8 @@ func TestAgent_LeaseEndsBeforeHandoff(t *testing.T) {
 	wantStatus(t, e.do(t, nil), http.StatusForbidden, "Forbidden")
 	if e.upstream != nil {
 		t.Error("expired lease handed upstream")
+	}
+	if _, ok := e.te.gw.agent.tokens.Get(personTokenKey(actorjwt.Actor{Team: "team-etterlevelse", JobID: "42", Attempt: "1"})); ok {
+		t.Error("token of an ended lease still cached")
 	}
 }

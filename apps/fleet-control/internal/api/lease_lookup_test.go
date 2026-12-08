@@ -172,12 +172,13 @@ func TestRealPostgresLeaseLookupHappyPath(t *testing.T) {
 // fleet-gateway reads the job's principal and its pinned profile generation's grants from the same answer (#3768).
 func TestRealPostgresLeaseLookupGrants(t *testing.T) {
 	e, claim, _ := claimedLeaseForLookup(t)
-	var ns, name string
+	var ns, name, uid string
 	var gen int
 	var grants string
-	if err := e.db.pool.QueryRow(t.Context(), `SELECT j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation, g.spec->'grants'
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation, g.spec->'grants', r.uid::text
 		FROM runtime_jobs j JOIN agent_profile_generations g ON g.namespace = j.submitted_spec->'agentProfile'->>'namespace'
-		AND g.name = j.submitted_spec->'agentProfile'->>'name' AND g.generation = j.agent_profile_generation WHERE j.id = $1`, claim.JobID).Scan(&ns, &name, &gen, &grants); err != nil {
+		AND g.name = j.submitted_spec->'agentProfile'->>'name' AND g.generation = j.agent_profile_generation
+		JOIN agent_profile_resources r ON r.namespace = g.namespace AND r.name = g.name WHERE j.id = $1`, claim.JobID).Scan(&ns, &name, &gen, &grants, &uid); err != nil {
 		t.Fatal(err)
 	}
 	var spec []AgentGrantV1
@@ -189,7 +190,7 @@ func TestRealPostgresLeaseLookupGrants(t *testing.T) {
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil {
 		t.Fatalf("gateway lookup = %d %s, want 200", r.Code, r.Body)
 	}
-	if l.Principal != PrincipalDelegated || l.Profile != (LeaseProfile{ns, name, gen}) || len(l.Grants) != len(spec) {
+	if l.Principal != PrincipalDelegated || uid == "" || l.Profile != (LeaseProfile{ns, name, gen, uid}) || len(l.Grants) != len(spec) {
 		t.Fatalf("principal %q profile %+v grants %+v; want Delegated %s/%s gen %d and %d grants", l.Principal, l.Profile, l.Grants, ns, name, gen, len(spec))
 	}
 	if g := l.Grants[0]; g.Route != spec[0].ServerRef.key() || g.MaxRisk != strings.ToLower(spec[0].MaxRisk) || strings.Join(g.Tools, ",") != strings.Join(spec[0].AllowedTools, ",") {
