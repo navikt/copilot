@@ -19,6 +19,8 @@ const (
 )
 
 // ErrCpltSupervisorVersion is reported when a compatible cplt cannot be verified.
+//
+//lint:ignore ST1005 This is the complete message printed by the CLI.
 var ErrCpltSupervisorVersion = errors.New("Oppstart uten terminal krever cplt " + cpltSupervisorFloor + " eller nyere. Oppdater cplt og prøv igjen.")
 
 type cpltSupervision struct {
@@ -43,13 +45,13 @@ func PrepareCpltSupervision() func() {
 		return nil
 	}
 	if !errors.Is(err, unix.ENXIO) {
-		supervision = &cpltSupervision{err: fmt.Errorf("Kunne ikke sjekke om økten har en kontrollerende terminal: %w", err)}
+		supervision = &cpltSupervision{err: fmt.Errorf("kunne ikke sjekke om økten har en kontrollerende terminal: %w", err)}
 		return func() { supervision = nil }
 	}
 	// os.Pipe sets CLOEXEC on both ends at creation (under ForkLock on macOS).
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		supervision = &cpltSupervision{err: fmt.Errorf("Kunne ikke opprette røret som overvåker cplt: %w", err)}
+		supervision = &cpltSupervision{err: fmt.Errorf("kunne ikke opprette røret som overvåker cplt: %w", err)}
 		return func() { supervision = nil }
 	}
 	pipe := &cpltSupervision{reader: reader, writer: writer}

@@ -1601,6 +1601,7 @@ func validateCpltArg(v string) error {
 	case v == "-y" || v == "--yes" || v == "--no-audit":
 		return fmt.Errorf("--cplt cannot set %s; nav-pilot sets it when the launch needs it", v)
 	case providerpkg.IsCpltSupervisorFlag(v):
+		//lint:ignore ST1005 This is the complete message printed by the CLI.
 		return norwegianError{errors.New("Du kan ikke sette --supervisor-fd med --cplt. Nav-pilot styrer dette flagget.")}
 	case !strings.HasPrefix(v, "-"):
 		return fmt.Errorf("--cplt %q is not a flag; values go in the same argument, e.g. --cplt --allow-port=8080", v)
