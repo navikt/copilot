@@ -380,8 +380,9 @@ func TestNewActorVerifierRefuses(t *testing.T) {
 		"bare #":   is.srv.URL + "#",
 		"bare ?":   is.srv.URL + "?",
 	} {
-		if _, err := NewActorVerifier(t.Context(), iss, is.srv.Client(), nil); err == nil {
-			t.Errorf("%s: accepted issuer %q", name, iss)
+		// Refused by the shape check itself, before any request; a failed discovery would hide a missing check.
+		if _, err := NewActorVerifier(t.Context(), iss, is.srv.Client(), nil); err == nil || !strings.Contains(err.Error(), "must be https://<host>") {
+			t.Errorf("%s: issuer %q: %v", name, iss, err)
 		}
 	}
 	is.docIssuer = "https://other.example"
