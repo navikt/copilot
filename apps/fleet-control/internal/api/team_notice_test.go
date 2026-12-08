@@ -39,11 +39,16 @@ func TestRealPostgresGrantRevokedNotifiesBothTeams(t *testing.T) {
 			cross = g.ContentHash
 		}
 	}
-	e.want(200, "POST", base+"mixed/approval", person("B444444"), grantBody(1, "team-b/kodeverk", cross))
-	e.exec(`UPDATE notice_outbox SET delivered_at = now()`)
-	// In both teams, the revoker still acts as the server's owner team.
+	// B444444 is in both teams from here.
 	apisTeams["aksel-studio"] = append(apisTeams["aksel-studio"], "B444444")
 	t.Cleanup(func() { apisTeams["aksel-studio"] = apisTeams["aksel-studio"][:len(apisTeams["aksel-studio"])-1] })
+	e.want(200, "POST", base+"mixed/approval", person("B444444"), grantBody(1, "team-b/kodeverk", cross))
+	e.exec(`UPDATE notice_outbox SET delivered_at = now()`)
+	// A grantor in both teams: the grant still shows in the server's history.
+	if h := e.want(200, "GET", nsBase+"team-b/mcpservers/kodeverk/history", person("B444444"), ""); !strings.Contains(h, `"agent_profile_access_granted"`) {
+		t.Fatalf("server history lacks the grant: %s", h)
+	}
+	// In both teams, the revoker still acts as the server's owner team.
 
 	e.want(200, "POST", base+"mixed/revocation", person("B444444"), `{"reason":"x","serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"team-b","name":"kodeverk"}}`)
 	if n := e.count(`SELECT count(*) FROM notice_outbox WHERE delivered_at IS NULL AND change = 'access-revoked' AND role = 'owner' AND generation = 1
@@ -114,7 +119,7 @@ func TestRealPostgresPublishNotOnInsert(t *testing.T) {
 
 // A resource name that holds a NAVident or an oid is never sent to Slack (#3816).
 func TestTeamNoticeHidesIdentInName(t *testing.T) {
-	line := teamNotice("team-a", "team-b/a123456-mcp", "AgentProfile", "team-a", "kari-A123456", 2, "access-revoked", "owner")
+	line := teamNotice("team-a123456", "team-a123456/a123456-mcp", "AgentProfile", "team-a123456", "kari-A123456", 2, "access-revoked", "owner")
 	if strings.Contains(strings.ToLower(line), "a123456") || !strings.Contains(line, "(navn skjult)") {
 		t.Fatalf("Slack line names a person: %s", line)
 	}

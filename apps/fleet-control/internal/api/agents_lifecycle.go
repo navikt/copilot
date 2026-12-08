@@ -231,7 +231,7 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return err
 		}
 		// The owner team sees its grant under its own server too: it cannot read the profile's history.
-		if !c.in(ns) {
+		if ref.Namespace != ns {
 			if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "MCPServer", ref.Namespace, ref.Name, nil, map[string]any{"agentProfile": ns + "/" + name, "generation": gen}); err != nil {
 				return err
 			}

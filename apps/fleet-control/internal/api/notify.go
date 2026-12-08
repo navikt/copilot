@@ -138,9 +138,9 @@ func teamNotice(team, server, kind, ns, name string, gen int, change, role strin
 	who := map[string]string{"team-self": "av teamet", "operator": "av team copilot", "grant": "etter tilgang fra eierteamet til MCP-serveren",
 		"owner": "av eierteamet til MCP-serveren"}[role]
 	line := fmt.Sprintf("%s %s %s: %s/%s, generasjon %d, team %s",
-		kind, verb, who, slackEscaper.Replace(ns), noticeName(name), gen, slackEscaper.Replace(team))
+		kind, verb, who, noticeName(ns), noticeName(name), gen, noticeName(team))
 	if sns, sname, ok := strings.Cut(server, "/"); ok {
-		line += fmt.Sprintf(", MCP-server %s/%s", slackEscaper.Replace(sns), noticeName(sname))
+		line += fmt.Sprintf(", MCP-server %s/%s", noticeName(sns), noticeName(sname))
 	}
 	return line
 }
