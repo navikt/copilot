@@ -36,10 +36,10 @@ type AgentDPIAV1 struct {
 // AgentProfileSpec is the spec of an AgentProfile resource: what an agent
 // may do. Which workloads may use it is a WorkloadBinding (#3756).
 type AgentProfileSpec struct {
-	Mode   string         `json:"mode"`
-	Grants []AgentGrantV1 `json:"grants,omitempty"`
-	Quota  AgentQuotaV1   `json:"quota"`
-	DPIA   *AgentDPIAV1   `json:"dpia,omitempty"`
+	Principal string         `json:"principal"`
+	Grants    []AgentGrantV1 `json:"grants,omitempty"`
+	Quota     AgentQuotaV1   `json:"quota"`
+	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
 }
 
 // GrantStatus is the approval state of one grant.
@@ -68,9 +68,12 @@ type AgentProfileStatus struct {
 	NeedsResubmit bool          `json:"needsResubmit,omitempty"`
 	Grants        []GrantStatus `json:"grants,omitempty"`
 	// TeamApprovedBy: the other member of the profile's team who approved the shown generation (#3583).
-	TeamApprovedBy *Actor      `json:"teamApprovedBy,omitempty"`
-	TeamApprovedAt *time.Time  `json:"teamApprovedAt,omitempty"`
-	Conditions     []Condition `json:"conditions,omitempty"`
+	TeamApprovedBy *Actor     `json:"teamApprovedBy,omitempty"`
+	TeamApprovedAt *time.Time `json:"teamApprovedAt,omitempty"`
+	// AwaitingOperatorApproval: the pending generation makes the profile Autonomous for the first time, and team copilot has not approved it (F154).
+	AwaitingOperatorApproval bool        `json:"awaitingOperatorApproval,omitempty"`
+	OperatorApprovedBy       *Actor      `json:"operatorApprovedBy,omitempty"`
+	Conditions               []Condition `json:"conditions,omitempty"`
 }
 
 // AgentProfileV1 is the AgentProfile resource.

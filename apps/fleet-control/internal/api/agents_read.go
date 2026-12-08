@@ -239,6 +239,13 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		exp := g.pendingExpiresAt()
 		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(), ExpiresAt: &exp, Spec: &spec}
 		st.NeedsResubmit = g.SubKind != "User" || g.SubOid == nil
+		var approved bool
+		if err := d.pool.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_operator_approvals
+			WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, row.NS, row.Name, g.Gen, g.Hash).Scan(&st.AwaitingOperatorApproval, &approved); err != nil {
+			return obj, err
+		}
+		// Team copilot comes after the team, as for a binding.
+		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && g.team != nil && !approved
 		if pub == nil {
 			obj.Spec = g.Spec
 		}
@@ -256,6 +263,14 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		if t := shown.team; t != nil {
 			at := t.At.UTC()
 			st.TeamApprovedBy, st.TeamApprovedAt = &Actor{Kind: t.Kind, Name: t.By, DisplayName: deref(t.Display)}, &at
+		}
+		var opBy, opName *string
+		if err := d.pool.QueryRow(ctx, `SELECT o.approved_by, (SELECT n.name FROM person_names n WHERE n.ident = o.approved_by) FROM agent_profile_operator_approvals o
+			WHERE o.namespace = $1 AND o.name = $2 AND o.generation = $3 AND o.content_hash = $4`, row.NS, row.Name, shown.Gen, shown.Hash).Scan(&opBy, &opName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return obj, err
+		}
+		if opBy != nil {
+			st.OperatorApprovedBy = &Actor{Kind: "User", Name: *opBy, DisplayName: deref(opName)}
 		}
 	}
 	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)

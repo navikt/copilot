@@ -60,6 +60,10 @@ export const REASONS = {
     binding: "Innloggingen din mangler objekt-ID, som trengs for å sjekke at to personer er med. Logg ut og inn igjen.",
     v1: [403, "forbidden"],
   },
+  AutonomousNoMCP: {
+    text: () =>
+      "En agentprofil «På vegne av team» kan ikke ha MCP-verktøy ennå. Fjern tilgangene, eller velg «På vegne av person».",
+  },
   BadRequest: { v1: [400, "invalid_request"] },
   BindingNarrowed: {},
   BindingNotReady: {
@@ -142,12 +146,21 @@ export const REASONS = {
   NotPublished: { v1: [404, "not_found"] },
   NotServerOwnerTeam: { v1: [403, "forbidden"] },
   NotTeamMember: {},
+  OperatorApprovalNotNeeded: {
+    text: (c) => `Endringen trenger ikke godkjenning fra team copilot. Team ${c.team} godkjenner den alene.`,
+  },
   OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
   PersonTokenRequired: {
     app: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
     v1: [401, "invalid_credentials"],
+  },
+  PrincipalMismatch: {
+    text: () => "Agentprofilen er «På vegne av team» og tar ikke imot bestillinger på vegne av en person.",
+  },
+  ProfilePrincipalChanged: {
+    text: (c) => `Agentprofilen har byttet type. Send inn bindingen på nytt, og be team ${c.team} godkjenne den.`,
   },
   ProfileRevoked: {
     app: (c) => `Profilen er avpublisert og kan ikke godkjennes. Noen på ${c.team} må sende inn en ny versjon.`,

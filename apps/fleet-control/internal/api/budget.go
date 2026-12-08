@@ -16,6 +16,10 @@ import (
 // shortcut: same cap for every job; teams cannot raise it, the operator group changes it here. Make it configurable only if the owner decides so.
 const JobBudgetCapMicroUSD int64 = 5_000_000
 
+// AutonomousAppDailyCapMicroUSD caps what one «På vegne av team» app spends over the last 24 hours, across
+// all its jobs (F155). Team copilot changes it here, like JobBudgetCapMicroUSD.
+const AutonomousAppDailyCapMicroUSD int64 = 25_000_000
+
 // budgetSweepGrace leaves the proxy time to settle a call itself after its lease ends: it cuts open calls at
 // the lease end, so a reservation still open this long after is from a proxy that died.
 const budgetSweepGrace = 5 * time.Minute
@@ -76,7 +80,9 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `SELECT j.team FROM runtime_jobs j WHERE j.id = $1 FOR UPDATE`, jobID).Scan(&team)
+		var principal string
+		var app *string
+		err = tx.QueryRow(ctx, `SELECT j.team, j.principal, j.workload_client_id::text FROM runtime_jobs j WHERE j.id = $1 FOR UPDATE`, jobID).Scan(&team, &principal, &app)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errV1NotFound
 		}
@@ -117,6 +123,24 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 		if used > JobBudgetCapMicroUSD-amount { // no overflow: amount <= 1<<40
 			over = true
 			return killOverBudget(ctx, tx, jobID, team, map[string]any{"used_micro_usd": used, "requested_micro_usd": amount})
+		}
+		if principal != PrincipalDelegated {
+			// Anything but Delegated is an app's job: no app on the row is over the cap at once.
+			appUsed := AutonomousAppDailyCapMicroUSD
+			if app != nil {
+				// Serialises the app's reservations across its jobs, whose row locks do not block each other.
+				if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fleet-app-budget:' || $1, 0))`, *app); err != nil {
+					return err
+				}
+				if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(b.charged), 0) FROM runtime_budget_reservations b JOIN runtime_jobs j ON j.id = b.job_id
+					WHERE j.workload_client_id = $1::uuid AND j.principal <> 'Delegated' AND b.created_at > now() - interval '24 hours'`, *app).Scan(&appUsed); err != nil {
+					return err
+				}
+			}
+			if appUsed > AutonomousAppDailyCapMicroUSD-amount {
+				over = true
+				return killOverBudget(ctx, tx, jobID, team, map[string]any{"app_used_micro_usd": appUsed, "requested_micro_usd": amount, "cap": "app_daily"})
+			}
 		}
 		// Another job may insert the same ID at once (its own row lock does not block this one).
 		tag, insErr := tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)

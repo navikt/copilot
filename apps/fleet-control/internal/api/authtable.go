@@ -56,6 +56,8 @@ var routeTable = map[string][]callerType{
 	"GET " + apisPrefix + "/workloadbindings":                                                 {callerOperatorGroup},
 	"GET " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval":  {callerOperatorGroup},
 	"POST " + apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval": {callerOperatorGroup},
+	"GET " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":     {callerOperatorGroup},
+	"POST " + apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":    {callerOperatorGroup},
 }
 
 // tableCaller is the identity the table admitted.

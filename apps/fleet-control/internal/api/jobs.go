@@ -430,7 +430,7 @@ func sweepIntervalFromEnv() (time.Duration, error) {
 // before v1alpha1) is never live. An app's job also needs its workload
 // binding (jobBindingLive).
 const jobProfileLive = orderableProfileSQL + `r.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND r.name = j.submitted_spec->'agentProfile'->>'name'
-	AND g.generation = j.agent_profile_generation AND ` + profileGrantsLiveSQL + ` AND ` + jobBindingLive
+	AND g.generation = j.agent_profile_generation AND g.spec->>'principal' = j.principal AND ` + profileGrantsLiveSQL + ` AND ` + jobBindingLive
 
 // jobBindingLive: a person's job from my-copilot has no binding. An app's
 // job needs its binding unrevoked, still naming the job's profile, and the
@@ -443,7 +443,7 @@ const jobBindingLive = `(CASE WHEN j.workload_binding_uid IS NULL THEN j.orderer
 	ELSE EXISTS (SELECT 1 FROM workload_binding_resources br
 		JOIN workload_binding_generations bg ON bg.namespace = br.namespace AND bg.name = br.name AND bg.generation = br.published_generation
 		JOIN workload_binding_workloads bw ON bw.namespace = br.namespace AND bw.name = br.name AND bw.generation = br.published_generation
-		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bw.live AND bw.client_id = j.workload_client_id
+		WHERE br.uid = j.workload_binding_uid AND NOT br.revoked AND bg.revoked_at IS NULL AND bg.principal = j.principal AND bw.live AND bw.client_id = j.workload_client_id
 		  AND br.namespace = j.submitted_spec->'agentProfile'->>'namespace' AND bg.spec->'profileRef'->>'name' = j.submitted_spec->'agentProfile'->>'name'
 		  AND NOT EXISTS (SELECT 1 FROM workload_binding_generations rg WHERE rg.namespace = br.namespace AND rg.name = br.name
 		    AND rg.revoked_at IS NOT NULL AND rg.generation >= j.workload_binding_generation)

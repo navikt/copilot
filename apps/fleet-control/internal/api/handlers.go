@@ -54,6 +54,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		}
 		s.bindingRoutes(g, manifest)
 		s.bindingOperatorRoutes(g)
+		s.profileOperatorRoutes(g)
 	}
 
 	if ra != nil {

@@ -73,6 +73,8 @@ func TestRouteTableMatrix(t *testing.T) {
 		"GET /apis/fleet.nav.no/v1alpha1/workloadbindings":                                                 {callerOperatorGroup},
 		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval":  {callerOperatorGroup},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/workloadbindings/{name}/operatorapproval": {callerOperatorGroup},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":     {callerOperatorGroup},
+		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentprofiles/{name}/operatorapproval":    {callerOperatorGroup},
 	}
 	if len(want) != len(routeTable) {
 		t.Errorf("routeTable has %d routes, want %d", len(routeTable), len(want))
