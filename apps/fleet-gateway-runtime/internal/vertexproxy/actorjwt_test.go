@@ -229,11 +229,51 @@ func TestActorVerifierExactMemberNames(t *testing.T) {
 			t.Errorf("%s only as %s: %v, want ErrInvalidToken", name, strings.ToUpper(name), err)
 		}
 	}
-	h, _ := json.Marshal(map[string]string{"ALG": "ES256", "kid": "ec1"})
-	p, _ := json.Marshal(is.claims())
-	if _, err := v.Verify(t.Context(), b64.EncodeToString(h)+"."+b64.EncodeToString(p)+".AA"); !errors.Is(err, ErrInvalidToken) {
+	// Correctly signed over this exact header, so only the member-name check refuses it.
+	if _, err := v.Verify(t.Context(), signRaw(is.ec, map[string]any{"ALG": "ES256", "kid": "ec1"}, is.claims())); !errors.Is(err, ErrInvalidToken) {
 		t.Errorf("header ALG: %v", err)
 	}
+}
+
+// Guard: exp and nbf are required integers. null, a string or a float is refused, never read as the epoch.
+func TestActorVerifierTimeClaimsAreIntegers(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	for _, name := range []string{"exp", "nbf"} {
+		for label, val := range map[string]any{"null": nil, "string": "1760401800", "float": 1760401800.5} {
+			cl := is.claims()
+			cl[name] = val
+			if _, err := v.Verify(t.Context(), is.sign("ES256", "ec1", cl)); !errors.Is(err, ErrInvalidToken) {
+				t.Errorf("%s %s: %v, want ErrInvalidToken", name, label, err)
+			}
+		}
+	}
+}
+
+// Guard: typ, when present, is the string "JWT".
+func TestActorVerifierTyp(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	for label, typ := range map[string]any{"number": 1, "null": nil, "object": map[string]any{}, "other": "at+jwt"} {
+		if _, err := v.Verify(t.Context(), signRaw(is.ec, map[string]any{"alg": "ES256", "kid": "ec1", "typ": typ}, is.claims())); !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("typ %s: %v, want ErrInvalidToken", label, err)
+		}
+	}
+	if _, err := v.Verify(t.Context(), signRaw(is.ec, map[string]any{"alg": "ES256", "kid": "ec1"}, is.claims())); err != nil {
+		t.Errorf("no typ: %v", err)
+	}
+}
+
+// signRaw signs the exact header and claims given with an ES256 key.
+func signRaw(k *ecdsa.PrivateKey, hdr, claims map[string]any) string {
+	h, _ := json.Marshal(hdr)
+	p, _ := json.Marshal(claims)
+	in := b64.EncodeToString(h) + "." + b64.EncodeToString(p)
+	d := sha256.Sum256([]byte(in))
+	r, sv, _ := ecdsa.Sign(rand.Reader, k, d[:])
+	return in + "." + b64.EncodeToString(append(r.FillBytes(make([]byte, 32)), sv.FillBytes(make([]byte, 32))...))
 }
 
 // Guard: an unknown kid starts at most one key set fetch a minute; a key published later is then accepted.
@@ -280,8 +320,8 @@ func TestActorVerifierUnknownKidLimitAfterTTL(t *testing.T) {
 	}
 }
 
-// Guard: no lock across I/O. A cached key verifies while a key set fetch for an unknown kid hangs, and a caller
-// that gives up does not abort the fetch: its keys still land.
+// Guard: no cache lock across I/O. A cached key verifies while a key set fetch for an unknown kid hangs, and a
+// caller that gives up does not abort the fetch: its keys still land.
 func TestActorVerifierCacheServesDuringFetch(t *testing.T) {
 	is := newIssuer(t)
 	now := t0
@@ -307,20 +347,13 @@ func TestActorVerifierCacheServesDuringFetch(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("cached key waited on the key set fetch")
 	}
-	cancel()
-	if err := <-done; err == nil {
-		t.Fatal("cancelled caller got a verdict")
-	}
+	cancel() // the caller gives up mid-fetch; the fetch is detached and still installs the key
 	close(is.gate)
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := v.Verify(t.Context(), is.signWith(ec2, "ec2", is.claims())); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the detached fetch did not install the new key")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := <-done; err != nil {
+		t.Fatalf("fetch aborted by the caller's cancel: %v", err)
+	}
+	if _, err := v.Verify(t.Context(), is.signWith(ec2, "ec2", is.claims())); err != nil {
+		t.Fatalf("new key not installed: %v", err)
 	}
 }
 
@@ -390,9 +423,8 @@ func TestNewActorVerifierRefuses(t *testing.T) {
 		t.Error("discovery document naming another issuer accepted")
 	}
 	is.docIssuer = ""
-	other := httptest.NewTLSServer(http.NotFoundHandler())
-	defer other.Close()
-	is.docJWKS = other.URL + "/openid/v1/jwks"
+	other := newIssuer(t) // serves a valid key set, so only the host check can refuse it
+	is.docJWKS = other.srv.URL + "/openid/v1/jwks"
 	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("jwks_uri on another host accepted")
 	}
@@ -405,5 +437,21 @@ func TestNewActorVerifierRefuses(t *testing.T) {
 	is.keys = []map[string]string{{"kty": "oct", "kid": "h", "alg": "HS256", "k": "c2VjcmV0"}}
 	if _, err := NewActorVerifier(t.Context(), is.srv.URL, is.srv.Client(), nil); err == nil {
 		t.Error("key set with only an HS256 key accepted")
+	}
+}
+
+// Guard: past keyTTL, an unknown kid that the fetch limit holds back is an outage (503), not a bad token (401):
+// with stale keys the verifier cannot say the kid is unknown.
+func TestActorVerifierUnknownKidAfterTTLIsOutage(t *testing.T) {
+	is := newIssuer(t)
+	now := t0
+	v := newTestVerifier(t, is, &now)
+	is.down.Store(true)
+	now = now.Add(keyTTL)
+	_, _ = v.Verify(t.Context(), is.sign("ES256", "unknown-1", is.claims())) // spends the unknown-kid fetch
+	now = now.Add(retryExpired)
+	_, err := v.Verify(t.Context(), is.sign("ES256", "unknown-2", is.claims()))
+	if err == nil || errors.Is(err, ErrInvalidToken) || !errors.Is(err, errKeysExpired) {
+		t.Errorf("unknown kid past keyTTL, inside the limit: %v, want errKeysExpired", err)
 	}
 }

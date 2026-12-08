@@ -173,8 +173,10 @@ func (f *fakeNais) env(extra map[string]string) func(string) string {
 func TestNewVertexProxyFailsClosed(t *testing.T) {
 	f := newFakeNais(t)
 	// https, trusted by the same test client, but its discovery document names f.iss: only the issuer check fails.
-	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": f.iss.URL, "jwks_uri": f.iss.URL + "/openid/v1/jwks"})
+	// jwks_uri is on other's own host, so the host check passes and only the issuer mismatch refuses it.
+	var other *httptest.Server
+	other = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": f.iss.URL, "jwks_uri": other.URL + "/openid/v1/jwks"})
 	}))
 	t.Cleanup(other.Close)
 	if _, err := newVertexProxy(t.Context(), f.env(nil), f.seams()); err != nil {

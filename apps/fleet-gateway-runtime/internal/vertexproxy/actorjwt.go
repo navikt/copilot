@@ -39,14 +39,14 @@ type ActorVerifier struct {
 	client  *http.Client
 	now     func() time.Time
 
-	// mu guards the fields below and is never held during I/O, so cached keys serve while a fetch runs.
-	mu       sync.Mutex
-	keys     map[string]crypto.PublicKey
-	fetched  time.Time     // last good key set fetch
-	tried    time.Time     // last finished fetch, good or not
-	unknown  time.Time     // last fetch started for an unknown kid
-	inflight chan struct{} // closed when the running fetch finishes; nil when none runs
-	lastErr  error         // result of the last finished fetch
+	fetchMu sync.Mutex // one key set fetch at a time; held across the fetch
+
+	// mu guards the cache and is never held during I/O, so cached keys serve while a fetch runs.
+	mu      sync.Mutex
+	keys    map[string]crypto.PublicKey
+	fetched time.Time // last good key set fetch
+	tried   time.Time // last finished fetch, good or not
+	unknown time.Time // last fetch started for an unknown kid
 }
 
 // NewActorVerifier reads the issuer's discovery document and key set once. Any failure stops startup.
@@ -148,39 +148,6 @@ func (v *ActorVerifier) fetchKeys(ctx context.Context) (map[string]crypto.Public
 	return keys, nil
 }
 
-// refresh starts a key set fetch, or joins the one running, and waits for it or for ctx. The fetch itself is
-// detached from ctx, so a caller that gives up neither aborts it nor wastes the fetch budget it used.
-// A failed fetch keeps the old keys and their fetch time.
-func (v *ActorVerifier) refresh(ctx context.Context) error {
-	v.mu.Lock()
-	ch := v.inflight
-	if ch == nil {
-		ch = make(chan struct{})
-		v.inflight = ch
-		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
-		go func() {
-			defer cancel()
-			keys, err := v.fetchKeys(fctx)
-			v.mu.Lock()
-			defer v.mu.Unlock()
-			v.tried, v.lastErr, v.inflight = v.now(), err, nil
-			if err == nil {
-				v.keys, v.fetched = keys, v.tried
-			}
-			close(ch)
-		}()
-	}
-	v.mu.Unlock()
-	select {
-	case <-ch:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.lastErr
-}
-
 func b64int(s string) *big.Int {
 	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil || len(b) == 0 {
@@ -192,41 +159,56 @@ func b64int(s string) *big.Int {
 // errKeysExpired: the cached keys are past keyTTL and no fresh key set is available. An outage (503).
 var errKeysExpired = errors.New("actor JWT keys expired")
 
-// key returns the key for kid. A fresh cached key never waits on I/O. Keys past keyTTL are refetched at most
-// every retryExpired; meanwhile every call is an outage. An unknown kid starts at most one fetch a minute, also
-// after keyTTL; past that limit, or still unknown after the fetch, it is ErrInvalidToken.
+// lookup reads the cache.
+func (v *ActorVerifier) lookup(kid string) (k crypto.PublicKey, ok, fresh bool) {
+	k, ok = v.keys[kid]
+	return k, ok, v.now().Sub(v.fetched) < keyTTL
+}
+
+// key returns the key for kid. A fresh cached key never waits on I/O. Otherwise the caller takes fetchMu, so
+// fetches run one at a time, and re-reads the cache first: a fetch that finished while it waited may have the key.
+// Keys past keyTTL are refetched at most every retryExpired. An unknown kid starts at most one fetch a minute,
+// also after keyTTL. Past a limit, stale keys are an outage (errKeysExpired) and a fresh set without the kid is
+// ErrInvalidToken.
 func (v *ActorVerifier) key(ctx context.Context, kid string) (crypto.PublicKey, error) {
-	for range 2 {
-		v.mu.Lock()
-		now := v.now()
-		k, ok := v.keys[kid]
-		expired := now.Sub(v.fetched) >= keyTTL
-		switch {
-		case ok && !expired:
-			v.mu.Unlock()
-			return k, nil
-		case ok:
-			if now.Sub(v.tried) < retryExpired && v.inflight == nil {
-				v.mu.Unlock()
-				return nil, errKeysExpired
-			}
-		default:
-			if now.Sub(v.unknown) < refetchEvery {
-				v.mu.Unlock()
-				return nil, ErrInvalidToken
-			}
-			v.unknown = now
-		}
-		v.mu.Unlock()
-		if err := v.refresh(ctx); err != nil {
-			return nil, fmt.Errorf("actor JWT key set: %w", err)
-		}
+	v.mu.Lock()
+	k, ok, fresh := v.lookup(kid)
+	v.mu.Unlock()
+	if ok && fresh {
+		return k, nil
 	}
-	// After one fetch the kid is still unknown, or the keys are still stale.
+	v.fetchMu.Lock()
+	defer v.fetchMu.Unlock()
+	v.mu.Lock()
+	k, ok, fresh = v.lookup(kid)
+	now := v.now()
+	switch {
+	case ok && fresh:
+		v.mu.Unlock()
+		return k, nil
+	case ok && now.Sub(v.tried) < retryExpired, !ok && now.Sub(v.unknown) < refetchEvery:
+		v.mu.Unlock()
+		if fresh {
+			return nil, ErrInvalidToken
+		}
+		return nil, errKeysExpired
+	case !ok:
+		v.unknown = now
+	}
+	v.mu.Unlock()
+	// Detached from the caller, so one that gives up neither aborts the fetch nor wastes the budget it used.
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+	keys, err := v.fetchKeys(fctx)
+	cancel()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if _, ok := v.keys[kid]; ok {
-		return nil, errKeysExpired
+	v.tried = v.now()
+	if err != nil {
+		return nil, fmt.Errorf("actor JWT key set: %w", err)
+	}
+	v.keys, v.fetched = keys, v.tried
+	if k, ok := keys[kid]; ok {
+		return k, nil
 	}
 	return nil, ErrInvalidToken
 }
@@ -242,9 +224,10 @@ func (v *ActorVerifier) Verify(ctx context.Context, bearer string) (Claims, erro
 	}
 	// JOSE member names are case-sensitive; encoding/json structs are not, so read exact keys from a map.
 	hdr, ok := members(parts[0])
-	alg, kid, typ := str(hdr, "alg"), str(hdr, "kid"), str(hdr, "typ")
+	alg, kid := str(hdr, "alg"), str(hdr, "kid")
+	rawTyp, hasTyp := hdr["typ"]
 	_, crit := hdr["crit"]
-	if !ok || crit || kid == "" || (typ != "" && typ != "JWT") {
+	if !ok || crit || kid == "" || (hasTyp && (json.Unmarshal(rawTyp, new(string)) != nil || str(hdr, "typ") != "JWT")) {
 		return Claims{}, ErrInvalidToken
 	}
 	// Before any key lookup, so a token with a foreign alg cannot spend the key set fetch budget.
@@ -265,8 +248,9 @@ func (v *ActorVerifier) Verify(ctx context.Context, bearer string) (Claims, erro
 	}
 	c, ok := members(parts[1])
 	var aud audience
-	var exp, nbf int64
-	if !ok || json.Unmarshal(c["exp"], &exp) != nil || json.Unmarshal(c["nbf"], &nbf) != nil || json.Unmarshal(c["aud"], &aud) != nil {
+	exp, okExp := intMember(c, "exp")
+	nbf, okNbf := intMember(c, "nbf")
+	if !ok || !okExp || !okNbf || json.Unmarshal(c["aud"], &aud) != nil {
 		return Claims{}, ErrInvalidToken
 	}
 	return Claims{Issuer: str(c, "iss"), Subject: str(c, "sub"), Audience: aud, NotBefore: time.Unix(nbf, 0), Expires: time.Unix(exp, 0)}, nil
@@ -280,6 +264,15 @@ func members(seg string) (map[string]json.RawMessage, bool) {
 		return nil, false
 	}
 	return m, true
+}
+
+// intMember is a required integer member: missing, null, a float or any other type is false.
+func intMember(m map[string]json.RawMessage, name string) (int64, bool) {
+	var n *int64
+	if json.Unmarshal(m[name], &n) != nil || n == nil {
+		return 0, false
+	}
+	return *n, true
 }
 
 // str is the member's string value, or "" when it is missing or not a string.
