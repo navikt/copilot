@@ -68,6 +68,7 @@ describe("fleet-control contract", () => {
       "JobNotActive",
       "KillSwitchOn",
       "LeaseEnded",
+      "McpUnavailable",
       "NotTeamMember",
       "OrdererUnknown",
       "OverSnapshotBudget",
