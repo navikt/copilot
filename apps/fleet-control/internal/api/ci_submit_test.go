@@ -120,6 +120,7 @@ func TestRealPostgresCIConstraints(t *testing.T) {
 		{"User with actor", "User", oid, nil, 1, "person", false},
 		{"User with binding", "User", oid, testBindingUID, nil, "person", false},
 		{"User", "User", oid, nil, nil, "person", true},
+		{"User without oid", "User", nil, nil, nil, "person", false},
 	} {
 		if err := insert(10+i, tc.kind, tc.oid, tc.binding, tc.actor, tc.origin); (err == nil) != tc.ok {
 			t.Errorf("%s: ok=%v, err=%v", tc.name, tc.ok, err)
@@ -140,16 +141,23 @@ func TestRealPostgresCIConstraints(t *testing.T) {
 	}
 }
 
-// Old User rows without an oid stay revocable: the CI constraint does not touch them.
+// Old User rows without an oid stay revocable: the insert-only oid trigger and the CI constraint do not touch them.
 func TestRealPostgresRevokeLegacyUserWithoutOid(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.operatorTeam = "copilot"
 	ctx := context.Background()
+	// The row predates the trigger.
+	if _, err := e.db.pool.Exec(ctx, `ALTER TABLE server_versions DISABLE TRIGGER server_versions_user_oid`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, status) VALUES ('team-b', 'old', 'draft')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, enabled, submitted_by, submitted_by_kind, origin, spec, spec_hash, approved_by, approved_via, approved_at, published_at)
 		VALUES ('team-b', 'old', 1, '{}', true, 'B444444', 'User', 'person', '{}', 'v1:sha256:00', 'auto', 'auto', now(), now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `ALTER TABLE server_versions ENABLE TRIGGER server_versions_user_oid`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE servers SET status = 'published', published_version = 1 WHERE name = 'old'`); err != nil {
