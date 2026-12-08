@@ -70,16 +70,18 @@ func ordererTokensFromEnv() (*ordererTokens, error) {
 	if !strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
 		return nil, errors.New("FLEET_ORDERER_TOKEN_KMS_KEY needs NAIS_TOKEN_EXCHANGE_ENDPOINT (azure.application.enabled)")
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	// No redirects: a 307 would replay a body that holds the person's token or the plaintext.
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &ordererTokens{
 		sealer: &cloudKMS{key: key, client: client, base: "https://cloudkms.googleapis.com/v1/", tokenURL: metadataTokenURL},
 		obo:    &texasOBO{endpoint: endpoint, target: target, client: client},
 	}, nil
 }
 
-// ordererAAD binds a sealed token to its job, person and attempt: a blob moved to another row does not open.
-func ordererAAD(job int64, oid string, attempt int) []byte {
-	return fmt.Appendf(nil, "fleet-orderer-token/v1|job=%d|oid=%s|attempt=%d", job, oid, attempt)
+// ordererAAD binds a sealed token to its job, person, attempt and expiry: a blob moved to another row, or a
+// row whose expires_at was pushed out, does not open.
+func ordererAAD(job int64, oid string, attempt int, expiresAt time.Time) []byte {
+	return fmt.Appendf(nil, "fleet-orderer-token/v1|job=%d|oid=%s|attempt=%d|exp=%d", job, oid, attempt, expiresAt.Unix())
 }
 
 // tokenExp reads exp from the token's payload. The token comes from Texas, so it is not verified here;
@@ -106,56 +108,69 @@ func tokenExp(tok string) (time.Time, error) {
 	return time.Unix(exp, 0), nil
 }
 
-// attach gets, seals and stores the person's token for a job just ordered. It never refuses the
-// order: on any failure the job runs without MCP, with the reason on the job and in the audit trail.
-func (o *ordererTokens) attach(ctx context.Context, db *DB, authorization string, job int64, team, oid string, orderedAt time.Time) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+// ordererCallTimeout bounds each Texas and KMS call, so the order stays inside the request's deadline.
+const ordererCallTimeout = 2 * time.Second
+
+// exchange gets the person's OBO token before the job is inserted. reason is set when there is none.
+func (o *ordererTokens) exchange(ctx context.Context, authorization string) (tok string, exp time.Time, reason string) {
+	ctx, cancel := context.WithTimeout(ctx, ordererCallTimeout)
 	defer cancel()
-	var (
-		reason    string
-		sealed    []byte
-		expiresAt time.Time
-	)
 	userToken, _ := strings.CutPrefix(authorization, "Bearer ")
 	tok, err := o.obo.Exchange(ctx, userToken)
-	switch {
-	case err != nil:
-		reason = "obo_failed"
-	default:
-		exp, expErr := tokenExp(tok)
-		// Never longer than the job may run.
-		expiresAt = orderedAt.Add(db.maxRuntimeOrDefault())
-		if exp.Before(expiresAt) {
-			expiresAt = exp
-		}
-		if expErr != nil || !expiresAt.After(time.Now()) {
-			reason = "token_invalid"
-			break
-		}
-		if sealed, err = o.sealer.Seal(ctx, []byte(tok), ordererAAD(job, oid, ordererAttempt)); err != nil {
+	if err != nil {
+		return "", time.Time{}, "obo_failed"
+	}
+	if exp, err = tokenExp(tok); err != nil {
+		return "", time.Time{}, "token_invalid"
+	}
+	return tok, exp, ""
+}
+
+// store seals and stores the token in the order's transaction, so a job is never claimable before its
+// MCP state is final. It never refuses the order: on any failure the job runs without MCP, with the
+// reason on the job and in the audit trail. Plaintext is never stored.
+func (o *ordererTokens) store(ctx context.Context, tx pgx.Tx, job int64, team, oid, tok string, exp time.Time, reason string, deadline time.Time) error {
+	// Never longer than the job may run; whole seconds, because expires_at is in the AAD.
+	expiresAt := deadline
+	if exp.Before(expiresAt) {
+		expiresAt = exp
+	}
+	expiresAt = expiresAt.Truncate(time.Second)
+	var sealed []byte
+	if reason == "" && !expiresAt.After(time.Now()) {
+		reason = "token_invalid"
+	}
+	if reason == "" {
+		sctx, cancel := context.WithTimeout(ctx, ordererCallTimeout)
+		var err error
+		sealed, err = o.sealer.Seal(sctx, []byte(tok), ordererAAD(job, oid, ordererAttempt, expiresAt))
+		cancel()
+		if err != nil {
 			reason = "kms_failed"
 		}
 	}
 	if reason != "" {
 		slog.Warn("job ordered without MCP", "job", job, "team", team, "reason", reason)
+		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, reason); err != nil {
+			return err
+		}
+		return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": reason})
 	}
-	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if reason != "" {
-			if _, txErr := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, reason); txErr != nil {
-				return txErr
-			}
-			return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": reason})
-		}
-		if _, txErr := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, sealed, expiresAt); txErr != nil {
-			return txErr
-		}
-		if _, txErr := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_until = $2 WHERE id = $1`, job, expiresAt); txErr != nil {
-			return txErr
-		}
-		return ordererAudit(ctx, tx, "orderer_token_stored", team, job, map[string]any{"attempt": ordererAttempt, "expires_at": expiresAt.UTC()})
-	})
-	if err != nil {
-		// The job stays without MCP: no row, and the status shows no MCP time.
+	if _, err := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, sealed, expiresAt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_until = $2 WHERE id = $1`, job, expiresAt); err != nil {
+		return err
+	}
+	return ordererAudit(ctx, tx, "orderer_token_stored", team, job, map[string]any{"attempt": ordererAttempt, "expires_at": expiresAt.UTC()})
+}
+
+// attach is exchange and store in a transaction of its own, for a job that already exists (tests).
+func (o *ordererTokens) attach(ctx context.Context, db *DB, authorization string, job int64, team, oid string, orderedAt time.Time) {
+	tok, exp, reason := o.exchange(ctx, authorization)
+	if err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		return o.store(ctx, tx, job, team, oid, tok, exp, reason, orderedAt.Add(db.maxRuntimeOrDefault()))
+	}); err != nil {
 		slog.Error("storing the orderer token failed", "job", job, "team", team, "error", err)
 	}
 }
@@ -214,10 +229,8 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 	)
 	// One statement with the lease lookup's conditions: a lease that ends, or a row the sweeper deletes,
 	// is either seen before or not at all.
-	from := strings.Replace(db.activeLeaseFrom(), "FROM runtime_leases l", "FROM runtime_orderer_tokens t JOIN runtime_leases l ON l.job_id = t.job_id", 1)
-	err := db.pool.QueryRow(ctx, `SELECT t.sealed, j.created_by_oid::text, t.expires_at `+from+`
-		  AND t.attempt = $3 AND t.expires_at > clock_timestamp() AND j.created_by_oid IS NOT NULL`,
-		jobID, team, attempt).Scan(&sealed, &oid, &expiresAt)
+	q := ordererTokenSQL(db)
+	err := db.pool.QueryRow(ctx, q, jobID, team, attempt).Scan(&sealed, &oid, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		notFound("no_live_token")
 		return
@@ -227,7 +240,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	plain, err := s.orderer.sealer.Open(ctx, sealed, ordererAAD(jobID, oid, attempt))
+	plain, err := s.orderer.sealer.Open(ctx, sealed, ordererAAD(jobID, oid, attempt, expiresAt))
 	if err != nil {
 		slog.Error("orderer token could not be opened", "job", jobID, "team", team, "error", err)
 		if audit("kms_error") {
@@ -235,10 +248,40 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !audit("served") {
-		return
+	// KMS took time: the lease, the row and the expiry are checked again in the transaction that audits the answer.
+	live := false
+	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		var still []byte
+		switch qErr := tx.QueryRow(ctx, q+` FOR SHARE OF t`, jobID, team, attempt).Scan(&still, new(string), new(time.Time)); {
+		case errors.Is(qErr, pgx.ErrNoRows):
+		case qErr != nil:
+			return qErr
+		default:
+			live = bytes.Equal(still, sealed)
+		}
+		outcome := "served"
+		if !live {
+			outcome = "ended_during_fetch"
+		}
+		return ordererAudit(ctx, tx, "orderer_token_fetch", team, jobID, map[string]any{"attempt": attempt, "outcome": outcome, "caller": callerOf(ctx).azp})
+	})
+	switch {
+	case err != nil:
+		slog.Error("orderer token audit failed", "job", jobID, "team", team, "error", err)
+		http.Error(w, "audit unavailable", http.StatusServiceUnavailable)
+	case !live:
+		http.Error(w, "no orderer token for this lease", http.StatusNotFound)
+	default:
+		writeJSON(w, OrdererTokenResponse{Token: string(plain), ExpiresAt: expiresAt.UTC(), OrdererOid: oid})
 	}
-	writeJSON(w, OrdererTokenResponse{Token: string(plain), ExpiresAt: expiresAt.UTC(), OrdererOid: oid})
+}
+
+// ordererTokenSQL selects the token of job $1 in team $2 at attempt $3 only while the lease lookup would
+// answer for it, the job has no cancel or kill command, and the token has not expired.
+func ordererTokenSQL(db *DB) string {
+	from := strings.Replace(db.activeLeaseFrom(), "FROM runtime_leases l", "FROM runtime_orderer_tokens t JOIN runtime_leases l ON l.job_id = t.job_id", 1)
+	return `SELECT t.sealed, j.created_by_oid::text, t.expires_at ` + from + `
+		  AND j.command = 'continue' AND t.attempt = $3 AND t.expires_at > clock_timestamp() AND j.created_by_oid IS NOT NULL`
 }
 
 // SweepOrdererTokens deletes tokens that have expired or whose attempt-1 lease is no longer live
@@ -246,21 +289,21 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 func (d *DB) SweepOrdererTokens(ctx context.Context) (int, error) {
 	n := 0
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// A claimed attempt-1 token goes as soon as the fetch would refuse it, for whatever reason.
+		live := strings.NewReplacer("$1", "t.job_id", "$2", "jj.team", "$3", "t.attempt").Replace(d.activeLeaseFrom())
 		rows, err := tx.Query(ctx, `WITH gone AS (
-			SELECT t.job_id, j.team, CASE
+			SELECT t.job_id, jj.team, CASE
 				WHEN t.expires_at <= clock_timestamp() THEN 'expired'
-				WHEN j.state NOT IN ('queued', 'leased') THEN 'job_ended'
-				WHEN j.command <> 'continue' THEN 'job_stopping'
-				WHEN EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team)) THEN 'kill_switch'
-				WHEN j.attempts >= t.attempt THEN 'attempt_ended' END AS reason
-			FROM runtime_orderer_tokens t JOIN runtime_jobs j ON j.id = t.job_id
-			WHERE t.expires_at <= clock_timestamp() OR j.state NOT IN ('queued', 'leased') OR j.command <> 'continue'
-			   OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || j.team))
-			   OR j.attempts > t.attempt
-			   OR (j.attempts = t.attempt AND NOT EXISTS (SELECT 1 FROM runtime_leases l
-					WHERE l.job_id = j.id AND l.ended_at IS NULL AND l.expires_at > clock_timestamp()))
-			FOR UPDATE OF t)
-			DELETE FROM runtime_orderer_tokens t USING gone WHERE t.job_id = gone.job_id RETURNING gone.job_id, gone.team, gone.reason`)
+				WHEN jj.state NOT IN ('queued', 'leased') THEN 'job_ended'
+				WHEN jj.command <> 'continue' THEN 'job_stopping'
+				WHEN EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || jj.team)) THEN 'kill_switch'
+				ELSE 'attempt_ended' END AS reason
+			FROM runtime_orderer_tokens t JOIN runtime_jobs jj ON jj.id = t.job_id
+			WHERE t.expires_at <= clock_timestamp() OR jj.state NOT IN ('queued', 'leased') OR jj.command <> 'continue'
+			   OR EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || jj.team))
+			   OR (jj.attempts >= t.attempt AND NOT EXISTS (SELECT 1 `+live+`))
+			FOR UPDATE OF t SKIP LOCKED)
+		DELETE FROM runtime_orderer_tokens t USING gone WHERE t.job_id = gone.job_id RETURNING gone.job_id, gone.team, gone.reason`)
 		if err != nil {
 			return err
 		}
@@ -300,7 +343,8 @@ type McpStatus struct {
 	Message   string     `json:"message,omitempty"`
 }
 
-func mcpStatus(until *time.Time, reason *string, attempts int, now time.Time) *McpStatus {
+// mcpStatus: available only while the token row exists; the sweeper's deletion ends it.
+func mcpStatus(until *time.Time, reason *string, attempts int, stored bool, now time.Time) *McpStatus {
 	switch {
 	case reason != nil:
 		return &McpStatus{Reason: ReasonMcpUnavailable, Message: "MCP-tilgang kunne ikke settes opp ved bestilling."}
@@ -308,8 +352,8 @@ func mcpStatus(until *time.Time, reason *string, attempts int, now time.Time) *M
 		return nil
 	case attempts > ordererAttempt:
 		return &McpStatus{Until: until, Reason: ReasonMcpUnavailable, Message: "MCP-tilgang gjelder bare første forsøk."}
-	case !now.Before(*until):
-		return &McpStatus{Until: until, Reason: ReasonMcpUnavailable, Message: "MCP-tilgangen er utløpt."}
+	case !stored || !now.Before(*until):
+		return &McpStatus{Until: until, Reason: ReasonMcpUnavailable, Message: "MCP-tilgangen er avsluttet."}
 	}
 	return &McpStatus{Available: true, Until: until}
 }

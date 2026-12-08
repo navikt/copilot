@@ -397,12 +397,15 @@ func sweepLoop(ctx context.Context, d *DB, interval time.Duration) {
 		} else if n > 0 {
 			slog.Info("lease sweep", "expired", n)
 		}
-		if n, err := d.SweepOrdererTokens(sctx); err != nil {
+		cancel()
+		// Its own budget, so a slow lease sweep cannot starve the token deletion.
+		tctx, tcancel := context.WithTimeout(ctx, 10*time.Second)
+		if n, err := d.SweepOrdererTokens(tctx); err != nil {
 			slog.Error("orderer token sweep failed", "error", err)
 		} else if n > 0 {
 			slog.Info("orderer token sweep", "deleted", n)
 		}
-		cancel()
+		tcancel()
 	}
 }
 

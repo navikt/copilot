@@ -3,7 +3,7 @@
 -- AAD = job, oid and attempt. Only attempt 1 gets one; the sweeper deletes the row once it has
 -- expired or the attempt-1 lease is no longer live. Plaintext is never stored.
 CREATE TABLE runtime_orderer_tokens (
-    job_id BIGINT PRIMARY KEY REFERENCES runtime_jobs (id) ON DELETE CASCADE,
+    job_id BIGINT PRIMARY KEY REFERENCES runtime_jobs (id),
     attempt INT NOT NULL CHECK (attempt = 1),
     sealed BYTEA NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,

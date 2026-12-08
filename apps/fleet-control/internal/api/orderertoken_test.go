@@ -72,7 +72,7 @@ func (f *fakeOBO) Exchange(_ context.Context, userToken string) (string, error) 
 
 func fakeJWT(exp time.Time) string {
 	enc := base64.RawURLEncoding.EncodeToString
-	return enc([]byte(`{"alg":"none"}`)) + "." + enc(fmt.Appendf(nil, `{"exp":%d,"m":%q}`, exp.Unix(), tokenMarker)) + ".sig"
+	return enc([]byte(`{"alg":"none"}`)) + "." + enc(fmt.Appendf(nil, `{"exp":%d,"m":%q}`, exp.Unix(), "x")) + "." + tokenMarker
 }
 
 func testOrderer() *ordererTokens {
@@ -118,16 +118,16 @@ func TestRealPostgresOrdererTokenServed(t *testing.T) {
 	if err := e.db.pool.QueryRow(t.Context(), `SELECT sealed FROM runtime_orderer_tokens WHERE job_id = $1`, id).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(sealed, []byte(tokenMarker)) {
-		t.Fatal("token stored in plaintext")
-	}
 	r := fetchToken(t, e.h, id, 1, gatewayID)
 	if r.Code != http.StatusOK || r.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("fetch = %d %q, want 200 no-store", r.Code, r.Header().Get("Cache-Control"))
 	}
 	var out OrdererTokenResponse
-	if json.Unmarshal(r.Body.Bytes(), &out) != nil || !strings.Contains(out.Token, base64.RawURLEncoding.EncodeToString([]byte(`{"exp`))[:4]) || out.OrdererOid != ordererOid {
+	if json.Unmarshal(r.Body.Bytes(), &out) != nil || !strings.HasSuffix(out.Token, "."+tokenMarker) || out.OrdererOid != ordererOid {
 		t.Fatalf("fetch body = %s", r.Body)
+	}
+	if bytes.Contains(sealed, []byte(tokenMarker)) || bytes.Contains(sealed, []byte(strings.Split(out.Token, ".")[1])) {
+		t.Fatal("token stored in plaintext")
 	}
 	if auditCount(t, e, "orderer_token_stored", "") != 1 || auditCount(t, e, "orderer_token_fetch", `"served"`) != 1 {
 		t.Error("storing and fetching are not audited")
@@ -186,11 +186,18 @@ func TestRealPostgresOrdererTokenSwappedBlob(t *testing.T) {
 	if got := fetchToken(t, e2.h, c, 1, gatewayID).Code; got != http.StatusServiceUnavailable {
 		t.Errorf("other person = %d, want 503", got)
 	}
+	// expires_at pushed out in the database: the AAD differs.
+	e3, _, d := ordererEnv(t)
+	e3.exec(`UPDATE runtime_orderer_tokens SET expires_at = expires_at + interval '1 day' WHERE job_id = $1`, d)
+	if got := fetchToken(t, e3.h, d, 1, gatewayID).Code; got != http.StatusServiceUnavailable {
+		t.Errorf("extended expiry = %d, want 503", got)
+	}
 }
 
 func TestOrdererAADDiffers(t *testing.T) {
-	base := ordererAAD(1, ordererOid, 1)
-	for _, other := range [][]byte{ordererAAD(2, ordererOid, 1), ordererAAD(1, "00000000-0000-4000-8000-0000000000b2", 1), ordererAAD(1, ordererOid, 2)} {
+	at := time.Unix(1_800_000_000, 0)
+	base := ordererAAD(1, ordererOid, 1, at)
+	for _, other := range [][]byte{ordererAAD(2, ordererOid, 1, at), ordererAAD(1, "00000000-0000-4000-8000-0000000000b2", 1, at), ordererAAD(1, ordererOid, 2, at), ordererAAD(1, ordererOid, 1, at.Add(time.Hour))} {
 		if bytes.Equal(base, other) {
 			t.Errorf("AAD %q does not bind job, person and attempt", other)
 		}
@@ -205,6 +212,7 @@ func TestRealPostgresOrdererTokenNotServed(t *testing.T) {
 		"expired":     {`UPDATE runtime_orderer_tokens SET expires_at = now() - interval '61 seconds'`, 1},
 		"kill_switch": {`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('team:team-a', 'test', 'A111111')`, 1},
 		"killed":      {`UPDATE runtime_jobs SET command = 'kill'`, 1},
+		"cancelled":   {`UPDATE runtime_jobs SET command = 'cancel'`, 1},
 		"lease_ended": {`UPDATE runtime_leases SET ended_at = now()`, 1},
 		"no_row":      {`DELETE FROM runtime_orderer_tokens`, 1},
 		"attempt_2":   {`SELECT 1`, 2},
@@ -256,11 +264,12 @@ func TestRealPostgresOrdererTokenSweep(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change, reason string
 	}{
-		"expired":     {`UPDATE runtime_orderer_tokens SET expires_at = now() - interval '1 second'`, "expired"},
-		"job_ended":   {`UPDATE runtime_jobs SET state = 'succeeded'`, "job_ended"},
-		"cancelled":   {`UPDATE runtime_jobs SET command = 'cancel'`, "job_stopping"},
-		"kill_switch": {`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('global', 'test', 'A111111')`, "kill_switch"},
-		"lease_ended": {`UPDATE runtime_leases SET ended_at = now()`, "attempt_ended"},
+		"expired":         {`UPDATE runtime_orderer_tokens SET expires_at = now() - interval '1 second'`, "expired"},
+		"job_ended":       {`UPDATE runtime_jobs SET state = 'succeeded'`, "job_ended"},
+		"cancelled":       {`UPDATE runtime_jobs SET command = 'cancel'`, "job_stopping"},
+		"kill_switch":     {`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('global', 'test', 'A111111')`, "kill_switch"},
+		"lease_ended":     {`UPDATE runtime_leases SET ended_at = now()`, "attempt_ended"},
+		"profile_revoked": {`UPDATE agent_profile_resources SET revoked = true`, "attempt_ended"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, _, id := ordererEnv(t)
@@ -275,6 +284,10 @@ func TestRealPostgresOrdererTokenSweep(t *testing.T) {
 			_ = e.db.pool.QueryRow(t.Context(), `SELECT count(*) FROM runtime_orderer_tokens WHERE job_id = $1`, id).Scan(&left)
 			if left != 0 || auditCount(t, e, "orderer_token_deleted", tc.reason) != 1 {
 				t.Errorf("left %d rows; deletion audited with %s: %d", left, tc.reason, auditCount(t, e, "orderer_token_deleted", tc.reason))
+			}
+			_, j, err := scanJob(e.db.pool.QueryRow(t.Context(), `SELECT `+jobCols+` FROM runtime_jobs j WHERE j.id = $1`, id), "team-a")
+			if err != nil || j.Status.Mcp == nil || j.Status.Mcp.Available {
+				t.Errorf("status after deletion = %+v, %v; want not available", j.Status.Mcp, err)
 			}
 		})
 	}
@@ -379,16 +392,18 @@ func TestMcpStatus(t *testing.T) {
 		until    *time.Time
 		reason   *string
 		attempts int
+		stored   bool
 		avail    bool
 		nilWant  bool
 	}{
-		"none":      {nil, nil, 1, false, true},
-		"available": {&later, nil, 1, true, false},
-		"attempt_2": {&later, nil, 2, false, false},
-		"expired":   {&earlier, nil, 1, false, false},
-		"failed":    {nil, &reason, 0, false, false},
+		"none":      {nil, nil, 1, false, false, true},
+		"available": {&later, nil, 1, true, true, false},
+		"deleted":   {&later, nil, 1, false, false, false},
+		"attempt_2": {&later, nil, 2, true, false, false},
+		"expired":   {&earlier, nil, 1, true, false, false},
+		"failed":    {nil, &reason, 0, false, false, false},
 	} {
-		got := mcpStatus(tc.until, tc.reason, tc.attempts, now)
+		got := mcpStatus(tc.until, tc.reason, tc.attempts, tc.stored, now)
 		if (got == nil) != tc.nilWant || (got != nil && got.Available != tc.avail) {
 			t.Errorf("%s: mcpStatus = %+v", name, got)
 		}
