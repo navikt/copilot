@@ -23,7 +23,7 @@ func TestRiskEnforcement_EndToEnd(t *testing.T) {
 		{"enforce denies propose", "enforce", "draft_pr", "propose", "would_deny", false},
 		{"enforce denies write", "enforce", "delete_doc", "write", "would_deny", false},
 		{"enforce treats unknown as write", "enforce", "mystery", "write", "would_deny", false},
-		{"report forwards write", "report", "delete_doc", "write", "would_deny", true},
+		{"report denies agent write", "report", "delete_doc", "write", "would_deny", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -32,11 +32,12 @@ func TestRiskEnforcement_EndToEnd(t *testing.T) {
 			setup := func(gw *Gateway) {
 				gw.cfg.RiskEnforcement = tc.mode
 				gw.cfg.Routes[0].ToolRisk = toolRisk
-				gw.riskCaller = func(*http.Request) policy.Caller { return policy.Caller{Agent: true, MaxRisk: policy.RiskRead} }
+				gw.cfg.Routes[0].AllowedTools = map[string]bool{tc.tool: true}
+				gw.riskCaller = func(*http.Request) policy.Caller { return testAgent(policy.RiskRead) }
 				route = gw.cfg.Routes[0].Route
 			}
 			counter := func() float64 {
-				return testutil.ToFloat64(riskSeries(route, "other", tc.risk, "agent", tc.decision))
+				return testutil.ToFloat64(riskSeries(route, tc.tool, tc.risk, "agent", tc.decision))
 			}
 			var before float64
 			audit, got, code, resp := auditRisk(t, body, setup, func() { before = counter() })
@@ -90,7 +91,10 @@ func TestConfidentialRisk_EndToEnd(t *testing.T) {
 				metricTool = "other"
 			}
 			var route string
-			caller := policy.Caller{Agent: tc.agent, MaxRisk: policy.RiskWrite}
+			caller := policy.Caller{MaxRisk: policy.RiskWrite}
+			if tc.agent {
+				caller = testAgent(policy.RiskWrite)
+			}
 			setup := func(gw *Gateway) {
 				gw.cfg.RiskEnforcement = tc.mode
 				r := &gw.cfg.Routes[0]
@@ -151,7 +155,7 @@ func TestAgentRiskDenialMessage(t *testing.T) {
 				gw.cfg.Routes[0].DataClass = dataClass
 				gw.cfg.Routes[0].AllowedTools = map[string]bool{"draft": true}
 				gw.cfg.Routes[0].ToolRisk = map[string]string{"draft": "propose"}
-				gw.riskCaller = func(*http.Request) policy.Caller { return policy.Caller{Agent: true, MaxRisk: policy.RiskRead} }
+				gw.riskCaller = func(*http.Request) policy.Caller { return testAgent(policy.RiskRead) }
 			}, nil)
 			if code != http.StatusForbidden || got != nil {
 				t.Fatalf("status = %d, want 403 and no upstream call", code)

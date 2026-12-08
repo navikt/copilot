@@ -18,8 +18,7 @@ import (
 )
 
 // auditV1 writes an audit row with the actor's form and oid in their own
-// columns. detail never holds an oid. version mirrors generation, so the
-// /admin/v1 audit view keeps working.
+// columns. detail never holds an oid. version mirrors generation.
 func auditV1(ctx context.Context, tx pgx.Tx, c caller, action, kind, ns, name string, gen *int, detail map[string]any) error {
 	detail = auditRequestDetail(ctx, detail)
 	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: c.Ident, ActorKind: c.actor().Kind, ActorOid: c.Oid, ActorClientID: c.Azp,
@@ -127,9 +126,9 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 			return err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools,
-			submitted_by, submitted_by_kind, submitted_by_oid, spec, spec_hash)
-			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, true, $8, $9, 'User', $10::uuid, $11::jsonb, $12)`,
-			sv.Namespace, sv.Name, version, registry, path, target, upstream, tools, c.Ident, c.Oid, string(specJSON), hash); err != nil {
+			submitted_by, submitted_by_kind, submitted_by_oid, spec, spec_hash, origin)
+			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, true, $8, $9, 'User', $10::uuid, $11::jsonb, $12, $13)`,
+			sv.Namespace, sv.Name, version, registry, path, target, upstream, tools, c.Ident, c.Oid, string(specJSON), hash, c.origin()); err != nil {
 			return err
 		}
 		change, err := classifySubmit(ctx, tx, row, sv.Namespace, sv.Name, specJSON)
@@ -155,7 +154,7 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 		if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
 			return err
 		}
-		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons})
+		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons, "origin": c.origin()})
 	}
 	if idem != nil {
 		err := d.submitIdempotent(ctx, idem, sv.Namespace, sv.Name, write)
@@ -223,7 +222,7 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 	if err := checkRoutesFit(ctx, tx, sv.Namespace, before); err != nil {
 		return err
 	}
-	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced}
+	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced, "origin": c.origin()}
 	if devReasons != nil {
 		detail["reason"], detail["escalations"] = "dev", devReasons
 	}
@@ -300,6 +299,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			return err
 		}
 		self := *v.SubOid == c.Oid || v.SubName == c.Ident
+		if self && v.Origin != originPerson {
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "generation %d came from CI; another person in the platform team must approve it", gen)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = $4, approved_by_oid = $5::uuid, approved_at = now(), published_at = now(), self_approved = $6, approved_via = 'platform'
 			WHERE namespace = $1 AND name = $2 AND version = $3`, ns, name, gen, c.Ident, c.Oid, self); err != nil {
 			return err

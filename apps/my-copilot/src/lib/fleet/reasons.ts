@@ -95,6 +95,7 @@ export const REASONS = {
   GenerationNotPending: {
     app: () =>
       "Versjonen er endret eller allerede avgjort, kanskje av en annen i operatørgruppen. Last inn siden på nytt.",
+    text: () => "Noen andre har endret eller avgjort denne versjonen. Last inn siden på nytt.",
     binding: "Forslaget er endret eller avgjort siden du lastet siden. Last inn siden på nytt og se over det.",
     v1: [409, "stale_precondition"],
   },

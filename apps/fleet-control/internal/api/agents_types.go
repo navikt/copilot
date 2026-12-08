@@ -19,7 +19,6 @@ type AgentIdentityV1 struct {
 	// EntraClientID is resolved by fleet-control from AZURE_APP_PRE_AUTHORIZED_APPS
 	// and shown once verified. A value in a request is ignored (00 del 9 S6).
 	EntraClientID string `json:"entraClientID,omitempty"`
-	StsSubject    string `json:"stsSubject,omitempty"`
 }
 
 // AgentGrantV1 is the v1 wire form of AgentGrant.

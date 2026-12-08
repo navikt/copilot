@@ -187,78 +187,10 @@ export class FleetControlError extends Error {
   }
 }
 
-// Prod-only read-only diagnostic against dev fleet-control (#3321). Hardcoded so prod tokens never leave for dev.
-const DEV_PROBE = {
-  cluster: "prod-gcp",
-  url: FLEET_TARGETS["dev-gcp"].remoteUrl,
-  audience: FLEET_TARGETS["dev-gcp"].audience,
-  path: "/apis/fleet.nav.no/v1alpha1/whoami",
-} as const;
-const DEV_PROBE_MAX_BYTES = 16 * 1024;
-const DEV_PROBE_TIMEOUT_MS = 2000;
-const NAV_IDENT = /^[A-Z][0-9]{6}$/;
-
 export function fleetTarget(environment: string | undefined) {
   if (!isEnvironment(environment)) throw new FleetControlError(503);
   const { url, audience } = FLEET_TARGETS[environment];
   return { url, audience };
-}
-
-type DevWhoamiResult =
-  { state: "ok"; status: number; ident: string; teams: number } | { state: "unavailable"; status?: number };
-
-async function runFleetDevWhoami(signal: AbortSignal): Promise<DevWhoamiResult> {
-  let obo: string;
-  try {
-    const token = await getUserToken();
-    if (!token) return { state: "unavailable", status: 401 };
-    obo = await exchangeTokenForAudience(token, DEV_PROBE.audience);
-  } catch {
-    return { state: "unavailable" };
-  }
-  // A late exchange must not start the dev call after the deadline has passed.
-  if (signal.aborted) return { state: "unavailable" };
-  try {
-    const res = await fetch(`${DEV_PROBE.url}${DEV_PROBE.path}`, {
-      method: "GET",
-      headers: { Accept: "application/json", Authorization: `Bearer ${obo}` },
-      cache: "no-store",
-      redirect: "error",
-      signal,
-    });
-    if (!res.ok) {
-      void res.body?.cancel().catch(() => {});
-      return { state: "unavailable", status: res.status };
-    }
-    const data: unknown = JSON.parse(await readCapped(res, DEV_PROBE_MAX_BYTES));
-    if (!data || typeof data !== "object" || Array.isArray(data)) return { state: "unavailable" };
-    const { name, teams } = data as { name?: unknown; teams?: unknown };
-    if (typeof name !== "string" || !NAV_IDENT.test(name)) return { state: "unavailable" };
-    if (!Array.isArray(teams) || !teams.every((t) => typeof t === "string")) return { state: "unavailable" };
-    return { state: "ok", status: res.status, ident: name, teams: teams.length };
-  } catch {
-    return { state: "unavailable" };
-  }
-}
-
-export async function fleetDevWhoami(): Promise<DevWhoamiResult> {
-  if (process.env.NAIS_CLUSTER_NAME !== DEV_PROBE.cluster || process.env.FLEET_DEV_PROBE !== "true") {
-    return { state: "unavailable" };
-  }
-  // One deadline for the exchange, the call and the body.
-  const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), DEV_PROBE_TIMEOUT_MS);
-  try {
-    return await Promise.race([
-      runFleetDevWhoami(deadline.signal),
-      new Promise<DevWhoamiResult>((resolve) => {
-        deadline.signal.addEventListener("abort", () => resolve({ state: "unavailable" }), { once: true });
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    deadline.abort();
-  }
 }
 
 /** The pages are 404 unless FLEET_CONTROL_URL is set. */

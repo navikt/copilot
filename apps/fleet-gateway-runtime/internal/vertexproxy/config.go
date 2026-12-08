@@ -72,7 +72,7 @@ func (c Config) validate() error {
 		return errors.New("price missing or out of range")
 	case c.Issuer == "" || c.Audience == "":
 		return errors.New("issuer and audience are required")
-	case c.MaxBodyBytes <= 0 || c.MaxBodyBytes > 8<<20:
+	case c.MaxBodyBytes <= 0 || c.MaxBodyBytes > 1<<20:
 		return errors.New("MaxBodyBytes out of range")
 	case c.MaxResponseBytes <= 0 || c.MaxResponseBytes > 16<<20:
 		return errors.New("MaxResponseBytes out of range")

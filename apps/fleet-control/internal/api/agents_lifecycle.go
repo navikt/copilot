@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -74,8 +75,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			}
 			var same bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_generations WHERE namespace = $1 AND name = $2
-				AND spec_hash = $5 AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
-				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
+				AND spec_hash = $5 AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval))
+				AND entra_client_id IS NOT DISTINCT FROM NULLIF($7, '')::uuid AND (identity_verified_at IS NOT NULL) = ($7 <> ''))`,
+				ns, name, row.Pending, row.Published, hash, pendingValidity, clientID).Scan(&same); err != nil {
 				return err
 			}
 			if same && !row.Revoked {
@@ -306,6 +308,9 @@ func (d *DB) teamApproveProfile(ctx context.Context, c caller, ns, name string, 
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
 		}
+		if err = notOtherApprover(ctx, tx, "agent_profile_app_approvals", c, ns, name, gen); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
 		if err != nil {
@@ -371,6 +376,9 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
 		}
+		if err = notOtherApprover(ctx, tx, "agent_profile_team_approvals", c, ns, name, gen); err != nil {
+			return err
+		}
 		if !g.appNew {
 			return conflict("spec.identity.app", ReasonAppAlreadyKnown, "app %s already has a published profile; submit the profile again, the team's approval is enough", g.Spec.Identity.App)
 		}
@@ -392,6 +400,21 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 		return errPendingExpired(gen)
 	}
 	return err
+}
+
+// notOtherApprover refuses c when c already approved generation gen in the
+// other role (team or operator group), by oid or NAVident: one person fills one
+// role per generation (#3715, S2). The caller holds the profile row lock.
+func notOtherApprover(ctx context.Context, tx pgx.Tx, table string, c caller, ns, name string, gen int) error {
+	var dup bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE namespace = $1 AND name = $2 AND generation = $3
+		AND (approved_by_oid = $4::uuid OR approved_by = $5))`, ns, name, gen, c.Oid, c.Ident).Scan(&dup); err != nil {
+		return err
+	}
+	if dup {
+		return stErr(http.StatusForbidden, ReasonSelfApproval, "you already approved generation %d in another role; the team and the operator group need two people", gen)
+	}
+	return nil
 }
 
 // publishIfComplete publishes generation gen once every grant in it is given
@@ -460,8 +483,10 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 
 // blockedProfileContent is 422 when any of hashes matches a blocked or revoked
 // generation on this profile. Every revoke of a profile blocks its content;
-// older rows without blocked=true, with a non-v1 hash (e.g. migrated v0:), or
-// with an empty/unparseable spec_hash fail closed.
+// older rows without blocked=true, with a hash outside the current canon
+// prefix, or with an empty/unparseable spec_hash fail closed.
+var canonHash = regexp.MustCompile(`^` + regexp.QuoteMeta(canon.Prefix) + `[0-9a-f]{64}$`)
+
 func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hashes []string) error {
 	errBlocked := invalid("spec", "this content is blocked and can never be published again").because(ReasonContentBlocked)
 	if len(hashes) == 0 || slices.Contains(hashes, "") {
@@ -483,7 +508,7 @@ func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hash
 		return err
 	}
 	for _, b := range list {
-		if b.Hash == "" || slices.Contains(hashes, b.Hash) {
+		if !canonHash.MatchString(b.Hash) || slices.Contains(hashes, b.Hash) {
 			return errBlocked
 		}
 		var spec AgentProfileSpec
@@ -492,7 +517,7 @@ func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hash
 		}
 		// Generations from before 00 del 9 S6 hashed the client id the team
 		// typed; new content is hashed without it, so compare that form too.
-		if !strings.HasPrefix(b.Hash, canon.Prefix) || spec.Identity.EntraClientID != "" {
+		if spec.Identity.EntraClientID != "" {
 			spec.Identity.EntraClientID = ""
 			spec, err = validateProfileSpec(spec)
 			if err != nil {

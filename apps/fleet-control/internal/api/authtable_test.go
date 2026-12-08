@@ -27,7 +27,7 @@ func tableRoutes(t *testing.T) http.Handler {
 
 func tablePath(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
-	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x").Replace(path)
+	return method, strings.NewReplacer("{namespace}", "team-a", "{name}", "x", "{jobId}", "1").Replace(path)
 }
 
 // Each row admits exactly its callers: the others get 401 (wrong token kind) or 403 (an app the row does not list).
@@ -47,6 +47,7 @@ func TestRouteTableMatrix(t *testing.T) {
 		"GET /internal/v1/snapshots/routes":                                                        {callerGateway},
 		"GET /internal/v1/snapshots/registry":                                                      {callerRegistry},
 		"GET /internal/v1/runtime/leases":                                                          {callerRuntimeGateway},
+		"POST /internal/v1/runtime/leases/{jobId}/budget":                                          {callerRuntimeGateway},
 		"POST /runtime/v1/claim":                                                                   {callerRuntimeWorker},
 		"POST /runtime/v1/heartbeat":                                                               {callerRuntimeWorker},
 		"POST /runtime/v1/complete":                                                                {callerRuntimeWorker},

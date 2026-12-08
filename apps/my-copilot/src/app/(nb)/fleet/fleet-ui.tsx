@@ -54,11 +54,6 @@ export const ACTIONS: Record<string, string> = {
   agent_profile_access_revoked: "Tilgang fjernet",
   grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
-  // From before v1alpha1, still in the history of older profiles.
-  agent_profile_drafted: "Utkast opprettet",
-  agent_profile_route_approved: "Tilgang gitt",
-  agent_profile_approved: "Profilen godkjent",
-  agent_profile_expired: "Utløpt",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (

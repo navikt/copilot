@@ -3,7 +3,6 @@ package vertexproxy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -201,7 +200,7 @@ func TestLongThinkingDeadline(t *testing.T) {
 		e.cfg.CallDeadline = MaxCallDeadline
 		e.ver.cl.Expires = t0.Add(tc.tokenLeft)
 		tr := &deadlineTransport{}
-		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: tr})
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: tr})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -289,7 +288,7 @@ func (a noLeaseAuthz) Authorize(ctx context.Context, act Actor, alias string) (G
 func TestGrantWithoutLeaseRefused(t *testing.T) {
 	e := newEnv(t)
 	e.authz = &fakeAuthz{grant: e.authz.grant}
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: noLeaseAuthz{e.authz}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: noLeaseAuthz{e.authz}, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,10 +526,11 @@ func (h hookTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// postBuffer runs at on the buffered body and returns the reply and the kept hold check.
+// postBuffer runs at on the buffered body and returns the reply. The answer was decoded, so its real cost is
+// settled in both ledgers even though it is withheld.
 func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{at}})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{at}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,8 +539,9 @@ func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httpt
 	e.audit.mu.Lock()
 	last := e.audit.recs[len(e.audit.recs)-1]
 	e.audit.mu.Unlock()
-	if last.Decision != "kept" || e.used() != last.ReservedMicro {
-		t.Errorf("decision %s, used %d, want kept with the full hold %d", last.Decision, e.used(), last.ReservedMicro)
+	b := e.budget.only(t)
+	if last.Decision != "settled" || e.used() != 50 || b.op != "settle" || b.paid != 50 {
+		t.Errorf("decision %s, team used %d, job %+v: want both settled at the real cost 50", last.Decision, e.used(), b)
 	}
 	return w
 }
@@ -570,7 +571,7 @@ func TestWatcherStopAfterBufferIsLeaseLost(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Millisecond
 	w := postBuffer(t, e, func() {
-		e.authz.revalidate.Store(errors.New("fleet-control down"))
+		e.authz.revalidate.Store(ErrNoAccess)
 		time.Sleep(300 * time.Millisecond) // several ticks: the watcher stops the call
 	}, nil)
 	if w.Code != 503 || w.Body.String() != `{"error":"lease_lost"}` {
@@ -578,15 +579,25 @@ func TestWatcherStopAfterBufferIsLeaseLost(t *testing.T) {
 	}
 }
 
-// The caller goes away after the body is buffered, lease live and watcher quiet: cancelled, full hold kept.
-func TestCallerCancelAfterBuffer(t *testing.T) {
+// The caller goes away mid-call: the call still finishes and settles the real cost, so a dropped
+// connection does not keep the whole hold (night review S2).
+func TestCallerCancelSettlesRealCost(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.RevalidateEvery = 10 * time.Second
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := postBuffer(t, e, cancel, func(r *http.Request) { *r = *r.WithContext(ctx) })
-	if w.Code != 502 || w.Body.String() != `{"error":"cancelled"}` {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{cancel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.h = h
+	e.do(goodPath, goodBody, func(r *http.Request) { *r = *r.WithContext(ctx) })
+	e.audit.mu.Lock()
+	last := e.audit.recs[len(e.audit.recs)-1]
+	e.audit.mu.Unlock()
+	b := e.budget.only(t)
+	if last.Decision != "settled" || e.used() >= last.ReservedMicro || e.used() == 0 || b.op != "settle" || b.paid != e.used() {
+		t.Errorf("decision %s, team used %d of hold %d, job %+v: want both settled at the real cost", last.Decision, e.used(), last.ReservedMicro, b)
 	}
 }
 

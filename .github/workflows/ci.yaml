@@ -140,8 +140,6 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-control:
               - 'apps/fleet-control/**'
-              # The seed tests read these files.
-              - 'apps/fleet-gateway/pilot-routes.*.yaml'
               - '.github/workflows/fleet-control.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
               - '.github/workflows/ci.yaml'

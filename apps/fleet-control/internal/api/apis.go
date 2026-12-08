@@ -21,7 +21,7 @@ import (
 // API v1alpha1 (#2748, design: copilot-intern fleet/api-v1alpha1.md v0.6).
 // Kubernetes-shaped JSON over REST on Postgres. Writing a spec proposes it;
 // another person in the owner team approves the exact content by generation
-// and contentHash. /admin/v1 runs beside it until PR 4.
+// and contentHash.
 
 const (
 	apiGroup        = "fleet.nav.no"
@@ -38,7 +38,7 @@ type apisRequest struct {
 // Actor is who did something. Name is the NAVident for a User. The Entra
 // oid is stored but never part of an Actor.
 type Actor struct {
-	// Kind is empty only for rows written before 005 or by /admin/v1: the
+	// Kind is empty only for rows written before 005: the
 	// code never guesses it from the name.
 	Kind     string `json:"kind,omitempty"`
 	Name     string `json:"name"`
@@ -186,6 +186,22 @@ type caller struct {
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
 	Azp string
+	// CI marks a CI submission (the fleet-deploy applyset path): its origin
+	// is CI even when a person's identity comes with it.
+	CI bool
+}
+
+// An MCPServer generation's origin: a person in /fleet, or CI. CI is never
+// self-approved (design part 9 B3).
+const originPerson, originCI = "person", "ci"
+
+// origin is person only for a person via my-copilot (kind User, no app
+// client, not marked CI); anything else is CI.
+func (c caller) origin() string {
+	if c.Kind == "" && c.ClientID == "" && c.Oid != "" && !c.CI {
+		return originPerson
+	}
+	return originCI
 }
 
 func (c caller) in(team string) bool { return slices.Contains(c.Teams, team) }
@@ -268,7 +284,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 	}
 }
 
-// apisRoutes mounts v1alpha1. Like /admin/v1 it needs the admin client.
+// apisRoutes mounts v1alpha1. It needs the admin client.
 func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID string, teams auth.TeamDirectory) {
 	if adminClientID == "" {
 		return

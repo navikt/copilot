@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BodyLong, Heading, VStack } from "@navikt/ds-react";
 import { fullName, getUser } from "@/lib/auth";
-import { fleetApi, fleetDevWhoami, fleetLoad, requireFleet, type MCPServer } from "@/lib/fleet-control";
+import { fleetApi, fleetLoad, requireFleet, type MCPServer } from "@/lib/fleet-control";
 import { refKey } from "@/lib/fleet-names";
 import { PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
@@ -54,10 +54,6 @@ export default async function AdminPage() {
   const forUs = pending.filter((a) => waitingGrants(a).some((g) => ours(g.serverRef)));
   const forOthers = pending.filter((a) => !forUs.includes(a));
   const nothing = waiting.length === 0 && pending.length === 0;
-  const devProbe =
-    process.env.NAIS_CLUSTER_NAME === "prod-gcp" && process.env.FLEET_DEV_PROBE === "true"
-      ? await fleetDevWhoami()
-      : null;
   return (
     <FleetFrame
       title={TITLE}
@@ -123,18 +119,6 @@ export default async function AdminPage() {
           </LinkText>
         </BodyLong>
       </VStack>
-      {devProbe && (
-        <VStack gap="space-8">
-          <Heading level="2" size="medium">
-            Diagnose: dev-fleet-control
-          </Heading>
-          <BodyLong>
-            {devProbe.state === "ok"
-              ? `Dev svarte ${devProbe.status}. Identitet: ${devProbe.ident}, ${devProbe.teams} team.`
-              : `Dev svarte ikke (${devProbe.status ?? "ingen svar"}).`}
-          </BodyLong>
-        </VStack>
-      )}
     </FleetFrame>
   );
 }
