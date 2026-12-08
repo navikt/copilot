@@ -96,6 +96,25 @@ type ActiveLease struct {
 	LeaseExpiresAt   time.Time `json:"lease_expires_at"`
 	// Command is continue or cancel (kill never matches). The Vertex proxy starts no call while it is cancel (#3369).
 	Command string `json:"command"`
+	// Principal, Profile and Grants come from the job row and its pinned profile generation, read in the
+	// same statement as the lease, so fleet-gateway never pairs a live lease with other grants (#3768).
+	Principal string       `json:"principal"`
+	Profile   LeaseProfile `json:"profile"`
+	Grants    []LeaseGrant `json:"grants"`
+}
+
+// LeaseProfile is the AgentProfile generation a job was ordered under.
+type LeaseProfile struct {
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+	Generation int    `json:"generation"`
+}
+
+// LeaseGrant is one MCP grant of that generation: route "<namespace>/<name>", its tools and max_risk (lower case).
+type LeaseGrant struct {
+	Route   string   `json:"route"`
+	Tools   []string `json:"tools"`
+	MaxRisk string   `json:"max_risk"`
 }
 
 // HeartbeatRequest is POST /runtime/v1/heartbeat.
@@ -549,16 +568,29 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 // errV1NotFound, so the caller cannot tell which jobs exist or how far a job has come.
 func (d *DB) ActiveLease(ctx context.Context, team string, jobID int64, attempt int) (*ActiveLease, error) {
 	var l ActiveLease
+	var grants string
 	// One statement: the expiry, the attempt, the profile and the binding are read together, so a heartbeat,
 	// a reclaim or a profile or binding change cannot slip between reads.
-	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, j.workload_client_id::text
+	err := d.pool.QueryRow(ctx, `SELECT LEAST(l.expires_at, `+d.deadline("j")+`), `+strings.ReplaceAll(ttlSQL, "expires_at", "LEAST(l.expires_at, "+d.deadline("j")+")")+`, j.id, j.team, j.attempts, l.id::text, j.command, j.workload_client_id::text,
+		j.principal, j.submitted_spec->'agentProfile'->>'namespace', j.submitted_spec->'agentProfile'->>'name', j.agent_profile_generation,
+		(SELECT COALESCE(pg.spec->'grants', '[]') FROM agent_profile_generations pg WHERE pg.namespace = j.submitted_spec->'agentProfile'->>'namespace'
+		   AND pg.name = j.submitted_spec->'agentProfile'->>'name' AND pg.generation = j.agent_profile_generation)::text
 		`+d.activeLeaseFrom(), jobID, team, attempt).
-		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.WorkloadClientID)
+		Scan(&l.LeaseExpiresAt, &l.LeaseTTLSeconds, &l.JobID, &l.Team, &l.Attempt, &l.LeaseID, &l.Command, &l.WorkloadClientID,
+			&l.Principal, &l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &grants)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errV1NotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	var spec []AgentGrantV1
+	if err := json.Unmarshal([]byte(grants), &spec); err != nil {
+		return nil, fmt.Errorf("profile grants of job %d: %w", jobID, err)
+	}
+	l.Grants = make([]LeaseGrant, 0, len(spec))
+	for _, g := range spec {
+		l.Grants = append(l.Grants, LeaseGrant{Route: g.ServerRef.key(), Tools: g.AllowedTools, MaxRisk: strings.ToLower(g.MaxRisk)})
 	}
 	return &l, nil
 }
