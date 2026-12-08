@@ -614,7 +614,7 @@ func TestGateway_RedactsAssertion(t *testing.T) {
 
 // Without AGENT_ASSERTION_KMS_KEYS nothing changes; with it, the agent ingress and the exchange endpoint are required.
 func TestAgentAssertionConfig(t *testing.T) {
-	const key = "projects/p/locations/europe-north1/keyRings/fleet-gateway/cryptoKeys/agent-assertion/cryptoKeyVersions/1"
+	const key = "projects/team-proj-1/locations/europe-north1/keyRings/fleet-gateway/cryptoKeys/agent-assertion/cryptoKeyVersions/1"
 	base := func() *Config {
 		return &Config{AgentAssertionKMSKeys: key, TexasExchangeEndpoint: "https://texas.example/exchange"}
 	}
@@ -624,6 +624,8 @@ func TestAgentAssertionConfig(t *testing.T) {
 	for name, mutate := range map[string]func(*Config){
 		"not a key version": func(c *Config) { c.AgentAssertionKMSKeys = "projects/p/locations/l/keyRings/r/cryptoKeys/k" },
 		"duplicate":         func(c *Config) { c.AgentAssertionKMSKeys = key + "," + key },
+		"query in name":     func(c *Config) { c.AgentAssertionKMSKeys = key + "?alt=x" },
+		"dot segment":       func(c *Config) { c.AgentAssertionKMSKeys = strings.Replace(key, "fleet-gateway", "..", 1) },
 		"empty entry":       func(c *Config) { c.AgentAssertionKMSKeys = key + "," },
 		"no exchange":       func(c *Config) { c.TexasExchangeEndpoint = "" },
 	} {

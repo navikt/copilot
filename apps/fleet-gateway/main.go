@@ -267,6 +267,9 @@ func (g *Gateway) sweepAll() {
 	}
 	g.drainLockoutAudit(ctx)
 	g.cimdCache.Sweep()
+	if g.agent != nil {
+		g.agent.tokens.Sweep() // expired person tokens leave memory
+	}
 	for _, l := range g.limiters {
 		l.Sweep()
 	}

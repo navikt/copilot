@@ -602,4 +602,7 @@ func TestAgent_LeaseEndsBeforeHandoff(t *testing.T) {
 	if e.upstream != nil {
 		t.Error("expired lease handed upstream")
 	}
+	if _, ok := e.te.gw.agent.tokens.Get(personTokenKey(actorjwt.Actor{Team: "team-etterlevelse", JobID: "42", Attempt: "1"})); ok {
+		t.Error("token of an ended lease still cached")
+	}
 }

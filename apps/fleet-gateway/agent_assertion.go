@@ -33,7 +33,7 @@ const (
 	kmsBase           = "https://cloudkms.googleapis.com/v1/"
 )
 
-var kmsKeyVersion = regexp.MustCompile(`^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+/cryptoKeyVersions/[^/]+$`)
+var kmsKeyVersion = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/locations/[a-z0-9-]+/keyRings/[A-Za-z0-9_-]+/cryptoKeys/[A-Za-z0-9_-]+/cryptoKeyVersions/[0-9]+$`)
 
 // assertionKey signs a SHA-256 digest with an EC P-256 key and returns the 64-byte JOSE signature (r||s).
 type assertionKey interface {

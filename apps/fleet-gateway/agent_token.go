@@ -62,6 +62,10 @@ func (a *agentIngress) personToken(ctx context.Context, act actorjwt.Actor, l *a
 	if pt.exp.Sub(now) < personTokenFloor {
 		return personToken{}, errNoPersonToken
 	}
+	// A fetch that ends after the lease is not cached, so it cannot undo an eviction for that lease.
+	if !now.Before(l.validUntil) {
+		return personToken{}, errNoAgentLease
+	}
 	// Valid until the floor, and at most a minute: a later lease lookup decides again either way.
 	a.tokens.Set(key, pt, min(pt.exp.Add(-personTokenFloor).Sub(now), personTokenCacheTTL))
 	return pt, nil

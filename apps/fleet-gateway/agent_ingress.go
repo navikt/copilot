@@ -279,6 +279,10 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	pt, err := a.personToken(ctx, actor, lease)
 	switch {
+	case errors.Is(err, errNoAgentLease):
+		a.forgetPersonToken(actor)
+		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
+		return
 	case errors.Is(err, errNoPersonToken):
 		agentStatus(w, http.StatusForbidden, "McpUnavailable", "MCP is not available for this job")
 		return
@@ -290,6 +294,7 @@ func (g *Gateway) agentDispatch(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(proxy.WithAgent(r.Context(), a.upstreamAgent(call, actor, lease, pt)))
 	// The lease may have run out while the call was checked; the last check is right before the handoff.
 	if !a.now().Before(lease.validUntil) {
+		a.forgetPersonToken(actor)
 		agentStatus(w, http.StatusForbidden, "Forbidden", "no access")
 		return
 	}
