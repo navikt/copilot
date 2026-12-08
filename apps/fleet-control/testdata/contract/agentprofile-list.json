@@ -112,5 +112,6 @@
       }
     }
   ],
-  "kind": "AgentProfileList"
+  "kind": "AgentProfileList",
+  "metadata": {}
 }

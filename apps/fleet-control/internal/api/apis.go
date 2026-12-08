@@ -576,6 +576,7 @@ func jsonText(v any) string {
 
 // AuditEvent is one history entry. The actor's oid is never shown.
 type AuditEvent struct {
+	id         int64
 	At         time.Time       `json:"at"`
 	Actor      *Actor          `json:"actor,omitempty"`
 	Action     string          `json:"action"`
@@ -593,22 +594,21 @@ func historyOf(kind string, legacyActions []string, reader func(caller, string) 
 		if err := reader(c, ns); err != nil {
 			return err
 		}
-		limit := 500
-		if l := r.URL.Query().Get("limit"); l != "" {
-			n, err := strconv.Atoi(l)
-			if err != nil || n < 1 || n > 500 {
-				return stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be 1 to 500")
-			}
-			limit = n
+		limit, after, err := parsePage(r)
+		if err != nil {
+			return err
 		}
-		items, found, err := db.history(r.Context(), kind, ns, name, legacyActions, limit)
+		if after.Name != "" {
+			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+		}
+		items, found, err := db.history(r.Context(), kind, ns, name, legacyActions, after.ID, limit+1)
 		if err != nil {
 			return err
 		}
 		if !found {
 			return errV1NotFound
 		}
-		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AuditEventList", "items": items})
+		writeList(w, "AuditEventList", items[:min(len(items), limit)], len(items) > limit, func(e AuditEvent) serverCursor { return serverCursor{ID: e.id} })
 		return nil
 	}
 }
@@ -629,7 +629,8 @@ func listTeamApps(teams auth.TeamDirectory) apisHandler {
 		if err != nil {
 			return fmt.Errorf("list apps: %w", err)
 		}
-		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "TeamAppList", "items": apps})
-		return nil
+		return writePage(w, r, "TeamAppList", apps, func(a auth.TeamApp) serverCursor {
+			return serverCursor{Namespace: a.Environment, Name: a.Name}
+		})
 	}
 }

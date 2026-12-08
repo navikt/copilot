@@ -162,8 +162,7 @@ func listBindings(w http.ResponseWriter, r *http.Request, _ caller, db *DB) erro
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "RuntimeBindingList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "RuntimeBindingList", items, func(b runtimeBinding) serverCursor { return metaKey(b.Metadata) })
 }
 
 func getBinding(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
