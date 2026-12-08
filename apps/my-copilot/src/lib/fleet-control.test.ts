@@ -272,21 +272,79 @@ describe("fleet-control client", () => {
 describe("killSwitchList", () => {
   it("passes a well-formed list", () => {
     const items = [
-      { scope: "global", reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
+      {
+        metadata: { name: "global" },
+        status: {
+          engaged: true,
+          reason: "r",
+          setBy: { kind: "User", team: "copilot" },
+          setAt: "x",
+          setByOperator: true,
+        },
+      },
     ];
     expect(killSwitchList({ kind: "KillSwitchList", items }).items).toEqual(items);
   });
   it.each([
     ["another kind", { kind: "MCPServerList", items: [] }],
     ["no items", { kind: "KillSwitchList" }],
-    ["an unknown scope", { kind: "KillSwitchList", items: [{ scope: "ci" }] }],
-    ["a short scope", { kind: "KillSwitchList", items: [{ scope: "team:" }] }],
+    [
+      "an unknown name",
+      {
+        kind: "KillSwitchList",
+        items: [
+          {
+            ...{
+              metadata: { name: "global" },
+              status: {
+                engaged: true,
+                reason: "r",
+                setBy: { kind: "User", team: "copilot" },
+                setAt: "x",
+                setByOperator: true,
+              },
+            },
+            metadata: { name: "ci" },
+          },
+        ],
+      },
+    ],
+    [
+      "a team without namespace",
+      {
+        kind: "KillSwitchList",
+        items: [
+          {
+            ...{
+              metadata: { name: "global" },
+              status: {
+                engaged: true,
+                reason: "r",
+                setBy: { kind: "User", team: "copilot" },
+                setAt: "x",
+                setByOperator: true,
+              },
+            },
+            metadata: { name: "team" },
+          },
+        ],
+      },
+    ],
+    [
+      "a switch that is off",
+      { kind: "KillSwitchList", items: [{ metadata: { name: "global" }, status: { engaged: false } }] },
+    ],
     ["null", null],
     [
       "a malformed field",
       {
         kind: "KillSwitchList",
-        items: [{ scope: "global", reason: {}, setBy: { kind: "User" }, setAt: "x", setByOperator: true }],
+        items: [
+          {
+            metadata: { name: "global" },
+            status: { engaged: true, reason: {}, setBy: { kind: "User" }, setAt: "x", setByOperator: true },
+          },
+        ],
       },
     ],
   ])("treats %s as unavailable, never as off", (_, data) => {
