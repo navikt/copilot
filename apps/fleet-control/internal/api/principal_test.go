@@ -113,6 +113,18 @@ func TestProfile_Trigger_AutonomousWithoutOperator(t *testing.T) {
 	}
 }
 
+// G3 in the database: an operator row by the submitter does not count, as from an older replica.
+func TestProfile_Trigger_OperatorNotSubmitter(t *testing.T) {
+	e := newApisEnv(t)
+	p := decodeProfile(t, e.want(201, "POST", apBase, person("A111111"), autonomousJSON("a", "")))
+	e.exec(`INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		VALUES ('aksel-studio', 'a', 1, '` + p.Status.Pending.ContentHash + `', 'A111111', '` + testOid("A111111") + `')`)
+	_, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_resources SET published_generation = 1, pending_generation = NULL WHERE name = 'a'`)
+	if err == nil || !strings.Contains(err.Error(), "no operator approval") {
+		t.Fatalf("the submitter's own operator row published: %v", err)
+	}
+}
+
 // Threat 6: a type change is a widening in both directions; only to Autonomous needs team copilot.
 func TestProfile_Classify_PrincipalChangeWidens(t *testing.T) {
 	e := newApisEnv(t)
