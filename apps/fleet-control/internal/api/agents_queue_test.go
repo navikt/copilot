@@ -134,4 +134,5 @@ func TestProfileQueue_ConflictingSelectors(t *testing.T) {
 	e.want(400, "GET", apQueue+"&awaitingOperatorApproval=false", appOpTok, "")
 	e.srv.profileQueue = nil // as without the operator group
 	e.want(400, "GET", apQueue+"&awaitingApprovalBy=me", person("A555555"), "")
+	e.want(400, "GET", apisPrefix+"/agentprofiles?awaitingOperatorApproval=%zz&awaitingApprovalBy=me", person("A555555"), "")
 }

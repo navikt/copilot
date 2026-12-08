@@ -27,7 +27,7 @@ func (s *server) listProfilesNS(w http.ResponseWriter, r *http.Request, c caller
 // listAwaitingProfiles answers ?awaitingApprovalBy=me with excerpts of the
 // profiles whose pending generation waits for a grant from the caller's teams.
 func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
-	if q := r.URL.Query(); q.Get("awaitingApprovalBy") != "me" || q.Has("awaitingOperatorApproval") {
+	if q, err := url.ParseQuery(r.URL.RawQuery); err != nil || q.Get("awaitingApprovalBy") != "me" || q.Has("awaitingOperatorApproval") {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingApprovalBy=me is supported")
 	}
 	items, err := db.awaitingProfiles(r.Context(), c)
