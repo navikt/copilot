@@ -4,7 +4,8 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-08
 
-- Når nav-pilot avsluttes i en økt uten kontrollerende terminal, ber cplt sin direkte barneprosess stoppe. Hvis prosessen ikke stopper innen to sekunder, tvangsavslutter cplt den. Slike oppstarter krever cplt `2026.12.08-081233` eller nyere ([cplt#1335](https://github.com/navikt/cplt/issues/1335)).
+- Når nav-pilot avsluttes i en økt uten kontrollerende terminal, ber cplt sin direkte barneprosess stoppe. Hvis prosessen ikke stopper innen to sekunder, tvangsavslutter cplt den. Dette krever cplt `2026.12.08-081233` eller nyere ([cplt#1335](https://github.com/navikt/cplt/issues/1335)).
+- Med en eldre cplt starter nav-pilot som før, men uten denne beskyttelsen. Du får én advarsel med beskjed om å oppdatere med `brew upgrade cplt`. Oppstart i en terminal er uendret.
 
 ## 2026-12-07
 

@@ -463,13 +463,16 @@ func launchViaCplt(spec cpltLaunch) error {
 		printCpltSessionFlags(spec.sessionFlags)
 	}
 
+	if supervision != nil && checked.path == "" {
+		fmt.Fprintln(os.Stderr, cpltSupervisorWarning)
+	}
 	cmd := exec.Command(cliPath, args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Env = spec.env
 
-	if supervision != nil {
+	if checked.path != "" {
 		err = checked.start(cmd, supervision.reader)
 		if err == nil {
 			err = cmd.Wait()

@@ -18,10 +18,13 @@ const (
 	cpltSupervisorFloor = "2026.12.08-081233"
 )
 
-// ErrCpltSupervisorVersion is reported when a compatible cplt cannot be verified.
+// ErrCpltChanged is reported when the probed cplt binary is replaced before it starts.
 //
 //lint:ignore ST1005 This is the complete message printed by the CLI.
-var ErrCpltSupervisorVersion = errors.New("Oppstart uten terminal krever cplt " + cpltSupervisorFloor + " eller nyere. Oppdater cplt og prøv igjen.")
+var ErrCpltChanged = errors.New("cplt ble byttet ut under oppstart. Prøv igjen.")
+
+// cpltSupervisorWarning is printed when a launch without a terminal runs an older cplt unsupervised.
+const cpltSupervisorWarning = "cplt er eldre enn " + cpltSupervisorFloor + ", så kjøring uten terminal er ikke beskyttet mot foreldreløse prosesser. Oppdater med: brew upgrade cplt"
 
 type cpltSupervision struct {
 	reader *os.File
@@ -63,6 +66,8 @@ func PrepareCpltSupervision() func() {
 	}
 }
 
+// checkedCplt is the zero value when cplt is too old for --supervisor-fd or its
+// version cannot be read: the launch then proceeds without the pipe.
 type checkedCplt struct {
 	path string
 	info os.FileInfo
@@ -73,7 +78,7 @@ func checkCpltSupervision(path string) (checkedCplt, error) {
 		return checkedCplt{}, supervision.err
 	}
 	if path == "" {
-		return checkedCplt{}, ErrCpltSupervisorVersion
+		return checkedCplt{}, nil
 	}
 	argv0 := path
 	path, err := filepath.Abs(path)
@@ -81,20 +86,20 @@ func checkCpltSupervision(path string) (checkedCplt, error) {
 		path, err = filepath.EvalSymlinks(path)
 	}
 	if err != nil {
-		return checkedCplt{}, ErrCpltSupervisorVersion
+		return checkedCplt{}, nil
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return checkedCplt{}, ErrCpltSupervisorVersion
+		return checkedCplt{}, nil
 	}
 	// Cached versions can belong to a binary that was replaced since startup.
 	out, err := runStagedProbeAs(cpltProbeTimeout, path, argv0, "--version")
 	stamp := cpltStamp(out)
 	if err != nil || stamp < cpltSupervisorFloor {
-		return checkedCplt{}, ErrCpltSupervisorVersion
+		return checkedCplt{}, nil
 	}
 	if _, err := time.Parse("2006.01.02-150405", stamp); err != nil {
-		return checkedCplt{}, ErrCpltSupervisorVersion
+		return checkedCplt{}, nil
 	}
 	return checkedCplt{path: path, info: info}, nil
 }
@@ -108,7 +113,7 @@ func (c checkedCplt) start(cmd *exec.Cmd, reader *os.File) error {
 	cmd.Args = slices.Insert(cmd.Args, 1, fmt.Sprintf("%s=%d", cpltSupervisorFlag, fd))
 	info, err := os.Stat(c.path)
 	if err != nil || !os.SameFile(c.info, info) || fileChange(c.info) != fileChange(info) {
-		return ErrCpltSupervisorVersion
+		return ErrCpltChanged
 	}
 	return cmd.Start()
 }

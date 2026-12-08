@@ -1535,8 +1535,8 @@ func exitCodeFor(err error) int {
 		return 130
 	}
 	prefix := "Error:"
-	if errors.Is(err, providerpkg.ErrCpltSupervisorVersion) {
-		err = norwegianError{providerpkg.ErrCpltSupervisorVersion}
+	if errors.Is(err, providerpkg.ErrCpltChanged) {
+		err = norwegianError{providerpkg.ErrCpltChanged}
 	}
 	if errors.As(err, new(norwegianError)) {
 		prefix = "Feil:"

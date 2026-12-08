@@ -2,10 +2,12 @@ package provider
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -92,7 +94,56 @@ func TestCpltSupervisorProcess(t *testing.T) {
 	}
 }
 
-func TestCpltSupervisorVersionFailsClosed(t *testing.T) {
+// launchSupervised runs launchViaCplt against a fake cplt and returns the
+// arguments it was launched with and what nav-pilot wrote to stderr.
+func launchSupervised(t *testing.T, version string, headless bool) (args, stderr string) {
+	t.Helper()
+	marker := filepath.Join(t.TempDir(), "args")
+	t.Setenv("CPLT_ARGS", marker)
+	fakeSupervisorCplt(t, `if [ "$1" = --version ]; then `+version+`; exit; fi
+echo "$@" > "$CPLT_ARGS"
+case "$1" in --supervisor-fd=*) fd=${1#*=}; eval ": <&$fd" || exit 9;; esac`)
+	if headless {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		supervision = &cpltSupervision{reader: reader, writer: writer}
+		t.Cleanup(func() { supervision = nil; _ = reader.Close(); _ = writer.Close() })
+		// cplt reads the pipe until EOF, so no writer may stay open in this process.
+		_ = writer.Close()
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	err = launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"})
+	os.Stderr = orig
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("launch failed: %v (stderr %s)", err, out)
+	}
+	got, readErr := os.ReadFile(marker)
+	if readErr != nil {
+		t.Fatalf("cplt was not launched: %v", readErr)
+	}
+	return string(got), string(out)
+}
+
+func TestCpltSupervisorNewCpltGetsPipe(t *testing.T) {
+	args, stderr := launchSupervised(t, "echo '"+supervisorVersion+"'", true)
+	if !strings.HasPrefix(args, "--supervisor-fd=") {
+		t.Fatalf("pipe not passed: %q", args)
+	}
+	if strings.Contains(stderr, cpltSupervisorWarning) {
+		t.Fatalf("unexpected warning: %q", stderr)
+	}
+}
+
+func TestCpltSupervisorOldCpltWarnsAndLaunches(t *testing.T) {
 	for name, answer := range map[string]string{
 		"old":        "echo 'cplt 2026.12.08-081232-8c7c175'",
 		"unstamped":  "echo 'cplt 0.0.0'",
@@ -100,23 +151,20 @@ func TestCpltSupervisorVersionFailsClosed(t *testing.T) {
 		"unreadable": "echo '" + supervisorVersion + "'; exit 1",
 	} {
 		t.Run(name, func(t *testing.T) {
-			marker := filepath.Join(t.TempDir(), "launched")
-			t.Setenv("CPLT_LAUNCHED", marker)
-			fakeSupervisorCplt(t, `if [ "$1" = --version ]; then `+answer+`; exit; fi
-: > "$CPLT_LAUNCHED"`)
-			reader, writer, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
+			args, stderr := launchSupervised(t, answer, true)
+			if strings.Contains(args, cpltSupervisorFlag) {
+				t.Fatalf("old cplt got the supervisor flag: %q", args)
 			}
-			supervision = &cpltSupervision{reader: reader, writer: writer}
-			t.Cleanup(func() { supervision = nil; _ = reader.Close(); _ = writer.Close() })
-			err = launchViaCplt(cpltLaunch{agent: "pi", displayName: "pi"})
-			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
-				t.Fatalf("cplt was launched despite the failed version check (%v)", statErr)
-			}
-			if err == nil || err.Error() != "Oppstart uten terminal krever cplt 2026.12.08-081233 eller nyere. Oppdater cplt og prøv igjen." {
-				t.Fatalf("wrong version error: %v", err)
+			if n := strings.Count(stderr, cpltSupervisorWarning+"\n"); n != 1 {
+				t.Fatalf("want the warning once, got %d: %q", n, stderr)
 			}
 		})
+	}
+}
+
+func TestCpltSupervisorTTYLaunchUnchanged(t *testing.T) {
+	args, stderr := launchSupervised(t, "echo 'cplt 2026.12.08-081232-8c7c175'", false)
+	if strings.Contains(args, cpltSupervisorFlag) || strings.Contains(stderr, cpltSupervisorWarning) {
+		t.Fatalf("TTY launch changed: args %q stderr %q", args, stderr)
 	}
 }
