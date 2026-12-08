@@ -309,8 +309,8 @@ type server struct {
 	operatorGroup string
 	leaseLookup   bool
 	// ci is Config.FleetCI.
-	ci *auth.GitHubVerifier
-	store         atomic.Pointer[storeBox]
+	ci    *auth.GitHubVerifier
+	store atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]

@@ -132,20 +132,23 @@ func TestApplySetsCIToken(t *testing.T) {
 		tok  string
 		gh   []string
 	}{
-		"jti reused":                   {401, fleetCIID, []string{ciToken("ok-1", nil)}},
-		"no github token":              {401, fleetCIID, nil},
-		"empty github token":           {401, fleetCIID, []string{""}},
-		"two github tokens":            {401, fleetCIID, []string{ciToken("two-a", nil), ciToken("two-b", nil)}},
-		"entra token as github token":  {401, fleetCIID, []string{fleetCIID}},
-		"no entra token":               {401, "", []string{ciToken("no-entra", nil)}},
-		"inactive entra token":         {401, "inactive", []string{ciToken("inactive", nil)}},
-		"other app with the header":    {403, gatewayID, []string{ciToken("gw", nil)}},
-		"person with the header":       {403, "user:" + adminID + ":A111111", []string{ciToken("person", nil)}},
-		"event gate":                   {403, fleetCIID, []string{ciToken("ev", func(c map[string]any) { c["event_name"] = "pull_request_target" })}},
-		"other workflow":               {403, fleetCIID, []string{ciToken("wf", func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/a.yml@refs/tags/v1" })}},
-		"other org":                    {401, fleetCIID, []string{ciToken("org", func(c map[string]any) { c["repository_owner_id"] = "1" })}},
-		"expired":                      {401, fleetCIID, []string{ciToken("exp", func(c map[string]any) { c["exp"] = time.Now().Add(-2 * time.Minute).Unix(); c["iat"] = time.Now().Add(-5 * time.Minute).Unix() })}},
-		"texas down":                   {503, "texas-500", []string{ciToken("texas", nil)}},
+		"jti reused":                  {401, fleetCIID, []string{ciToken("ok-1", nil)}},
+		"no github token":             {401, fleetCIID, nil},
+		"empty github token":          {401, fleetCIID, []string{""}},
+		"two github tokens":           {401, fleetCIID, []string{ciToken("two-a", nil), ciToken("two-b", nil)}},
+		"entra token as github token": {401, fleetCIID, []string{fleetCIID}},
+		"no entra token":              {401, "", []string{ciToken("no-entra", nil)}},
+		"inactive entra token":        {401, "inactive", []string{ciToken("inactive", nil)}},
+		"other app with the header":   {403, gatewayID, []string{ciToken("gw", nil)}},
+		"person with the header":      {403, "user:" + adminID + ":A111111", []string{ciToken("person", nil)}},
+		"event gate":                  {403, fleetCIID, []string{ciToken("ev", func(c map[string]any) { c["event_name"] = "pull_request_target" })}},
+		"other workflow":              {403, fleetCIID, []string{ciToken("wf", func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/a.yml@refs/tags/v1" })}},
+		"other org":                   {401, fleetCIID, []string{ciToken("org", func(c map[string]any) { c["repository_owner_id"] = "1" })}},
+		"expired": {401, fleetCIID, []string{ciToken("exp", func(c map[string]any) {
+			c["exp"] = time.Now().Add(-2 * time.Minute).Unix()
+			c["iat"] = time.Now().Add(-5 * time.Minute).Unix()
+		})}},
+		"texas down": {503, "texas-500", []string{ciToken("texas", nil)}},
 	}
 	for name, tc := range cases {
 		if got := post(tc.tok, tc.gh...); got != tc.code {

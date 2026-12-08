@@ -73,7 +73,8 @@ func ghSign(hdr, claims map[string]any) string {
 	in := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(c)
 	var sig []byte
 	switch hdr["alg"] {
-	case "RS256":
+	case "RS256", "RS512":
+		// RS512 is an RS256 signature under another label: only the alg check refuses it.
 		d := sha256.Sum256([]byte(in))
 		sig, _ = rsa.SignPKCS1v15(rand.Reader, testGHKey, crypto.SHA256, d[:])
 	case "HS256":
@@ -105,8 +106,13 @@ func TestGitHubVerifyAccepts(t *testing.T) {
 	for _, mut := range []func(map[string]any){
 		func(map[string]any) {},
 		func(c map[string]any) { c["event_name"] = "workflow_dispatch" },
-		func(c map[string]any) { c["event_name"], c["ref"], c["ref_type"] = "pull_request", "refs/pull/42/merge", "" },
-		func(c map[string]any) { c["exp"] = now.Add(-59 * time.Second).Unix(); c["iat"] = now.Add(-5 * time.Minute).Unix() },
+		func(c map[string]any) {
+			c["event_name"], c["ref"], c["ref_type"] = "pull_request", "refs/pull/42/merge", ""
+		},
+		func(c map[string]any) {
+			c["exp"] = now.Add(-59 * time.Second).Unix()
+			c["iat"] = now.Add(-5 * time.Minute).Unix()
+		},
 		func(c map[string]any) { c["nbf"] = now.Add(59 * time.Second).Unix() },
 		func(c map[string]any) { c["exp"] = c["iat"].(int64) + 600 },
 	} {
@@ -132,13 +138,17 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		mut  func(map[string]any)
 		want error
 	}{
-		"alg none":           {map[string]any{"alg": "none", "kid": "k1"}, nil, ErrUnauthorized},
-		"alg HS256":          {map[string]any{"alg": "HS256", "kid": "k1"}, nil, ErrUnauthorized},
-		"crit":               {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
-		"unknown kid":        {map[string]any{"alg": "RS256", "kid": "k2"}, nil, ErrUnauthorized},
-		"iss":                {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
-		"aud other env":      {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
-		"expired past skew":  {rs, func(c map[string]any) { c["exp"] = now.Add(-61 * time.Second).Unix(); c["iat"] = now.Add(-5 * time.Minute).Unix() }, ErrUnauthorized},
+		"alg none":        {map[string]any{"alg": "none", "kid": "k1"}, nil, ErrUnauthorized},
+		"alg HS256":       {map[string]any{"alg": "HS256", "kid": "k1"}, nil, ErrUnauthorized},
+		"alg RS512 label": {map[string]any{"alg": "RS512", "kid": "k1"}, nil, ErrUnauthorized},
+		"crit":            {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
+		"unknown kid":     {map[string]any{"alg": "RS256", "kid": "k2"}, nil, ErrUnauthorized},
+		"iss":             {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
+		"aud other env":   {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
+		"expired past skew": {rs, func(c map[string]any) {
+			c["exp"] = now.Add(-61 * time.Second).Unix()
+			c["iat"] = now.Add(-5 * time.Minute).Unix()
+		}, ErrUnauthorized},
 		"nbf past skew":      {rs, func(c map[string]any) { c["nbf"] = now.Add(61 * time.Second).Unix() }, ErrUnauthorized},
 		"iat in future":      {rs, func(c map[string]any) { c["iat"] = now.Add(2 * time.Minute).Unix() }, ErrUnauthorized},
 		"lifetime over 600":  {rs, func(c map[string]any) { c["exp"] = c["iat"].(int64) + 601 }, ErrUnauthorized},
@@ -151,11 +161,13 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"pull_request_target": {rs, func(c map[string]any) {
 			c["event_name"], c["ref"] = "pull_request_target", "refs/pull/42/merge"
 		}, ErrGitHubForbidden},
-		"workflow_run":       {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
-		"push to tag":        {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
-		"pr head ref":        {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
-		"other workflow":     {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrGitHubForbidden},
-		"workflow other ref": {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v2" }, ErrGitHubForbidden},
+		"workflow_run":   {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
+		"push to tag":    {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
+		"pr head ref":    {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
+		"other workflow": {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrGitHubForbidden},
+		"workflow other ref": {rs, func(c map[string]any) {
+			c["job_workflow_ref"] = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v2"
+		}, ErrGitHubForbidden},
 	}
 	for name, tc := range cases {
 		c := ghClaims(now)
