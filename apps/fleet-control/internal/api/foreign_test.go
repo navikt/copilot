@@ -23,18 +23,18 @@ func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 	groups := map[string]struct {
 		existing string
 		put      func(name string) string
-		create   func(ns string) string
+		create   func(name string) string
 		routes   []route
 	}{
-		"mcpservers": {"x", func(n string) string { return serverJSON(ns, n, "1", "search") }, func(n string) string { return serverJSON(n, "y", "") },
+		"mcpservers": {"x", func(n string) string { return serverJSON(ns, n, "1", "search") }, func(n string) string { return serverJSON(ns, n, "", "search") },
 			[]route{{"GET", "", ""}, {"GET", "/generations/1", ""}, {"POST", "/approval", approve}, {"POST", "/revocation", reason}, {"POST", "/rollback", `{"fromGeneration":1,"reason":"probe"}`}, {"GET", "/history", ""}}},
-		"agentprofiles": {"assistant", func(n string) string { return profileJSON(ns, n, "1") }, func(n string) string { return profileJSON(n, "y", "") },
+		"agentprofiles": {"assistant", func(n string) string { return profileJSON(ns, n, "1", ns+"/x=search") }, func(n string) string { return profileJSON(ns, n, "", ns+"/x=search") },
 			[]route{{"GET", "", ""}, {"GET", "/generations/1", ""}, {"POST", "/approval", approve}, {"POST", "/revocation", reason}, {"GET", "/history", ""}}},
-		"workloadbindings": {"x", func(n string) string { return wbJSON(n, "1", "assistant", studioWL) }, func(n string) string { return strings.ReplaceAll(wbJSON("y", "", "assistant", studioWL), ns, n) },
+		"workloadbindings": {"x", func(n string) string { return wbJSON(n, "1", "assistant", studioWL) }, func(n string) string { return wbJSON(n, "", "assistant", studioWL) },
 			[]route{{"GET", "", ""}, {"POST", "/approval", approve}, {"POST", "/revocation", reason}, {"GET", "/history", ""}}},
-		"repositorybindings": {"x", func(n string) string { return bindingJSON(ns, n, 101, testOrgID) }, func(n string) string { return bindingJSON(n, "y", 102, testOrgID) },
+		"repositorybindings": {"x", func(n string) string { return bindingJSON(ns, n, 101, testOrgID) }, func(n string) string { return bindingJSON(ns, n, 102, testOrgID) },
 			[]route{{"GET", "", ""}, {"DELETE", "", ""}, {"POST", "/approval", `{"generation":1}`}, {"POST", "/revocation", reason}}},
-		"agentjobs": {"x", nil, func(n string) string { return jobJSON(n, "y", strings.ReplaceAll(ref, `"`+ns+`"`, `"`+n+`"`)) },
+		"agentjobs": {"x", nil, func(n string) string { return jobJSON(ns, n, ref) },
 			[]route{{"GET", "", ""}, {"POST", "/termination", `{"mode":"Kill"}`}}},
 	}
 	stranger := person("B444444")
@@ -67,8 +67,10 @@ func TestRealPostgresForeignEqualsMissing(t *testing.T) {
 			fc, fb := e.do("GET", nsBase+ns+"/"+kind, stranger, "")
 			mc, mb := e.do("GET", nsBase+"no-such-team/"+kind, stranger, "")
 			same(t, "list", fc, fb, mc, mb)
-			fc, fb = e.do("POST", nsBase+ns+"/"+kind, stranger, g.create(ns))
-			mc, mb = e.do("POST", nsBase+"no-such-team/"+kind, stranger, g.create("no-such-team"))
+			// Creating a taken name must not answer AlreadyExists to a stranger.
+			fc, fb = e.do("POST", nsBase+ns+"/"+kind, stranger, g.create(g.existing))
+			mc, mb = e.do("POST", nsBase+ns+"/"+kind, stranger, g.create("unused"))
+			fb = strings.Replace(fb, `"name":"`+g.existing+`"}`, `"name":"unused"}`, 1)
 			same(t, "create", fc, fb, mc, mb)
 		})
 	}
