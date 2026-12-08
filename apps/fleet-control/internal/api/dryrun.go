@@ -130,7 +130,7 @@ func (e errReader) Read([]byte) (int, error) {
 }
 
 // Decision says whether the resource now waits for approval, and whose.
-// Approvals holds Team, Operator, and Grant:<namespace>/<name> for each MCP
+// Approvals holds Operator, and Grant:<namespace>/<name> for each MCP
 // server owner team whose grant an agent profile still needs.
 type Decision struct {
 	RequiresApproval bool

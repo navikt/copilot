@@ -252,3 +252,18 @@ func TestRealPostgresApprovalsHeaderF180(t *testing.T) {
 		}
 	}
 }
+
+// A revoked Autonomous binding does not count: re-submitting it Autonomous needs team copilot again.
+func TestRealPostgresRevokedAutonomousNeedsOperator(t *testing.T) {
+	e := newWBEnv(t)
+	e.publishAutonomous("auto")
+	a := decodeWB(t, e.want(201, "POST", wbBase, person("A111111"), wbJSON("a", "", "auto", studioWL)))
+	e.want(200, "POST", wbBase+"/a/operatorapproval", appOpTok, teamBody(a.Status.Pending.Generation, a.Status.Pending.ContentHash))
+	e.want(200, "POST", wbBase+"/a/revocation", person("A111111"), `{"reason":"test"}`)
+	e.publishBinding("d", studioWL) // the workload stays live through a Delegated binding
+	a = decodeWB(t, e.want(200, "GET", wbBase+"/a", person("A111111"), ""))
+	a = e.submitBinding(200, "a", a.Metadata.ResourceVersion, "auto", studioWL)
+	if a.Status.Pending == nil {
+		t.Fatalf("a revoked Autonomous binding came back without team copilot: %+v", a.Status)
+	}
+}

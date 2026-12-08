@@ -33,7 +33,7 @@ BEGIN
     -- through a Delegated binding does not carry over to a new Autonomous one.
     RETURN unknown OR EXISTS (SELECT 1 FROM workload_binding_generations g
         JOIN workload_binding_resources r ON r.namespace = g.namespace AND r.name = g.name
-        LEFT JOIN workload_binding_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation
+        LEFT JOIN workload_binding_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation AND NOT r.revoked
         WHERE g.namespace = ns AND g.name = bname AND g.generation = gen AND g.principal = 'Autonomous' AND p.principal IS DISTINCT FROM 'Autonomous');
 END;
 $$ LANGUAGE plpgsql;
