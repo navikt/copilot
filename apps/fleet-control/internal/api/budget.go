@@ -115,10 +115,10 @@ func (d *DB) Reserve(ctx context.Context, jobID int64, leaseID, reservationID st
 			return killOverBudget(ctx, tx, jobID, team, map[string]any{"used_micro_usd": used, "requested_micro_usd": amount})
 		}
 		// Another job may insert the same ID at once (its own row lock does not block this one).
-		tag, err := tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)
+		tag, insErr := tx.Exec(ctx, `INSERT INTO runtime_budget_reservations (reservation_id, job_id, lease_id, reserved, charged)
 			VALUES ($1::uuid, $2, $3::uuid, $4, $4) ON CONFLICT (reservation_id) DO NOTHING`, reservationID, jobID, leaseID, amount)
-		if err != nil {
-			return err
+		if insErr != nil {
+			return insErr
 		}
 		if tag.RowsAffected() == 0 {
 			return errV1NotFound

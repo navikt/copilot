@@ -172,7 +172,7 @@ func TestRealPostgresBudgetConcurrentIDReuseAcrossJobs(t *testing.T) {
 		}
 		close(start)
 		wg.Wait()
-		if (errs[0] == nil) == (errs[1] == nil) || !(isNotFound(errs[0]) || isNotFound(errs[1])) {
+		if (errs[0] == nil) == (errs[1] == nil) || (!isNotFound(errs[0]) && !isNotFound(errs[1])) {
 			t.Fatalf("errors %v, want one success and one 404", errs)
 		}
 	}
