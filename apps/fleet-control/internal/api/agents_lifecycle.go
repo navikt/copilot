@@ -367,12 +367,13 @@ func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, g
 			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
 		case *g.SubOid == c.Oid || g.SubName == c.Ident:
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
-		case !g.appNew:
-			// Another profile made the app known since: nothing to record, but publish if the rest is in place.
-			return publishIfComplete(ctx, tx, c, ns, name, gen, g)
 		}
 		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
 			return err
+		}
+		if !g.appNew {
+			// Another profile made the app known since: nothing to record, but publish if the rest is in place.
+			return publishIfComplete(ctx, tx, c, ns, name, gen, g)
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
 			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)

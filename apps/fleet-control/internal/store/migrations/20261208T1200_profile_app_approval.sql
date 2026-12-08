@@ -41,7 +41,7 @@ BEGIN
         IF NOT agent_profile_app_known(NEW.namespace, s->'identity'->>'cluster', s->'identity'->>'app', NEW.name, NEW.published_generation)
            AND NOT EXISTS (SELECT 1 FROM agent_profile_app_approvals a
                WHERE a.namespace = NEW.namespace AND a.name = NEW.name AND a.generation = NEW.published_generation
-                 AND a.content_hash = h AND a.approved_by_oid IS DISTINCT FROM sub_oid AND a.approved_by <> sub_name) THEN
+                 AND a.content_hash = h AND a.approved_by_oid <> sub_oid AND a.approved_by <> sub_name) THEN
             RAISE EXCEPTION 'agent profile %/% generation % is a new app without operator approval', NEW.namespace, NEW.name, NEW.published_generation
                 USING ERRCODE = 'check_violation';
         END IF;
