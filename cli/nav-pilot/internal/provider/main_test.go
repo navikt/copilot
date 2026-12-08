@@ -11,6 +11,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("NAV_PILOT_TEST_SUPERVISOR_BINARY") == "1" {
+		os.Exit(runSupervisorTestBinary())
+	}
 	// Release checks in the foreground: tests swap FetchLatestVersion.
 	artifacts.RefreshInBackground = false
 	// Golden launch vectors stay byte-exact whether or not a real cplt is on

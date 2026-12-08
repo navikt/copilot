@@ -618,8 +618,7 @@ func TestLaunchProbeFollowsTheSelectedBinary(t *testing.T) {
 }
 
 // fakeCopilotOnPath puts a plain, non-cplt `copilot` on an otherwise empty PATH:
-// the Tier 1 install the review is about. FindCopilotCLI runs it to tell the two
-// apart, so the version output must not look like cplt's.
+// the Tier 1 install the review is about.
 func fakeCopilotOnPath(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

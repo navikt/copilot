@@ -116,10 +116,10 @@ func probeCpltSupervision(path string) checkedCplt {
 	}
 	// A version-manager shim picks its cplt by working directory, and the probe
 	// cannot run in the untrusted project (#2789), so its answer may not hold for
-	// the launch. Only a file named like the PATH entry that is not a script is
+	// the launch. Only a file named cplt that is not a script is
 	// trusted to be cplt itself; anything else launches without the pipe.
 	// shortcut: a compiled shim named cplt passes this, revisit if one ships.
-	if cpltIsShim(path, argv0) {
+	if cpltIsShim(path) {
 		return checkedCplt{}
 	}
 	// Cached versions can belong to a binary that was replaced since startup.
@@ -144,8 +144,8 @@ func probeCpltSupervision(path string) checkedCplt {
 
 // cpltIsShim reports whether the resolved cplt may be a version-manager shim. A
 // variable so tests can launch shell-script stand-ins.
-var cpltIsShim = func(resolved, argv0 string) bool {
-	return filepath.Base(resolved) != filepath.Base(argv0) || isScript(resolved)
+var cpltIsShim = func(resolved string) bool {
+	return filepath.Base(resolved) != "cplt" || isScript(resolved)
 }
 
 func isScript(path string) bool {

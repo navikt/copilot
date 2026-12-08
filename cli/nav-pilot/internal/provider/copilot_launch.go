@@ -27,13 +27,13 @@ const CopilotInstallCommand = "curl -fsSL https://gh.io/copilot-install | bash"
 
 // FindCopilotCLI returns the path to cplt or copilot CLI.
 // Prefers cplt (unambiguous GitHub Copilot CLI).
-// If the "copilot" binary is actually cplt (aliased), it's treated as cplt.
+// A copilot symlink to cplt is treated as cplt without a version probe.
 func FindCopilotCLI() (path, name string) {
 	if p, err := exec.LookPath("cplt"); err == nil {
 		return p, "cplt"
 	}
 	if p, err := exec.LookPath("copilot"); err == nil {
-		if IsCplt(p) {
+		if target, err := filepath.EvalSymlinks(p); err == nil && filepath.Base(target) == "cplt" {
 			return p, "cplt"
 		}
 		return p, "copilot"
@@ -77,8 +77,7 @@ var IsCpltTimeout = cpltProbeTimeout
 
 // IsCplt checks if a binary is actually cplt (Copilot Sandbox) by inspecting
 // its version output. Returns true if the binary identifies as cplt/sandbox.
-// The answer comes from cachedVersion, so a launch asks a plain copilot for
-// its version once, however many times FindCopilotCLI runs.
+// The answer comes from cachedVersion so repeated doctor checks share it.
 func IsCplt(binPath string) bool {
 	out, err := cachedVersion(binPath, IsCpltTimeout)
 	s := strings.ToLower(out)
