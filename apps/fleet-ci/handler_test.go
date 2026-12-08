@@ -1,0 +1,525 @@
+package main
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+)
+
+const (
+	testAud   = "https://fleet-deploy.ekstern.dev.nav.no"
+	testOwner = "11848947"
+	validBody = `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","spec":{"repositoryID":1,"sha":"abc","objects":[]}}`
+)
+
+var testKey = mustKey()
+
+func mustKey() *rsa.PrivateKey {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+type fixture struct {
+	t         *testing.T
+	s         *server
+	clock     time.Time
+	jwksHits  atomic.Int32
+	jwksDown  atomic.Bool
+	coreHits  atomic.Int32
+	coreReq   *http.Request
+	coreBody  []byte
+	coreReply func(w http.ResponseWriter)
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{t: t, clock: time.Date(2026, 12, 8, 12, 0, 30, 0, time.UTC)}
+	f.coreReply = func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"kind":"ApplySet"}`)
+	}
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		f.jwksHits.Add(1)
+		if f.jwksDown.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		pub := testKey.PublicKey
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
+			"kty": "RSA", "kid": "k1", "use": "sig", "alg": "RS256",
+			"n": base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
+		}}})
+	}))
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.coreHits.Add(1)
+		f.coreReq = r
+		f.coreBody, _ = io.ReadAll(r.Body)
+		f.coreReply(w)
+	}))
+	t.Cleanup(jwksSrv.Close)
+	t.Cleanup(core.Close)
+	now := func() time.Time { return f.clock }
+	f.s = &server{
+		audience: testAud,
+		ownerIDs: []string{testOwner},
+		coreURL:  core.URL,
+		jwks:     &jwks{url: jwksSrv.URL, client: jwksSrv.Client(), now: now},
+		appToken: func(context.Context) (string, error) { return "app-token", nil },
+		core:     &http.Client{Timeout: coreTimeout},
+		perIP:    newLimiter(120, 1000, now),
+		global:   newLimiter(600, 1, now),
+		perRepo:  newLimiter(30, 1000, now),
+		requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "fleet_ci_requests_total"}, []string{"verdict", "reason"}),
+		now:      now,
+		log:      slog.New(slog.DiscardHandler),
+	}
+	return f
+}
+
+func (f *fixture) claims() map[string]any {
+	n := f.clock.Unix()
+	return map[string]any{
+		"iss": githubIssuer, "aud": testAud, "exp": n + 300, "nbf": n - 5, "iat": n - 5,
+		"repository_owner_id": testOwner, "repository_id": "42", "run_id": "7", "sha": "abc",
+		"event_name": "push", "ref": "refs/heads/main", "ref_type": "branch",
+	}
+}
+
+func sign(hdr, cl map[string]any) string {
+	h, _ := json.Marshal(hdr)
+	c, _ := json.Marshal(cl)
+	in := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(c)
+	d := sha256.Sum256([]byte(in))
+	sig, _ := rsa.SignPKCS1v15(rand.Reader, testKey, crypto.SHA256, d[:])
+	return in + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+func token(cl map[string]any) string {
+	return sign(map[string]any{"alg": "RS256", "kid": "k1", "typ": "JWT"}, cl)
+}
+
+func (f *fixture) post(tok string, mod ...func(*http.Request)) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, applySetsPath, strings.NewReader(validBody))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+tok)
+	for _, m := range mod {
+		m(r)
+	}
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, r)
+	return w
+}
+
+func (f *fixture) ok() string { return token(f.claims()) }
+
+func TestValidRequestForwarded(t *testing.T) {
+	f := newFixture(t)
+	tok := f.ok()
+	w := f.post(tok, func(r *http.Request) {
+		r.URL.RawQuery = "dryRun=All"
+		r.Header.Set("X-Fleet-GitHub-Token", "forged")
+		r.Header.Set("X-Fleet-Caller", "forged")
+		r.Header.Set("Cookie", "x=y")
+	})
+	if w.Code != http.StatusCreated || w.Body.String() != `{"kind":"ApplySet"}` {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
+	}
+	r := f.coreReq
+	if string(f.coreBody) != validBody {
+		t.Errorf("body changed: %q", f.coreBody)
+	}
+	if r.URL.Path != applySetsPath || r.URL.RawQuery != "dryRun=All" {
+		t.Errorf("target %s?%s", r.URL.Path, r.URL.RawQuery)
+	}
+	if got := r.Header.Values("X-Fleet-GitHub-Token"); len(got) != 1 || got[0] != tok {
+		t.Errorf("X-Fleet-GitHub-Token = %v", got)
+	}
+	if r.Header.Get("X-Fleet-Caller") != "" || r.Header.Get("Cookie") != "" {
+		t.Error("client headers reached the core")
+	}
+	if r.Header.Get("Authorization") != "Bearer app-token" {
+		t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
+	}
+	if len(r.Header.Get("X-Request-Id")) != 32 {
+		t.Errorf("X-Request-Id = %q", r.Header.Get("X-Request-Id"))
+	}
+	if v := testutil.ToFloat64(f.s.requests.WithLabelValues("forwarded", "core_201")); v != 1 {
+		t.Errorf("metric = %v", v)
+	}
+}
+
+func TestPerIPLimit(t *testing.T) {
+	f := newFixture(t)
+	spoof := 0
+	req := func() int {
+		spoof++
+		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		// Rotating client-supplied entries must not create new buckets.
+		r.Header.Set("X-Forwarded-For", "10.0.0."+string(rune('0'+spoof%10))+", 203.0.113.9")
+		w := httptest.NewRecorder()
+		f.s.ServeHTTP(w, r)
+		return w.Code
+	}
+	for range 120 {
+		if c := req(); c != http.StatusNotFound {
+			t.Fatalf("under limit got %d", c)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/x", nil)
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, r)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("got %d retry=%q", w.Code, w.Header().Get("Retry-After"))
+	}
+	f.clock = f.clock.Add(time.Minute)
+	if c := req(); c != http.StatusNotFound {
+		t.Fatalf("next window got %d", c)
+	}
+}
+
+func TestLimiterBoundedKeys(t *testing.T) {
+	now := time.Unix(0, 0)
+	l := newLimiter(10, 2, func() time.Time { return now })
+	l.allow("a")
+	l.allow("b")
+	if ok, _ := l.allow("c"); ok {
+		t.Fatal("new key past the cap was allowed")
+	}
+	if len(l.counts) != 2 {
+		t.Fatalf("map grew to %d", len(l.counts))
+	}
+}
+
+func TestEverythingElseIs404(t *testing.T) {
+	f := newFixture(t)
+	for _, c := range []struct{ m, p string }{
+		{http.MethodGet, "/health"}, {http.MethodGet, "/metrics"}, {http.MethodGet, applySetsPath},
+		{http.MethodPut, applySetsPath}, {http.MethodPost, applySetsPath + "/x"}, {http.MethodPost, "/"},
+	} {
+		r := httptest.NewRequest(c.m, c.p, strings.NewReader(validBody))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		f.s.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound || w.Body.Len() != 0 {
+			t.Errorf("%s %s: %d %q", c.m, c.p, w.Code, w.Body.String())
+		}
+	}
+	if f.coreHits.Load() != 0 {
+		t.Error("core called")
+	}
+}
+
+func TestContentTypeAndSize(t *testing.T) {
+	f := newFixture(t)
+	tok := f.ok()
+	if w := f.post(tok, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }); w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("content type: %d", w.Code)
+	}
+	if w := f.post(tok, func(r *http.Request) { r.Header.Set("Content-Type", "application/json; charset=utf-8") }); w.Code != http.StatusCreated {
+		t.Errorf("json with charset: %d", w.Code)
+	}
+	big := `{"a":"` + strings.Repeat("x", maxBodyBytes) + `"}`
+	// Declared length over the cap.
+	if w := f.post(tok, func(r *http.Request) {
+		r.Body = io.NopCloser(strings.NewReader(big))
+		r.ContentLength = int64(len(big))
+	}); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("declared size: %d", w.Code)
+	}
+	// Unknown length (chunked).
+	if w := f.post(tok, func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader(big)); r.ContentLength = -1 }); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("chunked size: %d", w.Code)
+	}
+	if w := f.post(tok, func(r *http.Request) { r.Body = io.NopCloser(strings.NewReader("{")); r.ContentLength = 1 }); w.Code != http.StatusBadRequest {
+		t.Errorf("bad json: %d", w.Code)
+	}
+	if f.coreHits.Load() != 1 {
+		t.Errorf("core hits %d", f.coreHits.Load())
+	}
+}
+
+func TestUnauthorizedHasNoDetail(t *testing.T) {
+	f := newFixture(t)
+	w := f.post("garbage")
+	if w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") != `Bearer error="invalid_token"` {
+		t.Fatalf("got %d %q", w.Code, w.Header().Get("WWW-Authenticate"))
+	}
+	var st map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &st)
+	if st["reason"] != "Unauthorized" || st["message"] != "" || st["details"] != nil || st["kind"] != "Status" {
+		t.Fatalf("body %s", w.Body.String())
+	}
+}
+
+func TestTokenChecks(t *testing.T) {
+	f := newFixture(t)
+	n := f.clock.Unix()
+	cases := map[string]string{
+		"alg none":  sign(map[string]any{"alg": "none", "kid": "k1"}, f.claims()),
+		"alg HS256": sign(map[string]any{"alg": "HS256", "kid": "k1"}, f.claims()),
+		"no kid":    sign(map[string]any{"alg": "RS256"}, f.claims()),
+		"crit":      sign(map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, f.claims()),
+		"bad sig":   f.ok()[:len(f.ok())-4] + "AAAA",
+	}
+	mut := func(k string, v any) string {
+		c := f.claims()
+		if v == nil {
+			delete(c, k)
+		} else {
+			c[k] = v
+		}
+		return token(c)
+	}
+	cases["iss"] = mut("iss", "https://token.actions.githubusercontent.com/")
+	cases["aud"] = mut("aud", "https://fleet-deploy.nav.no")
+	cases["aud array two"] = mut("aud", []string{testAud, "x"})
+	cases["expired"] = mut("exp", n-61)
+	cases["nbf future"] = mut("nbf", n+61)
+	cases["no nbf"] = mut("nbf", nil)
+	cases["long lived"] = func() string { c := f.claims(); c["iat"] = n - 400; c["exp"] = n + 201; return token(c) }()
+	cases["owner"] = mut("repository_owner_id", "29488289")
+	cases["owner missing"] = mut("repository_owner_id", nil)
+	for name, tok := range cases {
+		if w := f.post(tok); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: got %d", name, w.Code)
+		}
+	}
+	if w := f.post(mut("aud", []string{testAud})); w.Code != http.StatusCreated {
+		t.Errorf("aud single array: %d", w.Code)
+	}
+	if w := f.post(func() string { c := f.claims(); c["iat"] = n - 300; c["exp"] = n - 59; return token(c) }()); w.Code != http.StatusCreated {
+		t.Errorf("within skew: %d", w.Code)
+	}
+	if f.coreHits.Load() != 2 {
+		t.Errorf("core hits %d", f.coreHits.Load())
+	}
+}
+
+func TestEmptyOwnerListRefusesAll(t *testing.T) {
+	f := newFixture(t)
+	f.s.ownerIDs = nil
+	if w := f.post(f.ok()); w.Code != http.StatusUnauthorized {
+		t.Fatalf("got %d", w.Code)
+	}
+}
+
+func TestUnknownKidRefetchAtMostOncePerMinute(t *testing.T) {
+	f := newFixture(t)
+	f.post(f.ok())
+	if f.jwksHits.Load() != 1 {
+		t.Fatalf("initial fetch hits %d", f.jwksHits.Load())
+	}
+	bad := sign(map[string]any{"alg": "RS256", "kid": "unknown"}, f.claims())
+	f.clock = f.clock.Add(jwksRefetchGap)
+	for range 50 {
+		if w := f.post(bad); w.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d", w.Code)
+		}
+	}
+	if f.jwksHits.Load() != 2 {
+		t.Fatalf("hits %d, want 2", f.jwksHits.Load())
+	}
+}
+
+func TestJWKSUnavailable(t *testing.T) {
+	f := newFixture(t)
+	f.jwksDown.Store(true)
+	if w := f.post(f.ok()); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no cache: %d", w.Code)
+	}
+	f.jwksDown.Store(false)
+	f.clock = f.clock.Add(jwksRefetchGap)
+	if w := f.post(f.ok()); w.Code != http.StatusCreated {
+		t.Fatalf("recovered: %d", w.Code)
+	}
+	// Stale cache keeps serving while GitHub is down, until jwksMaxAge.
+	f.jwksDown.Store(true)
+	f.clock = f.clock.Add(2 * jwksRefreshAge)
+	if w := f.post(f.ok()); w.Code != http.StatusCreated {
+		t.Fatalf("stale cache: %d", w.Code)
+	}
+	f.clock = f.clock.Add(jwksMaxAge)
+	if w := f.post(f.ok()); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expired cache: %d", w.Code)
+	}
+}
+
+func TestGlobalAndRepoLimits(t *testing.T) {
+	f := newFixture(t)
+	f.s.global = newLimiter(5, 1, func() time.Time { return f.clock })
+	f.s.perRepo = newLimiter(3, 100, func() time.Time { return f.clock })
+	for i := range 3 {
+		if w := f.post(f.ok()); w.Code != http.StatusCreated {
+			t.Fatalf("req %d: %d", i, w.Code)
+		}
+	}
+	if w := f.post(f.ok()); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("repo limit: %d", w.Code)
+	}
+	other := f.claims()
+	other["repository_id"] = "43"
+	if w := f.post(token(other)); w.Code != http.StatusTooManyRequests {
+		// Global is at 5 after 4 counted calls + this one; this one is the 5th, so allowed.
+		if w.Code != http.StatusCreated {
+			t.Fatalf("other repo: %d", w.Code)
+		}
+	}
+	if w := f.post(token(other)); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("global limit: %d", w.Code)
+	}
+	if v := testutil.ToFloat64(f.s.requests.WithLabelValues("rejected", "global_limit")); v != 1 {
+		t.Errorf("global_limit metric %v", v)
+	}
+}
+
+func TestEventGate(t *testing.T) {
+	f := newFixture(t)
+	cases := []struct {
+		event, ref, refType string
+		want                int
+	}{
+		{"push", "refs/heads/main", "branch", http.StatusCreated},
+		{"workflow_dispatch", "refs/heads/x", "branch", http.StatusCreated},
+		{"pull_request", "refs/pull/12/merge", "", http.StatusCreated},
+		{"push", "refs/tags/v1", "tag", http.StatusForbidden},
+		{"pull_request", "refs/pull/12/head", "", http.StatusForbidden},
+		{"pull_request", "refs/pull/x/merge", "", http.StatusForbidden},
+		{"pull_request_target", "refs/heads/main", "branch", http.StatusForbidden},
+		{"workflow_run", "refs/heads/main", "branch", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		cl := f.claims()
+		cl["event_name"], cl["ref"], cl["ref_type"] = c.event, c.ref, c.refType
+		if w := f.post(token(cl)); w.Code != c.want {
+			t.Errorf("%s %s: %d, want %d", c.event, c.ref, w.Code, c.want)
+		}
+	}
+}
+
+func TestCoreResponses(t *testing.T) {
+	f := newFixture(t)
+	reply := func(code int, ct, body string) {
+		f.coreReply = func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", ct)
+			w.Header().Set("Retry-After", "9")
+			w.Header().Set("Set-Cookie", "leak=1")
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, body)
+		}
+	}
+	statusBody := `{"apiVersion":"v1","kind":"Status","status":"Failure","code":503,"reason":"ServiceUnavailable","message":"kill switch"}`
+	cases := []struct {
+		code       int
+		ct, body   string
+		wantCode   int
+		wantVerbat bool
+	}{
+		{422, "application/json", `{"odd":true}`, 422, true},
+		{404, "application/json", `{"kind":"Status","code":404}`, 404, true},
+		{429, "application/json", `{}`, 429, true},
+		{503, "application/json", statusBody, 503, true},
+		{500, "text/html", "<h1>boom</h1>", 503, false},
+		{502, "application/json", `{"kind":"Status"}`, 503, false},
+	}
+	for _, c := range cases {
+		reply(c.code, c.ct, c.body)
+		w := f.post(f.ok())
+		if w.Code != c.wantCode {
+			t.Errorf("core %d: got %d", c.code, w.Code)
+			continue
+		}
+		if w.Header().Get("Set-Cookie") != "" {
+			t.Errorf("core %d: Set-Cookie passed", c.code)
+		}
+		if c.wantVerbat {
+			if w.Body.String() != c.body || w.Header().Get("Content-Type") != c.ct || w.Header().Get("Retry-After") != "9" {
+				t.Errorf("core %d: not verbatim: %q %q", c.code, w.Body.String(), w.Header())
+			}
+		} else if !isStatus(w.Body.Bytes()) || strings.Contains(w.Body.String(), "boom") {
+			t.Errorf("core %d: body %q", c.code, w.Body.String())
+		}
+	}
+}
+
+func TestCoreTimeoutAndNoRetry(t *testing.T) {
+	f := newFixture(t)
+	f.s.core.Timeout = 50 * time.Millisecond
+	f.coreReply = func(http.ResponseWriter) { time.Sleep(200 * time.Millisecond) }
+	if w := f.post(f.ok()); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("timeout: %d", w.Code)
+	}
+	f.s.coreURL = "http://127.0.0.1:1"
+	if w := f.post(f.ok()); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("connection refused: %d", w.Code)
+	}
+	if f.coreHits.Load() != 1 {
+		t.Fatalf("core hits %d, want 1 (no retry)", f.coreHits.Load())
+	}
+}
+
+func TestAppTokenFailure(t *testing.T) {
+	f := newFixture(t)
+	f.s.appToken = func(context.Context) (string, error) { return "", errors.New("down") }
+	if w := f.post(f.ok()); w.Code != http.StatusServiceUnavailable || f.coreHits.Load() != 0 {
+		t.Fatalf("got %d, core hits %d", w.Code, f.coreHits.Load())
+	}
+}
+
+func TestClientIPUsesRightmostHop(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "10.1.1.1:1234"
+	r.Header.Add("X-Forwarded-For", "1.1.1.1")
+	r.Header.Add("X-Forwarded-For", "6.6.6.6, 203.0.113.9")
+	if got := clientIP(r); got != "203.0.113.9" {
+		t.Fatalf("got %s", got)
+	}
+	r.Header.Del("X-Forwarded-For")
+	if got := clientIP(r); got != "10.1.1.1" {
+		t.Fatalf("no XFF: got %s", got)
+	}
+}
+
+func TestConfigFailsClosed(t *testing.T) {
+	env := map[string]string{ //nolint:gosec // test config, no credentials
+		"FLEET_CI_AUDIENCE": testAud, "FLEET_CONTROL_URL": "http://fleet-control",
+		"FLEET_CONTROL_AUDIENCE": "api://dev-gcp.copilot.fleet-control/.default", "NAIS_TOKEN_ENDPOINT": "http://texas/token",
+	}
+	for _, k := range []string{"FLEET_CI_AUDIENCE", "FLEET_CONTROL_URL", "FLEET_CONTROL_AUDIENCE", "NAIS_TOKEN_ENDPOINT"} {
+		missing := map[string]string{}
+		for kk, v := range env {
+			if kk != k {
+				missing[kk] = v
+			}
+		}
+		if _, err := newServer(func(s string) string { return missing[s] }, slog.New(slog.DiscardHandler), prometheus.NewRegistry()); err == nil {
+			t.Errorf("started without %s", k)
+		}
+	}
+	s, err := newServer(func(s string) string { return env[s] }, slog.New(slog.DiscardHandler), prometheus.NewRegistry())
+	if err != nil || len(s.ownerIDs) != 0 {
+		t.Fatalf("err %v owners %v", err, s.ownerIDs)
+	}
+}

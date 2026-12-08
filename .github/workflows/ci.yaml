@@ -48,6 +48,7 @@ jobs:
       fleet-gateway: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway || 'false' }}
       fleet-gateway-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway-runtime || 'false' }}
       fleet-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-runtime || 'false' }}
+      fleet-ci: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-ci || 'false' }}
       mcp-dolly: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-dolly || 'false' }}
       mcp-kodeverk: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-kodeverk || 'false' }}
       mcp-onboarding: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-onboarding || 'false' }}
@@ -159,6 +160,10 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-gateway-runtime:
               - 'apps/fleet-gateway-runtime/**'
+              - '.github/workflows/ci.yaml'
+            fleet-ci:
+              - 'apps/fleet-ci/**'
+              - '.github/workflows/fleet-ci.yaml'
               - '.github/workflows/ci.yaml'
             fleet-runtime:
               - 'apps/fleet-runtime/**'
@@ -541,6 +546,32 @@ jobs:
       - run: mise run lint
       - run: mise run check
       - run: mise run test
+
+  fleet-ci:
+    name: fleet-ci
+    needs: changes
+    if: needs.changes.outputs.fleet-ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/fleet-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run lint
+      - run: mise run check
 
   fleet-runtime:
     name: fleet-runtime
@@ -1075,6 +1106,7 @@ jobs:
       - fleet-control
       - fleet-gateway
       - fleet-gateway-runtime
+      - fleet-ci
       - fleet-runtime
       - mcp-dolly
       - mcp-kodeverk
