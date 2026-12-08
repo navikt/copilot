@@ -305,7 +305,7 @@ func (c leaseNotExpiring) Check(ctx context.Context, since time.Time) ([]Hit, er
 var runtimeActions = []string{"run_claimed", "run_ended"}
 
 // runtimeOutsideTeams is the security-incident criterion: audit rows since
-// the checkpoint in which a runtime acted on a job of a team its RuntimeBinding
+// the checkpoint in which a runtime acted on a kjøring of a team its RuntimeBinding
 // does not name (#3603). Claim enforces the binding, so such a row means the
 // guard failed or was bypassed. A row counts as served only inside the current
 // generation's approval interval: from approved_at (or always, for a binding

@@ -82,14 +82,8 @@ func TestProfile_AutonomousWithGrants_422(t *testing.T) {
 // F155: the defaults table is what validation and the order path read.
 func TestPrincipalDefaults_AutonomousReadOnly(t *testing.T) {
 	a := principalDefaults[PrincipalAutonomous]
-	if a.MaxMode != "read" || a.AllowPR || a.AllowMCP || a.MaxAttempts != 1 || riskRank[strings.ToLower(a.MaxRisk)] > riskRank[strings.ToLower(principalDefaults[PrincipalDelegated].MaxRisk)] {
+	if a.MaxMode != "read" || a.AllowPR || a.AllowMCP || riskRank[strings.ToLower(a.MaxRisk)] > riskRank[strings.ToLower(principalDefaults[PrincipalDelegated].MaxRisk)] {
 		t.Fatalf("Autonomous defaults: %+v", a)
-	}
-	if _, err := canonJobSpec(AgentJobSpec{Type: "review", MaxAttempts: 2}, &boundProfile{Principal: PrincipalAutonomous}); err == nil {
-		t.Fatal("an Autonomous job took two attempts")
-	}
-	if s, err := canonJobSpec(AgentJobSpec{Type: "review"}, &boundProfile{Principal: PrincipalAutonomous}); err != nil || s.MaxAttempts != 1 {
-		t.Fatalf("Autonomous default attempts: %d %v", s.MaxAttempts, err)
 	}
 }
 

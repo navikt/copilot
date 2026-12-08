@@ -292,7 +292,7 @@ func TestWB_StatusFieldsInBody_400(t *testing.T) {
 func TestM2M_AppToken_401(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	e.want(401, "POST", nsBase+"team-a/agentjobs", appClientID, jobJSON("team-a", "m2m", ""))
+	e.want(401, "POST", nsBase+"team-a/agentprofiles", appClientID, profileJSON("team-a", "m2m", "", "copilot/dolly=hent"))
 }
 
 // Threat 10: what inbound generation (#3703) reads, status.workloads with
@@ -313,7 +313,7 @@ func TestInbound_OnlyReadyBindings(t *testing.T) {
 	}
 }
 
-// Threat 12: a binding whose profile is gone is not Ready, and its app's orders are 403.
+// Threat 12: a binding whose profile is gone is not Ready.
 func TestWB_ProfileGone_NotReady(t *testing.T) {
 	e := newApisEnv(t)
 	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
@@ -322,7 +322,6 @@ func TestWB_ProfileGone_NotReady(t *testing.T) {
 	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != "AgentProfileNotReady" {
 		t.Fatalf("Ready with the profile revoked: %+v", c)
 	}
-	e.wantReason(403, ReasonBindingNotReady, "POST", nsBase+"team-a/agentjobs", delegated("A333333"), jobJSON("team-a", "x", ""))
 }
 
 // Threat 14: no application token reaches a binding route.

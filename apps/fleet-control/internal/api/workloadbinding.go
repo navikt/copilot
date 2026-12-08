@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,11 +13,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 	"github.com/navikt/copilot/fleet-control/internal/canon"
 	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
-// WorkloadBinding (#3756): which Nais workloads may order agent jobs with an
+// WorkloadBinding (#3756): which Nais workloads may start agentøkter with an
 // AgentProfile in the same namespace. The profile says what, the binding
 // says who. The team names workloads; fleet-control resolves each client id
 // from accessPolicy.inbound and shows it only in status.
@@ -421,7 +423,7 @@ func publishBinding(ctx context.Context, tx pgx.Tx, c caller, ns, name string, g
 		}
 		return err
 	}
-	// Profile before any job row, as a profile publish does: a type change waits for this publish, or this one sees it.
+	// Profile before any agentøkt row, as a profile publish does: a type change waits for this publish, or this one sees it.
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources r JOIN workload_binding_generations g ON r.namespace = g.namespace AND r.name = g.spec->'profileRef'->>'name'
 		WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3 FOR SHARE OF r`, ns, name, gen); err != nil {
 		return err
@@ -907,4 +909,23 @@ func (s *server) bindingOperatorRoutes(g gate) {
 	base := apisPrefix + "/namespaces/{namespace}/workloadbindings/{name}/operatorapproval"
 	g.handle("GET "+base, s.operatorKind("workloadbindings", getBindingForOperator))
 	g.handle("POST "+base, s.operatorKind("workloadbindings", s.approveBindingAs(roleOperator)))
+}
+
+// bindingStaleSQL: the binding generation g was approved before its profile last changed type (F154).
+const bindingStaleSQL = `EXISTS (SELECT 1 FROM agent_profile_resources spr WHERE spr.namespace = g.namespace
+	AND spr.name = g.spec->'profileRef'->>'name' AND spr.principal_changed_at IS NOT NULL AND (g.approved_at IS NULL OR g.approved_at <= spr.principal_changed_at))`
+
+// appClientID resolves an agent app's client id on every call (00 del 9 S6).
+// No entry is 403 AppNotPreAuthorized; any other failure is 503.
+func (s *server) appClientID(cluster, ns, app string) (string, error) {
+	id, err := s.resolveClientID(cluster, ns, app)
+	switch {
+	case errors.Is(err, auth.ErrNotPreAuthorized):
+		return "", stErr(http.StatusForbidden, ReasonAppNotPreAuthorized, "%s:%s:%s is not pre-authorized: add it to fleet-control's accessPolicy.inbound", cluster, ns, app)
+	case err != nil:
+		// The names come from the request; strip line breaks before logging.
+		slog.Warn("agent identity lookup failed", "err", strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\n", ""), "\r", ""))
+		return "", stErr(http.StatusServiceUnavailable, ReasonIdentityLookupFailed, "the app's client id cannot be looked up")
+	}
+	return id, nil
 }

@@ -220,7 +220,7 @@ type caller struct {
 	Ident string
 	Oid   string
 	Teams []string
-	// ClientID is the ordering app's azp for a delegated AgentJob request,
+	// ClientID is the ordering app's azp for a delegated request,
 	// "" for a person via my-copilot.
 	ClientID string
 	// Azp is the authenticated token's azp on every route, recorded in the
@@ -408,14 +408,6 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		}
 		mux.HandleFunc(rt.pattern, h)
 	}
-	for pattern, h := range map[string]apisHandler{
-		"GET " + ns + "agentjobs":                     listJobsV1,
-		"POST " + ns + "agentjobs":                    s.createJobV1,
-		"GET " + ns + "agentjobs/{name}":              getJobV1,
-		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
-	} {
-		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, false, h))
-	}
 }
 
 // withProfileQueue sends ?awaitingOperatorApproval to the operator group's queue, behind its own
@@ -445,7 +437,6 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 			res("mcpservercatalogentries", "MCPServerCatalogEntry", "get", "list"),
 			res("agentprofiles", "AgentProfile", "get", "list", "create", "update"),
 			res("workloadbindings", "WorkloadBinding", "get", "list", "create", "update"),
-			res("agentjobs", "AgentJob", "get", "list", "create"),
 			res("repositorybindings", "RepositoryBinding", "get", "list", "create"),
 		},
 	})

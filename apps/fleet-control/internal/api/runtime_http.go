@@ -96,7 +96,7 @@ type runtimeAuth struct {
 	a     *auth.Authz
 	allow map[string][]string // the manifest: client id to the teams that seed its RuntimeBinding
 	ttl   time.Duration
-	// maxRuntime is each job's deadline, counted from its first claim.
+	// maxRuntime is each kjøring's deadline, counted from its claim.
 	maxRuntime time.Duration
 	wait       time.Duration
 }
@@ -123,7 +123,7 @@ func newRuntimeAuth(a *auth.Authz, ids, ttlRaw string) (*runtimeAuth, error) {
 		if entry = strings.TrimSpace(entry); entry == "" {
 			continue
 		}
-		// A runtime claims only the jobs of the teams it serves (#2854).
+		// A runtime claims only the kjøringer of the teams it serves (#2854).
 		id, teamList, _ := strings.Cut(entry, "=")
 		if id = strings.TrimSpace(id); id == "" {
 			return nil, errors.New("FLEET_RUNTIME_CLIENT_IDS: an entry has no client id")
@@ -197,8 +197,8 @@ func (s *server) runs() runStore {
 
 func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	ok := true
 	var runUID, leaseID string
+	var ok bool
 	if q := r.URL.Query(); !q.Has("lease_id") && callerOf(r.Context()).isRuntimeGateway() {
 		// fleet-gateway-runtime knows only the run, from the actor JWT; a run has one lease (run_leases_one_per_run).
 		runUID = q.Get("run_uid")

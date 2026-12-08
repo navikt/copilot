@@ -146,7 +146,7 @@ func stubRuntime(parent context.Context, sent time.Time, ttl, every time.Duratio
 			if err != nil || !time.Now().Before(deadline) {
 				continue // no ack, or a late one: the deadline stays
 			}
-			if hb.Command != cmdContinue {
+			if hb.Command != "continue" {
 				return
 			}
 			deadline = sentAt.Add(time.Duration(hb.LeaseTTLSeconds) * time.Second)
@@ -165,7 +165,7 @@ func TestStubRuntimeStopsWhileHeartbeatHangs(t *testing.T) {
 		job := stubRuntime(t.Context(), start, 5*time.Second, 2*time.Second, func(ctx context.Context) (HeartbeatResponse, error) {
 			requestDeadline, _ = ctx.Deadline()
 			<-release // transport hangs despite cancellation
-			return HeartbeatResponse{Command: cmdContinue, LeaseTTLSeconds: 60}, nil
+			return HeartbeatResponse{Command: "continue", LeaseTTLSeconds: 60}, nil
 		})
 		time.Sleep(5 * time.Second)
 		synctest.Wait()
@@ -196,7 +196,7 @@ func TestStubRuntimeIgnoresLateAck(t *testing.T) {
 	start := time.Now()
 	job := stubRuntime(context.Background(), start, 200*time.Millisecond, 10*time.Millisecond, func(context.Context) (HeartbeatResponse, error) {
 		time.Sleep(300 * time.Millisecond) // the ack lands after the deadline
-		return HeartbeatResponse{Command: cmdContinue, LeaseTTLSeconds: 60}, nil
+		return HeartbeatResponse{Command: "continue", LeaseTTLSeconds: 60}, nil
 	})
 	time.Sleep(600 * time.Millisecond)
 	if job.Err() == nil {
@@ -211,7 +211,7 @@ func TestStubRuntimeAnchorsHeartbeatRenewalToSendTime(t *testing.T) {
 			attempts++
 			if attempts == 1 {
 				time.Sleep(3 * time.Second)
-				return HeartbeatResponse{Command: cmdContinue, LeaseTTLSeconds: 10}, nil
+				return HeartbeatResponse{Command: "continue", LeaseTTLSeconds: 10}, nil
 			}
 			<-ctx.Done()
 			return HeartbeatResponse{}, ctx.Err()
@@ -262,7 +262,7 @@ func TestStubRuntimeStopsWithoutHeartbeatAck(t *testing.T) {
 
 func TestStubRuntimeStopsOnKill(t *testing.T) {
 	job := stubRuntime(context.Background(), time.Now(), time.Minute, 10*time.Millisecond, func(context.Context) (HeartbeatResponse, error) {
-		return HeartbeatResponse{Command: cmdKill}, nil
+		return HeartbeatResponse{Command: "kill"}, nil
 	})
 	select {
 	case <-job.Done():

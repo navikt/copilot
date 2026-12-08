@@ -28,7 +28,7 @@ type Config struct {
 	// Cluster is NAIS_CLUSTER_NAME.
 	Cluster string
 	// OperatorTeam is the platform team: it alone approves MCP servers, may
-	// revoke them in every namespace and sets the global job kill switch.
+	// revoke them in every namespace and sets the global kill switch.
 	// Empty: none of these.
 	OperatorTeam string
 	// OperatorGroupID is FLEET_CONTROL_OPERATOR_GROUP_ID, the Entra group
@@ -123,7 +123,7 @@ func New(cfg Config) (*API, error) {
 func (a *API) Handler() http.Handler { return a.handler }
 
 // Connect retries the database until ctx ends, then serves from it and starts
-// the job sweep when the runtime API is enabled.
+// the lease sweep when the runtime API is enabled.
 func (a *API) Connect(ctx context.Context) {
 	db, err := connect(ctx)
 	if err != nil {
@@ -194,7 +194,7 @@ func setupDB(ctx context.Context) (*DB, error) {
 	}
 	entraIssuer = strings.TrimSpace(os.Getenv("AZURE_OPENID_CONFIG_ISSUER"))
 	if entraIssuer == "" {
-		slog.Warn("AZURE_OPENID_CONFIG_ISSUER is not set; agent profiles and delegated jobs are refused")
+		slog.Warn("AZURE_OPENID_CONFIG_ISSUER is not set; agent profiles and delegated agentøkter are refused")
 	}
 	if err := seedAgentsFromEnv(ctx, owner); err != nil {
 		return nil, err
@@ -283,7 +283,7 @@ type server struct {
 	leaseLookup   bool
 	// ci is Config.FleetCI.
 	ci *auth.GitHubVerifier
-	// orderer stores the person's token for MCP in agent jobs (#3744); nil is off.
+	// orderer stores the person's token for MCP per kjøring (#3744); nil is off.
 	orderer *ordererTokens
 	store   atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage

@@ -197,14 +197,11 @@ func TestExtraAdminUsesTeamChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newServer()
-	// Let agentjobs reach jobScope, where the team check must refuse before any query.
-	s.store.Store(&storeBox{&DB{}})
 	h := s.routes(a, adminID, apisTeams, nil)
 	for _, tc := range []struct {
 		name, method, path, azp string
 		want                    int
 	}{
-		{"agentjobs forbids extra client", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusForbidden},
 		{"apis refuses unknown client", http.MethodGet, nsBase + "team-b/mcpservers", unknownID, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -267,13 +264,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 			}
 		}
 	})
-	t.Run("extra agentjobs", func(t *testing.T) {
-		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			if rec := do(t, h, method, nsBase+"team-b/agentjobs", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
-				t.Errorf("%s agentjobs: got %d (%s), want 403", method, rec.Code, rec.Body)
-			}
-		}
-	})
 	t.Run("primary unaffected", func(t *testing.T) {
 		for _, tc := range []struct {
 			method, path string
@@ -284,7 +274,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 			{http.MethodPost, nsBase + "team-a/mcpservers", http.StatusBadRequest},
 			{http.MethodPut, nsBase + "team-a/mcpservers/svc", http.StatusBadRequest},
 			{http.MethodGet, nsBase + "team-b/mcpservers", http.StatusNotFound},
-			{http.MethodGet, nsBase + "team-b/agentjobs", http.StatusNotFound},
 		} {
 			if rec := do(t, h, tc.method, tc.path, "user:"+adminID+":A111111", ""); rec.Code != tc.want {
 				t.Errorf("%s %s: got %d (%s), want %d", tc.method, tc.path, rec.Code, rec.Body, tc.want)

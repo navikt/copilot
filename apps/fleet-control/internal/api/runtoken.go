@@ -1,4 +1,4 @@
-//lint:file-ignore U1000 shortcut: interim during #3812 lanes (b)-(d) and PR2, which use or delete these.
+//lint:file-ignore U1000 shortcut: the agentøkt routes of PR2 (#3812) call these; drop the ignore there.
 package api
 
 import (

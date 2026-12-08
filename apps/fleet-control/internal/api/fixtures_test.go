@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Shared fixtures that outlive AgentJob (#3812).
+// Shared fixtures for the run and agentøkt tests (#3812).
 
 const appClientID = "55555555-5555-4555-8555-555555555555"
 
@@ -79,10 +79,6 @@ func liveBinding(t *testing.T, db *DB, ns, name, profile, app, clientID string) 
 			t.Fatal(err)
 		}
 	}
-}
-
-func jobJSON(ns, name, extra string) string {
-	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentJob","metadata":{"name":"` + name + `","namespace":"` + ns + `"},"spec":{"type":"kodeprototype","params":{"repo":"navikt/eksempel"}` + extra + `}}`
 }
 
 const (
