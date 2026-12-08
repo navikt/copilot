@@ -255,6 +255,8 @@ func TestNewGitHubVerifierNeedsConfig(t *testing.T) {
 		{testGHAud, testGHWorkflow, testGHSHA, 0},
 		{testGHAud, testGHWorkflow, "", testGHOrg},
 		{testGHAud, testGHWorkflow, "main", testGHOrg},
+		{testGHAud, testGHWorkflow, testGHSHA + ",main", testGHOrg},
+		{testGHAud, testGHWorkflow, testGHSHA + ",", testGHOrg},
 		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml@refs/heads/main", testGHSHA, testGHOrg},
 		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml", testGHSHA, testGHOrg},
 	} {
@@ -343,6 +345,25 @@ func TestGitHubJWKSParserHardening(t *testing.T) {
 		now := time.Unix(1_800_000_000, 0)
 		if _, err := testVerifier(t, j, now).Verify(context.Background(), ghToken(ghClaims(now))); !errors.Is(err, ErrJWKSUnavailable) {
 			t.Errorf("%s: err = %v, want ErrJWKSUnavailable", name, err)
+		}
+	}
+}
+
+// Every commit the release tag has pointed to is accepted; others are not.
+func TestGitHubWorkflowSHAAllowList(t *testing.T) {
+	j := newTestJWKS(t)
+	now := time.Unix(1_800_000_000, 0)
+	old := "cccccccccccccccccccccccccccccccccccccccc"
+	v, err := NewGitHubVerifier(j.URL, testGHAud, testGHWorkflow, old+", "+testGHSHA, testGHOrg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.now = func() time.Time { return now }
+	for sha, want := range map[string]error{testGHSHA: nil, old: nil, "dddddddddddddddddddddddddddddddddddddddd": ErrGitHubForbidden} {
+		c := ghClaims(now)
+		c["job_workflow_sha"] = sha
+		if _, err := v.Verify(context.Background(), ghToken(c)); !errors.Is(err, want) {
+			t.Errorf("sha %s: %v, want %v", sha[:4], err, want)
 		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +68,8 @@ type GitHubVerifier struct {
 	jwksURL     string
 	audience    string
 	workflowRef string
-	workflowSHA string
+	// workflowSHAs are every commit the release tag has pointed to (FLEET_CI_WORKFLOW_SHAS).
+	workflowSHAs []string
 	orgID       int64
 	client      *http.Client
 	now         func() time.Time
@@ -90,10 +92,14 @@ func NewGitHubVerifier(jwksURL, audience, workflow, workflowSHA string, orgID in
 	if !workflowRef.MatchString(workflow) {
 		return nil, errors.New("FLEET_CI_WORKFLOW_REF must be owner/repo/.github/workflows/<file>.yml@refs/tags/<tag> or @<commit sha>")
 	}
-	if !sha40.MatchString(workflowSHA) {
-		return nil, errors.New("FLEET_CI_WORKFLOW_SHA must be the workflow's 40-hex commit sha")
+	var shas []string
+	for s := range strings.SplitSeq(workflowSHA, ",") {
+		if s = strings.TrimSpace(s); !sha40.MatchString(s) {
+			return nil, errors.New("FLEET_CI_WORKFLOW_SHAS must be a comma-separated list of 40-hex commit shas")
+		}
+		shas = append(shas, s)
 	}
-	return &GitHubVerifier{jwksURL: jwksURL, audience: audience, workflowRef: workflow, workflowSHA: workflowSHA, orgID: orgID,
+	return &GitHubVerifier{jwksURL: jwksURL, audience: audience, workflowRef: workflow, workflowSHAs: shas, orgID: orgID,
 		client: &http.Client{Timeout: githubTimeout}, now: time.Now}, nil
 }
 
@@ -164,7 +170,7 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 	// Contract §2.7 event gate, then the one platform workflow (F140).
 	push := (c.EventName == "push" || c.EventName == "workflow_dispatch") && c.RefType == "branch" && strings.HasPrefix(c.Ref, "refs/heads/")
 	pr := c.EventName == "pull_request" && pullMergeRef.MatchString(c.Ref)
-	if !push && !pr || c.JobWorkflowRef != v.workflowRef || c.JobWorkflowSHA != v.workflowSHA {
+	if !push && !pr || c.JobWorkflowRef != v.workflowRef || !slices.Contains(v.workflowSHAs, c.JobWorkflowSHA) {
 		return nil, ErrGitHubForbidden
 	}
 	return &GitHubClaims{JTI: c.JTI, RepositoryID: repoID, RepositoryOwnerID: ownerID, Repository: c.Repository, Ref: c.Ref,
