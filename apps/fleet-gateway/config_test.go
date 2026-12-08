@@ -523,3 +523,41 @@ func TestLoadConfig_RateLimitCapAtLeastGlobal(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentClientIDsFromApps(t *testing.T) {
+	const name = "dev-gcp:copilot:fleet-gateway-runtime"
+	const pre = `[{"name":"dev-gcp:copilot:fleet-gateway-runtime","clientId":"11111111-1111-4111-8111-111111111111"},{"name":"dev-gcp:copilot:my-copilot","clientId":"33333333-3333-4333-8333-333333333333"}]`
+	if ids, err := agentClientIDsFromApps(name, pre); err != nil || ids != "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("got %q, %v", ids, err)
+	}
+	if ids, err := agentClientIDsFromApps("", ""); err != nil || ids != "" {
+		t.Fatalf("unset must be off: %q, %v", ids, err)
+	}
+	for tc, in := range map[string][2]string{
+		"no pre-authorized apps": {name, ""},
+		"malformed json":         {name, `{"name":`},
+		"json object":            {name, `{"name":"x"}`},
+		"absent":                 {"dev-gcp:copilot:other", pre},
+		"suffix match":           {"copilot:fleet-gateway-runtime", pre},
+		"bare app name":          {"fleet-gateway-runtime", pre},
+		"case differs":           {"dev-gcp:copilot:Fleet-Gateway-Runtime", pre},
+		"empty part":             {"dev-gcp::fleet-gateway-runtime", pre},
+		"empty list entry":       {name + ",", pre},
+		"duplicate":              {name, `[{"name":"` + name + `","clientId":"11111111-1111-4111-8111-111111111111"},{"name":"` + name + `","clientId":"44444444-4444-4444-8444-444444444444"}]`},
+		"empty client id":        {name, `[{"name":"` + name + `","clientId":""}]`},
+		"client id with comma":   {name, `[{"name":"` + name + `","clientId":"11111111-1111-4111-8111-111111111111,x"}]`},
+	} {
+		t.Run(tc, func(t *testing.T) {
+			if ids, err := agentClientIDsFromApps(in[0], in[1]); err == nil {
+				t.Errorf("accepted, got %q", ids)
+			}
+		})
+	}
+}
+
+func TestLoadConfigRefusesRemovedAgentClientIDs(t *testing.T) {
+	t.Setenv("AGENT_INGRESS_CLIENT_IDS", "11111111-1111-4111-8111-111111111111")
+	if _, err := loadConfigFromEnv(); err == nil || !strings.Contains(err.Error(), "AGENT_INGRESS_APPS") {
+		t.Fatalf("got %v, want refusal naming AGENT_INGRESS_APPS", err)
+	}
+}

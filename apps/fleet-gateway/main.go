@@ -176,7 +176,7 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 	clients, iss, aud, err := agentConfig(cfg)
 	if err == nil && cfg.AgentAssertionKMSKeys != "" {
 		if clients == nil {
-			err = errors.New("AGENT_ASSERTION_KMS_KEYS needs the agent ingress (AGENT_INGRESS_CLIENT_IDS)")
+			err = errors.New("AGENT_ASSERTION_KMS_KEYS needs the agent ingress (AGENT_INGRESS_APPS)")
 		} else {
 			err = assertionConfigErr(cfg)
 		}

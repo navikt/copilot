@@ -17,7 +17,7 @@ The gateway is live in prod (2026-11-17) for a controlled pilot. It runs the aut
 - `POST /token` — Single-use, 60-second authorization code exchange with PKCE verification
 - `POST /token` also accepts `grant_type=refresh_token` when `RT_STORAGE=client-encrypted` (single-use rotation; sliding: each refresh moves the idle deadline, `SESSION_ABSOLUTE_MAX_AGE` from the original login is a hard cap)
 - `POST /revoke` — RFC 7009 revocation of an access token or refresh token
-- `GET|POST|DELETE /agent/v1/mcp/{namespace}/{name}` — agent jobs, from fleet-gateway-runtime's MCP proxy only (#3768). Mounted only when `AGENT_INGRESS_CLIENT_IDS`, `ACTOR_JWT_ISSUER` and `ACTOR_JWT_AUDIENCE` are all set; see [Agent ingress](#agent-ingress)
+- `GET|POST|DELETE /agent/v1/mcp/{namespace}/{name}` — agent jobs, from fleet-gateway-runtime's MCP proxy only (#3768). Mounted only when `AGENT_INGRESS_APPS`, `ACTOR_JWT_ISSUER` and `ACTOR_JWT_AUDIENCE` are all set; see [Agent ingress](#agent-ingress)
 - `GET /health` — Liveness probe
 - `GET /ready` — Readiness probe
 
@@ -177,7 +177,7 @@ The flat fields of earlier versions (`navident`, `route`, `method`, `tool`, `dec
 
 The agent path (#3768) is separate from the person path. `/mcp/...` takes no agent call: it drops every `Fleet-Actor-Token`, `Fleet-Actor-Binding` and `Fleet-Agent-Assertion` header and never reads them. `/agent/v1/mcp/...` takes no person token. Each step fails closed, and every answer is a `metav1.Status` with `Cache-Control: no-store`:
 
-1. `Authorization` is the runtime's Entra app token, sent once. Texas introspects it; the gateway checks `active`, `iss` = `AZURE_OPENID_CONFIG_ISSUER`, `aud` = `AZURE_APP_CLIENT_ID`, `idtyp=app`, `azp` in `AGENT_INGRESS_CLIENT_IDS`, `exp` and `nbf`. Otherwise 401. Texas down: 503.
+1. `Authorization` is the runtime's Entra app token, sent once. Texas introspects it; the gateway checks `active`, `iss` = `AZURE_OPENID_CONFIG_ISSUER`, `aud` = `AZURE_APP_CLIENT_ID`, `idtyp=app`, `azp` is the client ID of an app named in `AGENT_INGRESS_APPS`, `exp` and `nbf`. Otherwise 401. Texas down: 503.
 2. Only then the route: it exists (404; 503 while the route table is not loaded) and is not disabled (`GATEWAY_DISABLED`, `GATEWAY_DISABLED_ROUTES`, revoked; 503).
 3. `Fleet-Actor-Binding` is sent once, as `none` or `cnf-verified` (phase 1 always sends `none`). Otherwise 400.
 4. `Fleet-Actor-Token` is the job's Substrate actor JWT, sent once. Its signature is checked against `ACTOR_JWT_ISSUER`'s key set, then `iss`, `aud` exactly `ACTOR_JWT_AUDIENCE`, `exp`/`nbf` and `sub` (`actor/fleet-<team>/j-<job>-<attempt>`). A token for the Vertex proxy has another `aud` and gets 401. Key set outage: 503. Job, team and attempt come only from this token, never from a header or the query.
@@ -188,6 +188,8 @@ The agent path (#3768) is separate from the person path. `/mcp/...` takes no age
 9. The person's token (#3745): fetched from fleet-control (`/internal/v1/runtime/orderertokens`) with the gateway's own app token, for the team, job and attempt from step 4. It is cached in memory by team, job and attempt, and served only for the lease ID it was fetched under, for at most 60 s and never past its expiry. A lease 404, `cancel` or `kill`, an expired lease or another lease ID drops it, and a fetch still in flight then caches nothing. The answer must be `no-store`, carry this call's lease ID, and the token's `oid` must equal `orderer_oid`; otherwise, and when fleet-control answers 404 or 410, 403 `McpUnavailable`. Right before the OBO the gateway checks again that at least 2 minutes are left; otherwise 403 `McpUnavailable`. Other failures: 503.
 10. The proxy runs as for a person, with the agent checks from #3734 and the grant's tools ANDed with the route's allowlist. The upstream token is a Texas OBO of the person's token to the route's target. Just before the call leaves, the gateway signs `Fleet-Agent-Assertion` (below) and checks the lease's TTL once more. A signing error is 503 and nothing goes upstream.
 
+`AGENT_INGRESS_APPS` names the runtime as `cluster:namespace:app`, for example `dev-gcp:copilot:fleet-gateway-runtime`, comma separated. At startup the gateway looks each name up in `AZURE_APP_PRE_AUTHORIZED_APPS`, which Nais fills from `accessPolicy.inbound`, so the app must be listed there. The name must match exactly. Startup stops if the name is missing, listed twice, malformed, or has a client ID that is not a lowercase UUID, and if `AZURE_APP_PRE_AUTHORIZED_APPS` is unset or not valid JSON. `AGENT_INGRESS_CLIENT_IDS` is removed; startup stops if it is set.
+
 ### Fleet-Agent-Assertion
 
 An ES256 JWT, per call (mcp-pilot-design part 12). Header: `alg` `ES256`, `kid` (RFC 7638 thumbprint), `typ` `fleet-agent+jwt`. Claims: `iss` (`BASE_URL`), `aud` (the route's upstream URL in canonical form: lower-case scheme and host, no trailing slash, query or fragment; for `upstream_url: http://mcp.team-a/mcp/` the MCP server expects exactly `http://mcp.team-a/mcp`), `iat`, `nbf`, `exp` (60 s after `iat`), `jti`, `job`, `attempt`, `profile` (`<namespace>/<name>`), `profile_uid`, `principal`, `team`, `tool` (only for `tools/call`) and `ath` (base64url SHA-256 of the OBO token sent with it). The public keys are at `GET /.well-known/jwks.json`.
@@ -196,7 +198,7 @@ An ES256 JWT, per call (mcp-pilot-design part 12). Header: `alg` `ES256`, `kid` 
 
 Every 503 carries `Retry-After`. The proxy passes these answers on unchanged. An MCP server's own `Retry-After` reaches the caller on both paths.
 
-`ACTOR_JWT_AUDIENCE` is the gateway's own audience per environment. Startup refuses it when it equals `FLEET_CONTROL_AUDIENCE` or `AZURE_APP_CLIENT_ID`, and refuses `AGENT_INGRESS_CLIENT_IDS` that lists the gateway itself. fleet-control must run with `FLEET_LEASE_LOOKUP=on`.
+`ACTOR_JWT_AUDIENCE` is the gateway's own audience per environment. Startup refuses it when it equals `FLEET_CONTROL_AUDIENCE` or `AZURE_APP_CLIENT_ID`, and refuses `AGENT_INGRESS_APPS` that resolves to the gateway itself. fleet-control must run with `FLEET_LEASE_LOOKUP=on`.
 
 ## Security
 

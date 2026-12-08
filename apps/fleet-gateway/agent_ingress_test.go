@@ -610,3 +610,26 @@ func TestAgent_LeaseEndsBeforeHandoff(t *testing.T) {
 		t.Error("token of an ended lease still cached")
 	}
 }
+
+// Design 3807 P3: an actor JWT for another host, or with more than one aud even if one is ours, is 401.
+func TestAgent_ActorAudienceExact(t *testing.T) {
+	for name, aud := range map[string][]string{
+		"other host":          {"fleet-gateway-mcp-prod"},
+		"prefix of ours":      {agentMCPAud + "-x"},
+		"case differs":        {strings.ToUpper(agentMCPAud)},
+		"multi aud with ours": {agentMCPAud, agentVertexAud},
+		"ours twice":          {agentMCPAud, agentMCPAud},
+		"empty aud":           {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newAgentEnv(t, actorSub, agentMCPAud)
+			fa := e.te.gw.agent.actor.(fakeActor)
+			fa.claims.Audience = aud
+			e.te.gw.agent.actor = fa
+			wantStatus(t, e.do(t, nil), http.StatusUnauthorized, "Unauthorized")
+			if len(e.lookups) != 0 {
+				t.Error("lease looked up for a refused token")
+			}
+		})
+	}
+}
