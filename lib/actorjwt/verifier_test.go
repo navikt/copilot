@@ -463,6 +463,12 @@ func TestParse(t *testing.T) {
 	if a, good := Parse(ok, "iss", "aud", t0); !good || a != (Actor{Team: "copilot", JobID: "7", Attempt: "1"}) {
 		t.Fatalf("valid: %+v %v", a, good)
 	}
+	// Just inside both skew windows: still accepted.
+	edge := ok
+	edge.Expires, edge.NotBefore = t0.Add(-ClockSkew+time.Second), t0.Add(ClockSkew)
+	if _, good := Parse(edge, "iss", "aud", t0); !good {
+		t.Error("inside clock skew: refused")
+	}
 	for name, mut := range map[string]func(*Claims){
 		"issuer":      func(c *Claims) { c.Issuer = "other" },
 		"audience":    func(c *Claims) { c.Audience = []string{"other"} },
@@ -488,7 +494,10 @@ func TestParse(t *testing.T) {
 // Guard: an RSA key is used only when its JWK says alg RS256 and its modulus is at least 2048 bits. A token signed
 // by a key without alg, or by a 1024-bit key, is refused.
 func TestVerifierRSAKeyRequirements(t *testing.T) {
-	small, _ := rsa.GenerateKey(rand.Reader, 1024)
+	small, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, key := range map[string]*rsa.PrivateKey{"no alg": nil, "1024 bit": small} {
 		is := newIssuer(t)
 		jwk := is.keys[1]

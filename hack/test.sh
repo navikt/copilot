@@ -11,6 +11,14 @@ for app in $APPS; do
   fi
 done
 
+echo "📦 lib/actorjwt:"
+if (cd lib/actorjwt && mise run test); then
+  echo ""
+else
+  failed+=("lib/actorjwt")
+  echo ""
+fi
+
 echo "🧭 nav-pilot:"
 if mise run nav-pilot:test; then
   echo ""
