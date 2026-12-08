@@ -216,9 +216,17 @@ func TestPublish_PrincipalChange_BindingsPend(t *testing.T) {
 	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" || c.Reason != ReasonProfilePrincipalChanged {
 		t.Fatalf("binding still Ready after a type change: %+v", c)
 	}
+	// F181 decision: a switch to Autonomous needs team copilot, in the API and in the database.
 	b = e.submitBinding(200, "b", b.Metadata.ResourceVersion, "assistant", studioWL)
-	if b.Status.Pending == nil || b.Status.PublishedGeneration != 1 {
-		t.Fatalf("the same spec under a new principal published at once: %+v", b.Status)
+	if b.Status.Pending == nil || b.Status.PublishedGeneration != 1 || condOfV1(b.Status.Conditions, "PendingApproval").Reason != "AwaitingOperatorApproval" {
+		t.Fatalf("the same spec under a new principal published without team copilot: %+v", b.Status)
+	}
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE workload_binding_resources SET published_generation = 2 WHERE name = 'b'`); err == nil || !strings.Contains(err.Error(), "needs operator approval") {
+		t.Fatalf("the database published a switch to Autonomous without team copilot: %v", err)
+	}
+	b = decodeWB(t, e.want(200, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(b.Status.Pending.Generation, b.Status.Pending.ContentHash)))
+	if b.Status.PublishedGeneration != 2 {
+		t.Fatalf("team copilot's approval must publish the switch: %+v", b.Status)
 	}
 }
 

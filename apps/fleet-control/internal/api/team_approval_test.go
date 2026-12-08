@@ -3,8 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // outbox lists the notice_outbox rows as "kind ns/name gen change role", oldest first.
@@ -121,5 +127,87 @@ func TestRealPostgresTriggersNeedNoTeam(t *testing.T) {
 	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE workload_binding_resources SET published_generation = 3 WHERE name = 'a'`); err != nil {
 		t.Fatalf("a switch to Delegated needs nobody: %v", err)
+	}
+}
+
+// An app that becomes known while its binding waits for team copilot: the
+// same spec applied again publishes, decided under the workload locks.
+func TestRealPostgresWBSameSpecPublishesOnceKnown(t *testing.T) {
+	e := newWBEnv(t)
+	twin := "dev-gcp:aksel-studio:twin-api"
+	c := e.submitBinding(201, "c", "", "assistant", twin)
+	if c.Status.Pending == nil {
+		t.Fatalf("an unknown app published: %+v", c.Status)
+	}
+	// Still unknown: the same spec again stays pending.
+	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, "assistant", twin)
+	if c.Status.Pending == nil {
+		t.Fatalf("the same spec published an unknown app: %+v", c.Status)
+	}
+	// Another binding, Autonomous, makes the app known with the same client id.
+	e.publishAutonomous("auto")
+	d := decodeWB(t, e.want(201, "POST", wbBase, person("A111111"), wbJSON("d", "", "auto", twin)))
+	e.want(200, "POST", wbBase+"/d/operatorapproval", appOpTok, teamBody(d.Status.Pending.Generation, d.Status.Pending.ContentHash))
+	e.wantReason(409, ReasonAppAlreadyKnown, "POST", wbBase+"/c/operatorapproval", appOpTok, teamBody(c.Status.Pending.Generation, c.Status.Pending.ContentHash))
+	c = e.submitBinding(200, "c", c.Metadata.ResourceVersion, "assistant", twin)
+	if c.Status.Pending != nil || c.Status.PublishedGeneration != 1 {
+		t.Fatalf("the same spec must publish once the app is known: %+v", c.Status)
+	}
+}
+
+// The sender delivers each queued notice once, marks it with its own audit
+// row, and the Slack line names the team and the change, never a person.
+func TestRealPostgresNoticeDelivery(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("aksel-studio", "egen", "A555555", "les")
+	e.exec(`INSERT INTO person_names (ident, name) VALUES ('A111111', 'Kari Nordmann')`)
+	e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A111111"), profileJSON("aksel-studio", "own", "", "aksel-studio/egen=les"))
+	var mu sync.Mutex
+	var bodies []string
+	fail := true
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		bodies = append(bodies, string(raw))
+		if fail {
+			w.WriteHeader(500)
+		}
+	}))
+	t.Cleanup(slack.Close)
+	n := newSlackNotifier(slack.URL)
+	ctx := context.Background()
+
+	before := testutil.ToFloat64(notifyFailures)
+	if sent, err := deliverNotices(ctx, e.db, n); err != nil || sent != 0 {
+		t.Fatalf("failed delivery: sent=%d err=%v", sent, err)
+	}
+	if testutil.ToFloat64(notifyFailures)-before != 1 || e.count(`SELECT count(*) FROM notice_outbox WHERE attempts = 1 AND delivered_at IS NULL AND next_attempt_at > now()`) != 1 {
+		t.Fatal("a failed delivery must be counted and retried later")
+	}
+	if sent, _ := deliverNotices(ctx, e.db, n); sent != 0 || len(bodies) != 1 {
+		t.Fatalf("a notice was retried before its backoff: %d", len(bodies))
+	}
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	e.exec(`UPDATE notice_outbox SET next_attempt_at = now()`)
+	if sent, err := deliverNotices(ctx, e.db, n); err != nil || sent != 1 {
+		t.Fatalf("delivery: sent=%d err=%v", sent, err)
+	}
+	if sent, _ := deliverNotices(ctx, e.db, n); sent != 0 {
+		t.Fatal("a delivered notice was sent again")
+	}
+	last := bodies[len(bodies)-1]
+	if !strings.Contains(last, "AgentProfile publisert av teamet: aksel-studio/own, generasjon 1, team aksel-studio") {
+		t.Fatalf("Slack line: %s", last)
+	}
+	for _, person := range []string{"A111111", "Kari", "Nordmann", testOid("A111111")} {
+		if strings.Contains(last, person) {
+			t.Fatalf("the Slack line names a person (%s): %s", person, last)
+		}
+	}
+	if e.count(`SELECT count(*) FROM audit_events WHERE action = 'notice_delivered' AND resource_kind = 'AgentProfile' AND name = 'own'`) != 1 {
+		t.Fatal("delivery left no audit row")
 	}
 }
