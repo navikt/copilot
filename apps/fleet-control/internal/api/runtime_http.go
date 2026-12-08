@@ -17,8 +17,8 @@ import (
 
 // Runtime routes for fleet-runtime workers; the run contract is in runs.go.
 
-// WorkloadClientID is the client id the app's job was ordered with, from the job row, never from the
-// caller; null for a person's job from my-copilot (#3756).
+// ActiveLease is the gateway's view of a live lease.
+// shortcut: still the AgentJob shape; lane (b) rekeys it on (runUID, leaseID).
 type ActiveLease struct {
 	JobID            int64     `json:"job_id"`
 	Team             string    `json:"team"`

@@ -1,3 +1,4 @@
+//lint:file-ignore U1000 shortcut: interim during #3812 lanes (b)-(d) and PR2, which use or delete these.
 package api
 
 import "time"
@@ -28,6 +29,7 @@ type SessionMessage struct {
 	Attachments []MessageAttachment `json:"attachments,omitempty"`
 }
 
+// MessageAttachment names one artifact.
 type MessageAttachment struct {
 	Artifact string `json:"artifact"`
 }
@@ -54,6 +56,7 @@ type AgentSessionStatus struct {
 	StoppedBy         *Actor        `json:"stoppedBy,omitempty"`
 }
 
+// AgentSession is an agentøkt (part 1).
 type AgentSession struct {
 	APIVersion string             `json:"apiVersion"`
 	Kind       string             `json:"kind"`
@@ -62,7 +65,7 @@ type AgentSession struct {
 	Status     AgentSessionStatus `json:"status"`
 }
 
-// AgentRun is created only by fleet-control. A run is never retried.
+// AgentRunSpec is set by fleet-control alone. A run is never retried.
 type AgentRunSpec struct {
 	Trigger           string    `json:"trigger"`
 	InputRequest      string    `json:"inputRequest,omitempty"`
@@ -76,6 +79,7 @@ type RunMcp struct {
 	Reason string     `json:"reason,omitempty"`
 }
 
+// AgentRunStatus is how a kjøring went.
 type AgentRunStatus struct {
 	Conditions    []Condition `json:"conditions"`
 	StartedAt     *time.Time  `json:"startedAt,omitempty"`
@@ -86,6 +90,7 @@ type AgentRunStatus struct {
 	Mcp           RunMcp      `json:"mcp"`
 }
 
+// AgentRun is a kjøring, created only by fleet-control.
 type AgentRun struct {
 	APIVersion string         `json:"apiVersion"`
 	Kind       string         `json:"kind"`

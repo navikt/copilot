@@ -415,20 +415,6 @@ func TestWB_ReapplyPublishedWithdrawsPending(t *testing.T) {
 	}
 }
 
-// narrowedGen adds generation published+1 to the job's binding: a copy of the
-// published one, with its workloads only when keep is set.
-func narrowedGen(keep bool) string {
-	sql := `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind)
-		SELECT g.namespace, g.name, g.generation + 1, g.spec, g.spec_hash, false, g.submitted_by, g.submitted_by_kind
-		FROM workload_binding_generations g JOIN workload_binding_resources r ON r.namespace = g.namespace AND r.name = g.name AND r.published_generation = g.generation;`
-	if keep {
-		sql += `INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
-			SELECT w.namespace, w.name, w.generation + 1, w.cluster, w.workload_namespace, w.app, w.client_id, w.verified_at
-			FROM workload_binding_workloads w WHERE w.live;`
-	}
-	return sql
-}
-
 // Threat 17 (round 3): two bindings that swap workloads take the locks in one
 // sorted pass over old and new together, so their approvals never deadlock.
 func TestWB_SwapWorkloads_NoDeadlock(t *testing.T) {

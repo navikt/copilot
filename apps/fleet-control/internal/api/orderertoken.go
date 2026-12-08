@@ -1,3 +1,4 @@
+//lint:file-ignore U1000 shortcut: interim during #3812 lanes (b)-(d) and PR2, which use or delete these.
 package api
 
 import (

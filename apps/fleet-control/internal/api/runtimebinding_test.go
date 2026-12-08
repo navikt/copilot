@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -19,14 +18,6 @@ func newBindingEnv(t *testing.T) *jobEnv {
 	e := newOperatorEnv(t)
 	e.exec(`DELETE FROM runtime_bindings WHERE client_id = $1`, runtimeID)
 	return e
-}
-
-func (e *jobEnv) propose(ident, name, client, teams string) (int, runtimeBinding) {
-	e.t.Helper()
-	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
-	var b runtimeBinding
-	_ = json.Unmarshal(rec.Body.Bytes(), &b)
-	return rec.Code, b
 }
 
 func (e *jobEnv) decide(ident, name, verb, body string) int {

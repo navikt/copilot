@@ -85,16 +85,12 @@ func jobJSON(ns, name, extra string) string {
 	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentJob","metadata":{"name":"` + name + `","namespace":"` + ns + `"},"spec":{"type":"kodeprototype","params":{"repo":"navikt/eksempel"}` + extra + `}}`
 }
 
-const studioRef = `,"agentProfile":{"namespace":"team-a","name":"studio"}`
-
 const (
 	leaseLookupPath  = "/internal/v1/runtime/leases"
 	runtimeGatewayID = "88888888-8888-4888-8888-888888888888" // distinct from appClientID, so the profile client cannot come from the caller
 )
 
 const tokenMarker = "ORDERER-TOKEN-MARKER-7f3a" //nolint:gosec // a fake marker, not a credential
-
-const ordererPath = "/internal/v1/runtime/orderertokens"
 
 // gcmSealer is a real AEAD, so an AAD mismatch fails as it does in Cloud KMS.
 type gcmSealer struct {

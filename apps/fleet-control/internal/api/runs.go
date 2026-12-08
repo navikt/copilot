@@ -232,8 +232,8 @@ func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedR
 		return err
 	}
 	for _, uid := range uids {
-		if _, err := endRun(ctx, tx, c, uid, RunKilled, closedReason, "", map[string]any{"agentProfile": ns + "/" + name}); err != nil {
-			return err
+		if _, endErr := endRun(ctx, tx, c, uid, RunKilled, closedReason, "", map[string]any{"agentProfile": ns + "/" + name}); endErr != nil {
+			return endErr
 		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $3

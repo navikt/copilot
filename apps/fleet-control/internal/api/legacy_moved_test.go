@@ -2482,3 +2482,104 @@ func TestRealPostgresNarrowedBindingStopsLease(t *testing.T) {
 		t.Fatalf("lease lookup for a team outside the binding: %d, want 404", r.Code)
 	}
 }
+
+// from db_test.go
+func waitForBlockedBackend(t *testing.T, db *DB, blocker uint32, done <-chan struct{}) uint32 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var pid uint32
+		if err := db.pool.QueryRow(ctx, `SELECT COALESCE(min(pid), 0) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND $1::bigint = ANY(pg_blocking_pids(pid))`, int64(blocker)).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		if pid != 0 {
+			return pid
+		}
+		select {
+		case <-done:
+			return 0
+		case <-ctx.Done():
+			t.Fatal("request never reached the expected PostgreSQL lock")
+		case <-ticker.C:
+		}
+	}
+}
+
+// from fixtures_test.go
+const studioRef = `,"agentProfile":{"namespace":"team-a","name":"studio"}`
+
+// from fixtures_test.go
+const ordererPath = "/internal/v1/runtime/orderertokens"
+
+// from runtimebinding_test.go
+func (e *jobEnv) propose(ident, name, client, teams string) (int, runtimeBinding) {
+	e.t.Helper()
+	rec := do(e.t, e.h, http.MethodPost, bindingsPath, opTok(ident), `{"metadata":{"name":"`+name+`"},"spec":{"clientID":"`+client+`","teams":`+teams+`}}`)
+	var b runtimeBinding
+	_ = json.Unmarshal(rec.Body.Bytes(), &b)
+	return rec.Code, b
+}
+
+// from stop_test.go
+// wantStopped checks job id as the API renders it: the true condition typ with reason cause and
+// message, and stoppedBy of kind; an ident or oid in stoppedBy fails (#3757).
+func wantStopped(t *testing.T, db *DB, id int64, typ, cause, kind, message string) {
+	t.Helper()
+	ctx := context.Background()
+	var team string
+	if err := db.pool.QueryRow(ctx, `SELECT team FROM runtime_jobs WHERE id = $1`, id).Scan(&team); err != nil {
+		t.Fatal(err)
+	}
+	_, j, err := scanJob(db.pool.QueryRow(ctx, `SELECT `+jobCols+` FROM runtime_jobs j WHERE j.id = $1`, id), team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := condOfV1(j.Status.Conditions, typ)
+	if c.Status != "True" || c.Reason != cause || c.Message != message {
+		t.Errorf("job %d %s: %+v, want reason %s message %q", id, typ, c, cause, message)
+	}
+	for _, o := range j.Status.Conditions {
+		// Cancelled and Killed are also the state names every condition carries.
+		if o.Status != "True" && o.Reason == cause && cause != stopCancelled && cause != stopKilled {
+			t.Errorf("job %d: false condition %s carries the cause", id, o.Type)
+		}
+	}
+	by := j.Status.StoppedBy
+	if by == nil || by.Kind != kind {
+		t.Fatalf("job %d stoppedBy %+v, want kind %s", id, by, kind)
+	}
+	if kind != "System" && by.Team != team {
+		t.Errorf("job %d stoppedBy team %q, want %q", id, by.Team, team)
+	}
+	noIdentInActor(t, by)
+}
+
+// from stop_test.go
+// identLike is a NAVident, or the oid prefix the test tokens carry (clientID is an app's id, not an oid).
+func mustJob(t *testing.T, db *DB, id int64) AgentJob {
+	t.Helper()
+	_, j, err := scanJob(db.pool.QueryRow(context.Background(), `SELECT `+jobCols+` FROM runtime_jobs j WHERE j.id = $1`, id), "team-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// from workloadbinding_test.go
+// narrowedGen adds generation published+1 to the job's binding: a copy of the
+// published one, with its workloads only when keep is set.
+func narrowedGen(keep bool) string {
+	sql := `INSERT INTO workload_binding_generations (namespace, name, generation, spec, spec_hash, widening, submitted_by, submitted_by_kind)
+		SELECT g.namespace, g.name, g.generation + 1, g.spec, g.spec_hash, false, g.submitted_by, g.submitted_by_kind
+		FROM workload_binding_generations g JOIN workload_binding_resources r ON r.namespace = g.namespace AND r.name = g.name AND r.published_generation = g.generation;`
+	if keep {
+		sql += `INSERT INTO workload_binding_workloads (namespace, name, generation, cluster, workload_namespace, app, client_id, verified_at)
+			SELECT w.namespace, w.name, w.generation + 1, w.cluster, w.workload_namespace, w.app, w.client_id, w.verified_at
+			FROM workload_binding_workloads w WHERE w.live;`
+	}
+	return sql
+}
