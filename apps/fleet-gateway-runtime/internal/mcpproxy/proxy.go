@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -170,13 +169,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusServiceUnavailable, "ServiceUnavailable") // all slots taken, before any work
 		code = http.StatusServiceUnavailable
 	}
-	// Metadata only: never a token, header value or body. Team, job and attempt come from fleet-control's grant
-	// (checked equal to the token's), never read from the token here, so nothing from a request header is logged;
+	// Metadata only: never a token, header value or body. Team, run, session and lease come from fleet-control's
+	// grant (team and run checked equal to the token's), never read from the token here, so nothing from a request header is logged;
 	// a call refused before the grant logs them empty. Route only after the segment check, method as one of three
 	// constants. The logger is slog's JSON handler, which escapes control characters too.
-	job, _ := strconv.ParseInt(g.JobID, 10, 64)
-	attempt, _ := strconv.ParseInt(g.Attempt, 10, 64)
-	h.d.Log.Info("mcp call", "team", logSafe(g.Team), "job", job, "attempt", attempt, "lease", logSafe(g.LeaseID),
+	h.d.Log.Info("mcp call", "team", logSafe(g.Team), "run", logSafe(g.RunUID), "session", logSafe(g.SessionUID), "lease", logSafe(g.LeaseID),
 		"route", logSafe(route), "method", methodName(r.Method), "status", code, "interrupted", aborted)
 	if aborted {
 		panic(http.ErrAbortHandler) // the client sees a cut response, never a clean end of a broken stream
@@ -259,7 +256,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g ver
 	switch {
 	case errors.Is(err, vertexproxy.ErrNoAccess):
 		return fail(http.StatusForbidden, "Forbidden")
-	case err != nil || g.Team != act.Team || g.JobID != act.JobID || g.Attempt != act.Attempt || g.Lease == nil:
+	case err != nil || g.Team != act.Team || g.RunUID != act.RunUID || g.Lease == nil:
 		return fail(http.StatusServiceUnavailable, "ServiceUnavailable")
 	}
 
@@ -300,6 +297,9 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) (code int, g ver
 	out.Header.Set("Authorization", "Bearer "+tok)
 	out.Header.Set("Fleet-Actor-Token", bearer)
 	out.Header.Set("Fleet-Actor-Binding", "none") // phase 1: no cnf check yet (R8)
+	// Run from the verified token, lease from fleet-control's answer; the sandbox's own copies were never copied.
+	out.Header.Set("X-Fleet-Run-Id", act.RunUID)
+	out.Header.Set("X-Fleet-Lease-Id", g.LeaseID)
 	for _, k := range singleHeaders {
 		if v := r.Header.Get(k); v != "" {
 			out.Header.Set(k, v)

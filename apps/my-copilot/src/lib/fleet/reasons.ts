@@ -46,7 +46,6 @@ export const REASONS = {
     team: () => "Profilen er allerede godkjent av teamet.",
     v1: [409, "already_exists"],
   },
-  AlreadyKilling: {},
   AppAlreadyKnown: {
     workload: (c) => `Appene har App-tilgang med samme klient-ID fra før, så godkjenningen fra ${c.team} er nok.`,
     text: () => "Workloaden er allerede i bruk med samme klient-ID. Teamets godkjenning er nok.",
@@ -134,8 +133,6 @@ export const REASONS = {
   Invalid: { v1: [400, "invalid_request"] },
   InvalidSnapshot: { v1: [422, "invalid_spec"] },
   IssuerNotConfigured: { v1: [503, "dependency_unavailable"] },
-  JobNameAmbiguous: {},
-  JobNotActive: {},
   KillSwitchOn: {},
   KindMismatch: { v1: [400, "invalid_request"] },
   LeaseEnded: {},
@@ -168,7 +165,6 @@ export const REASONS = {
   OperatorApprovalNotNeeded: {
     text: (c) => `Endringen trenger ikke godkjenning fra team copilot. ${c.team} godkjenner den alene.`,
   },
-  OrdererUnknown: {},
   OverSnapshotBudget: {},
   OverTeamBudget: { v1: [429, "rate_limited"] },
   PendingExpired: {

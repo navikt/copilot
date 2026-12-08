@@ -67,20 +67,16 @@ describe("fleet-control contract", () => {
 
   it("gives every reason a text, or a v1 code, or marks it out of scope", () => {
     const outOfScope = [
-      "AlreadyKilling",
       "BindingNarrowed",
       "BindingRevoked",
       "ChangedOutsideGit",
       "Conflict",
       "ExistsOutsideGit",
-      "JobNameAmbiguous",
-      "JobNotActive",
       "KillSwitchOn",
       "LeaseEnded",
       "McpUnavailable",
       "NotTeamMember",
       "OperationConflict",
-      "OrdererUnknown",
       "OverSnapshotBudget",
       "PersonDraftPending",
       "StaleRun",

@@ -50,7 +50,7 @@ Deterministic order `(team, name)` (history: generation desc). Cursor opaque (sa
 
 ## 6. Stays deployment-local
 
-`v1alpha1` private types and URLs, raw `resourceVersion`, snapshots, kill switch, agentjobs, runtime, metrics, health, legacy admin, storage namespaces, controller-side policy (approval classification, ROS, blocked hashes, audit, Console membership, one-minute caches). `GET /mcpservers?all=true` waits for #3289. Old form endpoints stay as adapters.
+`v1alpha1` private types and URLs, raw `resourceVersion`, snapshots, kill switch, agentøkter, runtime, metrics, health, legacy admin, storage namespaces, controller-side policy (approval classification, ROS, blocked hashes, audit, Console membership, one-minute caches). `GET /mcpservers?all=true` waits for #3289. Old form endpoints stay as adapters.
 
 ## 7. Approval policy (per env, `ApprovalRule(env)`)
 

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Lease is one generation of a job's lease: one lease ID and team, with the last confirmed end. A Grant carries
-// the generation it was admitted on. When the job's lease is replaced, revoked or runs out, that generation is
+// Lease is one generation of a kjøring's lease: one lease ID and team, with the last confirmed end. A Grant carries
+// the generation it was admitted on. When the kjøring's lease is replaced, revoked or runs out, that generation is
 // dead for good, so a later answer can never revive a call admitted on it.
 type Lease struct {
 	owner   *Leases
@@ -26,48 +26,47 @@ func (l *Lease) State() (end time.Time, changed <-chan struct{}, live bool) {
 	return l.end, l.changed, l.owner.gens[l.key] == l && time.Now().Before(l.end)
 }
 
-// Answer table: what one fleet-control lease lookup does to the job's lease here (leaseAuthz.lookup, vertex.go).
+// Answer table: what one fleet-control lease lookup does to the kjøring's lease here (leaseAuthz.lookup, vertex.go).
 // setEnd publishes the confirmed end (renew or shorten), endNow revokes, noPublish leaves every other call alone.
 //
 //	answer                                              effect     error
-//	200 no-store, valid, ttl > 0, command=continue      setEnd     nil
+//	200 no-store, valid, ttl > 0                        setEnd     nil
 //	  same lease ID and team: keep, renew or shorten the end
 //	  other lease ID or team: new generation; calls on the old one end
 //	  arrived after send time + ttl: end stored as is, so the lease ends  (error: late)
 //	200 no-store, valid, ttl = 0                        endNow     ErrNoAccess
-//	200 no-store, valid, command=cancel                 endNow     ErrNoAccess
-//	404 no-store (no live lease for that attempt)       endNow     ErrNoAccess
+//	404 no-store (no live lease for that kjøring)       endNow     ErrNoAccess
 //	401 or 404 without no-store (auth guard, mux)       noPublish  outage
 //	403, 5xx, any other status                          noPublish  outage
 //	timeout, transport or Texas error                   noPublish  outage
-//	malformed body: bad JSON, other job, team or        noPublish  outage
-//	  attempt, no lease ID, a workload client ID that is not a UUID, ttl missing, < 0 or > 3600, unknown command
+//	malformed body: bad JSON, other run or team,        noPublish  outage
+//	  session or lease ID not a UUID, ttl missing, < 0 or > 3600
 //
 // Only answers from the lookup handler itself carry no-store, so only they are verdicts.
 //
-// Leases is the only place a lease end is written. Every lookup for a job runs under Lock and publishes its
-// answer before Unlock, so publications for a job are ordered and each reflects the newest answer.
+// Leases is the only place a lease end is written. Every lookup for a kjøring runs under Lock and publishes its
+// answer before Unlock, so publications for a kjøring are ordered and each reflects the newest answer.
 type Leases struct {
 	mu    sync.Mutex
 	gens  map[string]*Lease
-	locks map[string]*jobLock
+	locks map[string]*runLock
 }
 
-type jobLock struct {
+type runLock struct {
 	ch    chan struct{}
 	users int
 }
 
-// Lock serializes lookups for one job (any key). It never waits while holding mu, and returns ctx's error without
+// Lock serializes lookups for one kjøring (any key). It never waits while holding mu, and returns ctx's error without
 // holding the lock if ctx ends first, so no I/O starts on a cancelled call.
 func (s *Leases) Lock(ctx context.Context, key string) (unlock func(), err error) {
 	s.mu.Lock()
 	if s.locks == nil {
-		s.locks = map[string]*jobLock{}
+		s.locks = map[string]*runLock{}
 	}
 	jl := s.locks[key]
 	if jl == nil {
-		jl = &jobLock{ch: make(chan struct{}, 1)}
+		jl = &runLock{ch: make(chan struct{}, 1)}
 		s.locks[key] = jl
 	}
 	jl.users++
@@ -93,7 +92,7 @@ func (s *Leases) Lock(ctx context.Context, key string) (unlock func(), err error
 	return unlock, nil
 }
 
-// Publish records a confirmed answer for the job. The caller holds the job's Lock. The same lease ID and team keep
+// Publish records a confirmed answer for the kjøring. The caller holds its Lock. The same lease ID and team keep
 // the generation and move its end, earlier or later; anything else starts a new generation and kills the old.
 // An end that has already passed is stored as is, which ends the generation.
 func (s *Leases) Publish(key, leaseID, team string, end time.Time) *Lease {
@@ -125,7 +124,7 @@ func (s *Leases) Publish(key, leaseID, team string, end time.Time) *Lease {
 	return g
 }
 
-// Revoke records an authoritative "no live lease" for the job. The caller holds the job's Lock.
+// Revoke records an authoritative "no live lease" for the kjøring. The caller holds its Lock.
 func (s *Leases) Revoke(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

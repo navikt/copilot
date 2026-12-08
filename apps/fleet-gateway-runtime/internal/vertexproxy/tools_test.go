@@ -483,7 +483,7 @@ type lateRevokeAuthz struct{ *fakeAuthz }
 
 func (a lateRevokeAuthz) Revalidate(ctx context.Context, g Grant) error {
 	err := a.fakeAuthz.Revalidate(ctx, g)
-	a.leases.Revoke(g.Workload + "\x00" + g.JobID)
+	a.leases.Revoke(g.Team + "\x00" + g.RunUID)
 	return err
 }
 
@@ -541,7 +541,7 @@ func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httpt
 	e.audit.mu.Unlock()
 	b := e.budget.only(t)
 	if last.Decision != "settled" || e.used() != 50 || b.op != "settle" || b.paid != 50 {
-		t.Errorf("decision %s, team used %d, job %+v: want both settled at the real cost 50", last.Decision, e.used(), b)
+		t.Errorf("decision %s, team used %d, run %+v: want both settled at the real cost 50", last.Decision, e.used(), b)
 	}
 	return w
 }
@@ -597,7 +597,7 @@ func TestCallerCancelSettlesRealCost(t *testing.T) {
 	e.audit.mu.Unlock()
 	b := e.budget.only(t)
 	if last.Decision != "settled" || e.used() >= last.ReservedMicro || e.used() == 0 || b.op != "settle" || b.paid != e.used() {
-		t.Errorf("decision %s, team used %d of hold %d, job %+v: want both settled at the real cost", last.Decision, e.used(), last.ReservedMicro, b)
+		t.Errorf("decision %s, team used %d of hold %d, run %+v: want both settled at the real cost", last.Decision, e.used(), last.ReservedMicro, b)
 	}
 }
 

@@ -29,16 +29,16 @@ type Ledger interface {
 	Keep(ctx context.Context, callID string) error
 }
 
-// JobBudget is the ledger per job in fleet-control (#3572, #3573), shared by every attempt of the job and
-// kept across restarts. No model call is sent without a successful Reserve. reservationID is the call ID.
-type JobBudget interface {
-	// Reserve holds amount against the job's cap. ErrCapExceeded when the job is over it; any other error
+// RunBudget is the ledger per kjøring in fleet-control (#3812), kept across restarts. No model call is sent
+// without a successful Reserve. Every operation names the (run, lease) pair; reservationID is the call ID.
+type RunBudget interface {
+	// Reserve holds amount against the kjøring's cap. ErrCapExceeded when it is over; any other error
 	// (lookup failure, ended lease) also means no call.
-	Reserve(ctx context.Context, jobID, leaseID, reservationID string, amount int64) error
+	Reserve(ctx context.Context, runUID, leaseID, reservationID string, amount int64) error
 	// Settle records the actual cost, also above the hold. Retried with the same reservation ID.
-	Settle(ctx context.Context, jobID, reservationID string, actual int64) error
+	Settle(ctx context.Context, runUID, leaseID, reservationID string, actual int64) error
 	// Release refunds the whole hold, for refusals where no charge can exist.
-	Release(ctx context.Context, jobID, reservationID string) error
+	Release(ctx context.Context, runUID, leaseID, reservationID string) error
 }
 
 // CapChange is the audit row for a cap edit.

@@ -221,7 +221,7 @@ type caller struct {
 	Ident string
 	Oid   string
 	Teams []string
-	// ClientID is the ordering app's azp for a delegated AgentJob request,
+	// ClientID is the ordering app's azp for a delegated request,
 	// "" for a person via my-copilot.
 	ClientID string
 	// Azp is the authenticated token's azp on every route, recorded in the
@@ -401,10 +401,6 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/approval", "repositorybindings", s.approveBinding},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
-		{"GET " + ns + "agentjobs", "agentjobs", listJobsV1},
-		{"POST " + ns + "agentjobs", "agentjobs", s.createJobV1},
-		{"GET " + ns + "agentjobs/{name}", "agentjobs", getJobV1},
-		{"POST " + ns + "agentjobs/{name}/termination", "agentjobs", terminateJobV1},
 	}
 	for _, rt := range routes {
 		// routeTable decides who may call: a route without a person row is never mounted.
@@ -448,7 +444,7 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 // TestDiscoveryFromRouteTable, so discovery cannot fall behind the routes.
 var resourceKinds = map[string]string{
 	"mcpservers": "MCPServer", "mcpservercatalogentries": "MCPServerCatalogEntry", "agentprofiles": "AgentProfile",
-	"workloadbindings": "WorkloadBinding", "agentjobs": "AgentJob", "repositorybindings": "RepositoryBinding",
+	"workloadbindings": "WorkloadBinding", "repositorybindings": "RepositoryBinding",
 	"runtimebindings": "RuntimeBinding", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
 }
 

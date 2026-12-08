@@ -1,5 +1,5 @@
 // Command fleet-gateway-runtime is the runtime app of the fleet runtime plan (#2686, step 1.6).
-// It runs no jobs yet: health endpoints, plus the dev-only Vertex proxy behind FLEET_VERTEX_PROXY=on (#3369)
+// It runs no kjøringer yet: health endpoints, plus the dev-only Vertex proxy behind FLEET_VERTEX_PROXY=on (#3369)
 // and the dev-only MCP proxy behind FLEET_MCP_PROXY=on (#3747).
 // Both switches are off by default, and any value that would turn on a part that does not exist stops startup.
 package main
@@ -105,7 +105,7 @@ func run(ctx context.Context, getenv func(string) string, s seams) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	slog.Info("fleet-gateway-runtime started; no jobs run", "port", port, "vertexProxy", vertexOn, "mcpProxy", mcpOn)
+	slog.Info("fleet-gateway-runtime started; no runs", "port", port, "vertexProxy", vertexOn, "mcpProxy", mcpOn)
 	select {
 	case err := <-errc:
 		return err
