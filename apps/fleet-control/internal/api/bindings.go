@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,12 +19,17 @@ import (
 
 const bindingKind = "RepositoryBinding"
 
+// branchName is the migration's check on default_branch.
+var branchName = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+
 // RepositoryBindingSpec locks a GitHub repository, by id, to a namespace.
 // The ids never change after create; a new binding replaces an old one.
 type RepositoryBindingSpec struct {
 	RepositoryID      int64  `json:"repositoryID"`
 	RepositoryOwnerID int64  `json:"repositoryOwnerID"`
 	Namespace         string `json:"namespace"`
+	// DefaultBranch is the only branch apply accepts (#3597), "main" when not given.
+	DefaultBranch string `json:"defaultBranch"`
 }
 
 // RepositoryBinding is the v1alpha1 object; oids are never in it.
@@ -84,6 +91,12 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, c caller,
 		return invalid("spec.repositoryID", "must be a GitHub repository id")
 	case sp.RepositoryOwnerID != s.githubOrgID:
 		return invalid("spec.repositoryOwnerID", "must be the navikt organisation id %d", s.githubOrgID)
+	}
+	if sp.DefaultBranch == "" {
+		sp.DefaultBranch = "main"
+	}
+	if !branchName.MatchString(sp.DefaultBranch) || len(sp.DefaultBranch) > 255 || strings.Contains(sp.DefaultBranch, "..") {
+		return invalid("spec.defaultBranch", "must be a branch name such as main")
 	}
 	if err := db.proposeBinding(r.Context(), c, in.Metadata, sp); err != nil {
 		return err
@@ -175,7 +188,7 @@ func revokeBinding(w http.ResponseWriter, r *http.Request, c caller, db *DB) err
 }
 
 const repoBindingCols = `namespace, name, uid::text, generation, resource_version, created_at, repository_id, repository_owner_id,
-	proposed_by_oid::text, approved_by_oid::text, approved_generation, approved_at, declaration_verified_at, revoked_at`
+	proposed_by_oid::text, approved_by_oid::text, approved_generation, approved_at, declaration_verified_at, revoked_at, default_branch`
 
 // bindingRow is a binding plus what the API never returns (the oids).
 type bindingRow struct {
@@ -192,7 +205,7 @@ func scanBindingRow(row pgx.Row) (bindingRow, error) {
 	var rv int64
 	m := &b.Metadata
 	if err := row.Scan(&m.Namespace, &m.Name, &m.UID, &m.Generation, &rv, &created, &b.Spec.RepositoryID, &b.Spec.RepositoryOwnerID,
-		&b.proposerOid, &b.approverOid, &approvedGen, &approvedAt, &b.Status.DeclarationVerifiedAt, &b.Status.RevokedAt); err != nil {
+		&b.proposerOid, &b.approverOid, &approvedGen, &approvedAt, &b.Status.DeclarationVerifiedAt, &b.Status.RevokedAt, &b.Spec.DefaultBranch); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return b, errV1NotFound
 		}
@@ -229,8 +242,8 @@ func writeBinding(ctx context.Context, w http.ResponseWriter, db *DB, ns, name s
 
 func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp RepositoryBindingSpec) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, proposed_by, proposed_by_oid)
-			VALUES ($1, $2, $3, $4, $5, $6::uuid)`, m.Namespace, m.Name, sp.RepositoryID, sp.RepositoryOwnerID, c.Ident, c.Oid)
+		_, err := tx.Exec(ctx, `INSERT INTO repository_bindings (namespace, name, repository_id, repository_owner_id, proposed_by, proposed_by_oid, default_branch)
+			VALUES ($1, $2, $3, $4, $5, $6::uuid, $7)`, m.Namespace, m.Name, sp.RepositoryID, sp.RepositoryOwnerID, c.Ident, c.Oid, sp.DefaultBranch)
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 			if pgErr.ConstraintName == "repository_bindings_one_active_per_ns" {
 				return conflict("spec.repositoryID", ReasonRepositoryAlreadyBound, "repository %d already has a binding in this namespace that is not revoked", sp.RepositoryID)
@@ -242,7 +255,7 @@ func (d *DB) proposeBinding(ctx context.Context, c caller, m ObjectMeta, sp Repo
 		}
 		gen := 1
 		return auditV1(ctx, tx, c, "repository_binding_proposed", bindingKind, m.Namespace, m.Name, &gen,
-			map[string]any{"repositoryID": sp.RepositoryID, "repositoryOwnerID": sp.RepositoryOwnerID})
+			map[string]any{"repositoryID": sp.RepositoryID, "repositoryOwnerID": sp.RepositoryOwnerID, "defaultBranch": sp.DefaultBranch})
 	})
 }
 

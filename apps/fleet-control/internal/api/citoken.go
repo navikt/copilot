@@ -111,11 +111,6 @@ func (s *server) ciRoute(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// applySetsPending stands in until #3599 builds applysets: the token is verified and its jti spent, nothing is applied.
-func applySetsPending(w http.ResponseWriter, r *http.Request) {
-	writeStatus(w, r, "", stErr(http.StatusNotFound, ReasonNotFound, "applysets is not available yet"))
-}
-
 // ReserveJTI inserts jti once; false means it was used before. Expired rows are pruned on the way.
 func (d *DB) ReserveJTI(ctx context.Context, jti string, until time.Time) (bool, error) {
 	if _, err := d.pool.Exec(ctx, `DELETE FROM ci_token_jti WHERE expires_at < now()`); err != nil {

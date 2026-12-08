@@ -67,6 +67,7 @@ export const REASONS = {
       "Agentprofilen til workloaden er ikke publisert med aktive tilganger. Be teamet få agentprofilen godkjent før appen bestiller jobber.",
   },
   BindingRevoked: {},
+  BranchNotProtected: { v1: [403, "forbidden"] },
   ClientIDChanged: {
     text: () =>
       "Klient-ID-en til en workload er endret siden bindingen ble sendt inn. Send inn bindingen på nytt, og be teamet godkjenne den nye klient-ID-en.",
@@ -89,6 +90,8 @@ export const REASONS = {
       `Versjon ${c.generation} har samme innhold som en versjon som er avpublisert eller sperret. Velg en annen versjon.`,
     v1: [409, "blocked"],
   },
+  DeclarationMismatch: { v1: [403, "forbidden"] },
+  DeclarationMissing: { v1: [403, "forbidden"] },
   Expired: {
     app: (c) => `Versjonen er utløpt. Noen på ${c.team} må sende inn profilen på nytt.`,
     v1: [410, "approval_expired"],
