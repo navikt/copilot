@@ -12,6 +12,7 @@
   "ContentHashMismatch",
   "ContentRefused",
   "Expired",
+  "Forbidden",
   "FromGenerationMismatch",
   "GenerationBlocked",
   "GenerationNotPending",
@@ -55,5 +56,6 @@
   "ServiceUnavailable",
   "StaleResourceVersion",
   "SubmitterNotPerson",
+  "Unauthorized",
   "UnknownClient"
 ]

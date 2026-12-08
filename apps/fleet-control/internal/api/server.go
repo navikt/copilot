@@ -43,6 +43,8 @@ type Config struct {
 	// GitHubOrgID is FLEET_GITHUB_ORG_ID, the navikt organisation's numeric
 	// id. Zero: no repository binding can be created.
 	GitHubOrgID int64
+	// FleetCI verifies the GitHub token fleet-ci forwards. Nil: POST applysets is not mounted.
+	FleetCI *auth.GitHubVerifier
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -79,6 +81,7 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	srv.ci = cfg.FleetCI
 	if srv.githubOrgID = cfg.GitHubOrgID; srv.githubOrgID == 0 {
 		slog.Warn("FLEET_GITHUB_ORG_ID empty: repository bindings cannot be created")
 	}
@@ -305,6 +308,8 @@ type server struct {
 	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
 	operatorGroup string
 	leaseLookup   bool
+	// ci is Config.FleetCI.
+	ci *auth.GitHubVerifier
 	store         atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.

@@ -44,6 +44,7 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   ContentRefused: (c) =>
     `Versjon ${c.generation} har samme innhold som en versjon som er avpublisert eller sperret. Velg en annen versjon.`,
   Expired: null,
+  Forbidden: null,
   FromGenerationMismatch: () => "Den publiserte versjonen er endret siden du åpnet siden. Last inn siden på nytt.",
   GenerationBlocked: (c) => `Versjon ${c.generation} er sperret og kan ikke brukes igjen.`,
   GenerationNotPending: null,
@@ -90,5 +91,6 @@ export const REASON_TEXT: Record<string, ((c: ReasonContext) => string) | null> 
   StaleResourceVersion: () => "Noen andre har endret dette. Last inn siden på nytt.",
   SubmitterNotPerson: (c) =>
     `Ingen person sendte inn versjon ${c.generation}. Noen på ${c.team} må sende den inn på nytt.`,
+  Unauthorized: null,
   UnknownClient: null,
 };

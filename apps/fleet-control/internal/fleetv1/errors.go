@@ -43,6 +43,7 @@ var notReachable = map[string]bool{
 	"KillSwitchOn": true, "AlreadyKilling": true, "JobNotActive": true, "LeaseEnded": true, "NotTeamMember": true, "OrdererUnknown": true, "OverSnapshotBudget": true,
 	"AppAlreadyKnown":        true,
 	"RepositoryAlreadyBound": true,
+	"Unauthorized":           true, "Forbidden": true, // applysets, fleet-ci only
 }
 
 // MapReason fails closed: an unknown or not-reachable reason is a logged 503.

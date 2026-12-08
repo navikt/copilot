@@ -1,0 +1,232 @@
+package auth
+
+import (
+	"context"
+	"crypto"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	testGHAud      = "https://fleet-deploy.ekstern.dev.nav.no"
+	testGHWorkflow = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v1"
+	testGHOrg      = 11848947
+)
+
+var testGHKey = func() *rsa.PrivateKey {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}()
+
+// ghJWKS serves pub as kid "k1"; fetches counts requests; down makes it answer 500.
+type ghJWKS struct {
+	*httptest.Server
+	fetches atomic.Int32
+	down    atomic.Bool
+}
+
+func newTestJWKS(t *testing.T) *ghJWKS {
+	t.Helper()
+	j := &ghJWKS{}
+	j.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		j.fetches.Add(1)
+		if j.down.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
+			"kty": "RSA", "kid": "k1", "use": "sig", "alg": "RS256",
+			"n": base64.RawURLEncoding.EncodeToString(testGHKey.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(testGHKey.E)).Bytes()),
+		}}})
+	}))
+	t.Cleanup(j.Close)
+	return j
+}
+
+func ghClaims(now time.Time) map[string]any {
+	return map[string]any{
+		"iss": GitHubIssuer, "aud": testGHAud, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
+		"jti": "jti-1", "repository_id": "123", "repository_owner_id": "11848947", "repository": "navikt/x",
+		"ref": "refs/heads/main", "ref_type": "branch", "sha": "0123456789abcdef0123456789abcdef01234567",
+		"event_name": "push", "job_workflow_ref": testGHWorkflow,
+	}
+}
+
+func ghSign(hdr, claims map[string]any) string {
+	h, _ := json.Marshal(hdr)
+	c, _ := json.Marshal(claims)
+	in := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(c)
+	var sig []byte
+	switch hdr["alg"] {
+	case "RS256":
+		d := sha256.Sum256([]byte(in))
+		sig, _ = rsa.SignPKCS1v15(rand.Reader, testGHKey, crypto.SHA256, d[:])
+	case "HS256":
+		// Alg confusion: HMAC keyed with the public modulus.
+		m := hmac.New(sha256.New, testGHKey.N.Bytes())
+		m.Write([]byte(in))
+		sig = m.Sum(nil)
+	}
+	return in + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+func ghToken(claims map[string]any) string {
+	return ghSign(map[string]any{"alg": "RS256", "kid": "k1", "typ": "JWT"}, claims)
+}
+
+func testVerifier(t *testing.T, j *ghJWKS, now time.Time) *GitHubVerifier {
+	t.Helper()
+	v, err := NewGitHubVerifier(j.URL, testGHAud, testGHWorkflow, testGHOrg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.now = func() time.Time { return now }
+	return v
+}
+
+func TestGitHubVerifyAccepts(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	v := testVerifier(t, newTestJWKS(t), now)
+	for _, mut := range []func(map[string]any){
+		func(map[string]any) {},
+		func(c map[string]any) { c["event_name"] = "workflow_dispatch" },
+		func(c map[string]any) { c["event_name"], c["ref"], c["ref_type"] = "pull_request", "refs/pull/42/merge", "" },
+		func(c map[string]any) { c["exp"] = now.Add(-59 * time.Second).Unix(); c["iat"] = now.Add(-5 * time.Minute).Unix() },
+		func(c map[string]any) { c["nbf"] = now.Add(59 * time.Second).Unix() },
+		func(c map[string]any) { c["exp"] = c["iat"].(int64) + 600 },
+	} {
+		c := ghClaims(now)
+		mut(c)
+		got, err := v.Verify(context.Background(), ghToken(c))
+		if err != nil {
+			t.Fatalf("claims %v: %v", c, err)
+		}
+		if got.RepositoryID != 123 || got.RepositoryOwnerID != testGHOrg || got.JTI != "jti-1" {
+			t.Errorf("claims = %+v", got)
+		}
+	}
+}
+
+// One case per guard: each fails if that guard is removed.
+func TestGitHubVerifyRefuses(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	v := testVerifier(t, newTestJWKS(t), now)
+	rs := map[string]any{"alg": "RS256", "kid": "k1"}
+	cases := map[string]struct {
+		hdr  map[string]any
+		mut  func(map[string]any)
+		want error
+	}{
+		"alg none":           {map[string]any{"alg": "none", "kid": "k1"}, nil, ErrUnauthorized},
+		"alg HS256":          {map[string]any{"alg": "HS256", "kid": "k1"}, nil, ErrUnauthorized},
+		"crit":               {map[string]any{"alg": "RS256", "kid": "k1", "crit": []string{"x"}}, nil, ErrUnauthorized},
+		"unknown kid":        {map[string]any{"alg": "RS256", "kid": "k2"}, nil, ErrUnauthorized},
+		"iss":                {rs, func(c map[string]any) { c["iss"] = GitHubIssuer + "/" }, ErrUnauthorized},
+		"aud other env":      {rs, func(c map[string]any) { c["aud"] = "https://fleet-deploy.nav.no" }, ErrUnauthorized},
+		"expired past skew":  {rs, func(c map[string]any) { c["exp"] = now.Add(-61 * time.Second).Unix(); c["iat"] = now.Add(-5 * time.Minute).Unix() }, ErrUnauthorized},
+		"nbf past skew":      {rs, func(c map[string]any) { c["nbf"] = now.Add(61 * time.Second).Unix() }, ErrUnauthorized},
+		"iat in future":      {rs, func(c map[string]any) { c["iat"] = now.Add(2 * time.Minute).Unix() }, ErrUnauthorized},
+		"lifetime over 600":  {rs, func(c map[string]any) { c["exp"] = c["iat"].(int64) + 601 }, ErrUnauthorized},
+		"no nbf":             {rs, func(c map[string]any) { delete(c, "nbf") }, ErrUnauthorized},
+		"other org":          {rs, func(c map[string]any) { c["repository_owner_id"] = "1" }, ErrUnauthorized},
+		"owner id not a num": {rs, func(c map[string]any) { c["repository_owner_id"] = "navikt" }, ErrUnauthorized},
+		"no jti":             {rs, func(c map[string]any) { delete(c, "jti") }, ErrUnauthorized},
+		"bad sha":            {rs, func(c map[string]any) { c["sha"] = "main" }, ErrUnauthorized},
+		"bad repo id":        {rs, func(c map[string]any) { c["repository_id"] = "0" }, ErrUnauthorized},
+		"pull_request_target": {rs, func(c map[string]any) {
+			c["event_name"], c["ref"] = "pull_request_target", "refs/pull/42/merge"
+		}, ErrGitHubForbidden},
+		"workflow_run":       {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
+		"push to tag":        {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
+		"pr head ref":        {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
+		"other workflow":     {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrGitHubForbidden},
+		"workflow other ref": {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/fleet-ci/.github/workflows/apply.yml@refs/tags/v2" }, ErrGitHubForbidden},
+	}
+	for name, tc := range cases {
+		c := ghClaims(now)
+		if tc.mut != nil {
+			tc.mut(c)
+		}
+		if _, err := v.Verify(context.Background(), ghSign(tc.hdr, c)); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+	tok := ghToken(ghClaims(now))
+	if _, err := v.Verify(context.Background(), tok[:len(tok)-4]+"AAAA"); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("bad signature: err = %v", err)
+	}
+}
+
+// Unknown kids fetch the JWKS at most once a minute; a known kid never refetches within the TTL.
+func TestGitHubJWKSRefetchLimit(t *testing.T) {
+	j := newTestJWKS(t)
+	now := time.Unix(1_800_000_000, 0)
+	v := testVerifier(t, j, now)
+	bad := ghSign(map[string]any{"alg": "RS256", "kid": "nope"}, ghClaims(now))
+	for range 20 {
+		_, _ = v.Verify(context.Background(), bad)
+		_, _ = v.Verify(context.Background(), ghToken(ghClaims(now)))
+	}
+	if n := j.fetches.Load(); n != 1 {
+		t.Fatalf("fetches = %d in one minute, want 1", n)
+	}
+	v.now = func() time.Time { return now.Add(61 * time.Second) }
+	_, _ = v.Verify(context.Background(), bad)
+	if n := j.fetches.Load(); n != 2 {
+		t.Errorf("fetches = %d after a minute, want 2", n)
+	}
+}
+
+// No valid cache and GitHub down: 503, never 401 and never a pass. An expired cache is not valid.
+func TestGitHubJWKSUnavailable(t *testing.T) {
+	j := newTestJWKS(t)
+	now := time.Unix(1_800_000_000, 0)
+	j.down.Store(true)
+	v := testVerifier(t, j, now)
+	if _, err := v.Verify(context.Background(), ghToken(ghClaims(now))); !errors.Is(err, ErrJWKSUnavailable) {
+		t.Fatalf("down without cache: err = %v", err)
+	}
+	j.down.Store(false)
+	v.now = func() time.Time { return now.Add(2 * time.Minute) }
+	if _, err := v.Verify(context.Background(), ghToken(ghClaims(now.Add(2*time.Minute)))); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+	j.down.Store(true)
+	later := now.Add(2*time.Minute + jwksTTL)
+	v.now = func() time.Time { return later }
+	if _, err := v.Verify(context.Background(), ghToken(ghClaims(later))); !errors.Is(err, ErrJWKSUnavailable) {
+		t.Errorf("down with expired cache: err = %v", err)
+	}
+}
+
+func TestNewGitHubVerifierNeedsConfig(t *testing.T) {
+	for _, tc := range []struct {
+		aud, wf string
+		org     int64
+	}{
+		{"", testGHWorkflow, testGHOrg},
+		{testGHAud, "", testGHOrg},
+		{testGHAud, testGHWorkflow, 0},
+		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml@refs/heads/main", testGHOrg},
+		{testGHAud, "navikt/fleet-ci/.github/workflows/apply.yml", testGHOrg},
+	} {
+		if _, err := NewGitHubVerifier(GitHubJWKSURL, tc.aud, tc.wf, tc.org); err == nil {
+			t.Errorf("accepted %+v", tc)
+		}
+	}
+}

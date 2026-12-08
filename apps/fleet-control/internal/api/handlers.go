@@ -57,7 +57,10 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		g.handle("POST /runtime/v1/complete", s.runtimeRoute(finish(true)))
 		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
-	return metrics.Instrument(mux)
+	if s.ci != nil {
+		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(applySetsPending))
+	}
+	return metrics.Instrument(ciHeaderGuard(mux))
 }
 
 // ready accepts an empty registry so Fleet can publish its first entry.
