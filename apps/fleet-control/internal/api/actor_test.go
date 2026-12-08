@@ -39,7 +39,7 @@ var uidField = regexp.MustCompile(`"uid":"[0-9a-f-]{36}"`)
 func checkActors(t *testing.T, where, body string) {
 	t.Helper()
 	// A random uid can hold a letter and six digits (-c521280c-); uids are server-made, never an ident.
-	if scan := uidField.ReplaceAllString(body, `"uid":""`); identLike.MatchString(scan) || identInDetail.MatchString(scan) {
+	if identLike.MatchString(body) || identInDetail.MatchString(uidField.ReplaceAllString(body, `"uid":""`)) {
 		t.Errorf("%s: answer holds an ident or oid: %s", where, body)
 	}
 	var walk func(v any)

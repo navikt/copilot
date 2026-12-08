@@ -388,8 +388,10 @@ export async function readTeamApps(environment: Environment, team: string): Prom
         if (!jsonObject(item) || !validName(item.name) || !validName(item.environment)) throw unavailable();
         apps.push({ name: item.name, environment: item.environment });
       }
-      const more = jsonObject(list.metadata) ? list.metadata.continue : undefined;
-      if (typeof more !== "string" || more === "") return apps;
+      if (list.metadata !== undefined && !jsonObject(list.metadata)) throw unavailable();
+      const more = list.metadata?.continue;
+      if (more !== undefined && typeof more !== "string") throw unavailable();
+      if (!more) return apps;
       if (more === next) throw unavailable();
       next = more;
     }

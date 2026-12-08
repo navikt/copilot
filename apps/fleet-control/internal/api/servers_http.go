@@ -413,8 +413,11 @@ func parsePage(r *http.Request) (int, serverCursor, error) {
 	}
 	if query.Has("continue") {
 		encoded := query.Get("continue")
+		if len(encoded) > 2048 {
+			return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+		}
 		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
-		if decodeErr == nil && len(encoded) <= 2048 && base64.RawURLEncoding.EncodeToString(raw) == encoded && json.Unmarshal(raw, &after) == nil {
+		if decodeErr == nil && base64.RawURLEncoding.EncodeToString(raw) == encoded && json.Unmarshal(raw, &after) == nil {
 			byID := after.ID > 0 && after.Namespace == "" && after.Name == ""
 			byName := after.ID == 0 && (after.Namespace == "" || dnsLabelRegex.MatchString(after.Namespace)) && dnsLabelRegex.MatchString(after.Name)
 			if byID || byName {

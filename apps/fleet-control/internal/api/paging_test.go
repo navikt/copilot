@@ -56,7 +56,7 @@ func TestWritePage(t *testing.T) {
 	}
 	items = all()
 	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	for _, bad := range []string{"limit=201", "limit=0", "continue=", "continue=" + enc(`{"id":4}`), "continue=" + enc(`{"ns":"A","name":"x"}`), "continue=" + cur + "=", "limit=1&limit=2", "continue=" + cur + "&continue=" + cur, "cursor=" + cur, "continue=" + strings.Repeat("A", 2050)} {
+	for _, bad := range []string{"limit=201", "limit=0", "continue=", "continue=" + enc(`{"id":4}`), "continue=" + enc(`{"ns":"A","name":"x"}`), "continue=" + cur + "=", "limit=1&limit=2", "continue=" + cur + "&continue=" + cur, "cursor=" + cur, "continue=" + enc(`{"ns":"a","name":"b"`+strings.Repeat(" ", 1600)+`}`)} {
 		if code, _, _ := page(t, bad); code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", bad, code)
 		}

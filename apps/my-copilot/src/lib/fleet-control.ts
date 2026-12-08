@@ -169,6 +169,7 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
     });
   if (!ok) throw new FleetControlError(502);
   const next = (d as { metadata?: { continue?: unknown } }).metadata?.continue;
+  if (next !== undefined && typeof next !== "string") throw new FleetControlError(502);
   return { items: d.items as KillSwitch[], ...(typeof next === "string" && { metadata: { continue: next } }) };
 }
 

@@ -209,6 +209,16 @@ describe("fleet-control client", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("refuses a page whose continue is not a string, so a partial list never reads as whole", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ kind: "KillSwitchList", items: [], metadata: { continue: 1 } }))
+    );
+    await expect(fleetApi.killSwitches()).rejects.toBeInstanceOf(FleetControlError);
+    await expect(fleetApi.agents("team-a")).rejects.toBeInstanceOf(FleetControlError);
+  });
+
   it("reads past 100 pages and stops on a repeated cursor", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     let calls = 0;

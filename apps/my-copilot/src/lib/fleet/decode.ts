@@ -117,5 +117,7 @@ export const decodeList =
     const items = value.items.map(item);
     if (!items.every((i): i is T => i !== null)) return null;
     const next = jsonObject(value.metadata) ? value.metadata.continue : undefined;
+    // A malformed continue would end the read early and pass a partial list off as whole.
+    if (next !== undefined && typeof next !== "string") return null;
     return { items, ...(typeof next === "string" && { metadata: { continue: next } }) };
   };

@@ -260,7 +260,7 @@ UPDATE nodstopp_signals SET acked_at = now(), acked_by = '<your NAV ident>'
 WHERE acked_at IS NULL AND criterion = 'security_incident' AND ref IN ('<ref>', '<ref>');
 ```
 
-Both answer 200 with the switch as it is after the change, or with a success `Status` if the change committed but the switch could not be read; `-f` makes curl fail on 401, 403 or 503. 200 confirms the switch is in the requested state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `namespaces/<team>/killswitches/team/engage` and `.../release`.
+Both answer 200 with the switch as it is after the change, or with a success `Status` if the change committed but the switch could not be read; `-f` makes curl fail on 401, 403 or 503. 200 confirms the write succeeded; another operator can change the switch before the read, and a success `Status` reports no state. A request that changes it writes a `kill_switch` row to `audit_events`; turning off a switch that is already off writes none. To stop one team only, use `namespaces/<team>/killswitches/team/engage` and `.../release`.
 
 Not built yet: the public ingress fleet-runtime will reach this through (#2686), LISTEN/NOTIFY instead of polling every second, a four-eyes step for jobs, and a read API for job status.
 
