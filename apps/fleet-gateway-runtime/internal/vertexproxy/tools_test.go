@@ -200,7 +200,7 @@ func TestLongThinkingDeadline(t *testing.T) {
 		e.cfg.CallDeadline = MaxCallDeadline
 		e.ver.cl.Expires = t0.Add(tc.tokenLeft)
 		tr := &deadlineTransport{}
-		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: tr})
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: tr})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -288,7 +288,7 @@ func (a noLeaseAuthz) Authorize(ctx context.Context, azp, job, lease, alias stri
 func TestGrantWithoutLeaseRefused(t *testing.T) {
 	e := newEnv(t)
 	e.authz = &fakeAuthz{grant: e.authz.grant}
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: noLeaseAuthz{e.authz}, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: noLeaseAuthz{e.authz}, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +529,7 @@ func (h hookTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // postBuffer runs at on the buffered body and returns the reply and the kept hold check.
 func postBuffer(t *testing.T, e *env, at func(), mod func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{at}})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{at}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +584,7 @@ func TestCallerCancelSettlesRealCost(t *testing.T) {
 	e.cfg.RevalidateEvery = 10 * time.Second
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{cancel}})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{cancel}})
 	if err != nil {
 		t.Fatal(err)
 	}

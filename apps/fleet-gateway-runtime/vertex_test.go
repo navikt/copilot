@@ -41,6 +41,57 @@ type fakeNais struct {
 	gateHeld                    chan struct{}
 	lastTarget, lastLeaseBearer atomic.Value
 	iamExpiry                   atomic.Value // time.Time
+	budget                      fakeLedger
+}
+
+// fakeLedger plays fleet-control's budget endpoint: a cap per job, reservations counted once by ID.
+type fakeLedger struct {
+	mu     sync.Mutex
+	used   map[string]int64          // job
+	rows   map[string]map[string]any // reservation ID: request
+	fail   []int                     // statuses to answer before the real one
+	calls  []map[string]any
+	bearer string
+}
+
+func (l *fakeLedger) serve(w http.ResponseWriter, r *http.Request, job string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var in map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	l.calls = append(l.calls, in)
+	l.bearer = r.Header.Get("Authorization")
+	if len(l.fail) > 0 {
+		st := l.fail[0]
+		l.fail = l.fail[1:]
+		w.WriteHeader(st)
+		_, _ = io.WriteString(w, `{"code":"forbidden"}`) // a JSON code that is not budget_exceeded
+		return
+	}
+	id, _ := in["reservation_id"].(string)
+	amount := int64(in["amount_micro_usd"].(float64))
+	if l.used == nil {
+		l.used, l.rows = map[string]int64{}, map[string]map[string]any{}
+	}
+	switch in["op"] {
+	case "reserve":
+		if l.used[job]+amount > 5_000_000 {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"code":"budget_exceeded"}`)
+			return
+		}
+		l.rows[id] = in
+		l.used[job] += amount
+	case "settle", "release":
+		row := l.rows[id]
+		if row == nil || row["closed"] != nil {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		row["closed"] = true
+		l.used[job] += amount - int64(row["amount_micro_usd"].(float64))
+	}
+	_, _ = io.WriteString(w, `{}`)
 }
 
 func newFakeNais(t *testing.T) *fakeNais {
@@ -111,6 +162,8 @@ func newFakeNais(t *testing.T) *fakeNais {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"job_id": f.leaseJob.Load(), "team": f.team.Load(), "lease_id": f.leaseID.Load(), "lease_ttl_seconds": f.leaseTTL.Load(), "command": f.command.Load()})
+		case "/internal/v1/runtime/leases/42/budget":
+			f.budget.serve(w, r, "42")
 		case "/meta":
 			f.metaHits.Add(1)
 			if r.Header.Get("Metadata-Flavor") != "Google" {
@@ -708,5 +761,64 @@ func TestLate401CannotEndNewerLease(t *testing.T) {
 	}
 	if _, _, live := g.Lease.State(); !live {
 		t.Error("A's older 401 ended B's newer lease")
+	}
+}
+
+func newFleetBudget(f *fakeNais) *fleetBudget {
+	return &fleetBudget{authz: &leaseAuthz{base: f.srv.URL, texas: f.srv.URL + "/token", client: f.srv.Client()}}
+}
+
+func TestFleetBudgetReserve(t *testing.T) {
+	f := newFakeNais(t)
+	b := newFleetBudget(f)
+	ctx := context.Background()
+	if err := b.Reserve(ctx, "42", "lease-1", "r1", 4_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if f.budget.bearer != "Bearer "+m2mToken || f.budget.calls[0]["lease_id"] != "lease-1" {
+		t.Errorf("bearer %q, request %v", f.budget.bearer, f.budget.calls[0])
+	}
+	if err := b.Reserve(ctx, "42", "lease-1", "r2", 2_000_000); !errors.Is(err, vertexproxy.ErrCapExceeded) {
+		t.Errorf("over the cap: %v", err)
+	}
+	for _, st := range []int{403, 404, 500} {
+		f.budget.fail = []int{st}
+		n := len(f.budget.calls)
+		if err := b.Reserve(ctx, "42", "lease-1", "r3", 1); err == nil || errors.Is(err, vertexproxy.ErrCapExceeded) || len(f.budget.calls) != n+1 {
+			t.Errorf("status %d: %v after %d tries, want one failed try", st, err, len(f.budget.calls)-n)
+		}
+	}
+}
+
+// A failed settle is retried with the same reservation ID; a definitive answer is not retried.
+func TestFleetBudgetSettleRetriesSameID(t *testing.T) {
+	f := newFakeNais(t)
+	b := newFleetBudget(f)
+	ctx := context.Background()
+	if err := b.Reserve(ctx, "42", "lease-1", "r1", 1_000_000); err != nil {
+		t.Fatal(err)
+	}
+	f.budget.fail = []int{503}
+	if err := b.Settle(ctx, "42", "r1", 600_000); err != nil {
+		t.Fatal(err)
+	}
+	c := f.budget.calls
+	if len(c) != 3 || c[1]["reservation_id"] != "r1" || c[2]["reservation_id"] != "r1" || c[2]["op"] != "settle" {
+		t.Fatalf("calls %v", c)
+	}
+	if err := b.Settle(ctx, "42", "r1", 600_000); err == nil || len(f.budget.calls) != 4 {
+		t.Errorf("409 retried or accepted: %v after %d calls", err, len(f.budget.calls))
+	}
+}
+
+// The spend lives in fleet-control, so a restarted proxy (a new fleetBudget) is stopped by the same cap.
+func TestFleetBudgetSurvivesProxyRestart(t *testing.T) {
+	f := newFakeNais(t)
+	ctx := context.Background()
+	if err := newFleetBudget(f).Reserve(ctx, "42", "lease-1", "r1", 4_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := newFleetBudget(f).Reserve(ctx, "42", "lease-2", "r2", 2_000_000); !errors.Is(err, vertexproxy.ErrCapExceeded) {
+		t.Errorf("restarted proxy passed the job cap: %v", err)
 	}
 }

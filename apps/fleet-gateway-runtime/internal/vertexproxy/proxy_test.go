@@ -101,6 +101,7 @@ type env struct {
 	h      *Handler
 	srv    *httptest.Server
 	ledger *MemLedger
+	budget *fakeBudget
 	audit  *fakeAudit
 	authz  *fakeAuthz
 	ver    *fakeVerifier
@@ -115,7 +116,7 @@ const okReply = `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReas
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{ledger: NewMemLedger(), audit: &fakeAudit{}}
+	e := &env{ledger: NewMemLedger(), budget: &fakeBudget{rows: map[string]*budgetRow{}}, audit: &fakeAudit{}}
 	e.reply = func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, okReply) }
 	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.hits.Add(1)
@@ -137,7 +138,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) build(t *testing.T) {
 	t.Helper()
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestSwitch(t *testing.T) {
 
 func TestNewFailsClosed(t *testing.T) {
 	e := newEnv(t)
-	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
+	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}}
 	for name, mut := range map[string]func(*Config){
 		"off":           func(c *Config) { c.Enabled = false },
 		"prod":          func(c *Config) { c.Project = "copilot-prod-c697" },
@@ -196,6 +197,11 @@ func TestNewFailsClosed(t *testing.T) {
 		if _, err := New(c, d); err == nil {
 			t.Errorf("%s: New must fail", name)
 		}
+	}
+	noBudget := d
+	noBudget.Budget = nil
+	if _, err := New(e.cfg, noBudget); err == nil {
+		t.Error("New without the job budget must fail")
 	}
 	if _, err := New(e.cfg, Deps{}); err == nil {
 		t.Error("missing deps must fail")
@@ -460,7 +466,7 @@ func TestOverrunClampsRefundAndIsRecorded(t *testing.T) {
 
 func TestTokenFailureRefunds(t *testing.T) {
 	e := newEnv(t)
-	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{errors.New("sts")}, Upstream: e.srv.URL})
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{errors.New("sts")}, Upstream: e.srv.URL})
 	e.h = h
 	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.hits.Load() != 0 || e.used() != 0 {
 		t.Fatal(w.Code, e.used())
@@ -469,8 +475,8 @@ func TestTokenFailureRefunds(t *testing.T) {
 
 func TestCapDenialAtHandler(t *testing.T) {
 	e := newEnv(t)
-	// One call reserves about 4100 micro-USD, so a job cap of a tenth of 50000 fits one.
-	if err := e.ledger.SetCap("copilot", 50000, "hans", "test", t0); err != nil {
+	// One call reserves about 4100 micro-USD, so a 5000 cap fits one.
+	if err := e.ledger.SetCap("copilot", 5000, "hans", "test", t0); err != nil {
 		t.Fatal(err)
 	}
 	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
@@ -496,7 +502,7 @@ func TestConcurrentReservationsNeverPassCap(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if l.Reserve(context.Background(), "t", fmt.Sprint("j", i), fmt.Sprint("c", i), 1000, t0, nil) == nil {
+			if l.Reserve(context.Background(), "t", fmt.Sprint("c", i), 1000, t0, nil) == nil {
 				ok.Add(1)
 			}
 		}()
@@ -527,10 +533,10 @@ func TestLedgerReplayAndMonth(t *testing.T) {
 	l := NewMemLedger()
 	ctx := context.Background()
 	late := time.Date(2026, 12, 31, 23, 59, 58, 0, time.UTC)
-	if err := l.Reserve(ctx, "t", "j", "c1", 1000, late, nil); err != nil {
+	if err := l.Reserve(ctx, "t", "c1", 1000, late, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Reserve(ctx, "t", "j", "c1", 1000, late, nil); !errors.Is(err, ErrDuplicate) {
+	if err := l.Reserve(ctx, "t", "c1", 1000, late, nil); !errors.Is(err, ErrDuplicate) {
 		t.Fatal("duplicate call id must be refused")
 	}
 	if _, err := l.Settle(ctx, "c1", 400); err != nil { // settled in January, refunded to December
@@ -545,17 +551,17 @@ func TestLedgerReplayAndMonth(t *testing.T) {
 	if l.used["t|2026-12"] != 400 || l.used["t|2027-01"] != 0 {
 		t.Fatalf("%v", l.used)
 	}
-	if err := l.Reserve(ctx, "t", "j", "c2", 0, late, nil); err == nil {
+	if err := l.Reserve(ctx, "t", "c2", 0, late, nil); err == nil {
 		t.Fatal("zero amount")
 	}
 }
 
 func TestSingleCallOverCapAndOverflow(t *testing.T) {
 	l := NewMemLedger()
-	if err := l.Reserve(context.Background(), "t", "j", "c", DefaultCapMicroUSD+1, t0, nil); !errors.Is(err, ErrCapExceeded) {
+	if err := l.Reserve(context.Background(), "t", "c", DefaultCapMicroUSD+1, t0, nil); !errors.Is(err, ErrCapExceeded) {
 		t.Fatal("single reservation above the cap")
 	}
-	if err := l.Reserve(context.Background(), "t", "j", "d", 1<<62, t0, nil); !errors.Is(err, ErrCapExceeded) {
+	if err := l.Reserve(context.Background(), "t", "d", 1<<62, t0, nil); !errors.Is(err, ErrCapExceeded) {
 		t.Fatal("huge reservation")
 	}
 }
@@ -652,7 +658,7 @@ func TestProxyComparesLeaseItself(t *testing.T) {
 
 func TestRevalidateAfterTokenFetch(t *testing.T) {
 	e := newEnv(t)
-	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Upstream: e.srv.URL,
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Upstream: e.srv.URL,
 		Tokens: tokenFunc(func() (string, error) { e.authz.revalidate.Store(errors.New("revoked")); return "t", nil })})
 	e.h = h
 	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 || e.used() != 0 {
@@ -760,7 +766,7 @@ func (panicTokens) Token(context.Context) (string, error) { panic("boom") }
 
 func TestPanicAfterReserveClosesHold(t *testing.T) {
 	e := newEnv(t)
-	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: panicTokens{}, Upstream: e.srv.URL})
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: panicTokens{}, Upstream: e.srv.URL})
 	e.h = h
 	func() {
 		defer func() { _ = recover() }()
@@ -776,7 +782,7 @@ func TestPanicAfterReserveClosesHold(t *testing.T) {
 
 func TestUpstreamOverrideMustBeLoopback(t *testing.T) {
 	e := newEnv(t)
-	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
+	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}}
 	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad", "http://127.0.0.1/x", "http://127.0.0.1?x=1", "http://127.0.0.1#f", "http://127.0.0.1#", "http://127.0.0.1?"} {
 		d.Upstream = u
 		if _, err := New(e.cfg, d); err == nil {
@@ -790,28 +796,28 @@ func TestReserveCommitRunsUnlocked(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = l.Reserve(context.Background(), "t", "j", "c1", 10, t0, func() error { _ = l.Changes(); return nil }) // Changes takes the mutex
+		_ = l.Reserve(context.Background(), "t", "c1", 10, t0, func() error { _ = l.Changes(); return nil }) // Changes takes the mutex
 	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("commit ran with the ledger mutex held")
 	}
-	if err := l.Reserve(context.Background(), "t", "j", "c2", 10, t0, func() error { return errors.New("no") }); err == nil || l.used["t|2026-12"] != 10 || len(l.open) != 1 {
+	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, func() error { return errors.New("no") }); err == nil || l.used["t|2026-12"] != 10 || len(l.open) != 1 {
 		t.Fatalf("failed commit must roll back: %v used=%d", err, l.used["t|2026-12"])
 	}
-	if err := l.Reserve(context.Background(), "t", "j", "c2", 10, t0, nil); err != nil { // the rolled-back ID is usable again
+	if err := l.Reserve(context.Background(), "t", "c2", 10, t0, nil); err != nil { // the rolled-back ID is usable again
 		t.Fatal(err)
 	}
 	// A hold cannot be closed while its commit is still running, so a failing commit cannot refund twice.
 	var relErr error
-	_ = l.Reserve(context.Background(), "t", "j", "c3", 10, t0, func() error { relErr = l.Release(context.Background(), "c3"); return errors.New("no") })
+	_ = l.Reserve(context.Background(), "t", "c3", 10, t0, func() error { relErr = l.Release(context.Background(), "c3"); return errors.New("no") })
 	if !errors.Is(relErr, ErrUnknownCall) || l.used["t|2026-12"] != 20 {
 		t.Fatalf("release during commit: %v used=%d", relErr, l.used["t|2026-12"])
 	}
 	func() { // a panicking commit rolls back too
 		defer func() { _ = recover() }()
-		_ = l.Reserve(context.Background(), "t", "j", "c4", 10, t0, func() error { panic("boom") })
+		_ = l.Reserve(context.Background(), "t", "c4", 10, t0, func() error { panic("boom") })
 	}()
 	if l.used["t|2026-12"] != 20 || l.seen["c4"] {
 		t.Fatalf("panic in commit leaked: used=%d", l.used["t|2026-12"])
@@ -915,32 +921,115 @@ func TestPerJobCallLimit(t *testing.T) {
 	}
 }
 
-// A job's spend is capped at a tenth of the team cap, also across settle and release.
-func TestJobCapIsTenthOfTeamCap(t *testing.T) {
-	l := NewMemLedger()
-	ctx := context.Background()
-	if err := l.Reserve(ctx, "t", "j1", "a", DefaultCapMicroUSD/10, t0, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.Reserve(ctx, "t", "j1", "b", 1, t0, nil); !errors.Is(err, ErrCapExceeded) {
-		t.Fatalf("job passed its cap: %v", err)
-	}
-	if err := l.Reserve(ctx, "t", "j2", "c", 1, t0, nil); err != nil {
-		t.Fatalf("another job of the team: %v", err)
-	}
-	if _, err := l.Settle(ctx, "a", 10); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.Reserve(ctx, "t", "j1", "d", DefaultCapMicroUSD/10-10, t0, nil); err != nil {
-		t.Fatalf("settle did not refund the job: %v", err)
-	}
-}
-
 // The hold is one token per body byte, so the body cap bounds what one dropped call can hold (night review S2).
 func TestBodyCapAtMostOneMiB(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.MaxBodyBytes = 1<<20 + 1
-	if _, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}); err == nil {
+	if _, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}}); err == nil {
 		t.Fatal("body cap above 1 MiB accepted")
+	}
+}
+
+type budgetRow struct {
+	job, lease     string
+	reserved, paid int64
+	op             string // "", "settle" or "release"
+}
+
+// fakeBudget plays fleet-control's ledger per job.
+type fakeBudget struct {
+	mu         sync.Mutex
+	rows       map[string]*budgetRow
+	reserveErr error
+}
+
+func (f *fakeBudget) Reserve(_ context.Context, job, lease, id string, amount int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.reserveErr != nil {
+		return f.reserveErr
+	}
+	f.rows[id] = &budgetRow{job: job, lease: lease, reserved: amount, paid: amount}
+	return nil
+}
+
+func (f *fakeBudget) close(job, id, op string, paid int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.rows[id]
+	if r == nil || r.job != job || r.op != "" {
+		return errors.New("unknown or closed reservation")
+	}
+	r.op, r.paid = op, paid
+	return nil
+}
+
+func (f *fakeBudget) Settle(_ context.Context, job, id string, actual int64) error {
+	return f.close(job, id, "settle", actual)
+}
+
+func (f *fakeBudget) Release(_ context.Context, job, id string) error {
+	return f.close(job, id, "release", 0)
+}
+
+// only returns the single reservation, failing when there is not exactly one.
+func (f *fakeBudget) only(t *testing.T) budgetRow {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.rows) != 1 {
+		t.Fatalf("%d reservations, want 1", len(f.rows))
+	}
+	for _, r := range f.rows {
+		return *r
+	}
+	return budgetRow{}
+}
+
+// No model call without a reserve in fleet-control: over the cap is 403, a lookup failure 503 (#3573).
+func TestNoCallWithoutJobReserve(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{ErrCapExceeded, 403}, {errors.New("fleet-control down"), 503}} {
+		e := newEnv(t)
+		e.budget.reserveErr = tc.err
+		if w := e.do(goodPath, goodBody, nil); w.Code != tc.want || e.hits.Load() != 0 || e.used() != 0 {
+			t.Errorf("%v: %d, hits %d, team used %d", tc.err, w.Code, e.hits.Load(), e.used())
+		}
+	}
+}
+
+// Every outcome closes the job reservation: settle at the real cost, release when nothing was sent,
+// settle at the hold when Google may have billed, release when the team cap refuses.
+func TestJobReservationClosedOnEveryPath(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reply  func(w http.ResponseWriter, r *http.Request)
+		teamOK bool
+		op     string
+		atHold bool
+	}{
+		{"ok", nil, true, "settle", false},
+		{"rejected", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(400) }, true, "release", false},
+		{"upstream_error", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, true, "settle", true},
+		{"team_cap", nil, false, "release", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			if tc.reply != nil {
+				e.reply = tc.reply
+			}
+			if !tc.teamOK {
+				if err := e.ledger.SetCap("copilot", 1, "hans", "test", t0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.do(goodPath, goodBody, nil)
+			r := e.budget.only(t)
+			if r.op != tc.op || r.job != "job-1" || r.lease != "lease-1" || (tc.atHold != (r.paid == r.reserved)) {
+				t.Errorf("%+v, want %s at hold=%v", r, tc.op, tc.atHold)
+			}
+		})
 	}
 }

@@ -66,10 +66,12 @@ func newVertexProxy(getenv func(string) string, s seams) (*vertexproxy.Handler, 
 		MaxBodyBytes: 1 << 20, MaxResponseBytes: 8 << 20, MaxOutputTokens: 32_768,
 		CallDeadline: vertexproxy.MaxCallDeadline, RevalidateEvery: 5 * time.Second,
 	}
+	authz := &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client}
 	return vertexproxy.New(cfg, vertexproxy.Deps{
 		Verifier: &texasVerifier{url: introspect, client: s.client},
-		Authz:    &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client},
-		Ledger:   vertexproxy.NewMemLedger(), // shortcut: one replica, memory only; replaced by the fleet-control ledger per job (#3573) before pilot traffic
+		Authz:    authz,
+		Budget:   &fleetBudget{authz: authz, retryWait: time.Second},
+		Ledger:   vertexproxy.NewMemLedger(), // shortcut: team cap in memory, one replica; the job cap is in fleet-control (fleetBudget)
 		Audit:    &stdoutAudit{w: os.Stdout},
 		Tokens:   &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client},
 	})
@@ -422,4 +424,76 @@ func limitInFlight(h http.Handler, n int) http.Handler {
 			_, _ = io.WriteString(w, `{"error":"unavailable"}`)
 		}
 	})
+}
+
+// fleetBudget is the job's ledger in fleet-control (POST /internal/v1/runtime/leases/{jobId}/budget, #3573),
+// called with the runtime's own Entra token over the same private route as the lease lookup.
+type fleetBudget struct {
+	authz     *leaseAuthz // for the base URL, Texas and the HTTP client
+	retryWait time.Duration
+}
+
+var errBudgetRefused = errors.New("job budget: refused")
+
+// call sends one operation. done is false only when a retry could still succeed (no answer, 5xx).
+func (b *fleetBudget) call(ctx context.Context, jobID string, body map[string]any) (done bool, err error) {
+	tok, err := b.authz.m2mToken(ctx)
+	if err != nil {
+		return false, err
+	}
+	resp, err := postJSON(ctx, b.authz.client, b.authz.base+"/internal/v1/runtime/leases/"+url.PathEscape(jobID)+"/budget", body,
+		http.Header{"Authorization": {"Bearer " + tok}})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		return true, nil
+	case resp.StatusCode == http.StatusForbidden:
+		var e struct {
+			Code string `json:"code"`
+		}
+		if decodeLimited(resp.Body, &e) == nil && e.Code == "budget_exceeded" {
+			return true, vertexproxy.ErrCapExceeded
+		}
+		return true, errBudgetRefused
+	case resp.StatusCode >= 500:
+		return false, fmt.Errorf("job budget: status %d", resp.StatusCode)
+	}
+	return true, fmt.Errorf("%w: status %d", errBudgetRefused, resp.StatusCode)
+}
+
+// Reserve is tried once: anything but a 200 means no call.
+func (b *fleetBudget) Reserve(ctx context.Context, jobID, leaseID, reservationID string, amount int64) error {
+	_, err := b.call(ctx, jobID, map[string]any{"op": "reserve", "lease_id": leaseID, "reservation_id": reservationID, "amount_micro_usd": amount})
+	return err
+}
+
+// closeOp retries with the same reservation ID, which fleet-control counts once. If every try fails, the
+// fleet-control sweeper settles the reservation at the full hold after the lease ends.
+func (b *fleetBudget) closeOp(ctx context.Context, jobID string, body map[string]any) error {
+	var err error
+	for try := range 3 {
+		if try > 0 {
+			select {
+			case <-time.After(b.retryWait):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		var done bool
+		if done, err = b.call(ctx, jobID, body); done {
+			return err
+		}
+	}
+	return err
+}
+
+func (b *fleetBudget) Settle(ctx context.Context, jobID, reservationID string, actual int64) error {
+	return b.closeOp(ctx, jobID, map[string]any{"op": "settle", "reservation_id": reservationID, "amount_micro_usd": actual})
+}
+
+func (b *fleetBudget) Release(ctx context.Context, jobID, reservationID string) error {
+	return b.closeOp(ctx, jobID, map[string]any{"op": "release", "reservation_id": reservationID, "amount_micro_usd": 0})
 }

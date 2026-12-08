@@ -56,6 +56,7 @@ type Deps struct {
 	Verifier Verifier
 	Authz    Authz
 	Ledger   Ledger
+	Budget   JobBudget
 	Audit    Auditor
 	Tokens   TokenSource
 	// Transport carries the outbound call. Nil means a plain http.Transport without proxy or redirects.
@@ -100,7 +101,7 @@ func New(cfg Config, d Deps) (*Handler, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	if d.Verifier == nil || d.Authz == nil || d.Ledger == nil || d.Audit == nil || d.Tokens == nil {
+	if d.Verifier == nil || d.Authz == nil || d.Ledger == nil || d.Budget == nil || d.Audit == nil || d.Tokens == nil {
 		return nil, errors.New("all dependencies are required")
 	}
 	if d.Upstream != "" && !loopbackURL(d.Upstream) {
@@ -225,13 +226,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := AuditRecord{CallID: callID, Team: g.Team, JobID: g.JobID, LeaseID: g.LeaseID, Profile: cl.AuthorizedParty,
 		Model: ModelNeon, Project: h.cfg.Project, Region: Location, RequestBytes: len(out), ReservedMicro: reserve}
 	// Admission is recorded in the same commit as the hold. No record, no hold, no call.
-	err = h.d.Ledger.Reserve(r.Context(), g.Team, g.JobID, callID, reserve, start, func() error {
+	// The job's cap in fleet-control first; no 200 there, no call.
+	if err := h.d.Budget.Reserve(r.Context(), g.JobID, g.LeaseID, callID, reserve); err != nil {
+		if errors.Is(err, ErrCapExceeded) {
+			forbidden(w)
+			return
+		}
+		reply(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	detached := context.WithoutCancel(r.Context())
+	err = h.d.Ledger.Reserve(r.Context(), g.Team, callID, reserve, start, func() error {
 		if !h.audit(r.Context(), rec, "admitted", "ok", start) {
 			return errors.New("audit unavailable")
 		}
 		return nil
 	})
 	if err != nil {
+		_ = h.d.Budget.Release(detached, g.JobID, callID) // nothing was sent
 		if errors.Is(err, ErrCapExceeded) {
 			forbidden(w)
 			return
@@ -244,7 +256,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	open := true
 	defer func() {
 		if open {
-			_ = h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID)
+			_ = h.d.Ledger.Keep(detached, callID)
+			_ = h.d.Budget.Settle(detached, g.JobID, callID, reserve)
 		}
 	}()
 	status, resp, usage, gid, reason := h.dispatch(context.WithoutCancel(r.Context()), g, cl.Expires, out) // a dropped client does not cut the call: it runs to its deadline and settles the real cost (night review S2)
@@ -253,7 +266,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch reason {
 	case "ok":
 		actual := cost(usage.in, h.cfg.Price.InputPerMTok) + cost(usage.out, h.cfg.Price.OutputPerMTok)
-		over, err := h.d.Ledger.Settle(context.WithoutCancel(r.Context()), callID, actual)
+		over, err := h.d.Ledger.Settle(detached, callID, actual)
+		err = errors.Join(err, h.d.Budget.Settle(detached, g.JobID, callID, actual))
 		open = false
 		rec.SettledMicro, rec.OverrunMicro = min(actual, reserve), over
 		if err != nil {
@@ -271,7 +285,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(resp)
 	case "model_rejected", "model_auth", "model_quota", "token_failed", "lease_lost_before_send", "token_expired":
 		// Refused before any charge can exist: refund in full.
-		relErr := h.d.Ledger.Release(context.WithoutCancel(r.Context()), callID)
+		relErr := errors.Join(h.d.Ledger.Release(detached, callID), h.d.Budget.Release(detached, g.JobID, callID))
 		open = false
 		if relErr != nil {
 			rec.SettledMicro = reserve
@@ -286,8 +300,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, status, reason)
 	default:
-		// Transport error, 5xx, missing usage, cancel: Google may have charged. Keep the hold.
-		keepErr := h.d.Ledger.Keep(context.WithoutCancel(r.Context()), callID)
+		// Transport error, 5xx, missing usage, lease lost: Google may have charged. Keep the hold, which in
+		// fleet-control is a settle at the hold.
+		keepErr := errors.Join(h.d.Ledger.Keep(detached, callID), h.d.Budget.Settle(detached, g.JobID, callID, reserve))
 		open = false
 		if keepErr != nil {
 			reason = "ledger_failed"
@@ -499,8 +514,11 @@ func isJSON(ct string) bool {
 	return ct == "application/json" || strings.HasPrefix(ct, "application/json;")
 }
 
+// newCallID is a random lowercase UUID, also the reservation ID in fleet-control.
 func newCallID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	h := hex.EncodeToString(b)
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
