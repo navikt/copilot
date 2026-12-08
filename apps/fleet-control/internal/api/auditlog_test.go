@@ -113,23 +113,15 @@ func TestRealPostgresAuditLogOnlyAfterCommit(t *testing.T) {
 
 func fmtJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
-// Each writer records who acted: a person with the token's azp, the seed as
-// System, a runtime as Application.
+// Each writer records who acted: a person with the token's azp, a runtime as
+// Application.
 func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 	e := newApisEnv(t)
 	ctx := context.Background()
-	routes := readSeedRoutes(t, "prod")
-	servers, err := seedServers("prod-gcp", routes)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := e.db.SeedRuntimeBindings(ctx, map[string][]string{"rt-1": {"team-a"}}); err != nil {
 		t.Fatal(err)
 	}
 	lines := captureAuditLines(t)
-	if _, err := e.db.Seed(ctx, servers, "test"); err != nil {
-		t.Fatal(err)
-	}
 	e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), serverJSON("team-a", "draft", "", "search"))
 	id, jobErr := createTestJob(ctx, e.db, "A111111", "team-a", CreateJobRequest{Kind: "k", Params: json.RawMessage("{}"), OnExpiry: "requeue", MaxAttempts: 3})
 	if jobErr != nil {
@@ -141,9 +133,8 @@ func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 		t.Fatalf("claim: %v %v", l, err)
 	}
 	want := map[string][2]string{
-		"seed_published": {"system", ""},
-		"job_created":    {"user", ""},
-		"job_claimed":    {"application", ""},
+		"job_created": {"user", ""},
+		"job_claimed": {"application", ""},
 	}
 	got := map[string][2]string{}
 	for _, l := range lines() {
@@ -157,7 +148,7 @@ func TestRealPostgresAuditActorKindAndClientID(t *testing.T) {
 	}
 	var created [2]string
 	for a, v := range got {
-		if a != "seed_published" && a != "job_created" && a != "job_claimed" {
+		if a != "job_created" && a != "job_claimed" {
 			created = v
 		}
 	}

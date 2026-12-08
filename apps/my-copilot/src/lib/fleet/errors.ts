@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { FleetControlError } from "@/lib/fleet-control";
-import { REASON_TEXT } from "@/lib/fleet-approval";
+import { reasonEntry, REASONS, type Reason } from "./reasons";
 
 export const fail = (error: string, status: number, detail?: string, fields?: Record<string, string>) =>
   NextResponse.json({ error, detail, fields }, { status });
@@ -8,24 +8,13 @@ export const fail = (error: string, status: number, detail?: string, fields?: Re
 const NO_ACCESS = (team: string) =>
   `Du har ikke tilgang. Bare medlemmer av ${team} kan gjøre dette. Er du på teamet, be en eier legge deg til i Nais Console.`;
 
-// The 403 reason decides (apps/fleet-control/internal/api/reasons.json); anything else is NO_ACCESS.
-// shortcut: the message match is the fallback for fleet-control without reasons; drop it one release after #3086.
-const NOT_APPROVER = "only the platform team approves MCP server versions";
-
-const NO_PERSON = "the pending generation has no person as submitter; a person must submit it again";
-
-const NO_OID = "the approver has no object id";
-
-const SELF_GRANT = "the submitter cannot grant access to their own profile";
-
 // The 403 reasons with their own message; any other 403 is NO_ACCESS.
-const FORBIDDEN_REASONS = ["NotPlatformTeam", "SubmitterNotPerson", "SelfApproval", "ApproverNoOid"];
-const LEGACY_403: Record<string, string> = {
-  [NOT_APPROVER]: "NotPlatformTeam",
-  [NO_PERSON]: "SubmitterNotPerson",
-  [SELF_GRANT]: "SelfApproval",
-  [NO_OID]: "ApproverNoOid",
-};
+const FORBIDDEN_REASONS: string[] = [
+  "NotPlatformTeam",
+  "SubmitterNotPerson",
+  "SelfApproval",
+  "ApproverNoOid",
+] satisfies Reason[];
 
 // Fixed start of fleet-control's refusal (validateConfidentialToolRisk); the tool names quoted in other toolRisk errors never start so.
 const CONFIDENTIAL_WRITE_PREFIX = "servers with spec.dataCategory Fortrolig cannot have write tools:";
@@ -96,17 +85,16 @@ export function failure(err: unknown, team: string, name: string, generation: nu
   const ctx = { team, name, generation };
   if (status === 401) return fail("Du er logget ut. Last inn siden på nytt og logg inn.", 401);
   if (status === 403) {
-    const legacy = !fce?.reason || fce.reason === "Forbidden";
-    const reason = legacy ? LEGACY_403[detail] : fce?.reason;
-    const text = reason && FORBIDDEN_REASONS.includes(reason) ? REASON_TEXT[reason]?.(ctx) : undefined;
+    const reason = fce?.reason;
+    const text = reason && FORBIDDEN_REASONS.includes(reason) ? reasonEntry(reason)?.text?.(ctx) : undefined;
     return fail(text ?? NO_ACCESS(team), 403);
   }
   if (status === 404) return fail(`Fant ikke ${what}, eller du har ikke tilgang.`, 404);
   if (status === 409) {
-    const text = fce?.reason && Object.hasOwn(REASON_TEXT, fce.reason) ? REASON_TEXT[fce.reason] : null;
+    const text = reasonEntry(fce?.reason)?.text;
     if (text) return fail(text(ctx), 409);
     // "Conflict" is the reason older fleet-control sent for every 409; the cause field told them apart.
-    if (fce?.fields.includes("spec.registry.name")) return fail(REASON_TEXT.RegistryNameTaken?.(ctx) ?? "", 409);
+    if (fce?.fields.includes("spec.registry.name")) return fail(REASONS.RegistryNameTaken.text(), 409);
     if (fce?.reason && fce.reason !== "Conflict")
       return fail(`Fleet avviste endringen (${fce.reason}). Last inn siden på nytt og prøv igjen.`, 409, fce.detail);
     return fail("Noen andre har endret dette. Last inn siden på nytt.", 409);
@@ -130,40 +118,23 @@ export function teamApprovalFailure(err: unknown, team: string, name: string, ge
   const reason = fce?.reason ?? "";
   if (status === 404)
     return fail(`Bare medlemmer av ${team} kan godkjenne agentprofilen. Be en på teamet godkjenne.`, 404);
-  if (status === 403 && reason === "SelfApproval")
-    return fail(`Du sendte inn denne versjonen selv. En annen på ${team} må godkjenne den.`, 403);
-  if (status === 409 && reason === "AlreadyGranted") return fail("Profilen er allerede godkjent av teamet.", 409);
+  const ctx = { team, name, generation };
+  if (status === 403 && reason === "SelfApproval") return fail(REASONS.SelfApproval.team(ctx), 403);
+  if (status === 409 && reason === "AlreadyGranted") return fail(REASONS.AlreadyGranted.team(), 409);
   if (status === 409) return fail("Profilen er endret. Last inn siden på nytt og se over endringene.", 409);
   if (status === 410) return fail("Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt.", 410);
   if (status === 422) return fail("Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil.", 422);
   return failure(err, team, name, generation, "agentprofilen");
 }
 
-/** RuntimeBinding refusals by reason (fleet-control runtimebinding.go); each says what to do next. */
-export const BINDING_REASON_TEXT: Record<string, string> = {
-  NotOperatorTeam: "Bare operatørgruppen kan endre tilgangen for runtime-apper.",
-  ApproverNoOid:
-    "Innloggingen din mangler objekt-ID, som trengs for å sjekke at to personer er med. Logg ut og inn igjen.",
-  SelfApproval: "Du foreslo denne tilgangen selv. En annen i operatørgruppen må godkjenne den.",
-  GenerationNotPending:
-    "Forslaget er endret eller avgjort siden du lastet siden. Last inn siden på nytt og se over det.",
-  GenerationRevoked: "Tilgangen er allerede fjernet.",
-  UnknownClient:
-    "Klient-ID-en står ikke i FLEET_RUNTIME_CLIENT_IDS for fleet-control. Legg den til der med en PR først.",
-  AlreadyExists:
-    "Det finnes allerede en tilgang for denne klient-ID-en. Fjern den gamle tilgangen før du foreslår en endring.",
-  ClientIDInUse: "Klient-ID-en har allerede en tilgang. Fjern den gamle tilgangen før du foreslår en ny.",
-  NotFound: "Fant ikke tilgangen. Last inn siden på nytt.",
-};
-
 export function bindingFailure(err: unknown) {
   const fce = err instanceof FleetControlError ? err : null;
   const status = fce?.status ?? 0;
   if (status === 401) return fail("Du er logget ut. Last inn siden på nytt og logg inn.", 401);
-  const text = fce?.reason && Object.hasOwn(BINDING_REASON_TEXT, fce.reason) ? BINDING_REASON_TEXT[fce.reason] : null;
+  const text = reasonEntry(fce?.reason)?.binding;
   if (text) return fail(text, status);
-  if (status === 403) return fail(BINDING_REASON_TEXT.NotOperatorTeam, 403);
-  if (status === 404) return fail(BINDING_REASON_TEXT.NotFound, 404);
+  if (status === 403) return fail(REASONS.NotOperatorTeam.binding, 403);
+  if (status === 404) return fail(REASONS.NotFound.binding, 404);
   if (status === 409) return fail("Noen andre har endret tilgangen. Last inn siden på nytt.", 409);
   if (status === 400 || status === 422) {
     if (fce?.fields.includes("spec.teams"))

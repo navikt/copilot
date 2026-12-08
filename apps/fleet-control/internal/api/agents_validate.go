@@ -19,8 +19,6 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 		return spec, invalid("spec.identity.app", "must be a lowercase DNS label")
 	case !dnsLabelRegex.MatchString(id.Cluster):
 		return spec, invalid("spec.identity.cluster", "must be a lowercase DNS label")
-	case id.StsSubject != "":
-		return spec, invalid("spec.identity.stsSubject", "is reserved until the Nais STS issuer is chosen")
 	case spec.Mode != "Delegated" && spec.Mode != "DelegatedAndApplication":
 		return spec, invalid("spec.mode", "must be Delegated or DelegatedAndApplication")
 	case len(spec.Grants) == 0 || len(spec.Grants) > 20:

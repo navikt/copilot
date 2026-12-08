@@ -325,10 +325,10 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	e.want(404, "GET", base+"/svc", person("B444444"), "")
 	e.want(400, "POST", base, person("A111111"), serverJSON("team-b", "svc", "", "search"))
 	e.want(400, "POST", base, person("A111111"), strings.Replace(serverJSON("team-a", "svc", "", "search"), `"spec"`, `"bogus":1,"spec"`, 1))
+	e.want(400, "POST", base, person("A111111"), strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory"`, `"authorization":{"action":"Allow"},"dataCategory"`, 1))
 	for name, body := range map[string]string{
 		"strengt fortrolig": strings.Replace(serverJSON("team-a", "svc", "", "search"), "Intern", "StrengtFortrolig", 1),
 		"no dataCategory":   strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory":"Intern",`, "", 1),
-		"authorization":     strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory"`, `"authorization":{"action":"Allow"},"dataCategory"`, 1),
 		"wildcard tool":     serverJSON("team-a", "svc", "", "*"),
 		"foreign host":      strings.Replace(serverJSON("team-a", "svc", "", "search"), "svc.team-a", "svc.team-b", 1),
 	} {
@@ -768,12 +768,12 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		"write risk":         strings.Replace(body, `"Read"`, `"Write"`, 1),
 		"agent principal":    strings.Replace(body, `"Delegated"`, `"Autonomous"`, 1),
 		"wildcard":           profileJSON("aksel-studio", "assistant", "", "copilot/dolly=*"),
-		"sts subject":        strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1),
 	} {
 		if code, out := e.do("POST", base, person("A111111"), b); code != 422 {
 			t.Errorf("%s: want 422, got %d %s", name, code, out)
 		}
 	}
+	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1))
 	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
 	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOf(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOf(p.Status.Conditions, "IdentityVerified").Status != "True" {
 		t.Fatalf("created: %+v", p.Status)
@@ -1000,14 +1000,20 @@ func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
-	// Migrated v0: hash on a revoked generation still blocks the same spec on resubmit.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v0:sha256:legacy' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	// A hash outside the canon prefix on a revoked generation blocks any content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'x:sha256:other' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
-	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
-	// Corrupt spec on a non-v1 hash fails closed even for different content.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec = '{}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	// A malformed hash with the current prefix blocks any content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
+
+	// A spec that does not decode fails closed even for different content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:`+strings.Repeat("0", 64)+`', spec = '{"identity":"bad"}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))

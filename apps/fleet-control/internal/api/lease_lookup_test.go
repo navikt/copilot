@@ -272,13 +272,13 @@ func TestRealPostgresLeaseLookupFinished(t *testing.T) {
 func TestRealPostgresLeaseLookupKilled(t *testing.T) {
 	e, l, _ := claimedLeaseForLookup(t)
 	by := caller{Ident: "A111111"}
-	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", true, "test", false); err != nil {
+	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", true, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if code, cmd := e.heartbeat(l.LeaseID); code != http.StatusOK || cmd != cmdKill {
 		t.Fatalf("heartbeat = %d %q, want 200 kill", code, cmd)
 	}
-	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", false, "", false); err != nil {
+	if err := e.db.SetKillSwitch(t.Context(), by, "team:team-a", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := lookupLease(t, e.h, l.JobID, runtimeGatewayID).Code; got != http.StatusNotFound {

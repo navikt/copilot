@@ -125,14 +125,6 @@ type FinishRequest struct {
 	Message string `json:"message,omitempty"`
 }
 
-// CreateJobRequest is POST /admin/v1/jobs/{namespace}, by a team member.
-type CreateJobRequest struct {
-	Kind        string          `json:"kind"`
-	Params      json.RawMessage `json:"params,omitempty"`
-	OnExpiry    string          `json:"on_expiry,omitempty"`
-	MaxAttempts int             `json:"max_attempts,omitempty"`
-}
-
 var (
 	claimTokenRegex = regexp.MustCompile(`^[A-Za-z0-9._-]{16,128}$`)
 	codeRegex       = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
@@ -149,7 +141,7 @@ type jobStore interface {
 }
 
 // jobAuditRow keeps NAVident, kind, oid and client ID in their own columns
-// (#2763); a caller without an oid (runtime, /admin/v1) leaves it empty.
+// (#2763); a caller without an oid (a runtime) leaves it empty.
 func jobAuditRow(by caller, action, team string, id int64, detail any) store.AuditRow {
 	return store.AuditRow{Actor: by.Ident, ActorKind: by.Kind, ActorOid: by.Oid, ActorClientID: by.ClientID, Action: action, Namespace: team, Name: "job/" + strconv.FormatInt(id, 10), Detail: detail}
 }
@@ -195,9 +187,8 @@ const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 // SetKillSwitch turns a team or the global kill switch on or off. Turning a
 // switch on cancels queued jobs in scope with an audit row each; while on,
 // no job in scope is created or claimed and leased ones are killed on
-// heartbeat, finish or lease expiry. A switch the operator team set only the
-// operator team clears.
-func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string, byOperator bool) error {
+// heartbeat, finish or lease expiry.
+func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string) error {
 	team, isTeam := strings.CutPrefix(scope, "team:")
 	if scope != "global" && (!isTeam || team == "") {
 		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
@@ -212,22 +203,10 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 		var tag pgconn.CommandTag
 		var err error
 		if on {
-			// An operator-set switch stays untouched when a team re-sets it, keeping its reason, set_by and operator mark.
-			tag, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = runtime_kill_switches.set_by_operator OR $4
-				WHERE NOT runtime_kill_switches.set_by_operator OR $4`, scope, reason, by.Ident, byOperator)
+			// set_by_operator stays true until a migration drops it with the break-glass function.
+			tag, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by, set_by_operator) VALUES ($1, $2, $3, true)
+				ON CONFLICT (scope) DO UPDATE SET reason = $2, set_by = $3, set_at = now(), set_by_operator = true`, scope, reason, by.Ident)
 		} else {
-			var operatorSet bool
-			err = tx.QueryRow(ctx, `SELECT set_by_operator FROM runtime_kill_switches WHERE scope = $1 FOR UPDATE`, scope).Scan(&operatorSet)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if operatorSet && !byOperator {
-				return refuse(http.StatusForbidden, ReasonNotOperatorTeam, "the operator team set this kill switch; only the operator team can turn it off")
-			}
 			tag, err = tx.Exec(ctx, `DELETE FROM runtime_kill_switches WHERE scope = $1`, scope)
 		}
 		if err != nil || tag.RowsAffected() == 0 {
