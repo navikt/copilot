@@ -344,7 +344,8 @@ func resultLine(v view, r applyResult) string {
 	switch {
 	case r.Result == "published" && !v.dryRun:
 		return fmt.Sprintf(t[0], *r.Generation)
-	case v.dryRun && r.RequiresApproval:
+	// unchanged wins: DecideWrite does not know that a person's draft has expired (#3833).
+	case v.dryRun && r.RequiresApproval && r.Result != "unchanged":
 		return txtTeamCopilot
 	case r.Result == "awaitingApproval" && !v.dryRun:
 		return fmt.Sprintf(t[0], code(r.Namespace), v.cluster.fleetURL)

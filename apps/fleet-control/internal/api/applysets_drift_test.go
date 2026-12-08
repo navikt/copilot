@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 func prToken(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/1/merge" }
@@ -385,5 +387,139 @@ func TestRealPostgresApplySetPreviewBusyBehindApply(t *testing.T) {
 	code, reason, raw, h := e.postApplyResp(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1")), prToken)
 	if code != http.StatusServiceUnavailable || reason != ReasonServiceUnavailable || h.Get("Retry-After") == "" || strings.Contains(raw, "results") {
 		t.Fatalf("preview behind an apply: %d %s %q %s", code, reason, h.Get("Retry-After"), raw)
+	}
+}
+
+// previewAsync runs a preview in the background; waitLockWaiter returns once a backend waits on a lock or
+// the preview has answered.
+func (e *apisEnv) previewAsync(body string) chan [3]string {
+	done := make(chan [3]string, 1)
+	go func() {
+		code, reason, raw, h := e.postApplyResp(body, prToken)
+		done <- [3]string{strconv.Itoa(code) + " " + reason, h.Get("Retry-After"), raw}
+	}()
+	return done
+}
+
+func (e *apisEnv) waitLockWaiter(done chan [3]string) {
+	e.t.Helper()
+	for range 200 {
+		if len(done) > 0 || e.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`) > 0 {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	e.t.Fatal("the preview neither waited nor answered")
+}
+
+// #3818 review: the preview locks every server row before the first submit takes the routes lock. A writer
+// holding the second row and then the routes lock (what an approval does) never deadlocks with it.
+func TestRealPostgresApplySetPreviewLockOrder(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.srv.devPublish = true
+	e.applyAt(http.StatusCreated, "", shaN(1), "", readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1"))
+	ctx := context.Background()
+	w, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Rollback(ctx) }()
+	if _, err = w.Exec(ctx, `SELECT 1 FROM servers WHERE name = 'b' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := e.previewAsync(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "a", "", "v2", "t1"), readServerJSON("team-a", "b", "", "v2", "t1")))
+	e.waitLockWaiter(done)
+	if _, err = w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, store.SnapshotLockKey("routes")); err != nil {
+		t.Fatalf("the writer: %v", err)
+	}
+	_ = w.Rollback(ctx)
+	if got := <-done; got[0] != "200 " || strings.Count(got[2], `"result":"published"`) != 2 {
+		t.Fatalf("preview: %v", got)
+	}
+}
+
+// #3818 review: the binding is read FOR SHARE. A revocation that commits while the preview waits gives the
+// revocation answer.
+func TestRealPostgresApplySetPreviewSeesRevocation(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	ctx := context.Background()
+	r, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Rollback(ctx) }()
+	if _, err = r.Exec(ctx, `UPDATE repository_bindings SET revoked_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	done := e.previewAsync(applyBody("team-a", "app"))
+	e.waitLockWaiter(done)
+	if err = r.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got[0] != "403 "+ReasonForbidden {
+		t.Fatalf("preview across a revocation: %v", got)
+	}
+}
+
+// #3818 review: a lock timeout on the routes lock is 503 with Retry-After, never a 500.
+func TestRealPostgresApplySetPreviewRoutesBusy(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.srv.devPublish = true
+	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	ctx := context.Background()
+	w, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Rollback(ctx) }()
+	if _, err = w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, store.SnapshotLockKey("routes")); err != nil {
+		t.Fatal(err)
+	}
+	code, reason, raw, h := e.postApplyResp(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1")), prToken)
+	if code != http.StatusServiceUnavailable || reason != ReasonServiceUnavailable || h.Get("Retry-After") == "" {
+		t.Fatalf("preview behind the routes lock: %d %s %s", code, reason, raw)
+	}
+}
+
+// lockServerRow reads Latest after the lock: a version committed while it waited counts.
+func TestRealPostgresLockServerRowLatestAfterWait(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	ctx := context.Background()
+	a, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Rollback(ctx) }()
+	if _, err = a.Exec(ctx, `SELECT 1 FROM servers WHERE name = 'svc' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Exec(ctx, `INSERT INTO server_versions SELECT (jsonb_populate_record(NULL::server_versions, to_jsonb(v) || jsonb_build_object('version', v.version + 1))).*
+		FROM server_versions v WHERE v.name = 'svc' ORDER BY v.version DESC LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan int, 1)
+	go func() {
+		_ = pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
+			row, lerr := lockServerRow(ctx, tx, "team-a", "svc")
+			if lerr != nil {
+				t.Error(lerr)
+			}
+			got <- row.Latest
+			return nil
+		})
+	}()
+	for e.count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`) == 0 {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err = a.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l := <-got; l != 2 {
+		t.Fatalf("Latest %d after a version committed during the wait, want 2", l)
 	}
 }

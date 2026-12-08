@@ -700,6 +700,10 @@ func TestDryRunPreview(t *testing.T) {
 	}
 	mustContain(t, out.summary, "Venter på godkjenning fra team copilot")
 	mustNotContain(t, out.summary, "SENTINEL")
+	same := strings.Replace(string(body), `"result":"awaitingApproval"`, `"result":"unchanged"`, 1)
+	out = newFake(t, reply(200, same)).run(t, ws, pr)
+	mustContain(t, out.summary, "Ingen endring")
+	mustNotContain(t, out.summary, "team copilot")
 	plain := strings.Replace(string(body), `"requiresApproval":true`, `"requiresApproval":false`, 1)
 	out = newFake(t, reply(200, plain)).run(t, ws, pr)
 	// requiresApproval is the only source of an approval text on pull_request.

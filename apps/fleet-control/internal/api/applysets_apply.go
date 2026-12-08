@@ -482,7 +482,9 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 				return err
 			}
 		}
-		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid`, uid))
+		// FOR SHARE before the server rows, the apply's lock order: a revocation that commits while the
+		// preview waits is seen on the locked row.
+		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid FOR SHARE`, uid))
 		if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
 			b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b) || b.Status.DeclarationVerifiedAt == nil) {
 			return stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
@@ -490,16 +492,29 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		if err != nil {
 			return err
 		}
-		// objs are sorted by name: rows are locked in the apply's order.
-		for _, o := range objs {
+		// Every server row locked, sorted by name, before the first submit can take the routes lock, as in
+		// applyObjects; the rows are re-read in each savepoint.
+		created := make([]bool, len(objs))
+		for i, o := range objs {
+			tag, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
+				o.sv.Namespace, o.sv.Name)
+			if err != nil {
+				return err
+			}
+			created[i] = tag.RowsAffected() == 1
+			if _, err = lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name); err != nil {
+				return err
+			}
+		}
+		for i, o := range objs {
 			sp, err := tx.Begin(ctx)
 			if err != nil {
 				return err
 			}
-			r, reason, err := previewObject(ctx, sp, c, uid, o, dev)
+			r, reason, err := previewObject(ctx, sp, c, uid, o, created[i], dev)
 			if err != nil || reason != "" {
 				if rerr := sp.Rollback(ctx); rerr != nil {
-					return rerr
+					return errors.Join(err, rerr)
 				}
 				if err != nil {
 					return err
@@ -516,25 +531,20 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		return nil
 	}()
 	if err != nil {
-		return out, err
+		// Any lock timeout in the preview, the routes lock included, is 503: retry.
+		return out, busy(err)
 	}
 	out.Status.Results = &results
 	return out, nil
 }
 
-// previewObject is one object of the apply on tx: the row inserted or locked, the expected-state guard,
+// previewObject is one object of the apply on tx, its row already locked: the expected-state guard,
 // submitServerTx, then DecideWrite on what it left. A refusal the apply would answer 4xx to is a reason.
-func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o applyObject, dev bool) (previewResultOut, string, error) {
+func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o applyObject, created, dev bool) (previewResultOut, string, error) {
 	var res previewResultOut
-	tag, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
-		o.sv.Namespace, o.sv.Name)
-	if err != nil {
-		return res, "", busy(err)
-	}
-	created := tag.RowsAffected() == 1
 	row, err := lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name)
 	if err != nil {
-		return res, "", busy(err)
+		return res, "", err
 	}
 	if !created {
 		reason, gerr := expectedState(ctx, tx, uid, row, o.hash)
