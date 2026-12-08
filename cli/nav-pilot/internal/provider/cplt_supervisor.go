@@ -102,7 +102,6 @@ func (c checkedCplt) start(cmd *exec.Cmd, reader *os.File) error {
 	// Keep using the probed symlink target even if the alias moves during startup.
 	cmd.Path = c.path
 	fd := 3 + len(cmd.ExtraFiles)
-	cmd.ExtraFiles = append(cmd.ExtraFiles, reader)
 	cmd.Args = slices.Insert(cmd.Args, 1, fmt.Sprintf("%s=%d", cpltSupervisorFlag, fd))
 	info, err := os.Stat(c.path)
 	if err != nil || !os.SameFile(c.info, info) || fileChange(c.info) != fileChange(info) {
