@@ -141,16 +141,16 @@ func (o *ordererTokens) attach(ctx context.Context, db *DB, authorization string
 	}
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		if reason != "" {
-			if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, reason); err != nil {
-				return err
+			if _, txErr := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_reason = $2 WHERE id = $1`, job, reason); txErr != nil {
+				return txErr
 			}
 			return ordererAudit(ctx, tx, "orderer_token_unavailable", team, job, map[string]any{"reason": reason})
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, sealed, expiresAt); err != nil {
-			return err
+		if _, txErr := tx.Exec(ctx, `INSERT INTO runtime_orderer_tokens (job_id, attempt, sealed, expires_at) VALUES ($1, $2, $3, $4)`, job, ordererAttempt, sealed, expiresAt); txErr != nil {
+			return txErr
 		}
-		if _, err := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_until = $2 WHERE id = $1`, job, expiresAt); err != nil {
-			return err
+		if _, txErr := tx.Exec(ctx, `UPDATE runtime_jobs SET mcp_until = $2 WHERE id = $1`, job, expiresAt); txErr != nil {
+			return txErr
 		}
 		return ordererAudit(ctx, tx, "orderer_token_stored", team, job, map[string]any{"attempt": ordererAttempt, "expires_at": expiresAt.UTC()})
 	})
@@ -328,19 +328,19 @@ func (t *texasOBO) Exchange(ctx context.Context, userToken string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	var out struct {
-		AccessToken string `json:"access_token"`
-	}
+	var out map[string]any
 	if err := postJSON(ctx, t.client, t.endpoint, "", payload, &out); err != nil {
 		return "", fmt.Errorf("texas exchange: %w", err)
 	}
-	if out.AccessToken == "" {
+	tok, _ := out["access_token"].(string)
+	if tok == "" {
 		return "", errors.New("texas exchange: no access_token")
 	}
-	return out.AccessToken, nil
+	return tok, nil
 }
 
-const metadataTokenURL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+const metadataTokenURL = //nolint:gosec // a URL, not a credential
+"http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 
 // cloudKMS seals with Cloud KMS encrypt/decrypt over REST, authenticated as the pod's Workload Identity
 // service account through the GKE metadata server. The key never leaves KMS, and KMS checks the AAD.
@@ -387,19 +387,18 @@ func (k *cloudKMS) call(ctx context.Context, verb string, in map[string][]byte, 
 	if err != nil {
 		return errors.New("kms: metadata token request failed")
 	}
-	var mt struct {
-		AccessToken string `json:"access_token"`
-	}
+	var mt map[string]any
 	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&mt)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || err != nil || mt.AccessToken == "" {
+	bearer, _ := mt["access_token"].(string)
+	if resp.StatusCode != http.StatusOK || err != nil || bearer == "" {
 		return fmt.Errorf("kms: metadata token status %d", resp.StatusCode)
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	if err := postJSON(ctx, k.client, k.base+k.key+":"+verb, mt.AccessToken, payload, out); err != nil {
+	if err := postJSON(ctx, k.client, k.base+k.key+":"+verb, bearer, payload, out); err != nil {
 		return fmt.Errorf("kms %s: %w", verb, err)
 	}
 	return nil

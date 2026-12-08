@@ -20,7 +20,7 @@ import (
 )
 
 // tokenMarker is in every fake token, so a log or error that leaks one is found by grep.
-const tokenMarker = "ORDERER-TOKEN-MARKER-7f3a"
+const tokenMarker = "ORDERER-TOKEN-MARKER-7f3a" //nolint:gosec // a fake marker, not a credential
 
 const ordererPath = "/internal/v1/runtime/orderertokens"
 
