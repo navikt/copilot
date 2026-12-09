@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -46,8 +47,13 @@ func decodeObject(t *testing.T, body string) map[string]any {
 }
 
 // generated checks a value that differs per call (id, clock, ttl, session name) by kind; ids and
-// names must also be the ones the test queued when want is set.
-type generated struct{ kind, want string }
+// names must also be the ones the test queued when want is set. A "time" must equal at when set,
+// or else lie within [lo, hi]; a "ttl" must be within 5 s below ttl.
+type generated struct {
+	kind, want string
+	at, lo, hi time.Time
+	ttl        time.Duration
+}
 
 // sameAsFixture checks every generated path by kind and sets it to the fixture's value, then
 // requires the whole response to equal the fixture: every key, value and JSON type.
@@ -78,11 +84,12 @@ func sameAsFixture(t *testing.T, name, body string, gen map[string]generated) {
 			ok = hex32.MatchString(s)
 		case "time":
 			s, _ := v.(string)
-			_, err := time.Parse(time.RFC3339, s)
-			ok = err == nil
+			at, err := time.Parse(time.RFC3339, s)
+			ok = err == nil && (g.at.IsZero() || at.Equal(g.at)) && (g.lo.IsZero() || !at.Before(g.lo) && !at.After(g.hi))
 		case "ttl":
 			n, isNum := v.(float64)
-			ok = isNum && n == float64(int(n)) && n > 0 && n <= defaultLeaseTTL.Seconds()
+			// the handler reports whole seconds left on the lease, so allow the request's own time
+			ok = isNum && n == float64(int(n)) && n <= g.ttl.Seconds() && n >= g.ttl.Seconds()-5
 		}
 		if !ok {
 			t.Errorf("%s: %s = %#v, want a %s %s", name, path, v, g.kind, g.want)
@@ -100,21 +107,35 @@ func withIDs(body string, l Lease) string {
 
 func TestRealPostgresRuntimeContractFixtures(t *testing.T) {
 	e := newRunEnv(t)
+	ttl := testRuntimeAuth(t).ttl // the config newRunEnv routes the handlers with
 	n := 0
+	deadline := func(run string) time.Time {
+		t.Helper()
+		var d time.Time
+		if err := e.db.pool.QueryRow(context.Background(), `SELECT deadline FROM agent_runs WHERE uid = $1`, run).Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	// expiry is now + ttl, measured around the request, with slack for the database clock.
+	expiry := func(before time.Time) generated {
+		return generated{kind: "time", lo: before.Add(ttl - 5*time.Second), hi: time.Now().Add(ttl + 5*time.Second)}
+	}
 	claim := func(fixture, name, session, run string) Lease {
 		t.Helper()
 		n++
 		body := strings.Replace(contractFixture(t, "claim.request.json"), "contract-claim-token-0001", tok(n), 1)
+		before := time.Now()
 		rec := do(t, e.h, http.MethodPost, "/runtime/v1/claim", runtimeID, body)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("claim = %d %s", rec.Code, rec.Body)
 		}
 		gen := map[string]generated{
-			"session": {"name", name}, "lease_id": {"uuid", ""}, "run_uid": {"uuid", run}, "session_uid": {"uuid", session},
-			"lease_ttl_seconds": {"ttl", ""}, "lease_expires_at": {"time", ""}, "deadline": {"time", ""}, "trace_id": {"hex32", ""},
+			"session": {kind: "name", want: name}, "lease_id": {kind: "uuid"}, "run_uid": {kind: "uuid", want: run}, "session_uid": {kind: "uuid", want: session},
+			"lease_ttl_seconds": {kind: "ttl", ttl: ttl}, "lease_expires_at": expiry(before), "deadline": {kind: "time", at: deadline(run)}, "trace_id": {kind: "hex32"},
 		}
 		if strings.Contains(fixture, "approve") || strings.Contains(fixture, "reject") {
-			gen["resume.inputRequest"] = generated{"uuid", ""}
+			gen["resume.inputRequest"] = generated{kind: "uuid"}
 		}
 		sameAsFixture(t, fixture, rec.Body.String(), gen)
 		var l Lease
@@ -137,8 +158,9 @@ func TestRealPostgresRuntimeContractFixtures(t *testing.T) {
 
 	session, run := e.queueRun("team-a", "contract", time.Hour)
 	l := claim("claim.response.json", "contract", session, run)
+	before := time.Now()
 	sameAsFixture(t, "heartbeat.response.json", post("heartbeat", "heartbeat.request.json", l, http.StatusOK),
-		map[string]generated{"lease_ttl_seconds": {"ttl", ""}, "lease_expires_at": {"time", ""}})
+		map[string]generated{"lease_ttl_seconds": {kind: "ttl", ttl: ttl}, "lease_expires_at": expiry(before)})
 	post("complete", "complete.request.json", l, http.StatusNoContent)
 	if got := stored(run); got != "Succeeded/Completed/" {
 		t.Errorf("after complete: %s", got)
