@@ -317,7 +317,7 @@ export function ConsumerAccess({
           <BodyShort size="small">{ACCESS_LABEL[shown || "ApproveAll"]?.[1]}</BodyShort>
           {!live && waiting && (
             <BodyShort size="small">
-              Ingen versjon er publisert ennå. Nivået gjelder når {APPROVER} har godkjent.
+              Versjonen er ikke publisert. Nivået gjelder når {APPROVER} har godkjent versjonen.
             </BodyShort>
           )}
           {live && waiting && (

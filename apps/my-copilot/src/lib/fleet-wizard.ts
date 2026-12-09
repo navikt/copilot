@@ -211,7 +211,10 @@ export function validateData(
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
   const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
   // This form has no level field: put the refusal on the data category the person just changed.
-  if (e.consumerAccess) e.dataCategory = `${OPEN_REFUSED} Velg åpne eller interne data.`;
+  if (e.consumerAccess) {
+    e.dataCategory = `${OPEN_REFUSED} Gir serveren ut fortrolige data, må team copilot endre nivået først.`;
+    delete e.consumerAccess;
+  }
   if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
   return e;
 }

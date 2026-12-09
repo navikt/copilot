@@ -67,7 +67,7 @@ describe("ConsumerAccess (F183)", () => {
     render(<ConsumerAccess server={server(undefined, "Open")} live={false} owner />);
     expect(screen.getByText("Åpen")).toBeInTheDocument();
     expect(screen.getByText("Venter på team copilot")).toBeInTheDocument();
-    expect(screen.getByText(/Ingen versjon er publisert ennå/)).toBeInTheDocument();
+    expect(screen.getByText(/Versjonen er ikke publisert/)).toBeInTheDocument();
   });
 
   it("does not show a stricter pending level as waiting", () => {
