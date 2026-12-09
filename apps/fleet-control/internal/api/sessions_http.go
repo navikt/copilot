@@ -502,6 +502,10 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 	if err = validMessage(*spec.Message); err != nil {
 		return err
 	}
+	idem, err := readWriteIdempotency(r, c, http.StatusCreated, in)
+	if err != nil {
+		return err
+	}
 	var gen int64
 	var raw string
 	err = db.pool.QueryRow(ctx, orderableProfileSQL+profileLiveForPrincipal+` AND r.namespace = $1 AND r.name = $2`, ns, ref.Name).
@@ -534,6 +538,9 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the token's oid or azp is unknown")
 	}
 	runUID := newUUID()
+	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
+		return earlyErr
+	}
 	deadline := time.Now().Add(db.runDeadline(prof))
 	tok := s.runToken(ctx, r, sess, c, runUID, deadline)
 	actor, _ := json.Marshal(sessionActor(c, ns))
@@ -542,7 +549,11 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		orderer, _ = json.Marshal(map[string]string{"kind": "Application", "clientID": c.ClientID, "team": ns})
 	}
 	msg, _ := json.Marshal(spec.Message)
+	var created AgentSession
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if replayed, replayErr := idem.replay(ctx, tx); replayed || replayErr != nil {
+			return replayErr
+		}
 		if err = lockSwitchAndCheck(ctx, tx, ns); err != nil {
 			return err
 		}
@@ -578,14 +589,18 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		if err = startRun(ctx, tx, c, sess, runUID, TriggerCreate, "", deadline, tok); err != nil {
 			return err
 		}
-		return sessionAudit(ctx, tx, c, "session_created", sess, runUID, map[string]any{"agentProfile": ns + "/" + ref.Name, "generation": gen})
+		if err = sessionAudit(ctx, tx, c, "session_created", sess, runUID, map[string]any{"agentProfile": ns + "/" + ref.Name, "generation": gen}); err != nil {
+			return err
+		}
+		row, rowErr := scanSession(tx.QueryRow(ctx, `SELECT `+sessionCols+` FROM agent_sessions s WHERE s.namespace = $1 AND s.name = $2`, ns, sess.Name))
+		if rowErr != nil {
+			return rowErr
+		}
+		created = row.object(ctx, row.contentFor(c))
+		return idem.store(ctx, tx, created)
 	})
-	if err != nil {
-		return err
-	}
-	created, err := db.sessionByName(ctx, ns, sess.Name, false)
 	if err == nil {
-		writeObject(w, http.StatusCreated, created.object(ctx, created.contentFor(c)))
+		idem.write(w, http.StatusCreated, created)
 	}
 	return err
 }
@@ -681,6 +696,10 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	if err = validMessage(m); err != nil {
 		return err
 	}
+	idem, err := readWriteIdempotency(r, c, http.StatusAccepted, m)
+	if err != nil {
+		return err
+	}
 	peek, err := db.sessionByName(ctx, ns, name, false)
 	if err != nil {
 		return err
@@ -690,6 +709,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	if (!peek.contentFor(c) && (peek.delegated() || !c.in(ns))) || (!peek.delegated() && c.ClientID != "") {
 		return errV1NotFound
 	}
+	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
+		return earlyErr
+	}
 	runUID := newUUID()
 	runFor, err := db.sessionRunDeadline(ctx, peek)
 	if err != nil {
@@ -698,7 +720,11 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	deadline := time.Now().Add(runFor)
 	tok := s.runToken(ctx, r, peek, c, runUID, deadline)
 	var sess sessionRow
+	var ref map[string]any
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if replayed, replayErr := idem.replay(ctx, tx); replayed || replayErr != nil {
+			return replayErr
+		}
 		if sess, err = lockForRun(ctx, tx, b, peek); err != nil {
 			return err
 		}
@@ -712,10 +738,14 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 			return err
 		}
 		// spec.message stays the first message (spec is locked); later turns live in the event stream.
-		return appendEvent(ctx, tx, sess.UID, runUID, "message.completed", map[string]any{"role": "user", "text": m.Text})
+		if err = appendEvent(ctx, tx, sess.UID, runUID, "message.completed", map[string]any{"role": "user", "text": m.Text}); err != nil {
+			return err
+		}
+		ref = runRef(sess, runUID)
+		return idem.store(ctx, tx, ref)
 	})
 	if err == nil {
-		writeObject(w, http.StatusAccepted, runRef(sess, runUID))
+		idem.write(w, http.StatusAccepted, ref)
 	}
 	return err
 }
@@ -752,6 +782,10 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	if (req.Decision != "Approve" && req.Decision != "Reject") || len(req.Reason) > 500 || !sha256Hex.MatchString(req.ArgumentsHash) {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "decision must be Approve or Reject, reason at most 500 characters, argumentsHash 64 lowercase hex")
 	}
+	idem, err := readWriteIdempotency(r, c, http.StatusOK, req)
+	if err != nil {
+		return err
+	}
 	peek, err := db.sessionByName(ctx, ns, name, false)
 	if err != nil {
 		return err
@@ -769,6 +803,9 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	if policy == "ProfileTeam" {
 		// mayDecide has required the team's app: it authorizes the member, and the kjøring runs without it.
 		b.authOnly = true
+	}
+	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
+		return earlyErr
 	}
 	runUID := newUUID()
 	runFor, err := db.sessionRunDeadline(ctx, peek)
@@ -788,7 +825,11 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 		}
 	}
 	var sess sessionRow
+	var answer map[string]any
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if replayed, replayErr := idem.replay(ctx, tx); replayed || replayErr != nil {
+			return replayErr
+		}
 		if sess, err = lockForRun(ctx, tx, b, peek); err != nil {
 			return err
 		}
@@ -824,10 +865,14 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 		if err = appendEvent(ctx, tx, sess.UID, runUID, "input.resolved", map[string]any{"inputRequest": id, "decision": req.Decision}); err != nil {
 			return err
 		}
-		return sessionAudit(ctx, tx, c, "input_request_decided", sess, runUID, map[string]any{"inputRequest": id, "decision": req.Decision, "approverPolicy": policy})
+		if err = sessionAudit(ctx, tx, c, "input_request_decided", sess, runUID, map[string]any{"inputRequest": id, "decision": req.Decision, "approverPolicy": policy}); err != nil {
+			return err
+		}
+		answer = map[string]any{"inputRequest": map[string]string{"id": id, "decision": req.Decision}, "run": runRef(sess, runUID)}
+		return idem.store(ctx, tx, answer)
 	})
 	if err == nil {
-		writeObject(w, http.StatusOK, map[string]any{"inputRequest": map[string]string{"id": id, "decision": req.Decision}, "run": runRef(sess, runUID)})
+		idem.write(w, http.StatusOK, answer)
 	}
 	return err
 }

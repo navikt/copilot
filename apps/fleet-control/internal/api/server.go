@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -52,6 +53,8 @@ type API struct {
 	ra         *runtimeAuth
 	sweepEvery time.Duration
 	nodstopp   bool
+	// idemEvery is the idempotency sweep interval; zero means a minute.
+	idemEvery time.Duration
 }
 
 // New builds the handler. Until Connect succeeds, snapshot and write routes answer 503.
@@ -126,6 +129,11 @@ func (a *API) Connect(ctx context.Context) {
 		slog.Error("database setup failed; snapshots stay unavailable", "error", err)
 		return
 	}
+	a.serve(ctx, db)
+}
+
+// serve starts serving from db and starts the background loops.
+func (a *API) serve(ctx context.Context, db *DB) {
 	if a.ra != nil {
 		db.maxRuntime = a.ra.maxRuntime
 		// Bindings from the env list, and the binding requirement, ship in the same rollout (#3603).
@@ -137,6 +145,7 @@ func (a *API) Connect(ctx context.Context) {
 	db.Cluster = a.srv.cluster
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
+	go idempotencySweepLoop(ctx, db, cmp.Or(a.idemEvery, time.Minute))
 	if a.srv.notifier != nil {
 		go noticeLoop(ctx, db, a.srv.notifier, 30*time.Second)
 	}
