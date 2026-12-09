@@ -488,6 +488,10 @@ kubectl --context <cluster> -n <namespace> scale deployment/<runtime-app> --repl
 
 Then confirm the stop as [Pause and resume](#pause-and-resume-runbook) describes.
 
+### FleetControlPostgresUnscraped
+
+Severity warning. Prometheus has not scraped a fleet-control Postgres pod (`postgres="fleet-control"`) for 5 minutes (`up == 0`), or no such target exists. The database may be fine: on 2026-12-09 a scrape gap on the primary made the Nais alert `PostgresNoWritablePrimary` fire with no failover. Before you assume a failover, check `cnpg_pg_replication_in_recovery` on the pods that are still scraped, pod restarts and `fleet_control_db_errors_total`. If writes succeed, check the affected pod's health and scrape target before treating this as a monitoring-only incident.
+
 ### FleetNodstoppSignal
 
 Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. The alert stays until the rows in `nodstopp_signals` are acknowledged (see [Pause and resume](#pause-and-resume-runbook)). `security_incident`: a runtime acted on a team it does not serve. Pause first, then investigate: per team, or globally when `team="unknown"` (see [Pause and resume](#pause-and-resume-runbook)). Then read the runtime's rows in `audit_events` (`ref` is the audit row id). `lease_not_expiring`: the sweep has stalled or did not end expired leases in time (`ref` is the lease id). Stop the runtime app directly (`kubectl scale --replicas=0`), then check `fleet_control_db_errors_total` and the logs for the sweep. Confirm the stop as the runbook describes before you resume.
