@@ -167,13 +167,17 @@ func TestRealPostgresRetentionConcurrentSweeps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// held (95 days) plus the 10 at 95 days are deleted; the 10 at 35 days are blanked.
+	// held (95 days) plus the 10 at 95 days are deleted exactly once. The 10 at 35 days are blanked; a
+	// 95-day agentøkt may be blanked by one sweep before the other deletes it, so blanking is a range.
 	del, blank := results[0].DeletedSessions+results[1].DeletedSessions, results[0].ContentSessions+results[1].ContentSessions
-	if del != 11 || blank != 10 {
-		t.Fatalf("deleted %d blanked %d, want 11 and 10 exactly once", del, blank)
+	if del != 11 || blank < 10 || blank > 20 {
+		t.Fatalf("deleted %d blanked %d, want 11 and 10 to 20", del, blank)
 	}
-	if n := e.scalar(`SELECT sum((detail->>'sessions')::int)::text FROM audit_events WHERE action = 'session_retention'`); n != "21" {
-		t.Fatalf("audited sessions = %s, want 21", n)
+	if n := e.scalar(`SELECT count(*)::text FROM agent_sessions WHERE title IS NOT NULL`); n != "0" {
+		t.Fatalf("%s agentøkter kept content", n)
+	}
+	if n := e.scalar(`SELECT sum((detail->>'sessions')::int)::text FROM audit_events WHERE action = 'session_retention' AND detail->>'step' = 'metadata'`); n != "11" {
+		t.Fatalf("audited deletions = %s, want 11", n)
 	}
 }
 
