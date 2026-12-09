@@ -116,7 +116,7 @@ func closeOverBudget(ctx context.Context, tx pgx.Tx, session, runUID string, lim
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	return closeSessionExtras(ctx, tx, session, "BudgetExceeded")
+	return closeSessionExtras(ctx, tx, runSystem, session, "BudgetExceeded")
 }
 
 // lockBudgetRun locks the run row for a call operation and reports whether (runUID, leaseID) is a live

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -387,6 +388,60 @@ func TestRealPostgresRunProfileChangedClosesSessions(t *testing.T) {
 	}
 	if got := e.tokens(run); got != "0" {
 		t.Errorf("token left")
+	}
+	// Guard: the audit row in closeSessionExtras (reverted, the close leaves only an event).
+	if got := e.scalar(`SELECT actor || '/' || (detail->>'reason') FROM audit_events WHERE action = 'session_closed' AND session_uid = $1`, session); got != "fleet-control/ProfileChanged" {
+		t.Errorf("session_closed audit = %s", got)
+	}
+}
+
+// F175: an agentøkt past its idle or total lifetime ends its lease on heartbeat, a repeated claim and
+// the gateway's lookup. Guards: sessionExpiredSQL in leaseByToken, the heartbeat check and liveLeaseFrom.
+func TestRealPostgresExpiredSessionLeaseGone(t *testing.T) {
+	for _, col := range []string{"idle_expires_at", "expires_at"} {
+		t.Run(col, func(t *testing.T) {
+			e := newRunEnv(t)
+			session, run := e.queueRun("team-a", "s1", time.Hour)
+			l := e.claimed(tok(1))
+			if _, err := e.db.ActiveLease(t.Context(), run, l.LeaseID); err != nil {
+				t.Fatalf("lease before expiry: %v", err)
+			}
+			e.exec(`UPDATE agent_sessions SET `+col+` = clock_timestamp() - interval '1 second' WHERE uid = $1`, session)
+			if _, err := e.db.ActiveLease(t.Context(), run, l.LeaseID); err == nil {
+				t.Error("gateway lookup found an expired agentøkt's lease")
+			}
+			if code, _ := e.claim(tok(1)); code != http.StatusGone {
+				t.Errorf("repeated claim on an expired agentøkt: %d", code)
+			}
+			if code, _ := e.heartbeat(run, l.LeaseID); code != http.StatusGone {
+				t.Errorf("heartbeat on an expired agentøkt: %d", code)
+			}
+		})
+	}
+}
+
+// F175: an expired agentøkt's queued run is never claimed, and a run started after the check cannot
+// revive it. Guards: sessionExpiredSQL in Claim and in startRun's idle reset.
+func TestRealPostgresExpiredSessionNoNewRun(t *testing.T) {
+	e := newRunEnv(t)
+	session, _ := e.queueRun("team-a", "s1", time.Hour)
+	e.exec(`UPDATE agent_sessions SET idle_expires_at = clock_timestamp() - interval '1 second' WHERE uid = $1`, session)
+	if code, _ := e.claim(tok(1)); code != http.StatusNoContent {
+		t.Errorf("claimed an expired agentøkt's run: %d", code)
+	}
+	e.endLiveRun("s1")
+	sess, err := e.db.sessionByName(t.Context(), "team-a", "s1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = pgx.BeginFunc(t.Context(), e.db.pool, func(tx pgx.Tx) error {
+		return startRun(t.Context(), tx, runSystem, sess, newUUID(), "Message", "", time.Now().Add(time.Hour), nil)
+	})
+	if err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Errorf("startRun on an expired agentøkt = %v, want SessionExpired", err)
+	}
+	if got := e.scalar(`SELECT (idle_expires_at < clock_timestamp())::text FROM agent_sessions WHERE uid = $1`, session); got != "true" {
+		t.Errorf("idle expiry revived: %s", got)
 	}
 }
 

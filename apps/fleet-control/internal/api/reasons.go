@@ -82,6 +82,7 @@ const (
 	ReasonRateLimited               = "RateLimited"
 	ReasonStaleRun                  = "StaleRun"
 	ReasonOperationConflict         = "OperationConflict"
+	ReasonSessionExpired            = "SessionExpired"
 	ReasonConflict                  = "Conflict"
 	ReasonPersonDraftPending        = "PersonDraftPending"
 	ReasonExistsOutsideGit          = "ExistsOutsideGit"

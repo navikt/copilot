@@ -133,12 +133,12 @@ const sessionCols = `s.uid::text, s.namespace, s.name, s.profile_namespace, s.pr
 	(SELECT COALESCE(SUM(r.budget_used_micro_usd), 0)::bigint FROM agent_runs r WHERE r.session_uid = s.uid),
 	EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || s.namespace))`
 
-func scanSession(row pgx.Row) (sessionRow, error) {
+func scanSession(row pgx.Row, extra ...any) (sessionRow, error) {
 	var s sessionRow
-	err := row.Scan(&s.UID, &s.NS, &s.Name, &s.ProfileNS, &s.ProfileName, &s.ProfileGen, &s.Execution,
+	err := row.Scan(append([]any{&s.UID, &s.NS, &s.Name, &s.ProfileNS, &s.ProfileName, &s.ProfileGen, &s.Execution,
 		&s.Title, &s.Message, &s.CreatedBy, &s.Orderer, &s.PersonOid, &s.TraceID, &s.Purpose, &s.LastEventID, &s.Runs,
 		&s.IdleExpires, &s.Expires, &s.CreatedAt, &s.ClosedAt, &s.ClosedReason, &s.StoppedBy, &s.Visibility, &s.CreatedByAzp,
-		&s.BindingNS, &s.BindingName, &s.CurrentRun, &s.Pending, &s.BudgetMicroUSD, &s.Paused)
+		&s.BindingNS, &s.BindingName, &s.CurrentRun, &s.Pending, &s.BudgetMicroUSD, &s.Paused}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, errV1NotFound
 	}
@@ -275,9 +275,16 @@ func (d *DB) auditContentRead(ctx context.Context, c caller, s sessionRow, what 
 }
 
 // closeSessionExtras finishes closing an agentøkt: pending input requests expire (part 2) and the stream
-// gets session.closed, which ends every open SSE connection.
-func closeSessionExtras(ctx context.Context, tx pgx.Tx, sessionUID, reason string) error {
+// gets session.closed, which ends every open SSE connection. Every close leaves a session_closed audit row.
+func closeSessionExtras(ctx context.Context, tx pgx.Tx, by caller, sessionUID, reason string) error {
 	if _, err := tx.Exec(ctx, `UPDATE agent_input_requests SET state = 'Expired' WHERE session_uid = $1 AND state = 'Pending'`, sessionUID); err != nil {
+		return err
+	}
+	var s sessionRow
+	if err := tx.QueryRow(ctx, `SELECT namespace, name, uid::text, trace_id FROM agent_sessions WHERE uid = $1`, sessionUID).Scan(&s.NS, &s.Name, &s.UID, &s.TraceID); err != nil {
+		return err
+	}
+	if err := sessionAudit(ctx, tx, by, "session_closed", s, "", map[string]any{"reason": reason}); err != nil {
 		return err
 	}
 	return appendEvent(ctx, tx, sessionUID, "", "session.closed", map[string]any{"reason": reason})
@@ -384,9 +391,14 @@ func startRun(ctx context.Context, tx pgx.Tx, c caller, s sessionRow, runUID, tr
 		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7)`, runUID, s.UID, s.Runs+1, trigger, inputRequest, s.ProfileGen, deadline); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE agent_sessions SET runs = runs + 1, idle_expires_at = LEAST(now() + $2 * interval '1 second', expires_at) WHERE uid = $1`,
-		s.UID, int64(sessionIdleTTL/time.Second)); err != nil {
+	// Rechecked here: an expired agentøkt never gets its idle time back.
+	tag, err := tx.Exec(ctx, `UPDATE agent_sessions s SET runs = runs + 1, idle_expires_at = LEAST(now() + $2 * interval '1 second', expires_at) WHERE uid = $1 AND NOT `+sessionExpiredSQL,
+		s.UID, int64(sessionIdleTTL/time.Second))
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return conflict("", ReasonSessionExpired, "agentøkt %s has expired; start a new agentøkt", s.Name)
 	}
 	if tok != nil {
 		// The oid is the agentøkt's person, never the caller's: runToken refuses a token for anyone else.
@@ -609,14 +621,21 @@ func runRef(s sessionRow, runUID string) map[string]any {
 	return map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentRun", "metadata": map[string]string{"name": runName(s.Name, s.Runs+1), "namespace": s.NS, "uid": runUID}}
 }
 
-// actableSession locks ns/name for a write that starts a kjøring; a closed agentøkt is 409.
+// sessionExpiredSQL is true once the agentøkt has passed its idle or total lifetime (F175). Both columns are NOT NULL.
+const sessionExpiredSQL = `(s.idle_expires_at <= clock_timestamp() OR s.expires_at <= clock_timestamp())`
+
+// actableSession locks ns/name for a write that starts a kjøring; a closed or expired agentøkt is 409.
 func actableSession(ctx context.Context, tx pgx.Tx, ns, name string) (sessionRow, error) {
-	sess, err := scanSession(tx.QueryRow(ctx, `SELECT `+sessionCols+` FROM agent_sessions s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE OF s`, ns, name))
+	var expired bool
+	sess, err := scanSession(tx.QueryRow(ctx, `SELECT `+sessionCols+`, `+sessionExpiredSQL+` FROM agent_sessions s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE OF s`, ns, name), &expired)
 	if err != nil {
 		return sess, err
 	}
 	if sess.ClosedAt != nil {
 		return sess, conflict("", ReasonConflict, "agentøkt %s is closed", name)
+	}
+	if expired {
+		return sess, conflict("", ReasonSessionExpired, "agentøkt %s has expired; start a new agentøkt", name)
 	}
 	return sess, nil
 }
@@ -706,7 +725,8 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	}
 	// Delegated: the person, through the app that started it. Autonomous: a member of the team via /fleet;
 	// an app reads it and carries decisions, but never continues it.
-	if (!peek.contentFor(c) && (peek.delegated() || !c.in(ns))) || (!peek.delegated() && c.ClientID != "") {
+	// Autonomous continues only when the agentøkt stored Team; ApproverOnly or none (older row) fails closed (F177).
+	if (!peek.contentFor(c) && (peek.delegated() || !c.in(ns))) || (!peek.delegated() && (c.ClientID != "" || peek.Visibility != VisibilityTeam)) {
 		return errV1NotFound
 	}
 	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
@@ -978,7 +998,7 @@ func (s *server) stopSession(terminate bool) apisHandler {
 					return updErr
 				}
 				if tag.RowsAffected() == 1 {
-					if err = closeSessionExtras(ctx, tx, sess.UID, closed); err != nil {
+					if err = closeSessionExtras(ctx, tx, c, sess.UID, closed); err != nil {
 						return err
 					}
 				}
