@@ -962,6 +962,7 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 		if err := writeScopedState(scope, state); err != nil {
 			fmt.Fprintf(os.Stderr, "%s Could not update state: %v\n", yellow("⚠"), err)
 		}
+		warnAgentsSkillShadows(os.Stderr, scope, state)
 	}
 
 	if jsonOutput {

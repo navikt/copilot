@@ -551,6 +551,11 @@ Skills, prompts og agenter du har lagt inn for hånd i `.github/` i repoet du st
 materialiseres sammen med Nav-artefaktene. Det er slik et hub-repo får med sine egne
 skills i opencode, ikke bare de nav-pilot har installert.
 
+OpenCode leser selv skills i `.opencode/skills/`, `.claude/skills/` og `.agents/skills/` i mappa du
+står i og alle mapper over ([OpenCode-dokumentasjonen](https://opencode.ai/docs/skills)). nav-pilot
+kopierer derfor ikke en skill med samme navn til den globale OpenCode-mappa. En kopi nav-pilot har
+skrevet tidligere, fjernes bare hvis den er uendret. En endret kopi blir liggende, og du får en advarsel.
+
 To ting følger ikke med, og det er med vilje:
 
 - **Instruksjoner fra `.github/`** slås ikke sammen med `AGENTS.md`. Utmappa er den

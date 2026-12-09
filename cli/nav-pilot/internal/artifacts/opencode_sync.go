@@ -118,6 +118,34 @@ func withScopeExtras(entries []source.Resolved, scopeDir string, kind *source.Ar
 	return entries
 }
 
+// openCodeProjectSkills names the skills OpenCode reads itself from the
+// working directory: .opencode/skills, .claude/skills and .agents/skills in
+// every directory up to the filesystem root (opencode.ai/docs/skills,
+// "Project skill directories"). Not .github/skills, which OpenCode does not
+// read, so nav-pilot's repo installs there are still materialized.
+func openCodeProjectSkills() map[string]bool {
+	names := map[string]bool{}
+	dir, err := os.Getwd()
+	if err != nil {
+		return names
+	}
+	for {
+		for _, sub := range []string{".opencode", ".claude", ".agents"} {
+			entries, _ := os.ReadDir(filepath.Join(dir, sub, "skills"))
+			for _, e := range entries {
+				if _, err := os.Stat(filepath.Join(dir, sub, "skills", e.Name(), "SKILL.md")); err == nil {
+					names[e.Name()] = true
+				}
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return names
+		}
+		dir = parent
+	}
+}
+
 // hookWarningSaid records the clients the skipped-hooks warning has been
 // printed for in this process.
 var hookWarningSaid sync.Map
@@ -298,7 +326,16 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 		}
 	}
 
+	native := map[string]bool{}
+	if client == "opencode" {
+		native = openCodeProjectSkills()
+	}
 	for _, skill := range withScopeExtras(resolver.List(source.KindSkill), scopeDir, source.KindSkill) {
+		if native[skill.Name] {
+			// OpenCode loads the project's own copy; a global one would be a
+			// second skill with the same name.
+			continue
+		}
 		relPath := "skills/" + skill.Name + "/"
 		dstDir := filepath.Join(outputDir, "skills", skill.Name)
 		if conflict, currentHash := isConflict(relPath, dstDir, true); conflict {
@@ -467,6 +504,10 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 				files = append(files, f)
 				if present {
 					report.Kept = append(report.Kept, f.Path)
+				}
+				if name, ok := strings.CutPrefix(f.Path, "skills/"); ok && present && native[strings.TrimSuffix(name, "/")] {
+					fmt.Fprintf(os.Stderr, "%s OpenCode leser skillen %s fra prosjektet, men en endret kopi ligger fortsatt i %s. Slett kopien hvis du ikke trenger den.\n",
+						domain.Yellow("⚠"), strings.TrimSuffix(name, "/"), dst)
 				}
 				continue
 			}
