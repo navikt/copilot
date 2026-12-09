@@ -6,6 +6,7 @@ on:
     paths:
       - 'apps/fleet-runtime/**'
       - 'apps/fleet-control/internal/runtimecfg/**'
+      - 'apps/fleet-control/testdata/runtime-contract/**'
       - '.github/workflows/fleet-runtime.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
@@ -13,6 +14,7 @@ on:
     paths:
       - 'apps/fleet-runtime/**'
       - 'apps/fleet-control/internal/runtimecfg/**'
+      - 'apps/fleet-control/testdata/runtime-contract/**'
       - '.github/workflows/fleet-runtime.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   workflow_dispatch:

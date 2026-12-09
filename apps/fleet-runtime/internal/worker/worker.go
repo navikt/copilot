@@ -148,21 +148,19 @@ const maxHeartbeatGap = time.Duration(jobchannel.MaxTTLSeconds) * time.Second / 
 // runJob reports whether the work got stuck.
 func (w *Worker) runJob(ctx, shut context.Context, grace time.Duration, l jobchannel.Lease, sent time.Time) bool {
 	ttl := time.Duration(l.LeaseTTLSeconds) * time.Second
-	out := supervise(ctx, w.Channel, l.LeaseID, sent, ttl, maxHeartbeatGap, grace, func(c context.Context) error { return w.Work(c, l) })
-	w.Logger.Info("job ended", "job_id", l.JobID, "reason", out.Reason, "stuck", out.Stuck)
+	out := supervise(ctx, w.Channel, l.Ref, sent, ttl, maxHeartbeatGap, grace, func(c context.Context) error { return w.Work(c, l) })
+	w.Logger.Info("run ended", "run_uid", l.RunUID, "reason", out.Reason, "stuck", out.Stuck)
 	if out.ReportBy.IsZero() || out.Stuck {
 		return out.Stuck
 	}
-	code, fail := "ok", false
+	reason, fail := jobchannel.ReasonCompleted, false
 	switch {
-	case out.Reason == Cancelled:
-		code, fail = "cancelled", true
-	case out.Reason == Aborted:
-		code, fail = "shutdown", true
+	case out.Reason == Cancelled, out.Reason == Aborted:
+		reason, fail = jobchannel.ReasonInterrupted, true
 	case out.Err != nil:
-		code, fail = "work_failed", true
+		reason, fail = jobchannel.ReasonHarnessError, true
 	}
-	w.report(shut, l.LeaseID, code, fail, out.ReportBy)
+	w.report(shut, l.Ref, reason, fail, out.ReportBy)
 	return false
 }
 
@@ -174,16 +172,16 @@ const reportAttempt = 10 * time.Second
 // retried with backoff, never past reportBy and never after 410 or another
 // final 4xx. shut ends one grace after shutdown began, so the report gets
 // only what the work left of it.
-func (w *Worker) report(shut context.Context, leaseID, code string, fail bool, reportBy time.Time) {
+func (w *Worker) report(shut context.Context, ref jobchannel.Ref, reason string, fail bool, reportBy time.Time) {
 	ctx, cancel := context.WithDeadline(shut, reportBy)
 	defer cancel()
 	for n := 1; ctx.Err() == nil; n++ {
 		actx, acancel := context.WithTimeout(ctx, reportAttempt)
 		var err error
 		if fail {
-			err = w.Channel.Fail(actx, leaseID, code, "")
+			err = w.Channel.Fail(actx, ref, reason, "")
 		} else {
-			err = w.Channel.Complete(actx, leaseID, code, "")
+			err = w.Channel.Complete(actx, ref, reason, "")
 		}
 		acancel()
 		if err == nil || !unknownOutcome(err) {
