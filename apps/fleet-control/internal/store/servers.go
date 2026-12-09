@@ -44,10 +44,11 @@ type Querier interface {
 
 // QueryServers returns every server at its published version through q. The
 // route comes from spec alone: path /mcp/<ns>/<name>, target
-// <cluster>:<ns>:<spec.upstream.app>.
+// <cluster>:<ns>:<spec.upstream.app>. A published version without spec is
+// an error, never a server without a route.
 func QueryServers(ctx context.Context, q Querier, cluster string) ([]model.Server, error) {
 	rows, err := q.Query(ctx, `
-		SELECT s.namespace, s.name, COALESCE(s.registry_name, ''), s.status, v.registry::text,
+		SELECT s.namespace, s.name, COALESCE(s.registry_name, ''), s.status, v.version, v.registry::text, v.spec IS NOT NULL,
 		       v.spec->'upstream'->>'app', COALESCE(v.spec->'upstream'->>'url', ''),
 		       ARRAY(SELECT jsonb_array_elements_text(COALESCE(v.spec->'allowedTools', '[]'::jsonb))),
 		       COALESCE(v.spec->>'dataCategory', ''), (v.spec->'toolRisk')::text, COALESCE(v.spec->>'defaultRisk', '')
@@ -59,11 +60,16 @@ func QueryServers(ctx context.Context, q Querier, cluster string) ([]model.Serve
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.Server, error) {
 		var s model.Server
+		var version int
 		var registry, app, toolRisk *string
+		var hasSpec bool
 		var url, defaultRisk string
 		var tools []string
-		if err := row.Scan(&s.Namespace, &s.Name, &s.RegistryName, &s.Status, &registry, &app, &url, &tools, &s.DataClass, &toolRisk, &defaultRisk); err != nil {
+		if err := row.Scan(&s.Namespace, &s.Name, &s.RegistryName, &s.Status, &version, &registry, &hasSpec, &app, &url, &tools, &s.DataClass, &toolRisk, &defaultRisk); err != nil {
 			return s, err
+		}
+		if !hasSpec {
+			return s, fmt.Errorf("%s/%s: published version %d has no spec; fill spec from the legacy columns by hand", s.Namespace, s.Name, version)
 		}
 		if registry != nil {
 			s.Registry = json.RawMessage(*registry)

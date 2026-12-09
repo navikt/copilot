@@ -342,7 +342,6 @@ Existing migrations, checked against the rule (#2761):
 | 011           | **Destructive, the approved exception (#2895).** Drops `agent_profiles`, `agent_profile_approvals` and `server_versions.content_hash` in one release, before prod has data                                                                                           |
 | 012           | Nullable columns `identity_issuer`/`identity_subject` and `orderer_issuer`/`orderer_client`/`orderer_sub`, filled on each start from `AZURE_OPENID_CONFIG_ISSUER` (#2896); drops `NOT NULL` on `entra_client_id` (loosening). Checks old rows and old images satisfy |
 | 20261209T1800 | Routes come from `spec` alone. Drops the 001 checks that tie `route_path`, `target`, `upstream_url` and `tools` together and requires a registry entry or `spec.upstream`. New versions leave those columns NULL, so an older image does not see their routes. No rollback to an older image (F162) |
-| 20261209T2000 | **Destructive.** Drops `server_versions.route_path`, `target`, `upstream_url`, `enabled` and `tools` with their 001 checks, and makes `spec` `NOT NULL`. Stops with an error if any version has no `spec` object, or a legacy route without `spec.upstream.app`, since its route would exist only in the dropped columns. An image from before it reads or writes those columns and fails, so there is no rollback to an older image; restore from a backup taken before it, as for 011 |
 
 ### Rollback after 011
 
@@ -350,7 +349,7 @@ A rollback to an image from before migration `011` is no longer possible. That i
 
 To undo `011`, restore the database from a backup taken before it (see "Backup and restore") together with the older image. Do not recreate the tables by hand.
 
-`011` and `20261209T2000` are the approved exceptions to "a migration only adds" (owner decision 2026-11-24, #2895; legacy sweep PR 3). The rule above applies again to every migration after them. Undo `20261209T2000` the same way: backup plus older image.
+`011` is the one approved exception to "a migration only adds" (owner decision 2026-11-24, #2895). The rule above applies again to every migration after it.
 
 ## Audit retention
 
