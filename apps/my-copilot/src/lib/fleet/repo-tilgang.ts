@@ -47,8 +47,6 @@ export class RepoLookupError extends Error {
   }
 }
 
-const GITHUB = "https://api.github.com";
-
 function repoFrom(d: Record<string, unknown> | null, ownerId: unknown): GitHubRepo {
   const id = d?.id;
   if (
@@ -81,21 +79,15 @@ export async function lookupRepo(owner: string, name: string, userToken: string)
   return repoFrom(d, d?.owner_id);
 }
 
-/**
- * The name for the list; null when GitHub does not answer, so the page shows the id.
- * shortcut: unauthenticated, so a private repo shows as its id, add a by-id route to copilot-api if teams miss the names
- */
-export async function repoById(id: number): Promise<string | null> {
+/** The name for the list, through copilot-api; null on any failure, so the page shows the id. */
+export async function repoById(id: number, userToken: string): Promise<string | null> {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
   try {
-    const res = await fetch(`${GITHUB}/repositories/${id}`, {
-      headers: { Accept: "application/vnd.github+json" },
+    const d = await backendRequest<Record<string, unknown>>(`/api/v1/fleet/repos/by-id/${id}`, userToken, {
+      cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(5000),
-      next: { revalidate: 3600 },
     });
-    if (!res.ok) return null;
-    const d = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    return repoFrom(d, (d?.owner as { id?: unknown } | null)?.id).fullName;
+    return repoFrom(d, d?.owner_id).fullName;
   } catch {
     return null;
   }

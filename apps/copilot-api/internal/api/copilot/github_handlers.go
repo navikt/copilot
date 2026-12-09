@@ -44,6 +44,7 @@ type GitHubAPI interface {
 	GetPremiumRequestUsage(ctx context.Context, org string, year, month int) (*github.PremiumRequestUsage, error)
 	GetRepositoryContributors(ctx context.Context, owner, repo string, paths []string) ([]github.Contributor, error)
 	GetRepository(ctx context.Context, owner, name string) (*github.Repository, error)
+	GetRepositoryByID(ctx context.Context, owner string, id int64) (*github.Repository, error)
 }
 
 // FleetRepoOwner is the only owner GET /api/v1/fleet/repos/{owner}/{name} looks up.
@@ -62,7 +63,26 @@ func (h *GitHubHandlers) HandleGetFleetRepository(w http.ResponseWriter, r *http
 		problem.Respond(w, "invalid_parameter", "Invalid repository name", http.StatusBadRequest)
 		return
 	}
-	repo, err := h.githubClient.GetRepository(r.Context(), FleetRepoOwner, name)
+	h.respondRepo(w, r, func(ctx context.Context) (*github.Repository, error) {
+		return h.githubClient.GetRepository(ctx, FleetRepoOwner, name)
+	})
+}
+
+// HandleGetFleetRepositoryByID handles GET /api/v1/fleet/repos/by-id/{id}: the
+// name for a binding's stored repository id. Repos outside navikt are 404.
+func (h *GitHubHandlers) HandleGetFleetRepositoryByID(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != r.PathValue("id") {
+		problem.Respond(w, "invalid_parameter", "Invalid repository id", http.StatusBadRequest)
+		return
+	}
+	h.respondRepo(w, r, func(ctx context.Context) (*github.Repository, error) {
+		return h.githubClient.GetRepositoryByID(ctx, FleetRepoOwner, id)
+	})
+}
+
+func (h *GitHubHandlers) respondRepo(w http.ResponseWriter, r *http.Request, get func(context.Context) (*github.Repository, error)) {
+	repo, err := get(r.Context())
 	if errors.Is(err, github.ErrRepoNotFound) {
 		problem.Respond(w, "not_found", "Repository not found", http.StatusNotFound)
 		return

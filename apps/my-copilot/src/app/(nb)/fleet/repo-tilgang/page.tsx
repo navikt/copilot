@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { BodyLong, VStack } from "@navikt/ds-react";
+import { getUserToken } from "@/lib/auth";
 import { fleetApi, fleetLoad, requireFleet } from "@/lib/fleet-control";
 import { TEAM_COOKIE, actorName, isName } from "@/lib/fleet-names";
 import { repoById } from "@/lib/fleet/repo-tilgang";
@@ -20,12 +21,13 @@ export default async function RepoTilgangPage({ searchParams }: Props) {
   const result = await fleetLoad(async () => {
     const me = await fleetApi.whoami();
     const team = asked && isName(asked) && me.teams.includes(asked) ? asked : me.teams[0];
+    const token = await getUserToken();
     const bindings = team ? (await fleetApi.repoBindings(team)).items : [];
     const rows = await Promise.all(
       bindings.map(async (binding) => {
         const [history, repo] = await Promise.all([
           fleetApi.repoBindingHistory(team!, binding.metadata.name).then((l) => l.items),
-          repoById(binding.spec.repositoryID),
+          token ? repoById(binding.spec.repositoryID, token) : null,
         ]);
         const created = history.find((e) => e.action === "repository_binding_created");
         return { binding, repo, history, createdBy: created?.actor ? actorName(created.actor) : "–" };
