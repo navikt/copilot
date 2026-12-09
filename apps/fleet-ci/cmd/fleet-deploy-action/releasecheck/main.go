@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -69,32 +71,38 @@ func check(run runner, sha string) error {
 }
 
 // allowed reports whether sha is an unexpired entry (sha, or sha@YYYY-MM-DD valid to the end of that
-// UTC day, as fleet-control reads it) of fleet_ci_workflow_shas, the Nais variable behind FLEET_CI_WORKFLOW_SHAS.
+// UTC day, as fleet-control reads it) of the top-level fleet_ci_workflow_shas, the Nais variable behind
+// FLEET_CI_WORKFLOW_SHAS. A config that does not parse allows nothing.
 func allowed(cfg, sha string) bool {
-	for _, l := range strings.Split(cfg, "\n") {
-		v, ok := strings.CutPrefix(strings.TrimSpace(l), "fleet_ci_workflow_shas:")
-		if !ok {
+	var vars struct {
+		SHAs string `yaml:"fleet_ci_workflow_shas"`
+	}
+	if yaml.Unmarshal([]byte(cfg), &vars) != nil {
+		return false
+	}
+	for _, e := range strings.Split(vars.SHAs, ",") {
+		s, exp, dated := strings.Cut(strings.TrimSpace(e), "@")
+		if s != sha {
 			continue
 		}
-		for _, e := range strings.Split(strings.Trim(strings.TrimSpace(v), `"'`), ",") {
-			s, exp, dated := strings.Cut(strings.TrimSpace(e), "@")
-			if s != sha {
-				continue
-			}
-			if !dated {
-				return true
-			}
-			d, err := time.Parse("2006-01-02", exp)
-			return err == nil && now().Before(d.AddDate(0, 0, 1))
+		if !dated {
+			return true
 		}
+		d, err := time.Parse("2006-01-02", exp)
+		return err == nil && now().Before(d.AddDate(0, 0, 1))
 	}
 	return false
 }
 
 type workflowRun struct {
-	ID                  int64  `json:"id"`
-	HTMLURL             string `json:"html_url"`
-	Status              string `json:"status"`
+	ID             int64  `json:"id"`
+	HTMLURL        string `json:"html_url"`
+	Status         string `json:"status"`
+	Event          string `json:"event"`
+	HeadBranch     string `json:"head_branch"`
+	HeadRepository struct {
+		FullName string `json:"full_name"`
+	} `json:"head_repository"`
 	ReferencedWorkflows []struct {
 		Path string `json:"path"`
 		SHA  string `json:"sha"`
@@ -111,7 +119,7 @@ func e2eGreen(run runner, sha string) error {
 		return fmt.Errorf("uventet svar fra GitHub om e2e-kjøringer: %w", err)
 	}
 	for _, r := range runs { // newest first
-		if r.Status != "completed" || !usesClient(r, sha) {
+		if r.Status != "completed" || !trusted(r) || !usesClient(r, sha) {
 			continue
 		}
 		jobs, err := run("gh", "api", fmt.Sprintf("repos/%s/actions/runs/%d/jobs?per_page=100", e2eRepo, r.ID), "--jq", `[.jobs[]|select(.name=="`+fleetJob+`")|.conclusion]`)
@@ -129,6 +137,17 @@ func e2eGreen(run runner, sha string) error {
 		return fmt.Errorf("siste e2e-kjøring med klient %s er ikke grønn: %s", sha, r.HTMLURL)
 	}
 	return errors.New("ingen fullført e2e-kjøring i " + e2eRepo + " har brukt klient " + sha + " (blant de 100 siste)")
+}
+
+// trusted reports whether a run came from main in the e2e repo itself: pull requests and forks
+// choose their own workflow content, so their result says nothing about the release.
+func trusted(r workflowRun) bool {
+	switch r.Event {
+	case "push", "workflow_dispatch", "schedule":
+	default:
+		return false
+	}
+	return r.HeadBranch == "main" && r.HeadRepository.FullName == e2eRepo
 }
 
 func usesClient(r workflowRun, sha string) bool {

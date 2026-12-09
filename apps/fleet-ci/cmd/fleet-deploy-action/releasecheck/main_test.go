@@ -14,6 +14,7 @@ const (
 
 type fake struct {
 	onMain  bool
+	runsErr bool
 	config  string
 	runs    string
 	jobs    map[string]string // run id -> fleet job conclusions
@@ -34,6 +35,9 @@ func (f *fake) run(name string, args ...string) ([]byte, error) {
 	case strings.HasPrefix(cmd, "git show origin/main:"+devConfig):
 		return []byte(f.config), nil
 	case strings.Contains(cmd, "/workflows/"+e2eWorkflow+"/runs"):
+		if f.runsErr {
+			return nil, errors.New("HTTP 403")
+		}
 		return []byte(f.runs), nil
 	case strings.Contains(cmd, "/actions/runs/") && strings.Contains(cmd, "/jobs"):
 		id := strings.SplitN(strings.SplitN(cmd, "/actions/runs/", 2)[1], "/", 2)[0]
@@ -47,9 +51,16 @@ func runJSON(id, status, sha string) string {
 }
 
 func runPathJSON(id, status, path, sha string) string {
-	return `{"id":` + id + `,"html_url":"https://github.com/navikt/fleet-e2e-dev/actions/runs/` + id + `","status":"` + status +
-		`","referenced_workflows":[{"path":"` + path + `","sha":"` + sha + `"}]}`
+	return runFullJSON(id, status, path, sha, "push", "main", "navikt/fleet-e2e-dev")
 }
+
+func runFullJSON(id, status, path, sha, event, branch, repo string) string {
+	return `{"id":` + id + `,"html_url":"https://github.com/navikt/fleet-e2e-dev/actions/runs/` + id + `","status":"` + status +
+		`","event":"` + event + `","head_branch":"` + branch + `","head_repository":{"full_name":"` + repo +
+		`"},"referenced_workflows":[{"path":"` + path + `","sha":"` + sha + `"}]}`
+}
+
+const v1Path = "navikt/copilot/.github/workflows/fleet-deploy.yaml@v1"
 
 func ready() *fake {
 	return &fake{
@@ -84,6 +95,23 @@ func TestCheck(t *testing.T) {
 		{name: "e2e other workflow path", sha: goodSHA, mod: func(f *fake) {
 			f.runs = "[" + runPathJSON("2", "completed", "navikt/copilot/.github/workflows/other.yaml@v1", goodSHA) + "]"
 		}, want: "ingen fullført e2e-kjøring"},
+		{name: "e2e pull_request run does not count", sha: goodSHA, mod: func(f *fake) {
+			f.runs = "[" + runFullJSON("2", "completed", v1Path, goodSHA, "pull_request", "main", "navikt/fleet-e2e-dev") + "]"
+		}, want: "ingen fullført e2e-kjøring"},
+		{name: "e2e fork run does not count", sha: goodSHA, mod: func(f *fake) {
+			f.runs = "[" + runFullJSON("2", "completed", v1Path, goodSHA, "push", "main", "someone/fleet-e2e-dev") + "]"
+		}, want: "ingen fullført e2e-kjøring"},
+		{name: "e2e non-main branch does not count", sha: goodSHA, mod: func(f *fake) {
+			f.runs = "[" + runFullJSON("2", "completed", v1Path, goodSHA, "workflow_dispatch", "e2e-oppsett", "navikt/fleet-e2e-dev") + "]"
+		}, want: "ingen fullført e2e-kjøring"},
+		{name: "e2e api error", sha: goodSHA, mod: func(f *fake) { f.runsErr = true }, want: "kunne ikke hente e2e-kjøringer"},
+		{name: "e2e empty json", sha: goodSHA, mod: func(f *fake) { f.runs = "" }, want: "uventet svar"},
+		{name: "allowed only after inline comment with comma", sha: goodSHA, mod: func(f *fake) {
+			f.config = "fleet_ci_workflow_shas: " + otherSHA + " # old ," + goodSHA + "\n"
+		}, want: "står ikke i"},
+		{name: "allowed only under nested key", sha: goodSHA, mod: func(f *fake) {
+			f.config = "fleet_ci_workflow_shas: " + otherSHA + "\nold:\n  fleet_ci_workflow_shas: " + goodSHA + "\n"
+		}, want: "står ikke i"},
 		{name: "allowed until date", sha: goodSHA, mod: func(f *fake) { f.config = "fleet_ci_workflow_shas: " + goodSHA + "@2026-12-09\n" }},
 		{name: "allowed but expired", sha: goodSHA, mod: func(f *fake) { f.config = "fleet_ci_workflow_shas: " + goodSHA + "@2026-12-08\n" }, want: "står ikke i"},
 	} {
