@@ -306,6 +306,7 @@ func TestLevelCovers(t *testing.T) {
 		{"10: readOnlyHint is ignored", srv(accessApproveWrites, "Intern", "", nil), []string{"b"}, false},
 		{"Open, write tool", srv(accessOpen, "Intern", "", nil), []string{"a", "b"}, true},
 		{"Open read from an old pod on Fortrolig", srv(accessOpen, "Fortrolig", "read", nil), []string{"a"}, false},
+		{"Open, a later tool no longer listed", srv(accessOpen, "Intern", "", nil), []string{"a", "gone"}, false},
 	} {
 		if got := levelCovers(c.spec, c.tools); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
