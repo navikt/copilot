@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -346,4 +348,22 @@ func (d *DB) sweepIdempotencyKeys(ctx context.Context) error {
 	_, err := d.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE ctid IN
 		(SELECT ctid FROM idempotency_keys WHERE expires_at <= clock_timestamp() LIMIT 1000 FOR UPDATE SKIP LOCKED)`)
 	return err
+}
+
+// idempotencySweepLoop deletes expired answers even when no keyed write follows: they can hold agentøkt content.
+func idempotencySweepLoop(ctx context.Context, db *DB, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if err := db.sweepIdempotencyKeys(sctx); err != nil {
+				slog.Error("idempotency sweep failed", "error", err)
+			}
+			cancel()
+		}
+	}
 }

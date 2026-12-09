@@ -137,6 +137,7 @@ func (a *API) Connect(ctx context.Context) {
 	db.Cluster = a.srv.cluster
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
+	go idempotencySweepLoop(ctx, db, time.Minute)
 	if a.srv.notifier != nil {
 		go noticeLoop(ctx, db, a.srv.notifier, 30*time.Second)
 	}
