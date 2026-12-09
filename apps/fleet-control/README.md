@@ -433,10 +433,12 @@ Every committed `audit_events` row is also written to stdout as one JSON line, `
 Closed agentøkter are cleaned up by a sweep in every replica, hourly by default (okter-design part 10, F163, F175). An open agentøkt (`closed_at` empty) is never touched.
 
 - **30 days after `closed_at`:** content is blanked. `agent_sessions.title` and `message` become NULL, `agent_session_events.data` becomes `{}`, and `agent_input_requests.arguments` becomes empty. Type, time, ids, hashes, state and decisions stay.
-- **90 days after `closed_at`:** the agentøkt and every row that hangs on it are deleted: runs, leases, person tokens, budget reservations and calls, events and input requests. An agentøkt that still has a queued or running kjøring waits.
-- `audit_events` keeps its own 90 days on `at` (see «Audit retention»). Every audit row of an agentøkt is written before it closes, so none outlives the agentøkt by more than that.
+- **90 days after `closed_at`:** the agentøkt and every row that hangs on it are deleted: runs, leases, person tokens, budget reservations and calls, events and input requests.
+- An agentøkt that still has a queued or running kjøring waits for both steps. So does one whose kjøring another transaction holds, such as a late budget settlement.
+- `audit_events` keeps its own 90 days on `at` (see «Audit retention»), independent of the agentøkt. A row written after closing, such as `session_content_read`, lives 90 days from that read.
+- `resource_status` keeps the newest time per action for the agentøkt's namespace and name after the agentøkt is gone. It holds no person and no content.
 
-Each batch (100 agentøkter) is one transaction that locks its rows with `FOR UPDATE SKIP LOCKED`, so two replicas never take the same agentøkt. Each batch writes one `session_retention` audit row with counts only (`step`, `sessions`, `events`, `input_requests`), never content. A failed sweep counts `fleet_control_session_retention_failures_total`, logs a warning and runs again at the next interval. It never stops the server.
+Each batch (100 agentøkter) is one transaction that locks its rows with `FOR UPDATE SKIP LOCKED`, so two replicas never take the same agentøkt. The two steps run independently: a failing deletion does not hold back blanking. Each batch writes one `session_retention` audit row with counts only (`step`, `sessions`, `events`, `input_requests`), never content. A failed sweep counts `fleet_control_session_retention_failures_total`, logs a warning and runs again at the next interval. It never stops the server.
 
 No migration: blanked values fit the existing columns, so older replicas keep reading the rows during a rolling deploy. Artefakter and `SessionState` in the object store are not built yet and are not covered.
 

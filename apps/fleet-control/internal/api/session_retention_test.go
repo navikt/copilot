@@ -34,6 +34,14 @@ func (e *runEnv) hasContent(session string) bool {
 		OR EXISTS (SELECT 1 FROM agent_input_requests WHERE session_uid = $1 AND arguments <> ''))::text`, session) == "true"
 }
 
+// contentFields counts the content fields still set: title, message, event data, arguments.
+func (e *runEnv) contentFields(session string) string {
+	e.t.Helper()
+	return e.scalar(`SELECT ((SELECT (title IS NOT NULL)::int + (message IS NOT NULL)::int FROM agent_sessions WHERE uid = $1)
+		+ (SELECT count(*) FROM agent_session_events WHERE session_uid = $1 AND data <> '{}')
+		+ (SELECT count(*) FROM agent_input_requests WHERE session_uid = $1 AND arguments <> ''))::text`, session)
+}
+
 func (e *runEnv) exists(session string) bool {
 	e.t.Helper()
 	return e.scalar(`SELECT EXISTS (SELECT 1 FROM agent_sessions WHERE uid = $1)::text`, session) == "true"
@@ -53,8 +61,8 @@ func TestRealPostgresRetentionContentBoundary(t *testing.T) {
 	e := newRunEnv(t)
 	young, old := e.closedSession("s29", 29), e.closedSession("s31", 31)
 	r := e.sweepRetention()
-	if !e.hasContent(young) {
-		t.Fatal("content of an agentøkt closed 29 days ago was blanked")
+	if e.contentFields(young) != "4" {
+		t.Fatalf("closed 29 days ago: %s of 4 content fields left", e.contentFields(young))
 	}
 	if e.hasContent(old) || !e.exists(old) {
 		t.Fatalf("closed 31 days ago: content=%t exists=%t, want blanked and kept", e.hasContent(old), e.exists(old))
@@ -108,8 +116,8 @@ func TestRealPostgresRetentionOpenSessionUntouched(t *testing.T) {
 	if r := e.sweepRetention(); r != (RetentionResult{}) {
 		t.Fatalf("result %+v", r)
 	}
-	if !e.exists(open) || !e.hasContent(open) {
-		t.Fatal("open agentøkt was touched")
+	if !e.exists(open) || e.contentFields(open) != "4" {
+		t.Fatalf("open agentøkt was touched: %s of 4 content fields left", e.contentFields(open))
 	}
 }
 
@@ -166,5 +174,43 @@ func TestRealPostgresRetentionConcurrentSweeps(t *testing.T) {
 	}
 	if n := e.scalar(`SELECT sum((detail->>'sessions')::int)::text FROM audit_events WHERE action = 'session_retention'`); n != "21" {
 		t.Fatalf("audited sessions = %s, want 21", n)
+	}
+}
+
+// Guard: the live-run exclusion. A closed agentøkt whose kjøring is still running keeps rows and content.
+func TestRealPostgresRetentionLiveRunWaits(t *testing.T) {
+	e := newRunEnv(t)
+	s := e.closedSession("live", 120)
+	e.exec(`UPDATE agent_runs SET state = 'Running', finished_at = NULL WHERE session_uid = $1`, s)
+	if r := e.sweepRetention(); r != (RetentionResult{}) {
+		t.Fatalf("result %+v", r)
+	}
+	if !e.exists(s) || e.contentFields(s) != "4" {
+		t.Fatal("agentøkt with a running kjøring was touched")
+	}
+}
+
+// Guard: runs locked with SKIP LOCKED after the agentøkt. A late budget settlement holds the run
+// first (CloseCall); the sweep leaves that agentøkt instead of waiting, so the two never deadlock.
+// A held 35-day agentøkt is skipped by the content step the same way.
+func TestRealPostgresRetentionSkipsHeldRunAndContent(t *testing.T) {
+	e := newRunEnv(t)
+	run := e.closedSession("held-run", 95)
+	other := e.closedSession("free", 95)
+	young := e.closedSession("held-young", 35)
+	releaseRun := holdRows(t, e.db, `SELECT 1 FROM agent_runs WHERE session_uid = $1 FOR UPDATE`, run)
+	releaseYoung := holdRows(t, e.db, `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, young)
+	release := func() { releaseRun(); releaseYoung() }
+	within(t, release, "retention sweep", func() { e.sweepRetention() })
+	if !e.exists(run) || e.exists(other) {
+		t.Fatalf("held-run exists=%t free exists=%t, want kept and deleted", e.exists(run), e.exists(other))
+	}
+	if e.contentFields(young) != "4" {
+		t.Fatal("content step blanked a held agentøkt")
+	}
+	release()
+	e.sweepRetention()
+	if e.exists(run) || e.contentFields(young) != "0" {
+		t.Fatal("released agentøkter not swept on the next run")
 	}
 }

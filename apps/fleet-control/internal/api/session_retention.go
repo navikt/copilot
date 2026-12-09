@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,28 +41,35 @@ type RetentionResult struct {
 // agentøkt rows FOR UPDATE SKIP LOCKED, so two replicas never take the same agentøkt.
 func (d *DB) SweepSessionRetention(ctx context.Context) (RetentionResult, error) {
 	var total RetentionResult
+	var errs []error
+	// Each step runs even when the other fails, so a blocked deletion never keeps content past 30 days.
 	for _, step := range []func(context.Context, *RetentionResult) (int, error){d.deleteSessionBatch, d.blankContentBatch} {
 		for {
 			n, err := step(ctx, &total)
 			if err != nil {
-				return total, err
+				errs = append(errs, err)
+				break
 			}
 			if n < retentionBatch {
 				break
 			}
 		}
 	}
-	return total, nil
+	return total, errors.Join(errs...)
 }
+
+// liveRun excludes an agentøkt that still has a queued or running kjøring.
+const liveRun = `NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_uid = s.uid AND r.state IN ('Queued', 'Running'))`
 
 // blankContentBatch nulls title and message and empties event data and input request arguments.
 // Type, time, ids, hashes and sizes stay (part 10). Arguments become '' and data '{}' rather than
 // NULL, so the NOT NULL columns and the readers of every image in a rolling deploy keep working.
 func (d *DB) blankContentBatch(ctx context.Context, total *RetentionResult) (int, error) {
-	n := 0
+	var n int
+	var ev, ir int64
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT s.uid::text FROM agent_sessions s
-			WHERE s.closed_at < now() - make_interval(days => $1)
+			WHERE s.closed_at < now() - make_interval(days => $1) AND `+liveRun+`
 			  AND (s.title IS NOT NULL OR s.message IS NOT NULL
 			    OR EXISTS (SELECT 1 FROM agent_session_events e WHERE e.session_uid = s.uid AND e.data <> '{}'::jsonb)
 			    OR EXISTS (SELECT 1 FROM agent_input_requests i WHERE i.session_uid = s.uid AND i.arguments <> ''))
@@ -73,45 +81,59 @@ func (d *DB) blankContentBatch(ctx context.Context, total *RetentionResult) (int
 		if err != nil || len(uids) == 0 {
 			return err
 		}
-		ev, err := tx.Exec(ctx, `UPDATE agent_session_events SET data = '{}'::jsonb WHERE session_uid = ANY($1::uuid[]) AND data <> '{}'::jsonb`, uids)
+		evTag, err := tx.Exec(ctx, `UPDATE agent_session_events SET data = '{}'::jsonb WHERE session_uid = ANY($1::uuid[]) AND data <> '{}'::jsonb`, uids)
 		if err != nil {
 			return err
 		}
-		ir, err := tx.Exec(ctx, `UPDATE agent_input_requests SET arguments = '' WHERE session_uid = ANY($1::uuid[]) AND arguments <> ''`, uids)
+		irTag, err := tx.Exec(ctx, `UPDATE agent_input_requests SET arguments = '' WHERE session_uid = ANY($1::uuid[]) AND arguments <> ''`, uids)
 		if err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE agent_sessions SET title = NULL, message = NULL WHERE uid = ANY($1::uuid[])`, uids); err != nil {
 			return err
 		}
-		n = len(uids)
-		detail := map[string]any{"step": "content", "sessions": n, "events": ev.RowsAffected(), "input_requests": ir.RowsAffected()}
-		if err = retentionAudit(ctx, tx, detail); err != nil {
-			return err
-		}
-		total.ContentSessions += int64(n)
-		total.Events += ev.RowsAffected()
-		total.InputRequests += ir.RowsAffected()
-		return nil
+		n, ev, ir = len(uids), evTag.RowsAffected(), irTag.RowsAffected()
+		return retentionAudit(ctx, tx, map[string]any{"step": "content", "sessions": n, "events": ev, "input_requests": ir})
 	})
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	// Counted only after commit, so a rolled-back batch is never reported.
+	total.ContentSessions += int64(n)
+	total.Events += ev
+	total.InputRequests += ir
+	return n, nil
 }
 
 // deleteSessionBatch deletes agentøkter closed more than 90 days ago, children first in foreign key
-// order. audit_events has no foreign key and keeps its own 90 days on `at` (store.PruneAudit); every
-// audit row of an agentøkt is from before it closed, so it is never kept longer than the agentøkt.
+// order. audit_events has no foreign key and keeps its own 90 days on `at` (store.PruneAudit).
 func (d *DB) deleteSessionBatch(ctx context.Context, total *RetentionResult) (int, error) {
 	n := 0
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT uid::text FROM agent_sessions WHERE closed_at < now() - make_interval(days => $1)
-			  AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_uid = agent_sessions.uid AND r.state IN ('Queued', 'Running'))
-			ORDER BY closed_at LIMIT $2 FOR UPDATE SKIP LOCKED`, retentionMetadataDays, retentionBatch)
+		rows, err := tx.Query(ctx, `SELECT s.uid::text FROM agent_sessions s WHERE s.closed_at < now() - make_interval(days => $1)
+			  AND `+liveRun+`
+			ORDER BY s.closed_at LIMIT $2 FOR UPDATE OF s SKIP LOCKED`, retentionMetadataDays, retentionBatch)
 		if err != nil {
 			return err
 		}
 		uids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil || len(uids) == 0 {
 			return err
+		}
+		// A late budget settlement (CloseCall) locks the run before the agentøkt. Lock the runs without
+		// waiting and leave out an agentøkt whose run another transaction holds, so the two never deadlock.
+		rows, err = tx.Query(ctx, `SELECT DISTINCT session_uid::text FROM agent_runs WHERE session_uid = ANY($1::uuid[])
+			EXCEPT SELECT session_uid::text FROM (SELECT session_uid FROM agent_runs WHERE session_uid = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED) l`, uids)
+		if err != nil {
+			return err
+		}
+		held, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		uids = slices.DeleteFunc(uids, func(u string) bool { return slices.Contains(held, u) })
+		if len(uids) == 0 {
+			return nil
 		}
 		const runs = `(SELECT uid FROM agent_runs WHERE session_uid = ANY($1::uuid[]))`
 		for _, q := range []string{
@@ -129,13 +151,13 @@ func (d *DB) deleteSessionBatch(ctx context.Context, total *RetentionResult) (in
 			}
 		}
 		n = len(uids)
-		if err = retentionAudit(ctx, tx, map[string]any{"step": "metadata", "sessions": n}); err != nil {
-			return err
-		}
-		total.DeletedSessions += int64(n)
-		return nil
+		return retentionAudit(ctx, tx, map[string]any{"step": "metadata", "sessions": n})
 	})
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	total.DeletedSessions += int64(n)
+	return n, nil
 }
 
 func retentionAudit(ctx context.Context, tx pgx.Tx, detail map[string]any) error {
@@ -157,7 +179,7 @@ func retentionLoop(ctx context.Context, d *DB, every time.Duration) {
 		sctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		r, err := d.SweepSessionRetention(sctx)
 		cancel()
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			retentionFailures.Inc()
 			slog.Warn("agentøkt retention sweep failed", "error", err)
 		}
