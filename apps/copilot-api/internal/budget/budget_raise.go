@@ -435,8 +435,10 @@ func (h *BudgetRaiseHandlers) eligibility(ctx context.Context, login string, mon
 	if h.writer == nil {
 		return raiseEligibility{Reason: "billing_unverified"}
 	}
-	list, _, err := h.writer.listUser(ctx, login)
+	list, status, err := h.writer.listUser(ctx, login)
 	if err != nil {
+		// No error text: a *url.Error carries the login in the query string.
+		slog.Warn("Budget raise eligibility: GitHub budget list failed", "status", status, "timeout", errors.Is(err, context.DeadlineExceeded), "login_mismatch", errors.Is(err, errBudgetLoginMismatch))
 		return raiseEligibility{Reason: "billing_unverified"}
 	}
 	own, err := h.readOwnership(ctx, pool.Query, login, list)
@@ -448,6 +450,7 @@ func (h *BudgetRaiseHandlers) eligibility(ctx context.Context, login string, mon
 	}
 	current, remaining, ok := list.verifiedAmounts(month, own.ownID, h.writer.budgetType)
 	if !ok || !month.Equal(h.budgetMonth()) || len(own.owned) > 1 {
+		slog.Warn("Budget raise eligibility: GitHub billing data not verified", "amounts_verified", ok, "owned", len(own.owned))
 		return raiseEligibility{Reason: "billing_unverified"}
 	}
 	return raiseEligibility{BudgetUSD: current, RemainingCents: remaining}

@@ -2808,3 +2808,23 @@ func TestEffectiveIs(t *testing.T) {
 		}
 	}
 }
+
+// A fail-closed refusal must leave a trace, without the login.
+func TestEligibilityLogsBillingUnverified(t *testing.T) {
+	e := newBudgetEnv(t, openBudgetTestDB(t))
+	e.gh.failListUsers = map[string]bool{"ola": true}
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	got := e.h.eligibility(context.Background(), "ola", e.h.budgetMonth())
+	slog.SetDefault(prev)
+	if got.Reason != "billing_unverified" {
+		t.Fatalf("reason %q, want billing_unverified", got.Reason)
+	}
+	if !strings.Contains(buf.String(), "GitHub budget list failed") || !strings.Contains(buf.String(), "status=502") {
+		t.Errorf("no warning for the refusal: %q", buf.String())
+	}
+	if strings.Contains(buf.String(), "ola") {
+		t.Errorf("login reached the log: %s", buf.String())
+	}
+}
