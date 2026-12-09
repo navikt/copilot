@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -679,5 +680,27 @@ func TestRealPostgresIdempotencyOldShapeNotReplayed(t *testing.T) {
 	idemExec(t, e.db, `UPDATE idempotency_keys SET key = 'key.a_B~1-2', response = '{"submittedBy":{"name":"A111111"}}'`)
 	if w := idemCall(h, "POST", idemCollection, person("A111111"), body, idemKey); strings.Contains(w.Body.String(), "A111111") {
 		t.Fatalf("old shape replayed: %s", w.Body)
+	}
+}
+
+// During a rollout an MCPServer key locks as older pods do (no azp), and an agentøkt key keeps its azp.
+func TestIdempotencyLockKey(t *testing.T) {
+	c := caller{Oid: "00000000-0000-4000-8000-000041111111", Azp: "app"}
+	r := httptest.NewRequest("POST", idemCollection, strings.NewReader("{}"))
+	r.Header.Set(idempotencyHeader, idemKey)
+	server, err := readIdempotency(r, c, 201)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := readWriteIdempotency(r, c, 201, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(parts ...string) string { return hex.EncodeToString([]byte(strings.Join(parts, "\x00"))) }
+	if got, want := server.lockKey(), key("", c.Oid, "POST", idemCollection, idempotencyShape+idemKey); got != want {
+		t.Errorf("MCPServer lock: got %s, want %s", got, want)
+	}
+	if got, want := session.lockKey(), key("", c.Oid, "app", "POST", idemCollection, idempotencyShape+idemKey); got != want {
+		t.Errorf("agentøkt lock: got %s, want %s", got, want)
 	}
 }
