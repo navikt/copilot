@@ -62,6 +62,8 @@ export const ACTIONS: Record<string, string> = {
   workload_binding_published: "Tatt i bruk",
   workload_binding_revoked: "Tilgang fjernet",
   approval_expired: "Versjonen utløp",
+  repository_binding_created: "Repo-tilgang gitt",
+  repository_binding_revoked: "Repo-tilgang trukket tilbake",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (
@@ -551,7 +553,7 @@ export const AgentStatusTag = ({ profile }: { profile: AgentProfile }) => <Statu
 type FleetError = { message: string; detail?: string; fields?: Record<string, string> };
 
 /** Posts a form to /api/fleet and opens the page it answers with (stay: reloads this one); the error stays on the form. */
-export function useFleetPost(action: string, stay = false, refreshOnError = false) {
+export function useFleetPost(action: string, stay = false, refreshOnError = false, endpoint = "/api/fleet") {
   const router = useRouter();
   const [error, setError] = useState<FleetError>();
   const [busy, setBusy] = useState(false);
@@ -569,7 +571,7 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
     data.forEach((v, k) => (body[k] = data.getAll(k).length > 1 ? data.getAll(k) : v));
     if ("block" in body) body.block = true;
     try {
-      const res = await fetch("/api/fleet", {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
