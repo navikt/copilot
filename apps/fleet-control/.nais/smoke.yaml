@@ -1,0 +1,41 @@
+# The dev smoke (fleet-smoke design, copilot-intern underlag/fleet/plan/fleet-smoke.md). dev-gcp only:
+# fleet-control.yaml deploys it to dev-gcp and never to prod. The name is fixed: fleet-control
+# admits exactly dev-gcp:copilot:fleet-smoke.
+apiVersion: nais.io/v1
+kind: Naisjob
+metadata:
+  name: fleet-smoke
+  namespace: copilot
+  labels:
+    team: copilot
+spec:
+  image: {{image}}
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  azure:
+    application:
+      enabled: true
+  accessPolicy:
+    outbound:
+      rules:
+        - application: fleet-control
+  env:
+    - name: FLEET_SMOKE_DEV_URL
+      value: http://fleet-control
+    - name: FLEET_SMOKE_TARGET
+      value: dev-gcp:copilot:fleet-control
+    # The run id comes from the pod name (fleet-smoke-<schedule>-<suffix>).
+    - name: FLEET_SMOKE_RUN
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name

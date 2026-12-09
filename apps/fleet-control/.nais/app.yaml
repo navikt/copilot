@@ -299,6 +299,23 @@ spec:
             action: "Search the logs for `nødstopp: read failed` and check that fleet-control runs. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppcheckstale
 {{/if}}
+{{#if fleet_smoke}}
+        # Dev only: the hourly fleet-smoke Naisjob failed. Fires for about an hour after the failed run.
+        - alert: FleetSmokeFailed
+          expr: |
+            kube_job_status_failed{namespace="copilot", job_name=~"fleet-smoke-.*"} > 0
+            and on (namespace, job_name) (time() - kube_job_status_start_time{namespace="copilot", job_name=~"fleet-smoke-.*"} < 3900)
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: The dev smoke against fleet-control failed
+            consequence: A change in dev may have broken the fleet API, its auth or Pause.
+            action: "Read the fleet-smoke pod log in dev-gcp. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetsmokefailed
+{{/if}}
 ---
 # Sends fleet-control and fleet-ci custom alerts to #github-copilot-alerts, as
 # copilot-api-slack does. alert_type: custom keeps them off the Nais default

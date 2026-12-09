@@ -432,9 +432,9 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 	if _, ok := prod["fleet_smoke"]; ok {
 		t.Fatal("prod-gcp.yaml must not name fleet_smoke, with any value")
 	}
-	// Part A ships the flag off: fleet-control refuses to start until the fleet-smoke Naisjob exists.
-	if v, ok := dev["fleet_smoke"]; !ok || v != false {
-		t.Errorf("dev-gcp.yaml fleet_smoke = %v, want false until the fleet-smoke Naisjob exists", v)
+	// On in dev: the fleet-smoke Naisjob (.nais/smoke.yaml) exists.
+	if v, ok := dev["fleet_smoke"]; !ok || v != true {
+		t.Errorf("dev-gcp.yaml fleet_smoke = %v, want true", v)
 	}
 	for k := range dev {
 		if _, ok := prod[k]; !ok {
@@ -444,7 +444,7 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 	on := maps.Clone(dev)
 	on["fleet_smoke"] = true
 	devOut, prodOut := renderManifest(t, source, on), renderManifest(t, source, prod)
-	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke"} {
+	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke", "alert: FleetSmokeFailed"} {
 		if !strings.Contains(devOut, s) {
 			t.Errorf("dev manifest lacks %q", s)
 		}
