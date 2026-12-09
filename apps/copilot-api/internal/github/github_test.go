@@ -289,6 +289,9 @@ func TestGetRepositoryByID(t *testing.T) {
 		}
 	}
 	before := calls
+	if _, err := g.GetRepositoryByID(ctx, "navikt", 8); !errors.Is(err, ErrRepoNotFound) || calls != before {
+		t.Fatalf("outside navikt not cached: err %v, calls %d, want %d", err, calls, before)
+	}
 	if _, err := g.GetRepositoryByID(ctx, "navikt", 404); !errors.Is(err, ErrRepoNotFound) || calls != before {
 		t.Fatalf("404 not cached: err %v, calls %d, want %d", err, calls, before)
 	}

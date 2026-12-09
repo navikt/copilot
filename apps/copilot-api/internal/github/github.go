@@ -892,8 +892,14 @@ func (g *Client) GetRepository(ctx context.Context, owner, name string) (*Reposi
 // GetRepositoryByID looks up a repository by its GitHub id, with the same
 // cache and 404 policy as GetRepository. A repo outside owner is not found.
 func (g *Client) GetRepositoryByID(ctx context.Context, owner string, id int64) (*Repository, error) {
-	r, err := g.repository(ctx, "id/"+strconv.FormatInt(id, 10), "/repositories/"+strconv.FormatInt(id, 10), owner)
+	// ':' cannot occur in an owner or repo name, so this never meets a name key.
+	key := "id:" + strings.ToLower(owner) + "/" + strconv.FormatInt(id, 10)
+	r, err := g.repository(ctx, key, "/repositories/"+strconv.FormatInt(id, 10), owner)
 	if errors.Is(err, errOwnerMismatch) {
+		// Cached like a 404, so a repo outside owner costs and looks the same as an unknown id.
+		if g.repoCache != nil {
+			g.repoCache.SetWithTTL(key, repoNotFound{}, repoNotFoundTTL)
+		}
 		return nil, ErrRepoNotFound
 	}
 	return r, err
