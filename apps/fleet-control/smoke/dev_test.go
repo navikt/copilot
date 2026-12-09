@@ -80,7 +80,14 @@ func devFlow(c client, tok, run string) {
 
 	// One server draft with a fixed name, reused every run: fleet-control cannot revoke or delete a server
 	// that was never published, so a name per run would leave a draft behind each hour.
-	t.Cleanup(func() { c.want(200, "POST", ns+"/killswitches/team/release", tok, `{"reason":"smoke done"}`) })
+	// Its own context: a run that hit the deadline must still release Pause.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		rc := c
+		rc.ctx = ctx
+		rc.want(200, "POST", ns+"/killswitches/team/release", tok, `{"reason":"smoke done"}`)
+	})
 	const name = "smoke-server"
 	srv := func(rv string) string {
 		return fmt.Sprintf(`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":%q,"namespace":%q,"resourceVersion":%q},
