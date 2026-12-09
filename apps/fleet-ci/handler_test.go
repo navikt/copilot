@@ -319,6 +319,8 @@ func TestTokenChecks(t *testing.T) {
 	cases["aud"] = mut("aud", "https://fleet-deploy.nav.no")
 	cases["aud array two"] = mut("aud", []string{testAud, "x"})
 	cases["expired"] = mut("exp", n-61)
+	cases["expired past skew, iat earlier"] = func() string { c := f.claims(); c["iat"] = n - 300; c["exp"] = n - 61; return token(c) }()
+	cases["expired at skew edge"] = func() string { c := f.claims(); c["iat"] = n - 300; c["exp"] = n - 60; return token(c) }()
 	cases["nbf future"] = mut("nbf", n+61)
 	cases["no nbf"] = mut("nbf", nil)
 	cases["long lived"] = func() string { c := f.claims(); c["iat"] = n - 400; c["exp"] = n + 201; return token(c) }()
@@ -879,5 +881,30 @@ func TestAuthBeforeBody(t *testing.T) {
 		if w.Code != http.StatusUnauthorized || rd.n.Load() != 0 {
 			t.Errorf("%s: %d, %d body bytes asked for; want 401 and none", name, w.Code, rd.n.Load())
 		}
+	}
+}
+
+func TestJWKSSkipsWeakOrWrongAlgKeys(t *testing.T) {
+	weak, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // the weak key is the point of the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk := func(kid, alg string, pub *rsa.PublicKey) map[string]string {
+		return map[string]string{"kty": "RSA", "kid": kid, "use": "sig", "alg": alg,
+			"n": base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes())}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{
+			jwk("good", "RS256", &testKey.PublicKey), jwk("rs512", "RS512", &testKey.PublicKey), jwk("weak", "RS256", &weak.PublicKey),
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	keys, err := (&jwks{url: srv.URL, client: srv.Client()}).fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys["good"] == nil || keys["rs512"] != nil || keys["weak"] != nil {
+		t.Errorf("keys = %v, want only good", keys)
 	}
 }

@@ -193,8 +193,13 @@ func TestGitHubVerifyRefuses(t *testing.T) {
 		"pull_request_target": {rs, func(c map[string]any) {
 			c["event_name"], c["ref"] = "pull_request_target", "refs/pull/42/merge"
 		}, ErrGitHubForbidden},
-		"workflow_run":       {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
-		"push to tag":        {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
+		"workflow_run":           {rs, func(c map[string]any) { c["event_name"] = "workflow_run" }, ErrGitHubForbidden},
+		"push to tag":            {rs, func(c map[string]any) { c["ref"], c["ref_type"] = "refs/tags/v1", "tag" }, ErrGitHubForbidden},
+		"push tag ref as branch": {rs, func(c map[string]any) { c["ref"] = "refs/tags/x" }, ErrGitHubForbidden},
+		"push pull ref":          {rs, func(c map[string]any) { c["ref"] = "refs/pull/1/merge" }, ErrGitHubForbidden},
+		"dispatch tag ref": {rs, func(c map[string]any) {
+			c["event_name"], c["ref"] = "workflow_dispatch", "refs/tags/x"
+		}, ErrGitHubForbidden},
 		"pr head ref":        {rs, func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/42/head" }, ErrGitHubForbidden},
 		"other workflow":     {rs, func(c map[string]any) { c["job_workflow_ref"] = "navikt/x/.github/workflows/apply.yml@refs/heads/main" }, ErrWorkflowNotAllowed},
 		"self-hosted runner": {rs, func(c map[string]any) { c["runner_environment"] = "self-hosted" }, ErrGitHubForbidden},
