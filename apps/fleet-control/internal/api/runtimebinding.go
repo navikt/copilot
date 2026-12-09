@@ -299,8 +299,10 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 		name := r.PathValue("name")
 		var out runtimeBinding
 		err := pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
-			if !approve { // revocation ends runs below; the kill-switch lock comes first (runs.go)
-				if err := lockSwitchShared(r.Context(), tx); err != nil {
+			if !approve {
+				// Exclusive, before the binding row: every run transaction holds it shared, so none holds a
+				// run row while waiting on this binding, and the revocation can wait for every run it ends.
+				if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 					return err
 				}
 			}
@@ -354,11 +356,10 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 }
 
 // endRuntimeRuns ends the live runs client holds a lease on, so a later approval for the same client
-// cannot revive their leases. SKIP LOCKED: a heartbeat holding a run waits on this binding row, then
-// finds it revoked; that lease expires and the sweeper ends the run.
+// cannot revive their leases. The caller holds the kill-switch lock exclusively.
 func endRuntimeRuns(ctx context.Context, tx pgx.Tx, c caller, binding, client string) error {
 	rows, err := tx.Query(ctx, `SELECT r.uid::text FROM agent_runs r JOIN run_leases l ON l.run_uid = r.uid
-		WHERE l.runtime = $1 AND l.ended_at IS NULL AND r.state IN ('Queued', 'Running') ORDER BY r.uid FOR UPDATE OF r SKIP LOCKED`, client)
+		WHERE l.runtime = $1 AND l.ended_at IS NULL AND r.state IN ('Queued', 'Running') ORDER BY r.uid FOR UPDATE OF r`, client)
 	if err != nil {
 		return err
 	}
