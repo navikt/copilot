@@ -33,7 +33,7 @@ Every request needs a person's Entra token that my-copilot obtained on their beh
 | 409    | Not the pending version, wrong hash, wrong state, or registry name taken |
 | 503    | Texas, team lookup or Postgres unavailable                               |
 
-Not built yet: GitHub OIDC from the team's CI, team-level policy, rate limiting, and `force` for the shrink guard.
+Not built yet: `force` for the shrink guard.
 
 ## Agent profiles (#2582)
 
@@ -138,7 +138,7 @@ A binding locks a GitHub repository, by numeric id, to a team's namespace, for t
 
 - **Who.** Members of `{ns}` only, with a person's token from my-copilot; others get 404. An app token (`idtyp: app`) gets 401 `PersonTokenRequired`, as on the other `/apis` routes. Delegated tokens from other apps do not reach these routes.
 - **Spec.** `repositoryID`, `repositoryOwnerID` and `namespace` (equal to `metadata.namespace`). There is no workflow path per binding: the platform workflow is one fixed value checked in the core (#3598). `repositoryOwnerID` must equal `FLEET_GITHUB_ORG_ID`; anything else is 422 `Invalid`, and with the variable unset every create is 503. There is no update: the ids are fixed, and a change is a revocation plus a new binding. Valid JSON the binding cannot take (unknown field, wrong type, wrong kind, another `metadata.namespace`, `repositoryID` ≤ 0) is 422 `Invalid`; only malformed JSON is 400 `BadRequest`. A `status` sent by the client is ignored. `PUT` and `DELETE` are 405.
-- **No approval step** (F180, replaces the second person of F119). `POST` creates the binding approved at generation 1, with the creator as approver; `status.conditions` `Approved` and `Ready` are `True`, as on a RuntimeBinding. The id lock (`repositoryOwnerID` equal to `FLEET_GITHUB_ORG_ID`) is checked on create; revocation needs no org id. fleet-control makes no GitHub calls: `status.declarationVerifiedAt` stays `null` until the repo's first apply (below), which still needs the declaration in the default branch and a protected branch.
+- **No approval step** (F180, replaces the second person of F119). `POST` creates the binding approved at generation 1, with the creator as approver; `status.conditions` `Approved` and `Ready` are `True`. The id lock (`repositoryOwnerID` equal to `FLEET_GITHUB_ORG_ID`) is checked on create; revocation needs no org id. fleet-control makes no GitHub calls: `status.declarationVerifiedAt` stays `null` until the repo's first apply (below), which still needs the declaration in the default branch and a protected branch.
 - **One live binding per repository and team** (partial unique index on `(namespace, repositoryID)`): a second binding for the same `repositoryID` in the same namespace is 409 `RepositoryAlreadyBound` until the first is revoked. Two teams may each hold an unverified binding for the same repository, so a binding can neither squat a repository nor reveal another team's binding; a team lists and reads only its own namespace. A second index allows one verified binding per repository across all namespaces (`declarationVerifiedAt` set, not revoked). #3597 sets `declarationVerifiedAt` in the same transaction as the verification, and only then does the losing team get 409 `RepositoryAlreadyBound`.
 - **Default branch.** `spec.defaultBranch` (default `main`) is the only branch apply accepts. A binding is never edited (`PUT` is 405), so another branch means a new binding.
 - **Revocation** by a team member needs a `reason` of 1 to 500 characters (otherwise 422 `Invalid`), is final and shows at once (`Approved` and `Ready` false, `Revoked` true, reason `Revoked`). Revocation by the operator group follows once the kill-switch group check (#3589) is merged.
@@ -543,18 +543,7 @@ Needs a human with write access to dev-gcp. Fill in and commit the result here. 
 
 ## Prod rollout (#2754)
 
-Done. fleet-control deploys to prod-gcp (#2855, 2026-11-25), `/fleet` runs in prod against it (#3045, 2026-11-25), and prod fleet-gateway reads routes only from it (#3059, 2026-11-26). The gateway's `pilot-routes.<env>.yaml` files and the `routes_source` switch are removed; routes change only through fleet-control. The steps below are kept as the record of how it was rolled out.
-
-Merging the PR that adds `prod-gcp` to `nais-clusters` in `.github/workflows/fleet-control.yaml` is the deploy. The owner did the steps below in order.
-
-1. **Deploy.** Merge. The deploy creates Postgres (`.nais/postgres.yaml`; Nais takes a nightly base backup plus archived WAL, with a 7-day point-in-time recovery window set by `spec.pitr.windowDays`) together with the app. Check that the pod is ready. `/ready` answers 200 with "team lookups unavailable: no Console service account bound" until step 3.
-2. **Verify the seed.** The first start imported the gateway routes from `pilot-routes.prod.yaml` (2026-11-25, 4 servers). Route seeding and the file are removed since. Check the log for the seed import and no `snapshot rebuild failed`, and that `fleet_control_snapshot_last_success_timestamp_seconds` exists for `routes`. No static teams and no agent seed exist in prod.
-3. **Service account.** In Nais Console, team `copilot`, create a service account that may read team membership and bind it to the workload `fleet-control` in `prod-gcp`. The binding needs the deployed app. Nais then sets `NAIS_SERVICE_ACCOUNT_TOKEN_PATH`; restart the pod if it does not pick it up. Check that `/ready` no longer mentions the service account and that `fleet_control_console_lookups_total{outcome!="ok"}` stays flat.
-4. **Shadow.** fleet-gateway prod ran with `routes_shadow_source: fleet-control` and compared the Git routes with the fleet-control snapshot until the switch. Shadow mode is removed (#3609).
-5. **my-copilot.** `/fleet` stays hidden in prod until `FLEET_CONTROL_URL` is set for my-copilot in prod. Set it once steps 1 to 4 hold, then check the page as a member of a team. Since 2026-11-26 every team may submit in its own namespace (membership per Nais Console); only `copilot` approves (#2634). Writes answer 503 until the service account from step 3 is bound. Check after deploy: a member of another team submits a server (pending, 201), tries to approve it (403), a `copilot` member approves it (200), and `audit_events` shows both rows.
-6. **Switch.** Done 2026-11-26 (#2760, #3059). The gateway now reads routes only from fleet-control, and `ROUTES_SOURCE` and `ROUTES_SHADOW_SOURCE` are removed: a pod with either set refuses to start, so there is no rollback to Git routes (#3609).
-
-Caller client ids need no manual step: they come from `AZURE_APP_PRE_AUTHORIZED_APPS`.
+Done: fleet-control and `/fleet` run in prod, and prod fleet-gateway reads routes only from fleet-control (2026-11-26). The rollout record is in [docs/fleet/prod-rollout.md](../../docs/fleet/prod-rollout.md).
 
 ## Development
 

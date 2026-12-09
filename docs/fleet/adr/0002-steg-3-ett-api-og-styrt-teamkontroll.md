@@ -4,6 +4,8 @@
 
 Forslag 4. desember 2026, oppdatert samme dag med Carbon i stedet for Argon og 6. desember 2026 ved at Carbon avventer pris- og EU-sjekk. Bygger på [0001](0001-ett-grensesnitt-to-kontrollplan.md) og eierbeslutningene i [#3315](https://github.com/navikt/copilot/issues/3315), [#3322](https://github.com/navikt/copilot/issues/3322), [#3324](https://github.com/navikt/copilot/issues/3324) og [#3369](https://github.com/navikt/copilot/issues/3369).
 
+Jobb-API-et (agentjobs) er erstattet av agentøkter og kjøringer ([#3830](https://github.com/navikt/copilot/pull/3830), F171). Det som står om agentjobber under, gjelder nå agentøkter og kjøringer.
+
 ## Kontekst
 
 Steg 3 skal la team lese og endre MCP-servere i dev og prod gjennom `/api/fleet/v1`, med `environment` som felt. Prod-my-copilot kaller dev-fleet-control. Eier bestemte 4. desember at steg 3 starter nå, bak en bryter som er av i prod, uten ventetid. Eier ønsker også mest mulig styrt kontroll for team over agentprofiler og modellvalg i stedet for sentral policy. Kontrakten er i [fleet-v1-contract.md](../../../apps/my-copilot/docs/fleet-v1-contract.md).

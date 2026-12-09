@@ -941,7 +941,7 @@ export function McpHeroDiagram() {
             Tilgang: gatewayen sjekker hvem du er og lager et nytt token som bare gjelder for denne serveren. Tokenet
             ditt sendes aldri videre.
           </li>
-          <li>Godkjente verktøy: bare verktøy teamet som eier serveren har godkjent, slipper gjennom.</li>
+          <li>Verktøy: teamet bak serveren bestemmer hvilke verktøy andre får bruke.</li>
           <li>
             Ratelimit og pause: kommer det for mange kall samtidig, stoppes de. En server kan også stenges med en gang.
           </li>
