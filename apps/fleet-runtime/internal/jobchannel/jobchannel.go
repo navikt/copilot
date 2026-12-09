@@ -18,18 +18,47 @@ const (
 	CmdKill     = "kill"
 )
 
+// Run end reasons a worker may report (fleet-control's workerReasons). Complete
+// takes Completed or AwaitingInput; fail takes the others.
+const (
+	ReasonCompleted        = "Completed"
+	ReasonAwaitingInput    = "AwaitingInput"
+	ReasonInterrupted      = "Interrupted"
+	ReasonSandboxRejected  = "SandboxRejected"
+	ReasonHarnessError     = "HarnessError"
+	ReasonTokenUnavailable = "TokenUnavailable"
+)
+
+// Ref names one held lease on one run. It is the heartbeat body and part of
+// every finish body.
+type Ref struct {
+	RunUID  string `json:"run_uid"`
+	LeaseID string `json:"lease_id"`
+}
+
+// Profile is the AgentProfile generation the run was created under.
+type Profile struct {
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+	Generation int64  `json:"generation"`
+}
+
 // Lease is the 200 body of claim. Fields a newer server adds are ignored.
 // LeaseExpiresAt is fleet-control's clock and is never used: only the local
 // send time plus LeaseTTLSeconds counts.
 type Lease struct {
-	LeaseID         string          `json:"lease_id"`
+	Ref
 	LeaseTTLSeconds int             `json:"lease_ttl_seconds"`
 	LeaseExpiresAt  time.Time       `json:"lease_expires_at"`
-	JobID           int64           `json:"job_id"`
-	Team            string          `json:"team"`
-	Kind            string          `json:"kind"`
-	Params          json.RawMessage `json:"params"`
-	Attempt         int             `json:"attempt"`
+	SessionUID      string          `json:"session_uid"`
+	Namespace       string          `json:"namespace"`
+	Session         string          `json:"session"`
+	Trigger         string          `json:"trigger"`
+	TraceID         string          `json:"trace_id"`
+	Deadline        time.Time       `json:"deadline"`
+	Profile         Profile         `json:"profile"`
+	Message         json.RawMessage `json:"message"`
+	Resume          json.RawMessage `json:"resume,omitempty"`
 }
 
 // HeartbeatResponse is the 200 body of heartbeat.
@@ -44,9 +73,9 @@ type HeartbeatResponse struct {
 // Implementations must honour ctx; callers still do not wait on a call that ignores it.
 type Channel interface {
 	Claim(ctx context.Context, claimToken string) (l Lease, ok bool, err error)
-	Heartbeat(ctx context.Context, leaseID string) (HeartbeatResponse, error)
-	Complete(ctx context.Context, leaseID, code, message string) error
-	Fail(ctx context.Context, leaseID, code, message string) error
+	Heartbeat(ctx context.Context, ref Ref) (HeartbeatResponse, error)
+	Complete(ctx context.Context, ref Ref, reason, message string) error
+	Fail(ctx context.Context, ref Ref, reason, message string) error
 }
 
 // ErrGone means the lease has expired or ended (HTTP 410). Retrying cannot help.
@@ -60,8 +89,8 @@ func (e *StatusError) Error() string { return fmt.Sprintf("fleet-control returne
 
 var (
 	claimTokenRE = regexp.MustCompile(`^[A-Za-z0-9._-]{16,128}$`)
-	leaseIDRE    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	codeRE       = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+	uuidRE       = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	reasonRE     = regexp.MustCompile(`^[A-Za-z]{1,64}$`)
 )
 
 // maxMessage is the contract's limit in bytes.
@@ -78,12 +107,15 @@ const MaxTTLSeconds = 600
 // is valid there: kill carries it.
 func TTLInRange(sec int) bool { return sec >= 0 && sec <= MaxTTLSeconds }
 
-// CheckLease rejects a claim answer the worker must not run: a malformed lease
-// id, or no remaining TTL (an older server that omits it would otherwise give a
+// validRef reports whether both ids are lowercase UUIDs, as fleet-control requires.
+func validRef(r Ref) bool { return uuidRE.MatchString(r.RunUID) && uuidRE.MatchString(r.LeaseID) }
+
+// CheckLease rejects a claim answer the worker must not run: a malformed run or
+// lease id, or no remaining TTL (an older server that omits it would otherwise give a
 // job that is already past its deadline, or one that never ends).
 func CheckLease(l Lease) error {
-	if !leaseIDRE.MatchString(l.LeaseID) {
-		return errors.New("claim returned an invalid lease_id")
+	if !validRef(l.Ref) {
+		return errors.New("claim returned an invalid run_uid or lease_id")
 	}
 	if l.LeaseTTLSeconds <= 0 || l.LeaseTTLSeconds > MaxTTLSeconds {
 		return errors.New("claim returned no usable lease_ttl_seconds")
@@ -91,12 +123,12 @@ func CheckLease(l Lease) error {
 	return nil
 }
 
-func checkFinish(leaseID, code, message string) error {
+func checkFinish(ref Ref, reason, message string) error {
 	switch {
-	case !leaseIDRE.MatchString(leaseID):
-		return errors.New("invalid lease id")
-	case !codeRE.MatchString(code):
-		return errors.New("invalid result code")
+	case !validRef(ref):
+		return errors.New("invalid run or lease id")
+	case !reasonRE.MatchString(reason):
+		return errors.New("invalid reason")
 	case len(message) > maxMessage:
 		return errors.New("result message too long")
 	}

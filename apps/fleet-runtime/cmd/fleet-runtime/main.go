@@ -24,7 +24,7 @@ var errNoSandbox = errors.New("no sandbox: this runtime refuses every job")
 // refuse is the placeholder WorkFunc. It touches nothing in the lease: params
 // are never read, logged or executed.
 func refuse(_ context.Context, l jobchannel.Lease) error {
-	slog.Warn("job refused: no sandbox", "job_id", l.JobID)
+	slog.Warn("run refused: no sandbox", "run_uid", l.RunUID)
 	return errNoSandbox
 }
 

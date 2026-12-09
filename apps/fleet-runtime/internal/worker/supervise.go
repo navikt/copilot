@@ -184,7 +184,7 @@ func (l *lease) command(hb jobchannel.HeartbeatResponse, sent time.Time) {
 // its remaining ttl; the server clock is never read. A timer enforces it even
 // while a heartbeat hangs, and each heartbeat is bounded by the time left.
 // supervise does not wait for a heartbeat call that ignores its context.
-func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, sent time.Time, ttl, every, grace time.Duration, work func(context.Context) error) Outcome {
+func supervise(parent context.Context, ch jobchannel.Channel, ref jobchannel.Ref, sent time.Time, ttl, every, grace time.Duration, work func(context.Context) error) Outcome {
 	if !time.Now().Before(sent.Add(ttl)) {
 		return Outcome{Reason: Expired} // the answer came too late to start anything
 	}
@@ -199,7 +199,7 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 	stopParent := context.AfterFunc(parent, l.abort)
 	defer stopParent()
 
-	go heartbeats(job, ch, leaseID, l, every)
+	go heartbeats(job, ch, ref, l, every)
 
 	res := make(chan error, 1)
 	go func() { res <- work(job) }()
@@ -233,7 +233,7 @@ func supervise(parent context.Context, ch jobchannel.Channel, leaseID string, se
 	return Outcome{Reason: l.reason, Err: err, ReportBy: l.reportBy}
 }
 
-func heartbeats(job context.Context, ch jobchannel.Channel, leaseID string, l *lease, every time.Duration) {
+func heartbeats(job context.Context, ch jobchannel.Channel, ref jobchannel.Ref, l *lease, every time.Duration) {
 	for first := true; ; first = false {
 		select {
 		case <-job.Done():
@@ -245,7 +245,7 @@ func heartbeats(job context.Context, ch jobchannel.Channel, leaseID string, l *l
 			return
 		}
 		hctx, cancel := context.WithDeadline(job, deadline)
-		hb, err := ch.Heartbeat(hctx, leaseID)
+		hb, err := ch.Heartbeat(hctx, ref)
 		cancel()
 		if goneErr(err) {
 			l.stop(Gone, time.Time{})

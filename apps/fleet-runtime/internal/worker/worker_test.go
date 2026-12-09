@@ -204,9 +204,9 @@ func TestReportsByOutcome(t *testing.T) {
 		hb   func(context.Context, int) (jobchannel.HeartbeatResponse, error)
 		want []finish
 	}{
-		"success":    {quick(nil), nil, []finish{{"ok", "complete"}}},
-		"work error": {quick(boom), nil, []finish{{"work_failed", "fail"}}},
-		"cancel":     {hang, cmd(jobchannel.CmdCancel), []finish{{"cancelled", "fail"}}},
+		"success":    {quick(nil), nil, []finish{{"Completed", "complete"}}},
+		"work error": {quick(boom), nil, []finish{{"HarnessError", "fail"}}},
+		"cancel":     {hang, cmd(jobchannel.CmdCancel), []finish{{"Interrupted", "fail"}}},
 		"kill":       {hang, cmd(jobchannel.CmdKill), nil},
 		"gone":       {hang, gone, nil},
 		"lease lapsed": {hang, func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
@@ -237,7 +237,7 @@ func TestShutdownReportsWhileLeaseHeld(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.finished(); len(got) != 1 || got[0] != (finish{"shutdown", "fail"}) {
+		if got := f.finished(); len(got) != 1 || got[0] != (finish{"Interrupted", "fail"}) {
 			t.Fatalf("reported %v", got)
 		}
 	})
@@ -301,10 +301,11 @@ func TestReportRetries(t *testing.T) {
 
 func TestOlderServerAnswerIsNotRun(t *testing.T) {
 	bad := map[string]jobchannel.Lease{
-		"no ttl":         {LeaseID: lid},
-		"bad lease id":   {LeaseID: "ABC", LeaseTTLSeconds: 30},
-		"negative ttl":   {LeaseID: lid, LeaseTTLSeconds: -5},
-		"uppercase uuid": {LeaseID: "72F128BF-B0E6-4337-8FA5-14A2A796768A", LeaseTTLSeconds: 30},
+		"no ttl":         {Ref: jobchannel.Ref{RunUID: rid, LeaseID: lid}},
+		"bad lease id":   {Ref: jobchannel.Ref{RunUID: rid, LeaseID: "ABC"}, LeaseTTLSeconds: 30},
+		"negative ttl":   {Ref: jobchannel.Ref{RunUID: rid, LeaseID: lid}, LeaseTTLSeconds: -5},
+		"uppercase uuid": {Ref: jobchannel.Ref{RunUID: rid, LeaseID: "72F128BF-B0E6-4337-8FA5-14A2A796768A"}, LeaseTTLSeconds: 30},
+		"no run uid":     {Ref: jobchannel.Ref{LeaseID: lid}, LeaseTTLSeconds: 30},
 	}
 	for name, l := range bad {
 		t.Run(name, func(t *testing.T) {

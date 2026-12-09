@@ -9,7 +9,10 @@ import (
 	"github.com/navikt/copilot/fleet-runtime/internal/runtimecfg"
 )
 
-const lid = "72f128bf-b0e6-4337-8fa5-14a2a796768a"
+const (
+	lid = "72f128bf-b0e6-4337-8fa5-14a2a796768a"
+	rid = "0b9f3d1e-5c2a-4e7b-9d10-3a6f8e2c4b71"
+)
 
 var enabled = func(k string) string {
 	return map[string]string{
@@ -19,7 +22,7 @@ var enabled = func(k string) string {
 }
 
 func mkLease(ttl int) jobchannel.Lease {
-	return jobchannel.Lease{LeaseID: lid, LeaseTTLSeconds: ttl, JobID: 1, Kind: "review"}
+	return jobchannel.Lease{Ref: jobchannel.Ref{RunUID: rid, LeaseID: lid}, LeaseTTLSeconds: ttl}
 }
 
 type finish struct{ code, op string }
@@ -53,7 +56,7 @@ func (f *fake) Claim(ctx context.Context, token string) (jobchannel.Lease, bool,
 	return f.claim(ctx, n, token)
 }
 
-func (f *fake) Heartbeat(ctx context.Context, id string) (jobchannel.HeartbeatResponse, error) {
+func (f *fake) Heartbeat(ctx context.Context, _ jobchannel.Ref) (jobchannel.HeartbeatResponse, error) {
 	f.mu.Lock()
 	f.hbAt = append(f.hbAt, time.Now())
 	n := len(f.hbAt)
@@ -81,11 +84,11 @@ func (f *fake) end(op string, fn func(context.Context, int) error, ctx context.C
 	return nil
 }
 
-func (f *fake) Complete(ctx context.Context, _, code, _ string) error {
+func (f *fake) Complete(ctx context.Context, _ jobchannel.Ref, code, _ string) error {
 	return f.end("complete", f.complete, ctx, code)
 }
 
-func (f *fake) Fail(ctx context.Context, _, code, _ string) error {
+func (f *fake) Fail(ctx context.Context, _ jobchannel.Ref, code, _ string) error {
 	return f.end("fail", f.fail, ctx, code)
 }
 

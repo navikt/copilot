@@ -15,7 +15,7 @@ import (
 const sec = time.Second
 
 func sup(ctx context.Context, f *fake, sent time.Time, ttl, every time.Duration, work func(context.Context) error) Outcome {
-	return supervise(ctx, f, lid, sent, ttl, every, 5*sec, work)
+	return supervise(ctx, f, jobchannel.Ref{RunUID: rid, LeaseID: lid}, sent, ttl, every, 5*sec, work)
 }
 
 func TestSuperviseStopsWhileHeartbeatHangs(t *testing.T) {
