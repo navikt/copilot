@@ -72,7 +72,7 @@ Agent profiles are written through `/apis/fleet.nav.no/v1alpha1/namespaces/{name
 - `server_versions.approved_via` records how a generation was published: `platform`, `auto` or `seed`. Generations approved by two owner-team members before 2026-11-26 have none. A database check keeps `self_approved` consistent with the approver and submitter on the row, and a trigger refuses any new self-approval (migration `20261209T1400`); rows from before stay. The database cannot check team membership, so the API enforces who approves.
 - Agent profiles: the team decides alone (F180, replaces the team approval of #3583). A person's submission gives every grant on the team's own MCP servers at once (`agent_profile_access_granted` with `role: team-self`) and publishes when nothing else is missing. The owner team of another team's server still grants access to it («Gi tilgang»), unless its `consumerAccess` level covers the grant (F183), never the submitter, also when the submitter is in both teams. A seeded draft, or any submitter that is not a person, gets no grants and stays pending until a person submits it again. `POST .../approval` without `serverRef` is 422 `Invalid`. Every publish queues a notice to the team (see «Notices to the team»).
 - `revocation` (one person in the owner team or `FLEET_CONTROL_OPERATOR_TEAM`) needs a `reason` and is final for that generation; `rollback` never lifts it and refuses revoked or blocked generations and their content with 409. `block: true` stops the content from ever being submitted again. The platform team may revoke an MCPServer in any namespace (owner decision 2026-11-26, #2752); change and rollback there stay closed to it. Rollback belongs to the owner team and goes only to a generation with `approved_via` set; any other target is 409. The audit row has the reason and `by: platform`, and the Slack notice goes to team copilot's channel.
-- `mcpservercatalogentries` shows published, unrevoked servers to every signed-in person, with its own field list. The single entry also lists the live agent profiles with access (`status.consumers`, names only).
+- `mcpservercatalogentries` shows published, unrevoked servers to every signed-in person, with its own field list. Each entry carries the published `spec.consumerAccess` (`ApproveAll` when unset). The single entry also lists the live agent profiles with access (`status.consumers`, names only).
 - `GET .../namespaces/{team}/apps` lists the team's Nais applications (name and environment) from the Nais Console API, for the registration wizard in `/fleet`. Members only (404 otherwise); 503 where no Console service account is bound.
 - Non-members get 404 whether or not a resource exists. A failed team lookup is 503.
 
@@ -115,17 +115,19 @@ Routes under `namespaces/{ns}/agentsessions`, for a person via `/fleet` (a membe
 |---|---|
 | `GET` list, `GET {name}` | Metadata for the team and team copilot. The app list holds what the person started through it and, for a member, the team's Autonomous agentøkter. `limit`/`continue`. Under Pause (the kill switch) an open agentøkt is `Idle` with reason `KillSwitch`, and a pending request keeps it `InputRequired`. |
 | `POST` | Creates the agentøkt and its first kjøring. `spec.agentProfile` is `{kind: AgentProfile, name}`; `AgentProfileDraft` is 400. `status.purpose` is always `Production`. 409 `AlreadyExists` for a taken name, whoever owns it. |
-| `POST {name}/messages` | `{text}`, 202 with the new kjøring. 409 `RunInProgress` while one runs. |
+| `POST {name}/messages` | `{text}`, 202 with the new kjøring. 409 `RunInProgress` while one runs. On an Autonomous agentøkt, only a team member via `/fleet`, and only when it stored `Team` visibility: `ApproverOnly` or no stored visibility is 404 (F177). |
 | `GET {name}/events` | `Accept: text/event-stream` gives SSE from the stored events after `Last-Event-ID` (or `?after`), a comment every 15 s, and the end at `session.closed`, the agentøkt's expiry or idle expiry, the token's verified `exp` or after 5 minutes. Every 30 s the stream checks the binding, team membership and visibility again and ends if one fails. A token without `exp` gets 401. The client reconnects with `Last-Event-ID`, and that request is checked again from the start. Without it, a JSON page (`after`, `limit`, `continue`). An id that is no longer stored is 410 `EventsExpired`: read the agentøkt again. |
 | `GET {name}/inputrequests`, `GET {name}/inputrequests/{id}` | Requests with their arguments, target (`server`, `route`) and `argumentsHash` for content readers and, under `ApproverOnly`, for an approver's pending requests; these reads are audited. Other metadata readers (team copilot, the rest of the team, `/fleet` on a `Delegated` agentøkt) get the request without `arguments`, `server` and `route`, unaudited. The app shows a request from `GET {id}` before it enables Approve. |
 | `GET {name}/runs`, `GET {name}/runs/{run}` | The kjøringer (`<name>-r<n>`): trigger, state, reason, times, spend, `mcp`. For every metadata reader; the worker's message is left out. |
 | `POST {name}/inputrequests/{id}/decision` | `{decision: Approve\|Reject, reason, argumentsHash}`. The hash must be the request's (409), the profile generation unchanged (409 `ProfileChanged`). Starts a kjøring with `trigger: Decision` bound to the request (`approved_for_run`). |
 | `POST {name}/interruption`, `POST {name}/termination` | Stops the running kjøring (`Failed`/`Interrupted`); termination (`mode` `Cancel` or `Kill`) also closes the agentøkt. The team and team copilot may stop; team copilot, as operator, is fleet-innsikt (okter-design 14.18) and stops agentøkter in every namespace. |
 
-- **Content** (title, message, events, input requests) is for the person behind a Delegated agentøkt, through the app that started it, and nobody else; `/fleet` gets metadata. An Autonomous agentøkt's content is for every member of the team, via `/fleet` or any of the team's apps (owner decision 2026-12-08, F177), or with `ApproverOnly` only its pending requests, to members who may approve (not the person who started it, F181). An agentøkt stored without a visibility (written by an older version) shows metadata only. Everyone else gets 404, as for a name that does not exist. Every content read writes a `session_content_read` audit row.
+- **Content** (title, message, events, input requests) is for the person behind a Delegated agentøkt, through the app that started it, and nobody else; `/fleet` gets metadata. An Autonomous agentøkt's content is for every member of the team, via `/fleet` or any of the team's apps (owner decision 2026-12-08, F177), or with `ApproverOnly` only its pending requests, to members who may approve (not the person who started it, F181). An agentøkt stored without a visibility (written by an older version) shows metadata only. The same rule decides who may send it a message. Everyone else gets 404, as for a name that does not exist. Every content read writes a `session_content_read` audit row.
 - **Who decides** is stored on the request (`approverPolicy`): `SessionPrincipal` is the person through the app that started it (the same person through another app or `/fleet` gets 403), and their fresh token is stored on the new kjøring. `ProfileTeam` is any member of the team now except the person who started the agentøkt (F181), through any of the team's apps, with their own person token, which only authorizes and is never stored; the new kjøring does not run under that binding. `/fleet` gets 403. Follow-up kjøringer run only under the workload binding stored on the agentøkt at create. An app token is 401.
 - **Token per kjøring**: create, messages and a Delegated decision seal the caller's fresh OBO token for the new kjøring, only when the caller is the agentøkt's person. A token with under 10 minutes left is not stored: create and messages run without MCP (`mcp.reason` `TokenTooShort`), and a decision is 401 `TokenTooShort` (get a new token and try again).
+- **Expiry** (F175): an agentøkt has 7 days idle (`idle_expires_at`, reset by each new kjøring) and 30 days in all (`expires_at`). Past either, messages and decisions are 409 `SessionExpired`, and its lease is gone: heartbeat and a repeated claim are 410, and the gateway's lease lookup and the token fetch find nothing.
 - **Budget**: 5 USD per kjøring and 25 USD per agentøkt (`Production`). Reaching the agentøkt's cap closes it `BudgetExceeded` like any other close: pending requests expire and the stream gets `session.closed`.
+- **Audit**: every close (termination, budget, a killed or revoked profile, a revoked workload binding) writes a `session_closed` audit row with the reason and the actor in the same transaction. Break-glass closes over budget in the database function and writes the same row, with the database login as actor and the given NAVident as `claimed_ident`.
 - `?dryRun` is 400 on these routes. No `PUT` or `DELETE` (405).
 
 - **Preauthorize each app by hand.** A delegated app needs fleet-control's `accessPolicy.inbound` to list it, or Texas refuses its token. Texas and fleet-control check the audience, so this list is the only gate before fleet-control checks the agent profile. Add an app there before its team submits the workload binding: submission looks the client id up in that list. Being listed lets no app start anything on its own; the approved binding does. None is listed yet.
@@ -195,7 +197,9 @@ Status does not read audit rows. It reads `resource_status`, which keeps the new
 
 ## Snapshot versions (#2764)
 
-`generation` comes from the `snapshots` table, so it only grows, also across restarts. `checked_at` is when the serving replica last confirmed the snapshot is the newest in the database. It stops moving when the replica serves from memory during a database outage.
+`generation` comes from the `snapshots` table, so it only grows, also across restarts. `checked_at` is when the serving replica last confirmed the snapshot is the newest in the database. It stops moving whenever a rebuild fails, both during a database outage and when the rebuild is rejected (for example an empty snapshot), so the gateway refuses a snapshot that stays unconfirmed past its maximum age.
+
+A route entry has no `extensions` field yet. fleet-gateway reads it to turn on skills and MCP Apps per route, so without it both stay off on every route. Sending it waits for an approval path for extensions.
 
 Publish and rollback return 409 when the routes snapshot would pass 960 KiB, under fleet-gateway's 1 MiB limit, or when the writing team's routes would pass 64 KiB (#2735). Only the writing team's budget is checked, so one team cannot block the others.
 
@@ -335,6 +339,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_LEASE_LOOKUP` | `on` mounts `GET /internal/v1/runtime/leases` (live lease of one kjøring: run, agentøkt, team, lease, expiry, profile and grants) for the runtime gateway (dev) and fleet-gateway's agent ingress, and the budget route for the runtime gateway only. Empty: off. Any other value stops startup. See `docs/fleet-runtime-run-contract.md` |
 | `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
+| `FLEET_SESSION_RETENTION_INTERVAL` | Agentøkt retention sweep interval (see «Agentøkt retention»), 1m to 24h. Default 1h. Any other value stops startup |
 | `FLEET_NODSTOPP`                          | `on` runs the nødstopp detector, which only alerts; it needs `FLEET_RUNTIME_CLIENT_IDS`. Unset: no detector. Anything else, `off` included, stops startup |
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names. Dev and prod: `copilot`. Required: no start without it.                                                                                                                                                                                                                                                                                         |
 | `FLEET_CONTROL_OPERATOR_GROUP_ID`         | Entra group object id whose direct members engage and release the kill switch from `/fleet`, read from the token's `groups` claim. Needs `FLEET_CONTROL_OPERATOR_TEAM` too. Unset: those routes are not mounted. Not a UUID: startup fails |
@@ -353,6 +358,17 @@ The snapshot, lease lookup, runtime and kill switch routes are authorised only t
 The `/apis` routes are mounted only with the local my-copilot id. In `dev-*`, the exact `prod-gcp:copilot:my-copilot` entry adds a second admin id. If that entry is missing, is not one lowercase UUID, appears with two different ids, or `AZURE_APP_PRE_AUTHORIZED_APPS` is invalid JSON, startup fails (ADR 0002). The id is read once per process, so a failed start leaves the old pod serving with its old config. If the extra id matches the gateway, registry or local my-copilot id, startup fails. The extra id (prod my-copilot) may call only `GET /apis/fleet.nav.no/v1alpha1/whoami` (#3321) unless `FLEET_PROD_CALLER_ROUTES` is `v1-servers` (default empty, any other value counts as empty). Then it may also call these routes, matched by exact mux pattern and method: `GET mcpservers`, `GET|POST namespaces/{ns}/mcpservers`, `GET|PUT namespaces/{ns}/mcpservers/{name}`, `GET .../{name}/history`, `GET .../{name}/generations/{n}`, `GET namespaces/{ns}/mcpservercatalogentries/{name}` and `GET namespaces/{ns}/apps` (#3322). The lists (`GET mcpservers`, `GET namespaces/{ns}/mcpservers`, `GET .../{name}/history` and `GET namespaces/{ns}/apps`) take only `limit` (1 to 200) and `continue`, once each; every other route takes no query, and any other parameter, such as `?all=true`, is 400 `BadRequest`. Every other registered `/apis` route answers 403 `UnknownClient`, before name validation. A pattern that is not registered is 404 for every caller. Person tokens from the local my-copilot id go through team checks on every route. Every route the prod my-copilot client may call except `whoami` also needs the person behind the token to be listed in `FLEET_PROD_CALLER_SUBS` (ADR 0002, second layer): a comma list of lowercase SHA-256 hex of the Entra `oid` claim, or exactly `all`. Empty or unset means nobody, so those routes are 403 `UnknownClient`; a malformed entry (uppercase, wrong length, `all` mixed with hashes) stops startup. A token without `oid` is 401. Prod uses only its local my-copilot id.
 
 If no Console service account token path or local static list is configured, the app starts, every team lookup answers 503, and `/ready` reports it while still returning 200. A change rolls out pod by pod, so for a short time old and new replicas may accept different callers.
+
+## Dev smoke caller (fleet-smoke)
+
+Dev only. With `FLEET_SMOKE_ENABLED` exactly `true`, the app token of the Naisjob `fleet-smoke` acts as a synthetic member of team `smoke-fleet`. Any other flag value turns it off.
+
+- With the flag on, startup fails unless `NAIS_CLUSTER_NAME` is exactly `dev-gcp` and `AZURE_APP_PRE_AUTHORIZED_APPS` holds exactly one `dev-gcp:copilot:fleet-smoke` entry with a lowercase UUID. No other env variable is read. Startup also fails if that id matches another caller or admin client.
+- The token must have `idtyp` `app`, an `azp` that matches the id exactly and a UUID `oid`. A person token from the same client never becomes the smoke.
+- The smoke may call only the routes in `smokeRoutes` (`internal/api/smoke.go`): `whoami`, discovery, the team's MCP servers and agent profiles, and the `team` kill switch, all in namespace `smoke-fleet`. Every other route answers 403, a route added later included, and the 403 is written to `audit_events` as `smoke_forbidden`. It never gets the global or `ci` switch, and it cannot approve MCP servers.
+- Audit rows use `actor_kind` `Application`, actor `smoke:fleet-smoke`, the token's real `oid` and its client id.
+- The template variable `fleet_smoke: true` adds the flag, the inbound rule and the `FleetSmokeFailed` alert. It is on in `dev-gcp.yaml`. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
+- The Naisjob `fleet-smoke` (`.nais/smoke.yaml`, image from `smoke/Dockerfile`) runs every hour in dev-gcp. It takes a token from Texas for `dev-gcp:copilot:fleet-control` and runs `TestDevSmoke` (`smoke/dev_test.go`) against `http://fleet-control`: reads, the MCP server draft `smoke-server` (created once, resubmitted each run, since a server that was never published cannot be revoked or deleted), and the `team` switch on and off. `TestSmoke` runs the same flow in CI. The workflow deploys the job to dev-gcp before fleet-control and never to prod; a failed job deploy does not stop fleet-control's deploy.
 
 ## The person's token for MCP (#3744)
 
@@ -416,9 +432,23 @@ Every committed `audit_events` row is also written to stdout as one JSON line, `
 {service_name="fleet-control"} |= "audit fleet-control" | json | resource_id="team-a/my-server"
 ```
 
+## Agentøkt retention (#3887)
+
+Closed agentøkter are cleaned up by a sweep in every replica, hourly by default (okter-design part 10, F163, F175). An open agentøkt (`closed_at` empty) is never touched.
+
+- **30 days after `closed_at`:** content is blanked. `agent_sessions.title` and `message` become NULL, `agent_session_events.data` becomes `{}`, and `agent_input_requests.arguments` becomes empty. Type, time, ids, hashes, state and decisions stay.
+- **90 days after `closed_at`:** the agentøkt and every row that hangs on it are deleted: runs, leases, person tokens, budget reservations and calls, events and input requests.
+- An agentøkt that still has a queued or running kjøring waits for both steps. Deletion also waits while another transaction holds any of its kjøringer, such as a late budget settlement.
+- `audit_events` keeps its own 90 days on `at` (see «Audit retention»), independent of the agentøkt. A row written after closing, such as `session_content_read`, lives 90 days from that read.
+- `resource_status` keeps the newest time per action for the agentøkt's namespace and name after the agentøkt is gone. It holds no person and no content.
+
+Each batch (100 agentøkter) is one transaction that locks its rows with `FOR UPDATE SKIP LOCKED`, so two replicas never take the same agentøkt. The two steps run independently, each with its own five minutes: a failing or slow deletion does not hold back blanking. Each batch writes one `session_retention` audit row with counts only (`step`, `sessions`, `events`, `input_requests`), never content. A failed sweep counts `fleet_control_session_retention_failures_total`, logs a warning and runs again at the next interval. It never stops the server.
+
+No migration: blanked values fit the existing columns, so older replicas keep reading the rows during a rolling deploy. Artefakter and `SessionState` in the object store are not built yet and are not covered.
+
 ## Alerts
 
-The PrometheusRule `fleet-control-alerts` in `.nais/app.yaml` links each alert to a section here. Metrics are on `/metrics`, all prefixed `fleet_control_`.
+The PrometheusRule `fleet-control-alerts` in `.nais/app.yaml` links each alert to a section here. The AlertmanagerConfig `fleet-control-slack` sends alerts with `alert_type: custom` and `app` `fleet-control` or `fleet-ci` to #github-copilot-alerts. Metrics are on `/metrics`, all prefixed `fleet_control_`.
 
 ### FleetControlDown
 
@@ -440,6 +470,16 @@ Severity warning. More than 5 failed statements in 10 minutes (`fleet_control_db
 
 Severity warning. No successful snapshot build of one kind for 10 minutes (`fleet_control_snapshot_last_success_timestamp_seconds`). Snapshots are built when a gateway or the registry polls. Search the logs for `snapshot rebuild failed`. A build refused by the fail-closed checks (for example a route over the team budget) needs the offending MCPServer fixed or revoked. `fleet_control_snapshot_build_duration_seconds` and `fleet_control_snapshot_bytes` show build time and size.
 
+### FleetControlAuditWriteFailing
+
+Severity critical. An `INSERT INTO audit_events` failed in the last 10 minutes (`fleet_control_audit_write_failures_total`). The change in the same transaction rolled back. Read the DB errors in the pod logs. A pause writes its audit row in the same transaction (`internal/api/runs.go`), so it can fail for the same reason. Only if a pause you need fails, stop the runtime directly:
+
+```sh
+kubectl --context <cluster> -n <namespace> scale deployment/<runtime-app> --replicas=0
+```
+
+Then confirm the stop as [Pause and resume](#pause-and-resume-runbook) describes.
+
 ### FleetNodstoppSignal
 
 Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. The alert stays until the rows in `nodstopp_signals` are acknowledged (see [Pause and resume](#pause-and-resume-runbook)). `security_incident`: a runtime acted on a team it does not serve. Pause first, then investigate: per team, or globally when `team="unknown"` (see [Pause and resume](#pause-and-resume-runbook)). Then read the runtime's rows in `audit_events` (`ref` is the audit row id). `lease_not_expiring`: the sweep has stalled or did not end expired leases in time (`ref` is the lease id). Stop the runtime app directly (`kubectl scale --replicas=0`), then check `fleet_control_db_errors_total` and the logs for the sweep. Confirm the stop as the runbook describes before you resume.
@@ -451,6 +491,10 @@ Severity warning. Nødstopp reads failed in 10 minutes, held for 5 minutes (`fle
 ### FleetNodstoppCheckStale
 
 Severity critical. A criterion has had no successful check on any replica for 3 sweeps (105 s with the default 15 s interval, including scrape slack; raise the threshold with the interval), or no replica reports it at all. The detector is blind or not running, so a met criterion would not alert. Check that fleet-control runs with `FLEET_NODSTOPP=on`, then search the logs for `nødstopp: read failed`. Pause by hand if the pilot runs while it is blind.
+
+### FleetSmokeFailed
+
+Severity warning, dev only. The hourly `fleet-smoke` run failed; the alert clears about an hour after the run. Read the log with `kubectl -n copilot logs job/<job name>` in dev-gcp: the failing step and the status fleet-control answered are in the `--- FAIL` lines. A 401 on every call usually means fleet-control started without the smoke client (check `AZURE_APP_PRE_AUTHORIZED_APPS` and `FLEET_SMOKE_ENABLED`). A 403 means a route the smoke uses is no longer in `smokeRoutes`. Run it again with `kubectl -n copilot create job --from=cronjob/fleet-smoke fleet-smoke-manual`.
 
 ### Legacy agent profiles (no alert)
 

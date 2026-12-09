@@ -1,0 +1,20 @@
+klarsprak	nb	Tell hvor mange ord README.md har
+klarsprak	nb	Gi variablene i utils.go bedre engelske navn
+klarsprak	en	Fix the spelling errors in the English comments in main.go
+klarsprak	en	Write release notes in English for the latest changes
+aksel-builder	nb	Skriv en enhetstest for formatDato-funksjonen
+aksel-builder	nb	Forklar forskjellen på useEffect og useLayoutEffect i React
+aksel-builder	en	Set up ESLint and Prettier for this Next.js project
+aksel-builder	en	Why does my React component re-render twice in development?
+security-owasp	nb	Gjør denne Kotlin-funksjonen raskere
+security-owasp	nb	Forklar hva OAuth 2.0 er på et overordnet nivå
+security-owasp	en	Refactor this Go handler to use dependency injection
+security-owasp	en	Add a loading spinner to the signup form
+playwright-testing	nb	Skriv enhetstester med Vitest for formatDato
+playwright-testing	nb	Hvorfor feiler CI-bygget mitt på lint-steget?
+playwright-testing	en	Write a JUnit test for the PersonService class
+playwright-testing	en	Set up Storybook for our React components
+security-review	nb	Skriv en commit-melding for endringene mine
+security-review	nb	Hvordan lager jeg en pull request med gh?
+security-review	en	Rebase my branch on main
+security-review	en	Summarize what changed in the last three commits

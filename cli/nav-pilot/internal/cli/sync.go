@@ -702,6 +702,7 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 		markMissingIgnored()
 		fmt.Printf("%s All %d files up to date (source: %s)\n",
 			green("✓"), checked, shortSHA(src.SHA))
+		warnAgentsSkillShadows(os.Stderr, scope, syncState, jsonOutput)
 		// Nothing here is a bump the check step could have seen — pendingPinBump
 		// said so — but a declaration that names a source and pins nothing still
 		// gets its pin filled in, and only --apply may write it.
@@ -805,6 +806,7 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 	}
 
 	if !apply {
+		warnAgentsSkillShadows(os.Stderr, scope, syncState, jsonOutput)
 		fmt.Printf("Run %s to apply updates.\n", bold("nav-pilot sync --apply"))
 		return errUpdatesAvailable
 	}
@@ -962,6 +964,7 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 		if err := writeScopedState(scope, state); err != nil {
 			fmt.Fprintf(os.Stderr, "%s Could not update state: %v\n", yellow("⚠"), err)
 		}
+		warnAgentsSkillShadows(os.Stderr, scope, state, jsonOutput)
 	}
 
 	if jsonOutput {
@@ -1494,7 +1497,7 @@ func cmdSyncAuto(repoDir, ref, sourceRepo string, apply, jsonOutput bool) error 
 		}
 		// Removals are listed like a Copilot scope's, in the same document.
 		// On a check they are pending work, so the exit code says so.
-		if len(res.Removed) > 0 || len(res.Kept) > 0 {
+		if len(res.Removed) > 0 || len(res.Kept) > 0 || len(res.Skipped) > 0 {
 			if jsonOutput {
 				doc := map[string]any{"scope": p.ID(), "applied": apply}
 				if len(res.Removed) > 0 {
@@ -1502,6 +1505,9 @@ func cmdSyncAuto(repoDir, ref, sourceRepo string, apply, jsonOutput bool) error 
 				}
 				if len(res.Kept) > 0 {
 					doc["kept"] = res.Kept
+				}
+				if len(res.Skipped) > 0 {
+					doc["skipped"] = res.Skipped
 				}
 				*syncDocs = append(*syncDocs, doc)
 			}

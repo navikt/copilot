@@ -33,24 +33,24 @@ func (c *chan1) Claim(ctx context.Context, _ string) (jobchannel.Lease, bool, er
 	n := c.claimed
 	c.mu.Unlock()
 	if n == 1 {
-		return jobchannel.Lease{LeaseID: leaseID, LeaseTTLSeconds: 60, JobID: 1, Kind: "review", Params: []byte(`{"cmd":"touch /x"}`)}, true, nil
+		return jobchannel.Lease{Ref: jobchannel.Ref{RunUID: leaseID, LeaseID: leaseID}, LeaseTTLSeconds: 60, Message: []byte(`{"cmd":"touch /x"}`)}, true, nil
 	}
 	<-ctx.Done()
 	return jobchannel.Lease{}, false, ctx.Err()
 }
 
-func (c *chan1) Heartbeat(context.Context, string) (jobchannel.HeartbeatResponse, error) {
+func (c *chan1) Heartbeat(context.Context, jobchannel.Ref) (jobchannel.HeartbeatResponse, error) {
 	return jobchannel.HeartbeatResponse{Command: jobchannel.CmdContinue, LeaseTTLSeconds: 60}, nil
 }
 
-func (c *chan1) Complete(context.Context, string, string, string) error {
+func (c *chan1) Complete(context.Context, jobchannel.Ref, string, string) error {
 	c.mu.Lock()
 	c.complete = true
 	c.mu.Unlock()
 	return nil
 }
 
-func (c *chan1) Fail(_ context.Context, _, code, _ string) error {
+func (c *chan1) Fail(_ context.Context, _ jobchannel.Ref, code, _ string) error {
 	c.mu.Lock()
 	c.failCode = code
 	c.mu.Unlock()
@@ -89,13 +89,13 @@ func TestRefusesEveryJob(t *testing.T) {
 	if err := <-errc; err != nil {
 		t.Fatal(err)
 	}
-	if c.complete || c.failCode != "work_failed" {
-		t.Fatalf("job must fail as work_failed and never complete: complete=%v fail=%q", c.complete, c.failCode)
+	if c.complete || c.failCode != jobchannel.ReasonHarnessError {
+		t.Fatalf("job must fail as HarnessError and never complete: complete=%v fail=%q", c.complete, c.failCode)
 	}
 }
 
 func TestRefuseReturnsError(t *testing.T) {
-	if err := refuse(t.Context(), jobchannel.Lease{JobID: 1}); !errors.Is(err, errNoSandbox) {
+	if err := refuse(t.Context(), jobchannel.Lease{}); !errors.Is(err, errNoSandbox) {
 		t.Fatalf("got %v", err)
 	}
 }

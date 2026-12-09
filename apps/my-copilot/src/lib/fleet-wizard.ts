@@ -4,6 +4,7 @@ import type { MCPServerSpec, RegistryEntry } from "@/lib/fleet-control";
 import { isGatewayUrl } from "@/components/detail-drawer/mcp-meta";
 import { isName } from "@/lib/fleet-names";
 import { EFFECT } from "@/lib/mcp-labels";
+import { APPROVER } from "@/lib/fleet-approval";
 import type { DiscoveredTool } from "@/lib/fleet-tools";
 
 export type Risk = "read" | "propose" | "write";
@@ -35,6 +36,8 @@ export type WizardState = {
   defaultRisk: Risk | "";
   rosRef: string;
   dataCategory: string;
+  /** spec.consumerAccess (F183); "" is ApproveAll. */
+  consumerAccess: string;
   readme: string;
   /** Registry entry (#3330); empty regName means the server is not in the registry. */
   regName: string;
@@ -57,6 +60,7 @@ export const emptyState = (team: string): WizardState => ({
   defaultRisk: "",
   rosRef: "",
   dataCategory: "",
+  consumerAccess: "",
   readme: "",
   regName: "",
   regTitle: "",
@@ -195,15 +199,23 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
   return e;
 }
 
-export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): Record<string, string> {
+export function validateData(
+  s: Pick<WizardState, "dataCategory" | "readme"> & Partial<Pick<WizardState, "consumerAccess">>
+): Record<string, string> {
   const e: Record<string, string> = {};
   if (!(DATA_CATEGORIES as readonly string[]).includes(s.dataCategory)) e.dataCategory = "Velg en datakategori.";
   if (bytes(s.readme) > MAX_README_BYTES) e.readme = "Beskrivelsen kan være høyst 64 KiB.";
+  if (s.consumerAccess === "Open" && !openAllowed(s.dataCategory)) e.consumerAccess = OPEN_REFUSED;
   return e;
 }
 
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
   const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  // This form has no level field: put the refusal on the data category the person just changed.
+  if (e.consumerAccess) {
+    e.dataCategory = `${OPEN_REFUSED} Fortrolige data krever minst «Godkjenn skriving». Endre nivået først.`;
+    delete e.consumerAccess;
+  }
   if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
   return e;
 }
@@ -262,6 +274,8 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
     dataCategory: s.dataCategory,
     ...(s.readme.trim() && { readme: s.readme }),
     ...(s.rosRef.trim() && { rosRef: s.rosRef.trim() }),
+    // No field for it on this form; the held level goes back unchanged.
+    ...(s.consumerAccess && { consumerAccess: s.consumerAccess }),
     registry: toRegistry(s, true),
   };
 }
@@ -334,6 +348,8 @@ export function toSpec(s: WizardState): MCPServerSpec {
     allowedTools: allowed.map((t) => t.name),
     ...(docs.length && { tools: docs }),
     ...(s.defaultRisk && { defaultRisk: s.defaultRisk }),
+    // Always sent, so the BFF can tell «Godkjenn alle» from an older form that does not know the field.
+    consumerAccess: s.consumerAccess || "ApproveAll",
     ...(Object.keys(toolRisk).length && { toolRisk }),
     ...(s.rosRef && { rosRef: s.rosRef }),
     ...(s.readme.trim() && { readme: s.readme }),
@@ -347,6 +363,29 @@ export const RISK_LABEL: Record<Risk, string> = {
   propose: EFFECT.propose.label,
   write: EFFECT.acts.label,
 };
+/** spec.consumerAccess (F183), loosest first. Mirrors AccessLevelRank in fleet-control's model/escalation.go. */
+export const CONSUMER_ACCESS = ["Open", "ApproveWrites", "ApproveAll"] as const;
+export const ACCESS_LABEL: Record<string, [string, string]> = {
+  Open: ["Åpen", "Agentprofiler fra andre team får tilgang til verktøyene de ber om, uten at dere godkjenner."],
+  ApproveWrites: [
+    "Godkjenn skriving",
+    "Agentprofiler som bare ber om verktøy med risikonivået «Leser», får tilgang uten at dere godkjenner. Andre må dere godkjenne. Med fortrolige data godkjenner dere alle.",
+  ],
+  ApproveAll: ["Godkjenn alle", "Dere godkjenner hver agentprofil fra andre team før den får tilgang."],
+};
+export const accessLabel = (a?: string) => ACCESS_LABEL[a || "ApproveAll"]?.[0] ?? a;
+export const accessRank = (a?: string) => ["ApproveAll", "ApproveWrites", "Open"].indexOf(a || "ApproveAll");
+/** Open is only for data below Fortrolig; a missing category counts as the strictest (openDataCategory). */
+export const openAllowed = (dataCategory?: string) => dataCategory === "Aapen" || dataCategory === "Intern";
+/** For someone picking a server for an agent profile. Mirrors levelCovers: above Intern every profile needs consent. */
+export const consumerHint = (access?: string, dataCategory?: string) =>
+  !openAllowed(dataCategory) || accessRank(access) < 1
+    ? "Hver agentprofil må godkjennes av teamet bak serveren."
+    : access === "Open"
+      ? "Agentprofiler får tilgang uten godkjenning."
+      : "Profiler som bare leser, får tilgang uten godkjenning. Andre må godkjennes.";
+export const OPEN_REFUSED = "Bare servere med åpne eller interne data kan ha nivået «Åpen».";
+
 export const DATA_LABEL: Record<string, [string, string]> = {
   Aapen: ["Åpne data", "Kan deles med alle, også utenfor Nav. For eksempel offentlige kodeverk og regelverk."],
   Intern: [
@@ -377,6 +416,7 @@ export function fromSpec(team: string, name: string, spec: MCPServerSpec = {}): 
     defaultRisk: isRisk(spec.defaultRisk) ? spec.defaultRisk : "write",
     rosRef: spec.rosRef ?? "",
     dataCategory: spec.dataCategory ?? "",
+    consumerAccess: spec.consumerAccess ?? "",
     readme: spec.readme ?? "",
     regName: r.name ?? "",
     regTitle: r.title ?? "",
@@ -411,7 +451,18 @@ export function mergeDiscovered(tools: WizardTool[], found: DiscoveredTool[]): W
   ];
 }
 
-export type SpecChange = { text: string; approval: boolean };
+/** narrows: a stricter consumer level, shown as «Strammer inn» when the generation waits anyway. */
+export type SpecChange = { text: string; approval: boolean; narrows?: boolean };
+
+/** The tag on one change. One change that needs team copilot holds the whole generation, so nothing in it publishes at once. */
+export const changeTag = (c: SpecChange, waits: boolean) =>
+  c.approval
+    ? `Må godkjennes av ${APPROVER}`
+    : !waits
+      ? "Publiseres med en gang"
+      : c.narrows
+        ? "Strammer inn"
+        : `Venter på ${APPROVER}`;
 
 /** Each tool's level as fleet-control resolves it: toolRisk, else defaultRisk, else write. */
 export const levels = (s: MCPServerSpec) => {
@@ -458,6 +509,13 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
       text: `Datakategori: ${dataLabel(published.dataCategory)} til ${dataLabel(next.dataCategory)}`,
       approval:
         !!(published.upstream || next.upstream) && !(!published.dataCategory && next.dataCategory === "Fortrolig"),
+    });
+  if (accessRank(published.consumerAccess) !== accessRank(next.consumerAccess))
+    // A looser level gives other teams more access: team copilot approves it (F183).
+    out.push({
+      text: `Tilgang for andre team: ${accessLabel(published.consumerAccess)} til ${accessLabel(next.consumerAccess)}`,
+      approval: accessRank(next.consumerAccess) > accessRank(published.consumerAccess),
+      narrows: accessRank(next.consumerAccess) < accessRank(published.consumerAccess),
     });
   if ((published.rosRef ?? "") !== (next.rosRef ?? ""))
     // Adding a ROS gives no access; changing or removing one does.

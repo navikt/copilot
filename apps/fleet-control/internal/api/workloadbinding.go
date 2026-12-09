@@ -608,7 +608,7 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return err
 	}
 	for _, uid := range closed {
-		if err = closeSessionExtras(ctx, tx, uid, "Killed"); err != nil {
+		if err = closeSessionExtras(ctx, tx, c, uid, "Killed"); err != nil {
 			return err
 		}
 	}
@@ -694,10 +694,10 @@ func condOfV1(conds []Condition, typ string) Condition {
 }
 
 // profileReady is the join Ready depends on: the profile is published, live
-// and every grant is active. It is computed on read, never stored.
+// and, for a Delegated profile, every grant is active. It is computed on read, never stored.
 func profileReady(ctx context.Context, q store.Querier, ns, name string) (bool, error) {
 	var ok bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileGrantsLiveSQL+` AND r.namespace = $1 AND r.name = $2)`, ns, name).Scan(&ok)
+	err := q.QueryRow(ctx, `SELECT EXISTS (`+orderableProfileSQL+profileLiveForPrincipal+` AND r.namespace = $1 AND r.name = $2)`, ns, name).Scan(&ok)
 	return ok, err
 }
 

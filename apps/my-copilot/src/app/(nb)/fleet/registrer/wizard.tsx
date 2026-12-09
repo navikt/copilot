@@ -2,7 +2,7 @@
 
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Alert,
   BodyShort,
@@ -83,7 +83,11 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
     if (Object.keys(e).length === 0) go(step + 1);
   };
 
+  const inFlight = useRef(false);
   async function send() {
+    // A ref, not busy: a second click before the re-render must not send a second request.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSubmit({ busy: true });
     try {
       const res = await fetch("/api/fleet", {
@@ -111,6 +115,8 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
       }
     } catch {
       setSubmit({ error: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
+    } finally {
+      inFlight.current = false;
     }
   }
 

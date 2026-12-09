@@ -245,6 +245,24 @@ Et objekt er endret i /fleet utenfor Git, så ingenting ble publisert. Oppsummer
 
 Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet.
 
+<a id="feil-409-registernavn"></a>
+### 409 `RegistryNameTaken`
+
+Registernavnet (`spec.registry.name`) brukes av en annen server. Ingenting er publisert. Velg et annet navn.
+
+<a id="feil-409-storrelse"></a>
+### 409 `OverTeamBudget` og `OverSnapshotBudget`
+
+- `OverTeamBudget`: teamets servere blir for store til å publiseres samlet. Fjern eller krymp servere i `.nais/fleet/`.
+- `OverSnapshotBudget`: fleet har ikke plass til flere ruter nå. Meld fra i #ki-produktutvikling-diskusjon.
+
+Ingenting er publisert.
+
+<a id="feil-409-ruter"></a>
+### 409 `InvalidSnapshot`
+
+Endringen ville gitt et ugyldig rutesett i fleet. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon.
+
 <a id="feil-413"></a>
 ### 413
 
@@ -259,6 +277,11 @@ Plattform-workflowen sendte feil innholdstype. Meld fra i #ki-produktutvikling-d
 ### 422 Ugyldig innhold
 
 Oppsummeringen viser hvilke felt som er feil og hvorfor. Felt workflowen ikke kjenner, vises som «et felt».
+
+<a id="feil-422-registernavn"></a>
+### 422 `RegistryNameNotYours`
+
+Teamet kan ikke bruke dette registernavnet. Bruk `no.nav.<namespace>/<navn>` eller `io.github.navikt/<namespace>`.
 
 <a id="feil-429"></a>
 ### 429

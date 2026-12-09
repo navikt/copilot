@@ -71,8 +71,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_generations WHERE namespace = $1 AND name = $2
 				AND spec_hash = $5 AND ((generation = $4 AND NOT EXISTS (SELECT 1 FROM agent_profile_grants a
 					WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $4 AND a.basis = 'Level' AND a.revoked_at IS NOT NULL))
-				OR (generation = $3 AND created_at > now() - $6::interval)))`,
-				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
+				OR (generation = $3 AND created_at > now() - $6::interval AND NOT ($7 AND submitted_by_kind = 'Application'))))`,
+				// A person resubmitting an Application's (the smoke's) draft gets a generation of their own to approve.
+				ns, name, row.Pending, row.Published, hash, pendingValidity, !c.CI && c.actor().Kind == "User").Scan(&same); err != nil {
 				return err
 			}
 			if same && !row.Revoked {
@@ -204,6 +205,10 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		// First, so a seeded draft names the real reason instead of a hash or state conflict.
 		if g.SubKind != "User" || g.SubOid == nil {
 			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
+		}
+		// Consent is a person's: the smoke (an Application) never grants.
+		if c.actor().Kind != "User" || c.Oid == "" {
+			return stErr(http.StatusForbidden, ReasonForbidden, "only a person may grant access")
 		}
 		want, ok := g.GrantHashes[ref.key()]
 		i := slices.IndexFunc(g.Spec.Grants, func(gr AgentGrantV1) bool { return gr.ServerRef.key() == ref.key() })

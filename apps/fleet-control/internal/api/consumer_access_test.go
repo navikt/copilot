@@ -83,6 +83,13 @@ func TestRealPostgresConsumerAccessLevelGrant(t *testing.T) {
 	e.publishAccess("kodeverk", map[string]any{"toolRisk": map[string]string{"lookup": "read", "write": "write"}, "rosRef": "https://ros/1", "consumerAccess": accessApproveWrites}, "lookup", "write")
 	e.publishAccess("legacy", nil, "lookup")
 
+	// Other teams see the level in the catalogue; an unset one as ApproveAll.
+	for name, want := range map[string]string{"kodeverk": accessApproveWrites, "legacy": accessApproveAll} {
+		if c := e.want(200, "GET", nsBase+"team-b/mcpservercatalogentries/"+name, person("A111111"), ""); !strings.Contains(c, `"consumerAccess":"`+want+`"`) {
+			t.Errorf("catalog %s consumerAccess, want %s: %s", name, want, c)
+		}
+	}
+
 	// 1: no consumerAccess is ApproveAll: another team's profile waits.
 	p := submitStudio(e, "legacy", "team-b/legacy=lookup")
 	if p.Status.PublishedGeneration != 0 || p.Status.Grants[0].Granted {
@@ -299,6 +306,7 @@ func TestLevelCovers(t *testing.T) {
 		{"10: readOnlyHint is ignored", srv(accessApproveWrites, "Intern", "", nil), []string{"b"}, false},
 		{"Open, write tool", srv(accessOpen, "Intern", "", nil), []string{"a", "b"}, true},
 		{"Open read from an old pod on Fortrolig", srv(accessOpen, "Fortrolig", "read", nil), []string{"a"}, false},
+		{"Open, a later tool no longer listed", srv(accessOpen, "Intern", "", nil), []string{"a", "gone"}, false},
 	} {
 		if got := levelCovers(c.spec, c.tools); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)

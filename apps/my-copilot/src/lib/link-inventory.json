@@ -285,8 +285,11 @@
   },
   "/fleet/app-tilgang": {
     "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/agenter/[namespace]/[name]/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/app-tilgang-state.ts",
       "apps/my-copilot/src/app/(nb)/fleet/app-tilgang/page.tsx",
-      "apps/my-copilot/src/app/(nb)/fleet/nav.tsx"
+      "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
     ],
     "anchors": {}
   },
@@ -3465,7 +3468,9 @@
   },
   "/retningslinjer": {
     "sources": [
+      "apps/my-copilot/src/app/(en)/layout.tsx",
       "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
+      "apps/my-copilot/src/app/(nb)/layout.tsx",
       "apps/my-copilot/src/app/(nb)/ma-vite/page.tsx",
       "apps/my-copilot/src/app/(nb)/ordliste/terms.ts",
       "apps/my-copilot/src/app/(nb)/praksis/eierskap/page.tsx",

@@ -402,18 +402,19 @@ func TestAgent_LeaseVerdicts(t *testing.T) {
 		change  func(map[string]any)
 		want    int
 	}{
-		"no live lease":     {code: http.StatusNotFound, noStore: true, want: http.StatusForbidden},
-		"bare 404":          {code: http.StatusNotFound, want: http.StatusServiceUnavailable},
-		"fleet-control 500": {code: http.StatusInternalServerError, noStore: true, want: http.StatusServiceUnavailable},
-		"other run":         {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["run_uid"] = agentSessionUID }, want: http.StatusServiceUnavailable},
-		"other lease":       {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_id"] = agentSessionUID }, want: http.StatusServiceUnavailable},
-		"no session":        {code: http.StatusOK, noStore: true, change: func(l map[string]any) { delete(l, "session_uid") }, want: http.StatusServiceUnavailable},
-		"ttl zero":          {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = 0 }, want: http.StatusForbidden},
-		"ttl negative":      {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = -1 }, want: http.StatusServiceUnavailable},
-		"other team":        {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["team"] = "team-other" }, want: http.StatusServiceUnavailable},
-		"unknown principal": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["principal"] = "" }, want: http.StatusServiceUnavailable},
-		"route not granted": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"] = []any{} }, want: http.StatusForbidden},
-		"grant above read":  {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["max_risk"] = "write" }, want: http.StatusServiceUnavailable},
+		"no live lease":           {code: http.StatusNotFound, noStore: true, want: http.StatusForbidden},
+		"bare 404":                {code: http.StatusNotFound, want: http.StatusServiceUnavailable},
+		"fleet-control 500":       {code: http.StatusInternalServerError, noStore: true, want: http.StatusServiceUnavailable},
+		"other run":               {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["run_uid"] = agentSessionUID }, want: http.StatusServiceUnavailable},
+		"other lease":             {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_id"] = agentSessionUID }, want: http.StatusServiceUnavailable},
+		"no session":              {code: http.StatusOK, noStore: true, change: func(l map[string]any) { delete(l, "session_uid") }, want: http.StatusServiceUnavailable},
+		"ttl zero":                {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = 0 }, want: http.StatusForbidden},
+		"ttl negative":            {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["lease_ttl_seconds"] = -1 }, want: http.StatusServiceUnavailable},
+		"other team":              {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["team"] = "team-other" }, want: http.StatusServiceUnavailable},
+		"unknown principal":       {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["principal"] = "" }, want: http.StatusServiceUnavailable},
+		"grant for another route": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["route"] = "team-etterlevelse/other" }, want: http.StatusForbidden},
+		"route not granted":       {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"] = []any{} }, want: http.StatusForbidden},
+		"grant above read":        {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["max_risk"] = "write" }, want: http.StatusServiceUnavailable},
 		"other grant malformed": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
 			l["grants"] = append(l["grants"].([]map[string]any), map[string]any{"route": "x/y", "max_risk": "admin", "approval": "None"})
 		}, want: http.StatusServiceUnavailable},

@@ -611,8 +611,8 @@ export default function FleetGatewayForTeamPage() {
                 Gatewayen logger hvert kall med NAV-ident, rute og MCP-metode. Tilgang til data styrer dere i appen.
               </li>
               <li>
-                På serverens side i /fleet kan eierteamet rulle tilbake til en tidligere godkjent versjon. Både
-                eierteamet og team copilot kan avpublisere med «Avpubliser».
+                På serverens side i /fleet kan teamet som eier serveren, rulle tilbake til en tidligere godkjent
+                versjon. Både teamet som eier serveren og team copilot kan avpublisere med «Avpubliser».
               </li>
               <li>
                 Pause: team copilot kan stenge én rute straks med <code className={code}>GATEWAY_DISABLED_ROUTES</code>{" "}

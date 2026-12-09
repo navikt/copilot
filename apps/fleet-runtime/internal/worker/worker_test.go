@@ -195,8 +195,9 @@ func TestReportsByOutcome(t *testing.T) {
 	gone := func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
 		return jobchannel.HeartbeatResponse{}, jobchannel.ErrGone
 	}
-	quick := func(err error) WorkFunc {
-		return func(context.Context, jobchannel.Lease) error { time.Sleep(time.Second); return err }
+	// slow outlasts the first heartbeat (a third of the 30 s lease), so its ref is checked too.
+	slow := func(err error) WorkFunc {
+		return func(context.Context, jobchannel.Lease) error { time.Sleep(15 * time.Second); return err }
 	}
 	hang := func(ctx context.Context, _ jobchannel.Lease) error { <-ctx.Done(); return ctx.Err() }
 	for name, tc := range map[string]struct {
@@ -204,9 +205,9 @@ func TestReportsByOutcome(t *testing.T) {
 		hb   func(context.Context, int) (jobchannel.HeartbeatResponse, error)
 		want []finish
 	}{
-		"success":    {quick(nil), nil, []finish{{"ok", "complete"}}},
-		"work error": {quick(boom), nil, []finish{{"work_failed", "fail"}}},
-		"cancel":     {hang, cmd(jobchannel.CmdCancel), []finish{{"cancelled", "fail"}}},
+		"success":    {slow(nil), nil, []finish{{"Completed", "complete"}}},
+		"work error": {slow(boom), nil, []finish{{"HarnessError", "fail"}}},
+		"cancel":     {hang, cmd(jobchannel.CmdCancel), []finish{{"Interrupted", "fail"}}},
 		"kill":       {hang, cmd(jobchannel.CmdKill), nil},
 		"gone":       {hang, gone, nil},
 		"lease lapsed": {hang, func(context.Context, int) (jobchannel.HeartbeatResponse, error) {
@@ -223,6 +224,11 @@ func TestReportsByOutcome(t *testing.T) {
 				if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
 					t.Fatalf("reported %v, want %v", got, tc.want)
 				}
+				ops := []string{"heartbeat"}
+				if len(tc.want) == 1 {
+					ops = append(ops, tc.want[0].op)
+				}
+				f.checkRefs(t, ops...)
 			})
 		})
 	}
@@ -237,7 +243,7 @@ func TestShutdownReportsWhileLeaseHeld(t *testing.T) {
 		if err := stop(); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.finished(); len(got) != 1 || got[0] != (finish{"shutdown", "fail"}) {
+		if got := f.finished(); len(got) != 1 || got[0] != (finish{"Interrupted", "fail"}) {
 			t.Fatalf("reported %v", got)
 		}
 	})
@@ -289,6 +295,7 @@ func TestReportRetries(t *testing.T) {
 				if !tc.wantTries(f.tries()) || len(f.finished()) != tc.wantDone {
 					t.Errorf("tries=%d done=%d", f.tries(), len(f.finished()))
 				}
+				f.checkRefs(t, "complete")
 				for _, at := range f.finishTimes() {
 					if !at.Before(t0.Add(10 * time.Second)) {
 						t.Errorf("result sent at +%v, after the lease ended", at.Sub(t0))
@@ -301,10 +308,11 @@ func TestReportRetries(t *testing.T) {
 
 func TestOlderServerAnswerIsNotRun(t *testing.T) {
 	bad := map[string]jobchannel.Lease{
-		"no ttl":         {LeaseID: lid},
-		"bad lease id":   {LeaseID: "ABC", LeaseTTLSeconds: 30},
-		"negative ttl":   {LeaseID: lid, LeaseTTLSeconds: -5},
-		"uppercase uuid": {LeaseID: "72F128BF-B0E6-4337-8FA5-14A2A796768A", LeaseTTLSeconds: 30},
+		"no ttl":         {Ref: jobchannel.Ref{RunUID: rid, LeaseID: lid}},
+		"bad lease id":   {Ref: jobchannel.Ref{RunUID: rid, LeaseID: "ABC"}, LeaseTTLSeconds: 30},
+		"negative ttl":   {Ref: jobchannel.Ref{RunUID: rid, LeaseID: lid}, LeaseTTLSeconds: -5},
+		"uppercase uuid": {Ref: jobchannel.Ref{RunUID: rid, LeaseID: "72F128BF-B0E6-4337-8FA5-14A2A796768A"}, LeaseTTLSeconds: 30},
+		"no run uid":     {Ref: jobchannel.Ref{LeaseID: lid}, LeaseTTLSeconds: 30},
 	}
 	for name, l := range bad {
 		t.Run(name, func(t *testing.T) {

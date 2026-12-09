@@ -27,6 +27,9 @@ type CatalogEntry struct {
 		Registry     json.RawMessage `json:"registry,omitempty"`
 		// Tools carries the owner team's tool descriptions for other teams.
 		Tools []ToolDoc `json:"tools,omitempty"`
+		// ConsumerAccess is the published level, so a team picking a server
+		// sees whether its profile needs consent. Always set; ApproveAll when unset.
+		ConsumerAccess string `json:"consumerAccess"`
 	} `json:"spec"`
 	Status struct {
 		Route               *RouteStatus `json:"route,omitempty"`
@@ -102,6 +105,7 @@ func (d *DB) catalog(ctx context.Context, ns, name string) ([]CatalogEntry, erro
 		}
 		e.APIVersion, e.Kind = apiGroupVersion, "MCPServerCatalogEntry"
 		e.Spec.DataCategory, e.Spec.AllowedTools, e.Spec.Registry, e.Spec.Tools = s.DataCategory, s.AllowedTools, s.Registry, s.Tools
+		e.Spec.ConsumerAccess = accessName(s.ConsumerAccess)
 		if s.Upstream != nil {
 			e.Status.Route = &RouteStatus{Path: "/mcp/" + e.Metadata.Namespace + "/" + e.Metadata.Name}
 		}

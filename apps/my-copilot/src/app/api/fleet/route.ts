@@ -4,6 +4,7 @@ import { FleetControlError, fleetApi, requireFleet, type MCPServerSpec, type Reg
 import {
   MAX_TOOLS,
   REGISTRY_REQUIRED,
+  CONSUMER_ACCESS,
   RISKS,
   TOOL_NAME,
   gatewayRemote,
@@ -59,6 +60,7 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
   const docs = s.tools ?? [];
   if (!Array.isArray(docs) || !docs.every((d) => d && typeof d.name === "string" && tools.includes(d.name))) return bad;
   if (s.rosRef !== undefined && typeof s.rosRef !== "string") return bad;
+  if (s.consumerAccess !== undefined && !(CONSUMER_ACCESS as readonly unknown[]).includes(s.consumerAccess)) return bad;
   const registry = parseRegistry(s.registry, ns, name);
   if (typeof registry === "string") return registry;
   const readme = typeof s.readme === "string" ? s.readme : "";
@@ -75,6 +77,7 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
     }),
     ...(isRisk(s.defaultRisk) && { defaultRisk: s.defaultRisk as string }),
     ...(Object.keys(toolRisk).length && { toolRisk: toolRisk as Record<string, string> }),
+    ...(typeof s.consumerAccess === "string" && { consumerAccess: s.consumerAccess }),
     ...(s.rosRef && { rosRef: s.rosRef as string }),
     ...(readme && { readme }),
     ...(registry !== undefined && { registry }),
@@ -96,8 +99,12 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   if (s.rosRef !== undefined && typeof s.rosRef !== "string") return BAD_FORM;
   // fleet-control requires a ROS for a new name or new remotes; an older form that sends none keeps the held one.
   const rosRef = s.rosRef === undefined ? held.rosRef : strOf(s.rosRef) || undefined;
-  return { dataCategory, ...(readme && { readme }), rosRef, registry };
+  // The form has no level for these; keep the held one so an edit never changes it.
+  return { dataCategory, ...(readme && { readme }), rosRef, registry, consumerAccess: held.consumerAccess };
 }
+
+/** fleet-control stores ApproveAll as unset (same contentHash), so send it that way. */
+const storedLevel = (level?: string) => (level === "ApproveAll" ? undefined : level);
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
 const LOOPBACK_NEW = "URL-er med http://localhost kan ikke legges til her. Bruk en https-URL.";
@@ -166,9 +173,11 @@ function parseRegistry(
   };
 }
 
+// fleet-control counts bytes: æ, ø and å count twice.
+const REASON_TOO_LONG = "Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.";
 const reasonOf = (b: Body) => {
   const reason = str(b, "reason");
-  return reason && reason.length <= 500 ? reason : null;
+  return reason && new TextEncoder().encode(reason).length <= 500 ? reason : null;
 };
 
 /** The kill switch. namespace "" is the global switch, or with scope "ci" the Git deploy switch. fleet-control checks the operator group again. */
@@ -180,9 +189,7 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   const ci = b.scope === "ci";
   if ((b.scope !== undefined && !ci) || (ci && team !== "")) return fail(BAD_FORM, 400);
   const reason = reasonOf(b);
-  // fleet-control counts bytes: æ, ø and å count twice.
-  if (!reason || new TextEncoder().encode(reason).length > 500)
-    return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
+  if (!reason) return fail(REASON_TOO_LONG, 400);
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason, ci);
   } catch (err) {
@@ -272,8 +279,7 @@ async function workloadBinding(b: Body, ns: string, name: string) {
       }
       default: {
         const reason = reasonOf(b);
-        if (!reason || new TextEncoder().encode(reason).length > 500)
-          return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
+        if (!reason) return fail(REASON_TOO_LONG, 400);
         await fleetApi.revokeBinding(ns, name, reason);
         return NextResponse.json({ href });
       }
@@ -307,6 +313,7 @@ export async function POST(request: Request) {
         const spec = parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
         if (newLoopback(spec.registry, undefined)) return fail(LOOPBACK_NEW, 400);
+        spec.consumerAccess = storedLevel(spec.consumerAccess);
         await fleetApi.createServer(ns, name, { ...spec, registry: spec.registry ?? undefined });
         break;
       }
@@ -321,6 +328,8 @@ export async function POST(request: Request) {
             ? parseRegistryOnlySpec(b.spec, ns, name, heldSpec)
             : parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
+        // An older form without the field keeps the held level, so an unrelated edit never narrows it.
+        spec.consumerAccess = storedLevel(spec.consumerAccess ?? heldSpec?.consumerAccess);
         const held = heldSpec?.registry;
         if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
         const registry =
@@ -331,14 +340,15 @@ export async function POST(request: Request) {
         break;
       }
       case "approve": {
-        const generation = Number(b.generation);
-        if (!Number.isInteger(generation)) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
-        await fleetApi.approveServer(ns, name, generation, str(b, "contentHash"));
+        const generation = generationOf(b.generation);
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        await fleetApi.approveServer(ns, name, generation, hash);
         break;
       }
       case "revoke": {
         const reason = reasonOf(b);
-        if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
+        if (!reason) return fail(REASON_TOO_LONG, 400);
         // Empty when the page had no published generation. Anything else that is not a version number
         // is refused: dropping it would turn a conditional revoke into an unconditional one.
         const raw: unknown = b.generation;
@@ -351,27 +361,28 @@ export async function POST(request: Request) {
         break;
       }
       case "rollback": {
-        const [from, to] = [Number(b.fromGeneration), Number(b.generation)];
-        if (!Number.isInteger(from) || !Number.isInteger(to))
-          return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+        const [from, to] = [generationOf(b.fromGeneration), generationOf(b.generation)];
+        if (!(Number.isSafeInteger(from) && from > 0) || !(Number.isSafeInteger(to) && to > 0))
+          return fail(BAD_FORM, 400);
         const reason = reasonOf(b);
-        if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
+        if (!reason) return fail(REASON_TOO_LONG, 400);
         await fleetApi.rollbackServer(ns, name, from, to, reason);
         break;
       }
       case "grant": {
         // namespace and name are the agent profile; the MCP server is serverNamespace/serverName.
         const [sns, sname] = [str(b, "serverNamespace"), str(b, "serverName")];
-        const generation = Number(b.generation);
-        if (!isName(sns) || !isName(sname) || !Number.isInteger(generation))
-          return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+        const generation = generationOf(b.generation);
+        const hash = str(b, "contentHash");
+        if (!isName(sns) || !isName(sname) || !(Number.isSafeInteger(generation) && generation > 0) || !hash)
+          return fail(BAD_FORM, 400);
         try {
           await fleetApi.grantAccess(
             ns,
             name,
             generation,
             { group: "fleet.nav.no", kind: "MCPServer", namespace: sns, name: sname },
-            str(b, "contentHash")
+            hash
           );
         } catch (err) {
           return failure(err, sns, sname, generation, "agentprofilen");

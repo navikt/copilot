@@ -639,6 +639,7 @@ func pinRevision(scope *InstallScope, src *Source, release *pakkeRelease, explic
 	if err := writeScopedState(scope, state); err != nil {
 		return "", fmt.Errorf("writing state: %w", err)
 	}
+	warnAgentsSkillShadows(os.Stderr, scope, state, jsonOutput)
 
 	// The state this pin replaced was the only record of the files below, so
 	// they are removed only now that the pin is safely on disk (#504 U7).

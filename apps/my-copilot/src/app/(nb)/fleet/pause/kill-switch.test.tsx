@@ -8,7 +8,7 @@ import { ActionError } from "../fleet-ui";
 
 afterEach(cleanup);
 
-/** The second «Pause teamet…» form is the team one; the first button belongs to «Pause alle jobber». */
+/** The second «Pause teamet…» form is the team one; the first button belongs to «Pause alle agentøkter». */
 async function openTeamDialog() {
   fireEvent.click(screen.getByRole("button", { name: "Pause teamet…" }));
   return screen.findByRole("textbox", { name: /Team/, hidden: true });
@@ -57,7 +57,7 @@ describe("pause", () => {
     );
     expect(screen.getByRole("heading", { name: "Deploy fra Git er pauset" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Pause deploy fra Git" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Pause alle jobber" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Pause alle agentøkter" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Fortsett…" }));
     const reason = (await screen.findAllByLabelText(/Begrunnelse/))[0];
     fireEvent.change(reason, { target: { value: "ferdig" } });
@@ -73,7 +73,7 @@ describe("pause", () => {
 
   it("explains an empty reason in Norwegian", async () => {
     render(<KillSwitches items={[]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Pause alle jobber…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause alle agentøkter…" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Pause", hidden: true })[0]);
     expect(await screen.findByText("Skriv en begrunnelse.")).toBeInTheDocument();
   });
@@ -82,7 +82,7 @@ describe("pause", () => {
     render(<KillSwitches items={[]} />);
     const team = await openTeamDialog();
     fireEvent.change(team, { target: { value: "Ugyldig Navn" } });
-    // Forms in order: alle jobber, teamet, deploy fra Git.
+    // Forms in order: alle agentøkter, teamet, deploy fra Git.
     fireEvent.click(screen.getAllByRole("button", { name: "Pause", hidden: true })[1]);
     expect(await screen.findByText(/Teamnavnet kan bare ha små bokstaver/)).toBeInTheDocument();
   });

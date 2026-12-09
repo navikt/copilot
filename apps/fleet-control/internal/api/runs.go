@@ -276,7 +276,7 @@ func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedR
 		return err
 	}
 	for _, uid := range closed {
-		if err = closeSessionExtras(ctx, tx, uid, closedReason); err != nil {
+		if err = closeSessionExtras(ctx, tx, c, uid, closedReason); err != nil {
 			return err
 		}
 	}
@@ -316,7 +316,7 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 		}
 		var uid string
 		err = tx.QueryRow(ctx, `SELECT r.uid::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
-			WHERE r.state = 'Queued' AND s.closed_at IS NULL AND s.namespace = ANY($1) AND r.deadline > clock_timestamp()
+			WHERE r.state = 'Queued' AND s.closed_at IS NULL AND NOT `+sessionExpiredSQL+` AND s.namespace = ANY($1) AND r.deadline > clock_timestamp()
 			  AND NOT `+runSwitchOn+` AND `+runProfileLive+`
 			ORDER BY r.created_at, r.uid LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, teams).Scan(&uid)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -378,7 +378,7 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	var in storedResume
 	var live, served bool
 	err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND s.namespace = ANY(b.teams)),
-		l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND r.state = 'Running' AND s.closed_at IS NULL AND NOT `+runSwitchOn+` AND `+runProfileLive+`,
+		l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND r.state = 'Running' AND s.closed_at IS NULL AND NOT `+sessionExpiredSQL+` AND NOT `+runSwitchOn+` AND `+runProfileLive+`,
 		l.lease_id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, r.uid::text, s.uid::text, s.namespace, s.name, r.trigger, s.trace_id, r.deadline,
 		s.profile_namespace, s.profile_name, s.profile_generation, (CASE r.trigger WHEN 'Create' THEN s.message
 			WHEN 'Message' THEN (SELECT jsonb_build_object('text', e.data->>'text') FROM agent_session_events e
@@ -435,7 +435,7 @@ func (d *DB) lockRun(ctx context.Context, tx pgx.Tx, runtime, runUID, leaseID st
 	// After the lock and on the wall clock: now() is fixed at transaction start.
 	var expired, live bool
 	var switchReason *string
-	if err := tx.QueryRow(ctx, `SELECT l.expires_at <= clock_timestamp() OR r.deadline <= clock_timestamp() OR s.closed_at IS NOT NULL, `+runProfileLive+`,
+	if err := tx.QueryRow(ctx, `SELECT l.expires_at <= clock_timestamp() OR r.deadline <= clock_timestamp() OR s.closed_at IS NOT NULL OR `+sessionExpiredSQL+`, `+runProfileLive+`,
 		(SELECT k.reason FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || s.namespace) ORDER BY k.scope = 'global' LIMIT 1)
 		FROM agent_runs r JOIN run_leases l ON l.run_uid = r.uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE r.uid = $1::uuid`, runUID).Scan(&expired, &live, &switchReason); err != nil {
 		return nil, err

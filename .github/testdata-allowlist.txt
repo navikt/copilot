@@ -2,6 +2,11 @@
 # Seeded from main on 2026-11-26. Add only values that are public on purpose.
 -fss-pub.nais.io
 00000000-0000-4000-8000-000000000001
+# Placeholder ids in apps/fleet-control/testdata/runtime-contract/ (#3889).
+11111111-1111-4111-8111-111111111111
+22222222-2222-4222-8222-222222222222
+33333333-3333-4333-8333-333333333333
+44444444-4444-4444-8444-444444444444
 aksel-mcp.nav.no
 aksel.nav.no
 f313d1ee-401a-49a3-8434-6ebc7e35b464

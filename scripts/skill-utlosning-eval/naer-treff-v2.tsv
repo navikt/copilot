@@ -1,0 +1,20 @@
+klarsprak	nb	Skriv en commit-melding for endringene mine
+klarsprak	nb	Oversett denne feilmeldingen til engelsk
+klarsprak	en	Write a short English summary of this Norwegian ADR
+klarsprak	en	Check the grammar in this English README
+aksel-builder	nb	Lag en React-komponent med Material UI
+aksel-builder	nb	Fiks CSS-en i denne Svelte-komponenten
+aksel-builder	en	Build a responsive layout with the Bootstrap grid
+aksel-builder	en	Convert this Figma sketch to SwiftUI
+security-owasp	nb	Lag en trusselmodell for den nye tjenesten
+security-owasp	nb	Sjekk om endringene mine er trygge å pushe
+security-owasp	en	Is it safe to merge this PR?
+security-owasp	en	Update the vulnerable npm dependencies
+playwright-testing	nb	Skriv komponenttester med React Testing Library for skjemaet
+playwright-testing	nb	Lag en Cypress-test for innloggingssida
+playwright-testing	en	Write a k6 load test for the login endpoint
+playwright-testing	en	Add axe accessibility checks to our Storybook stories
+security-review	nb	Forklar OWASP Top 10 A01 med Kotlin-eksempler
+security-review	nb	Gå gjennom denne PR-en for lesbarhet og navngiving
+security-review	en	Review this PR for code style
+security-review	en	Write a commit message for my staged changes

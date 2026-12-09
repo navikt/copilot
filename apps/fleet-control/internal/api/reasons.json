@@ -74,6 +74,7 @@
   "SelfApproval",
   "ServerRevoked",
   "ServiceUnavailable",
+  "SessionExpired",
   "StaleResourceVersion",
   "StaleRun",
   "SubmitterNotPerson",

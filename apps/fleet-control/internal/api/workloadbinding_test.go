@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The threat list in the WorkloadBinding design (#3756, part 8): one test
@@ -451,4 +453,59 @@ func TestWB_AllowApplicationTokens_400(t *testing.T) {
 	e := newWBEnv(t)
 	body := strings.Replace(wbJSON("b", "", "assistant", studioWL), `"workloads"`, `"allowApplicationTokens":true,"workloads"`, 1)
 	e.want(400, "POST", wbBase, person("A111111"), body)
+}
+
+// A pending binding is approvable for 30 days, then refused with 410 PendingExpired and one audit row.
+func TestWB_ApprovalAfterExpiry_410(t *testing.T) {
+	e := newWBEnv(t)
+	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
+	age(t, e, "workload_binding_generations", "b", 31*24*time.Hour)
+	e.wantReason(410, "PendingExpired", "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
+	if got := expiredAudits(t, e, "b"); got != 1 {
+		t.Fatalf("want one approval_expired audit row, got %d", got)
+	}
+}
+
+// Only a person's submission can be approved: one made by an application is refused.
+func TestWB_ApplicationSubmitterRefused(t *testing.T) {
+	e := newWBEnv(t)
+	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
+	e.exec(`UPDATE workload_binding_generations SET submitted_by_kind = 'Application' WHERE name = 'b'`)
+	e.wantReason(403, ReasonSubmitterNotPerson, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
+}
+
+// The four-eyes check compares oids, so an approver without one is refused before anything is read.
+func TestWB_ApproverWithoutOidRefused(t *testing.T) {
+	e := newWBEnv(t)
+	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
+	err := e.db.approveWB(context.Background(), caller{Ident: "O777777"}, "aksel-studio", "b", p.Generation, p.ContentHash, nil)
+	var se *statusError
+	if !errors.As(err, &se) || se.reason != ReasonApproverNoOid {
+		t.Fatalf("approveWB without oid = %v, want %s", err, ReasonApproverNoOid)
+	}
+}
+
+// An Autonomous profile has no grants to check, so its binding is Ready.
+func TestWB_AutonomousProfile_Ready(t *testing.T) {
+	e := newWBEnv(t)
+	e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec - 'grants', '{principal}', '"Autonomous"'), grant_hashes = '{}'::jsonb
+		WHERE namespace = 'aksel-studio' AND name = 'assistant'`)
+	b := e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "True" {
+		t.Fatalf("Autonomous profile without grants is not Ready: %+v", c)
+	}
+}
+
+// A Delegated profile with a revoked grant is not Ready.
+func TestWB_RevokedGrant_NotReady(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "True" {
+		t.Fatalf("published binding: %+v", c)
+	}
+	e.exec(`UPDATE agent_profile_grants SET revoked_at = now() WHERE namespace = 'aksel-studio' AND name = 'assistant'`)
+	b = decodeWB(t, e.want(200, "GET", wbBase+"/c", person("A111111"), ""))
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" {
+		t.Fatalf("Ready with the grant revoked: %+v", c)
+	}
 }

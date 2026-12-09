@@ -25,6 +25,7 @@ import { ScrollRegion } from "@/components/scroll-region";
 import { AdminFilters } from "@/components/admin/admin-filters";
 import { benefitLabel, countsAsExtraBudget } from "@/lib/admin-budget";
 import { formatNumber, formatUSD } from "@/lib/format";
+import { fetchFreeTexts, freeTextCsv } from "@/lib/free-text-export";
 import { type Loaded, label, load, raiseStatusLabels, raiseStatusVariant, raiseTime } from "@/lib/budget-raise";
 
 // Admin view of budget raises (PRD #3254, phase 1). Raises only, never consumption per person.
@@ -292,8 +293,94 @@ export function AdminBudget({
         </HStack>
       </AdminFilters>
 
+      {filtered && "data" in filtered && (
+        <FreeTextExport
+          month={month}
+          monthLabel={monthFmt.format(new Date(`${month}-01T12:00:00`))}
+          filtered={active.length > 0}
+          raises={filtered.data.raises.filter((r) => r.hasFreeText)}
+        />
+      )}
+
       <RaisesSection key={`${month}&page=${page}`} raises={filtered} users={users} page={page} onPage={setPage} />
     </VStack>
+  );
+}
+
+function FreeTextExport({
+  month,
+  monthLabel,
+  filtered,
+  raises,
+}: {
+  month: string;
+  monthLabel: string;
+  filtered: boolean;
+  raises: AdminRaise[];
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [progress, setProgress] = useState<number>();
+  const [failed, setFailed] = useState<number>();
+  const busy = progress !== undefined;
+
+  async function run() {
+    setConfirming(false);
+    setFailed(undefined);
+    setProgress(0);
+    const result = await fetchFreeTexts(
+      month,
+      raises,
+      (id) => load<{ freeText: string | null }>(`/api/admin/budget/raises/${id}/free-text`),
+      setProgress
+    );
+    const url = URL.createObjectURL(new Blob([freeTextCsv(result.rows)], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `fritekst-${month}.csv`;
+    try {
+      a.click();
+      setFailed(result.failed);
+    } finally {
+      URL.revokeObjectURL(url);
+      setProgress(undefined);
+    }
+  }
+
+  if (raises.length === 0) return null;
+  return (
+    <HStack gap="space-16" align="center" wrap>
+      <Button size="small" variant="secondary" disabled={busy} onClick={() => setConfirming(true)}>
+        Last ned fritekst for {monthLabel}
+        {filtered ? " (med filtrene over)" : ""} som CSV
+      </Button>
+      <BodyShort role="status">
+        {busy
+          ? `Henter fritekst ${progress} av ${raises.length}`
+          : failed
+            ? `Lastet ned. ${failed} av ${raises.length} fritekster kunne ikke hentes og er merket «kunne ikke hentes» i filen.`
+            : ""}
+      </BodyShort>
+      <Modal open={confirming} onClose={() => setConfirming(false)} header={{ heading: "Last ned fritekst" }}>
+        <Modal.Body>
+          <VStack gap="space-12">
+            <BodyShort>
+              Filen får {raises.length} fritekster med måned, kategori og forventet nytte. Den har ikke navn, bruker
+              eller team.
+            </BodyShort>
+            <BodyShort>Hver fritekst du henter, blir logget som en egen lesing.</BodyShort>
+            <BodyShort>
+              Fritekst kan inneholde personopplysninger. Behandle filen varsomt, og slett den når du er ferdig.
+            </BodyShort>
+          </VStack>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={run}>Last ned</Button>
+          <Button variant="secondary" onClick={() => setConfirming(false)}>
+            Avbryt
+          </Button>
+        </Modal.Footer>
+      </Modal>
+    </HStack>
   );
 }
 

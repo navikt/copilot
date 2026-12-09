@@ -309,6 +309,9 @@ describe("/fleet", () => {
         expect(group.getAllByRole("link")).toHaveLength(1);
         expect(group.getByRole("link", { name })).toBeInTheDocument();
         if (name === "demo-ext") expect(group.getByText("Ekstern: sse")).toBeInTheDocument();
+        // Fleet does not control access to a registry-only entry, so no level there.
+        if (name === "demo-ext") expect(group.queryByText(/Tilgang|Godkjenn alle/)).not.toBeInTheDocument();
+        else expect(group.getByText(/Godkjenn alle/)).toBeInTheDocument();
       }
     }
     fireEvent.change(screen.getByRole("textbox", { name: /Søk/ }), { target: { value: "demo-ext" } });
@@ -612,6 +615,7 @@ describe("/fleet", () => {
     expect(screen.getByText(/Henter én sak\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Godkjenn|Avpubliser|Endre/ })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Be team-b om tilgang" })).toBeInTheDocument();
+    expect(screen.getByText(/team-b får forespørselen under «Til godkjenning»/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nais Console" })).toHaveAttribute(
       "href",
       "https://console.nav.cloud.nais.io/team/team-b"
@@ -629,6 +633,29 @@ describe("/fleet", () => {
 
   const catalogFetched = () =>
     vi.mocked(fetch).mock.calls.some((c) => String(c[0]).includes("mcpservercatalogentries"));
+
+  it("shows the consumer level in the catalogue, with a missing level as «Godkjenn alle»", async () => {
+    const docs = { ...entry("team-a", "docs"), spec: { dataCategory: "Intern", consumerAccess: "ApproveWrites" } };
+    stub(
+      {
+        [`${API}/mcpservercatalogentries`]: { items: [docs, entry("team-b", "saker", "Fortrolig")] },
+        [`${API}/namespaces/team-a/mcpservercatalogentries/docs`]: docs,
+      },
+      { [`${API}/namespaces/team-a/mcpservers/docs`]: 404 }
+    );
+    const { unmount } = render(await CatalogPage());
+    const rows = within(screen.getByRole("table", { name: "Kjører gjennom Fleet" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/docs.*Godkjenn skriving/);
+    expect(rows[2]).toHaveTextContent(/saker.*Godkjenn alle/);
+    unmount();
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Tilgang for andre team: Godkjenn skriving" })).toBeInTheDocument();
+    expect(screen.getByText(/Profiler som bare leser, får tilgang uten godkjenning/)).toBeInTheDocument();
+    const steps = within(screen.getByRole("heading", { name: "Be team-a om tilgang" }).parentElement!);
+    expect(
+      steps.getByText(/bare verktøy med risikonivået «Leser», får den tilgang uten godkjenning/)
+    ).toBeInTheDocument();
+  });
 
   it("does not fall back to the catalogue on 503", async () => {
     stub({}, { [`${API}/namespaces/team-b/mcpservers/saker`]: 503 });

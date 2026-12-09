@@ -100,6 +100,9 @@ func TestRealPostgresBudgetCloseEndsStream(t *testing.T) {
 	if got := e.scalar(`SELECT count(*)::text FROM agent_session_events WHERE session_uid = $1 AND type = 'session.closed' AND data->>'reason' = 'BudgetExceeded'`, session); got != "1" {
 		t.Errorf("session.closed events = %s, want 1", got)
 	}
+	if got := e.scalar(`SELECT count(*)::text FROM audit_events WHERE action = 'session_closed' AND session_uid = $1 AND detail->>'reason' = 'BudgetExceeded'`, session); got != "1" {
+		t.Errorf("session_closed audit rows = %s, want 1", got)
+	}
 }
 
 // Pause (the kill switch) stops the kjøring and leaves the agentøkt open: Idle with reason KillSwitch, a

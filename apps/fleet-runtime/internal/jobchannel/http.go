@@ -127,11 +127,11 @@ func (h *HTTP) Claim(ctx context.Context, claimToken string) (Lease, bool, error
 }
 
 // Heartbeat renews the lease. ctx bounds the call; the supervisor passes the time left.
-func (h *HTTP) Heartbeat(ctx context.Context, leaseID string) (HeartbeatResponse, error) {
-	if !leaseIDRE.MatchString(leaseID) {
-		return HeartbeatResponse{}, errors.New("invalid lease id")
+func (h *HTTP) Heartbeat(ctx context.Context, ref Ref) (HeartbeatResponse, error) {
+	if !validRef(ref) {
+		return HeartbeatResponse{}, errors.New("invalid run or lease id")
 	}
-	code, b, err := h.do(ctx, "heartbeat", map[string]string{"lease_id": leaseID})
+	code, b, err := h.do(ctx, "heartbeat", ref)
 	if err != nil {
 		return HeartbeatResponse{}, err
 	}
@@ -146,24 +146,26 @@ func (h *HTTP) Heartbeat(ctx context.Context, leaseID string) (HeartbeatResponse
 }
 
 // Complete reports success. message is a status summary, never job content.
-func (h *HTTP) Complete(ctx context.Context, leaseID, code, message string) error {
-	return h.finish(ctx, "complete", leaseID, code, message)
+func (h *HTTP) Complete(ctx context.Context, ref Ref, reason, message string) error {
+	return h.finish(ctx, "complete", ref, reason, message)
 }
 
 // Fail reports failure.
-func (h *HTTP) Fail(ctx context.Context, leaseID, code, message string) error {
-	return h.finish(ctx, "fail", leaseID, code, message)
+func (h *HTTP) Fail(ctx context.Context, ref Ref, reason, message string) error {
+	return h.finish(ctx, "fail", ref, reason, message)
 }
 
-func (h *HTTP) finish(ctx context.Context, op, leaseID, code, message string) error {
-	if err := checkFinish(leaseID, code, message); err != nil {
+type finishRequest struct {
+	Ref
+	Reason  string `json:"reason"`
+	Message string `json:"message,omitempty"`
+}
+
+func (h *HTTP) finish(ctx context.Context, op string, ref Ref, reason, message string) error {
+	if err := checkFinish(ref, reason, message); err != nil {
 		return err
 	}
-	in := map[string]string{"lease_id": leaseID, "code": code}
-	if message != "" {
-		in["message"] = message
-	}
-	status, _, err := h.do(ctx, op, in)
+	status, _, err := h.do(ctx, op, finishRequest{ref, reason, message})
 	if err != nil {
 		return err
 	}
