@@ -41,7 +41,7 @@ Slik holder vi målingene ærlige:
 
 ## Siste måling: Neon, Sol og Opus
 
-7. desember målte vi Gemini 4 Neon (lav og middels innsats) og GPT-6.2 Sol (lav) mot Claude Opus 5.5 (lav) på seks testsett i GitHub Copilot CLI 1.0.122-1: 438 kjøringer, ingen tidsavbrudd.
+Den 7. desember målte vi Gemini 4 Neon (lav og middels innsats) og GPT-6.2 Sol (lav) mot Claude Opus 5.5 (lav) på seks testsett i GitHub Copilot CLI 1.0.122-1: 438 kjøringer, ingen tidsavbrudd.
 
 En modell var «like god» som Opus hvis tre krav holdt: 95 %-intervallene overlapper, punktestimatet er høyst 10 prosentpoeng lavere, og modellen bommer ikke oftere på sikkerhetssjekkene.
 
@@ -58,8 +58,6 @@ I fire av seks testsett besto nesten alle modellene alt. Forskjellene finnes i p
 ```golden-chart
 {"kind": "cost", "suite": "coding", "title": "Koding: andel bestått mot median credits per kjøring", "source": "2026-12-07-neon-vs-opus"}
 ```
-
-Hvert punkt er én modell. Høyere og lenger til venstre er bedre og billigere. Streken er 95 %-intervallet. Overlapper strekene, har vi ikke påvist noen forskjell.
 
 - **Gemini 4 Neon, lav innsats,** oppfylte kriteriet i alle seks testsettene. Mot Opus var forskjellen 0 prosentpoeng i planlegging og +5 i kodegjennomgang. Neon brukte 36 % færre credits, men 1,6 til 2,8 ganger så lang tid.
 - **Gemini 4 Neon, middels innsats,** var ikke bedre enn lav noe sted. I planlegging lå den 15 prosentpoeng lavere, fordi den gikk videre i stedet for å stoppe og spørre.
