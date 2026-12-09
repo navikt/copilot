@@ -7,8 +7,7 @@ import {
   PersonIcon,
   WrenchIcon,
 } from "@navikt/aksel-icons";
-import { BodyLong, BodyShort, Box, Button, Heading, HGrid, HStack, ReadMore, Tag, VStack } from "@navikt/ds-react";
-import type { ReactNode } from "react";
+import { BodyShort, Box, Heading, HGrid, HStack, ReadMore, Tag, VStack } from "@navikt/ds-react";
 import { CommandBlock } from "@/components/detail-drawer/shared";
 import { Bullets, code, linkClass } from "@/components/nav-pilot/doc-page";
 import { PILOT_SERVERS, enableCommand } from "./servers";
@@ -79,45 +78,6 @@ export const WhyGateway = ({ level = "2" }: { level?: "2" | "3" }) => <PointBoxe
 export const HowItWorks = ({ level = "2" }: { level?: "2" | "3" }) => (
   <PointBoxes points={HOW_IT_WORKS} numbered level={level} />
 );
-
-/** A card on /mcp that starts one of the two tracks. The button sits at the bottom, so two cards line up. */
-export function EntryCard({
-  title,
-  intro,
-  children,
-  href,
-  cta,
-  level = "2",
-}: {
-  level?: "2" | "3";
-  title: string;
-  intro: string;
-  children: ReactNode;
-  href: string;
-  cta: string;
-}) {
-  return (
-    <Box
-      as="section"
-      borderWidth="1"
-      borderColor="neutral-subtle"
-      borderRadius="12"
-      padding="space-24"
-      className="mcp-entry"
-    >
-      <VStack gap="space-12" align="start" className="h-full">
-        <Heading size="medium" level={level}>
-          {title}
-        </Heading>
-        <BodyLong>{intro}</BodyLong>
-        {children}
-        <Button as="a" href={href} variant="secondary" className="mcp-entry-cta">
-          {cta}
-        </Button>
-      </VStack>
-    </Box>
-  );
-}
 
 /**
  * The servers in the pilot. compact: icon, name, summary and tool count, for /mcp.
