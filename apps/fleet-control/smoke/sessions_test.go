@@ -90,9 +90,8 @@ func sessions(t *testing.T, c client, db *pgx.Conn, tok map[string]string) {
 		Kind     string
 		Metadata struct{ Name string }
 		Status   struct {
-			Runs       int
-			CurrentRun string
-			Purpose    string
+			Runs    int
+			Purpose string
 		}
 	}
 	c.decode(c.want(201, "POST", base, tok["ownerapp"], sessionBody("okt", "smoke", "smoke")), &s)
@@ -214,7 +213,7 @@ func consumerAccess(c client, tok map[string]string) {
 		return p.Status.PublishedGeneration, p.Status.Grants[0].Granted, p.Status.Grants[0].Basis
 	}
 
-	// Open below Fortrolig, read tools only: granted by level, live without team-b (no G5).
+	// Open below Fortrolig covers every tool; a read tool here: granted by level, live without team-b (no G5).
 	publish("apen", "Open", map[string]string{"lookup": "read"})
 	if gen, ok, basis := profile("niva", "apen", "lookup"); gen != 1 || !ok || basis != "Level" {
 		c.t.Errorf("Open: published %d, granted %v, basis %q; want 1, true, Level", gen, ok, basis)

@@ -52,15 +52,15 @@ var personas = map[string]map[string]any{
 	// Platform team (copilot) and operator group.
 	"operator": person("P999999", "operator@nav.no", "aaaaaaaa-0000-4000-8000-000000000001", myCopID, opGroup),
 	// Owner of team-a, not in the platform team.
-	"owner": person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", myCopID),
-	// Right person, wrong client: must be refused.
+	"owner":    person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", myCopID),
 	"member":   person("A222222", "member@nav.no", "aaaaaaaa-0000-4000-8000-000000000003", myCopID),
 	"outsider": person("B444444", "outsider@nav.no", "aaaaaaaa-0000-4000-8000-000000000004", myCopID),
 	// The same people through team-a's app: Delegated tokens.
 	"ownerapp":  person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", teamApp),
 	"memberapp": person("A222222", "member@nav.no", "aaaaaaaa-0000-4000-8000-000000000003", teamApp),
-	"wrongazp":  person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", otherApp),
-	"gateway":   {"idtyp": "app", "azp": gatewayID, "aud": fcID, "tid": tenantID},
+	// Right person, wrong client: must be refused.
+	"wrongazp": person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", otherApp),
+	"gateway":  {"idtyp": "app", "azp": gatewayID, "aud": fcID, "tid": tenantID},
 }
 
 func person(ident, email, oid, azp string, groups ...string) map[string]any {
