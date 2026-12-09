@@ -195,12 +195,26 @@ export function AgentTable({ t }: { t: TeamData }) {
 /** What the owner team has done with one grant. Another team's view of the profile leaves out who granted access. */
 function grantGiven(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: ServerRef): string {
   const st = grants.find((s) => refKey(s.serverRef) === refKey(ref));
+  // A Level grant a narrowing took back from a pending generation waits again (F183): no grantedAt.
+  if (st && !st.granted && !st.grantedAt && st.basis === "Level") return "tilgang ikke godkjent";
   if (["AccessRevoked", "ServerRevoked"].includes(st?.reason ?? "")) return "tilgang fjernet";
   if (st?.granted)
-    return ["tilgang godkjent", st.grantedBy && `av ${actorName(st.grantedBy)}`, st.grantedAt && date(st.grantedAt)]
+    // The level gave it, no person: the basis line says so.
+    return [
+      "tilgang godkjent",
+      st.basis !== "Level" && st.grantedBy && `av ${actorName(st.grantedBy)}`,
+      st.grantedAt && date(st.grantedAt),
+    ]
       .filter(Boolean)
       .join(" ");
   return "tilgang ikke godkjent";
+}
+
+/** Why a grant holds (F183): the server's level, or consent from the owner team. Older grants have no basis. */
+export function grantBasis(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: ServerRef): string | undefined {
+  const st = grants.find((s) => refKey(s.serverRef) === refKey(ref));
+  if (!st?.granted) return undefined;
+  return st.basis === "Level" ? "Gitt av nivået" : st.basis === "Consent" ? "Samtykke fra eierteamet" : undefined;
 }
 
 function GrantTag({ given, team }: { given: string; team: string }) {
@@ -385,6 +399,9 @@ export function AgentDetailView({
                       <Detail key="g">
                         Team {g.serverRef.namespace}: {given}
                       </Detail>,
+                      ...(grantBasis(grants, g.serverRef)
+                        ? [<Detail key="b">{grantBasis(grants, g.serverRef)}</Detail>]
+                        : []),
                     ],
                   };
                 })}
@@ -420,6 +437,7 @@ export function AgentDetailView({
                           <VStack gap="space-4" align="start">
                             <GrantTag given={given} team={g.serverRef.namespace} />
                             <Detail>{given}</Detail>
+                            {grantBasis(grants, g.serverRef) && <Detail>{grantBasis(grants, g.serverRef)}</Detail>}
                           </VStack>
                         </Table.DataCell>
                       </Table.Row>

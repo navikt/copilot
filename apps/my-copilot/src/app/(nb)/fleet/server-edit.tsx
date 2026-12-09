@@ -19,7 +19,7 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { APPROVER } from "@/lib/fleet-approval";
-import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
+import { AccessFields, AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -150,6 +150,11 @@ export function EditServer({
       <Section title="Data og beskrivelse">
         <DataFields {...fields} />
       </Section>
+      {!registryOnly && (
+        <Section title="Tilgang for andre team">
+          <AccessFields {...fields} />
+        </Section>
+      )}
       <Section title="Registeret">
         <RegistryFields
           {...fields}

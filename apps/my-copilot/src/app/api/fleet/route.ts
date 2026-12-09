@@ -4,6 +4,7 @@ import { FleetControlError, fleetApi, requireFleet, type MCPServerSpec, type Reg
 import {
   MAX_TOOLS,
   REGISTRY_REQUIRED,
+  CONSUMER_ACCESS,
   RISKS,
   TOOL_NAME,
   gatewayRemote,
@@ -59,6 +60,7 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
   const docs = s.tools ?? [];
   if (!Array.isArray(docs) || !docs.every((d) => d && typeof d.name === "string" && tools.includes(d.name))) return bad;
   if (s.rosRef !== undefined && typeof s.rosRef !== "string") return bad;
+  if (s.consumerAccess !== undefined && !(CONSUMER_ACCESS as readonly unknown[]).includes(s.consumerAccess)) return bad;
   const registry = parseRegistry(s.registry, ns, name);
   if (typeof registry === "string") return registry;
   const readme = typeof s.readme === "string" ? s.readme : "";
@@ -75,6 +77,8 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
     }),
     ...(isRisk(s.defaultRisk) && { defaultRisk: s.defaultRisk as string }),
     ...(Object.keys(toolRisk).length && { toolRisk: toolRisk as Record<string, string> }),
+    ...(typeof s.consumerAccess === "string" &&
+      s.consumerAccess !== "ApproveAll" && { consumerAccess: s.consumerAccess }),
     ...(s.rosRef && { rosRef: s.rosRef as string }),
     ...(readme && { readme }),
     ...(registry !== undefined && { registry }),
@@ -96,7 +100,8 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   if (s.rosRef !== undefined && typeof s.rosRef !== "string") return BAD_FORM;
   // fleet-control requires a ROS for a new name or new remotes; an older form that sends none keeps the held one.
   const rosRef = s.rosRef === undefined ? held.rosRef : strOf(s.rosRef) || undefined;
-  return { dataCategory, ...(readme && { readme }), rosRef, registry };
+  // The form has no level for these; keep the held one so an edit never changes it.
+  return { dataCategory, ...(readme && { readme }), rosRef, registry, consumerAccess: held.consumerAccess };
 }
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */

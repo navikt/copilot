@@ -29,7 +29,15 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
 import type { AgentProfile, AuditEvent, Generation, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
-import { isRegistryOnly, levels, registryRunLabel, riskLabel } from "@/lib/fleet-wizard";
+import {
+  ACCESS_LABEL,
+  accessLabel,
+  accessRank,
+  isRegistryOnly,
+  levels,
+  registryRunLabel,
+  riskLabel,
+} from "@/lib/fleet-wizard";
 import { APPROVAL_RULE, APPROVER, CHANGE_RULE, ownVersionText, waitingText } from "@/lib/fleet-approval";
 import {
   ACTIONS,
@@ -58,6 +66,7 @@ export function ServerDetail({
   approver = false,
   agents = [],
   agentsFailed = false,
+  consumers,
   grafanaUrl,
   submitted = false,
   environment,
@@ -79,6 +88,8 @@ export function ServerDetail({
   approver?: boolean;
   agents?: AgentProfile[];
   agentsFailed?: boolean;
+  /** The live agent profiles with access (catalogue entry), for the owner team under «Åpen». null: not fetched. */
+  consumers?: { namespace: string; name: string }[] | null;
   grafanaUrl?: string;
 }) {
   const spec = server.status.pending?.spec ?? server.spec;
@@ -163,6 +174,7 @@ export function ServerDetail({
           </Box>
         </VStack>
       )}
+      {!isRegistryOnly(spec) && <ConsumerAccess server={server} live={live} owner={owner} consumers={consumers} />}
       {server.status.route && live ? (
         <VStack gap="space-16">
           <TestCurl path={server.status.route!.path} />
@@ -254,8 +266,93 @@ function TestCurl({ path }: { path: string }) {
   );
 }
 
+/**
+ * spec.consumerAccess (F183): the level that applies, a looser one waiting for team copilot, and under «Åpen» the
+ * consumers. Everyone who sees the page sees the level; only the owner team gets the link to change it.
+ */
+export function ConsumerAccess({
+  server,
+  live,
+  owner,
+  consumers,
+}: {
+  server: MCPServer;
+  live: boolean;
+  owner: boolean;
+  consumers?: { namespace: string; name: string }[] | null;
+}) {
+  const { namespace, name } = server.metadata;
+  const now = live ? server.spec?.consumerAccess : undefined;
+  const next = server.status.pending?.spec;
+  const waiting = live && !!next && accessRank(next.consumerAccess) > accessRank(now);
+  const level = (now || "ApproveAll") as keyof typeof ACCESS_LABEL;
+  return (
+    <VStack gap="space-8">
+      <HStack justify="space-between" align="end" gap="space-8">
+        <Heading level="2" size="medium">
+          Tilgang for andre team
+        </Heading>
+        {owner && (
+          <Link as={NextLink} href={`/fleet/mcp-servere/${namespace}/${name}/endre`}>
+            Endre nivå
+          </Link>
+        )}
+      </HStack>
+      <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-20">
+        <VStack gap="space-12">
+          <HStack gap="space-8" align="center">
+            <BodyShort weight="semibold">{accessLabel(now)}</BodyShort>
+            {waiting && (
+              <Tag size="small" variant="warning">
+                Venter på {APPROVER}
+              </Tag>
+            )}
+          </HStack>
+          <BodyShort size="small">{ACCESS_LABEL[level]?.[1]}</BodyShort>
+          {waiting && (
+            <BodyShort size="small">
+              Dere har bedt om «{accessLabel(next?.consumerAccess)}». Det gir andre team mer tilgang, så {APPROVER} må
+              godkjenne det først. Til da gjelder «{accessLabel(now)}».
+            </BodyShort>
+          )}
+          {owner && now === "Open" && (
+            <VStack gap="space-8">
+              <Heading level="3" size="xsmall">
+                Agentprofiler med tilgang
+              </Heading>
+              {consumers === null || consumers === undefined ? (
+                <BodyShort size="small">Vi fikk ikke hentet listen. Last inn siden på nytt.</BodyShort>
+              ) : consumers.length === 0 ? (
+                <BodyShort size="small">Ingen agentprofiler har tilgang ennå.</BodyShort>
+              ) : (
+                <FleetTable aria-label="Agentprofiler med tilgang">
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.HeaderCell scope="col">Team</Table.HeaderCell>
+                      <Table.HeaderCell scope="col">Agentprofil</Table.HeaderCell>
+                    </Table.Row>
+                  </Table.Header>
+                  <Table.Body>
+                    {consumers.map((c) => (
+                      <Table.Row key={`${c.namespace}/${c.name}`}>
+                        <Table.DataCell>{c.namespace}</Table.DataCell>
+                        <Table.DataCell>{c.name}</Table.DataCell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </FleetTable>
+              )}
+            </VStack>
+          )}
+        </VStack>
+      </Box>
+    </VStack>
+  );
+}
+
 const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Datakategori", s?.dataCategory ? categoryLabel(s.dataCategory) : "–"],
+  ["Tilgang for andre team", s ? accessLabel(s.consumerAccess) : "–"],
   ["Appen bak MCP-serveren", s?.upstream?.app ?? "–"],
   ["Intern URL til appen", s?.upstream?.url ?? "–"],
   ["Verktøy", s?.allowedTools?.join(", ") || "–"],
