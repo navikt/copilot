@@ -69,7 +69,7 @@ func QueryServers(ctx context.Context, q Querier, cluster string) ([]model.Serve
 			return s, err
 		}
 		if !hasSpec {
-			return s, fmt.Errorf("%s/%s: published version %d has no spec; it predates v1alpha1 and must be resubmitted or deleted", s.Namespace, s.Name, version)
+			return s, fmt.Errorf("%s/%s: published version %d has no spec; BackfillSpecs fills it from the legacy columns at startup; if that failed, fix the row by hand", s.Namespace, s.Name, version)
 		}
 		if registry != nil {
 			s.Registry = json.RawMessage(*registry)
@@ -118,7 +118,7 @@ func SnapshotLockKey(kind string) int64 {
 
 // Publish builds and stores the next snapshot of kind under its advisory lock.
 func (d *Store) Publish(ctx context.Context, kind string, build func(string, []model.Server, *model.Snapshot) (*model.Snapshot, error)) (*model.Snapshot, error) {
-	if d.Cluster == "" {
+	if kind == "routes" && d.Cluster == "" {
 		return nil, errNoCluster
 	}
 	var out *model.Snapshot

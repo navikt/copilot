@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -42,8 +43,23 @@ func TestStoreServersNeedsCluster(t *testing.T) {
 func TestRealPostgresVersionNeedsRegistryOrUpstream(t *testing.T) {
 	e := newApisEnv(t)
 	e.exec(`INSERT INTO servers (namespace, name, status) VALUES ('team-a', 'none', 'draft')`)
-	if _, err := e.db.pool.Exec(context.Background(), `INSERT INTO server_versions (namespace, name, version, spec, submitted_by) VALUES ('team-a', 'none', 1, '{"allowedTools":[]}', 'x')`); err == nil {
-		t.Fatal("a version without registry and upstream must be refused")
+	for i, spec := range []string{`'{"allowedTools":[]}'`, `NULL`, `'{"upstream":null}'`} {
+		if _, err := e.db.pool.Exec(context.Background(), `INSERT INTO server_versions (namespace, name, version, spec, submitted_by) VALUES ('team-a', 'none', $1, `+spec+`, 'x')`, i+1); err == nil {
+			t.Fatalf("a version with spec %s and no registry must be refused", spec)
+		}
+	}
+}
+
+func TestRealPostgresSpecOnlyMigrationRefusesDisabledRoute(t *testing.T) {
+	e := newApisEnv(t)
+	e.publish("team-a", "svc", "A111111", "search")
+	e.exec(`UPDATE server_versions SET enabled = false WHERE namespace = 'team-a' AND name = 'svc'`)
+	sql, err := os.ReadFile("../store/migrations/20261209T1800_spec_only_routes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(context.Background(), string(sql)); err == nil || !strings.Contains(err.Error(), "enabled = false") {
+		t.Fatalf("want the migration to stop on a disabled published route, got %v", err)
 	}
 }
 
@@ -70,5 +86,11 @@ func TestRealPostgresHistoryIgnoresUnkindedRows(t *testing.T) {
 	}
 	if after := condOfV1(get().Status.Conditions, "Published").LastTransitionTime; !after.Equal(before) {
 		t.Fatalf("an audit row without resource_kind must not move the status: %v -> %v", before, after)
+	}
+}
+
+func TestLockRoutesNeedsCluster(t *testing.T) {
+	if _, err := lockRoutes(context.Background(), nil, ""); err == nil || !strings.Contains(err.Error(), "NAIS_CLUSTER_NAME") {
+		t.Fatalf("want refusal without a cluster, got %v", err)
 	}
 }

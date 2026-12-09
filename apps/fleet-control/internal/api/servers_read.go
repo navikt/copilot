@@ -247,7 +247,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 	if revoked {
 		revReason = "RevokedByOwner"
 		var by string
-		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
+		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND kind = 'MCPServer' AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
 		if by == "platform" {
 			revReason = "RevokedByPlatform"
 		}

@@ -132,6 +132,9 @@ func refuse(code int, reason, format string, args ...any) error {
 // The lock is only correct under READ COMMITTED: each statement after it must
 // see rows that writers holding the lock before us have committed.
 func lockRoutes(ctx context.Context, tx pgx.Tx, cluster string) ([]model.Server, error) {
+	if cluster == "" {
+		return nil, errors.New("NAIS_CLUSTER_NAME is not set; route targets need a cluster")
+	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", store.SnapshotLockKey("routes")); err != nil {
 		return nil, err
 	}

@@ -276,7 +276,9 @@ func (d *Store) EnsureBreakGlass(ctx context.Context) error {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if _, uerr := conn.Exec(cctx, breakGlassUnlockSQL, breakGlassLockKey); uerr != nil {
-			_ = conn.Hijack().Close(cctx)
+			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer closeCancel()
+			_ = conn.Hijack().Close(closeCtx)
 		}
 	}()
 	if _, err = conn.Exec(ctx, revokeBreakGlassSQL); err != nil {
