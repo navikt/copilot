@@ -245,6 +245,29 @@ Et objekt er endret i /fleet utenfor Git, så ingenting ble publisert. Oppsummer
 
 Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet.
 
+<a id="feil-409-finnes"></a>
+### 409 `AlreadyExists`
+
+Et objekt med samme navn finnes allerede i fleet. Ingenting er publisert. Gi objektet nytt navn i repoet, eller slett det i /fleet.
+
+<a id="feil-409-registernavn"></a>
+### 409 `RegistryNameTaken`
+
+Registernavnet (`spec.registry.name`) brukes av en annen server. Ingenting er publisert. Velg et annet navn.
+
+<a id="feil-409-storrelse"></a>
+### 409 `OverTeamBudget` og `OverSnapshotBudget`
+
+- `OverTeamBudget`: teamets servere blir for store til å publiseres samlet. Fjern eller krymp servere i `.nais/fleet/`.
+- `OverSnapshotBudget`: fleet har ikke plass til flere ruter nå. Meld fra i #ki-produktutvikling-diskusjon.
+
+Ingenting er publisert.
+
+<a id="feil-409-ruter"></a>
+### 409 `InvalidSnapshot`
+
+Endringen ville gitt et ugyldig rutesett i fleet. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon.
+
 <a id="feil-413"></a>
 ### 413
 

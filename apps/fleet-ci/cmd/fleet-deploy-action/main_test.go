@@ -934,3 +934,18 @@ func TestLogReason(t *testing.T) {
 	mustNotContain(t, out.log, "reason")
 	mustNotContain(t, out.log, "ukjent")
 }
+
+// fleet-control's own reasons get a known code and a fixed text, never "ukjent årsak" or the server message.
+func TestFleetControlReasonsKnown(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	for _, r := range []string{"AlreadyExists", "RegistryNameTaken", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"} {
+		out := newFake(t, reply(409, statusBody(409, r))).run(t, ws, nil)
+		mustContain(t, out.summary, byReason[409][r].text)
+		mustNotContain(t, out.log, "ukjent årsak")
+	}
+	for c, r := range map[int]string{413: "RequestTooLarge", 503: "KillSwitchOn", 429: "RateLimited"} {
+		if knownCode(c, r) == "ukjent årsak" {
+			t.Errorf("%d %s: ukjent årsak", c, r)
+		}
+	}
+}

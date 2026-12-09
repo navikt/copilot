@@ -58,6 +58,11 @@ var byReason = map[int]map[string]reasonText{
 		"OperationConflict":      {"feil-409", "Denne commiten ble sendt før med annet innhold. Kjør workflowen fra siste commit på `main`."},
 		"Conflict":               {"feil-409-konflikt", "Et objekt er endret i /fleet utenfor Git. Ingenting er publisert. Gjør det som står under, og kjør workflowen på nytt."},
 		"RepositoryAlreadyBound": {"feil-409-bundet", "Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet."},
+		"AlreadyExists":          {"feil-409-finnes", "Et objekt med samme navn finnes allerede i fleet. Ingenting er publisert. Gi objektet nytt navn i repoet, eller slett det i /fleet."},
+		"RegistryNameTaken":      {"feil-409-registernavn", "Registernavnet (`spec.registry.name`) brukes av en annen server. Ingenting er publisert. Velg et annet navn."},
+		"OverTeamBudget":         {"feil-409-storrelse", "Teamets servere blir for store til å publiseres samlet. Ingenting er publisert. Fjern eller krymp servere i `.nais/fleet/`."},
+		"OverSnapshotBudget":     {"feil-409-storrelse", "Fleet har ikke plass til flere ruter nå. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon."},
+		"InvalidSnapshot":        {"feil-409-ruter", "Endringen ville gitt et ugyldig rutesett i fleet. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon."},
 	},
 }
 
@@ -66,6 +71,8 @@ var standardReasons = map[string]bool{
 	"BadRequest": true, "Unauthorized": true, "NotFound": true, "RequestEntityTooLarge": true,
 	"UnsupportedMediaType": true, "Invalid": true, "TooManyRequests": true, "ServiceUnavailable": true,
 	"MethodNotAllowed": true, "InternalError": true,
+	// fleet-control's own names for 429, 413 and the 503 pause; the status code already picks the text.
+	"RateLimited": true, "RequestTooLarge": true, "KillSwitchOn": true,
 }
 
 // knownReason returns the reason only when the client maps it, so no server value is echoed; "" otherwise.
