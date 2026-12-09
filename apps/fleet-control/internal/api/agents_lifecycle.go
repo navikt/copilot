@@ -296,9 +296,10 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return conflict("serverRef", ReasonGrantRevokedSinceApproval, "a grant was revoked, or its server revoked, after it was given; submit the profile again")
 	}
 	var before string
+	var widened bool
 	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT g.spec->>'principal' FROM agent_profile_resources r JOIN agent_profile_generations g
 		ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
-		WHERE r.namespace = $1 AND r.name = $2), '')`, ns, name).Scan(&before); err != nil {
+		WHERE r.namespace = $1 AND r.name = $2), ''), `+profileWidensSQL, ns, name, gen).Scan(&before, &widened); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = $3, pending_generation = NULL, revoked = false
@@ -320,8 +321,24 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	if err := auditV1(ctx, tx, c, "agent_profile_published", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": g.Hash, "role": role}); err != nil {
 		return err
 	}
-	return queueNotice(ctx, tx, "AgentProfile", ns, name, gen, "published", role)
+	change := "published"
+	if widened {
+		change = "widened"
+	}
+	return queueNotice(ctx, tx, "AgentProfile", ns, name, gen, change, role)
 }
+
+// profileWidensSQL is true when generation $3 raises a quota limit or changes
+// an image against the published generation (design 5b): budget and image are
+// widening, so the notice says so.
+const profileWidensSQL = `COALESCE((SELECT
+		EXISTS (SELECT 1 FROM jsonb_each(n.spec->'quota') q WHERE q.value::numeric > COALESCE((p.spec->'quota'->>q.key)::numeric, 0))
+		OR n.spec->'sandbox'->'image' IS DISTINCT FROM p.spec->'sandbox'->'image'
+		OR n.spec->'harness'->'image' IS DISTINCT FROM p.spec->'harness'->'image'
+	FROM agent_profile_resources r
+	JOIN agent_profile_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation
+	JOIN agent_profile_generations n ON n.namespace = r.namespace AND n.name = r.name AND n.generation = $3
+	WHERE r.namespace = $1 AND r.name = $2), false)`
 
 // blockedProfileContent is 422 when any of hashes matches a blocked or revoked
 // generation on this profile. Every revoke of a profile blocks its content;
@@ -428,7 +445,24 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 				return err
 			}
-			return auditV1(ctx, tx, c, "agent_profile_access_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "server": ref.key()})
+			if err := auditV1(ctx, tx, c, "agent_profile_access_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "server": ref.key()}); err != nil {
+				return err
+			}
+			role := revokeRole(by)
+			if role == "team-self" && ref.Namespace != ns {
+				role = "owner"
+			}
+			if err := queueNoticeTo(ctx, tx, ns, ref.key(), "AgentProfile", ns, name, *row.Published, "access-revoked", role); err != nil {
+				return err
+			}
+			if ref.Namespace == ns {
+				return nil
+			}
+			// The server's team cannot read the profile's history, so it gets its own event and notice.
+			if err := auditV1(ctx, tx, c, "agent_profile_access_revoked", "MCPServer", ref.Namespace, ref.Name, nil, map[string]any{"agentProfile": ns + "/" + name, "generation": *row.Published}); err != nil {
+				return err
+			}
+			return queueNoticeTo(ctx, tx, ref.Namespace, ref.key(), "AgentProfile", ns, name, *row.Published, "access-revoked", role)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true, pending_generation = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err

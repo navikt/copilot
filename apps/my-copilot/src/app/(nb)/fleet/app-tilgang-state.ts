@@ -15,22 +15,15 @@ export function bindingState(
   b: WorkloadBinding,
   now = Date.now()
 ): { label: string; variant: TagVariant; next: string } {
-  const team = b.metadata.namespace;
   const p = b.status.pending;
   const profile = b.spec.profileRef.name;
   if (p && !isExpired(b, now)) {
     switch (cond(b, "PendingApproval")?.reason) {
-      case "AwaitingTeamApproval":
-        return {
-          label: `Venter på ${team}`,
-          variant: "warning",
-          next: `En annen på ${team} enn den som sendte inn, godkjenner versjon ${p.generation}.`,
-        };
       case "AwaitingOperatorApproval":
         return {
           label: "Venter på team copilot",
           variant: "warning",
-          next: `${team} har godkjent. Team copilot godkjenner versjon ${p.generation}, fordi minst én app eller klient-ID er ny i Fleet.`,
+          next: `Team copilot godkjenner versjon ${p.generation}, fordi minst én app eller klient-ID er ny i Fleet.`,
         };
       case "AwaitingPublish":
         return { label: "Venter", variant: "info", next: `Versjon ${p.generation} tas i bruk straks.` };
@@ -47,7 +40,7 @@ export function bindingState(
     return {
       label: "Tilgang fjernet",
       variant: "neutral",
-      next: `Velg «Endre» og send inn på nytt. En annen på ${team} og team copilot må godkjenne igjen.`,
+      next: "Velg «Endre» og send inn på nytt.",
     };
   if (published && cond(b, "Ready")?.status === "True")
     return {
@@ -59,7 +52,7 @@ export function bindingState(
     return {
       label: "Agentprofilen har byttet type",
       variant: "warning",
-      next: `Velg «Endre» og send inn App-tilgangen på nytt. En annen på ${team} må godkjenne den.`,
+      next: "Velg «Endre» og send inn App-tilgangen på nytt.",
     };
   if (published && cond(b, "Ready")?.reason === "AgentProfileNotReady")
     return {

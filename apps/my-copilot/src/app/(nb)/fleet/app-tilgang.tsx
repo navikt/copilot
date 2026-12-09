@@ -121,10 +121,10 @@ function Workloads({ label, items }: { label: string; items: BoundWorkload[] }) 
   );
 }
 
-function Approve({ b, operator }: { b: WorkloadBinding; operator?: boolean }) {
-  const post = useFleetPost(operator ? "wbOperatorApprove" : "wbApprove");
+function Approve({ b }: { b: WorkloadBinding }) {
+  const post = useFleetPost("wbOperatorApprove");
   const p = b.status.pending!;
-  const who = operator ? "team copilot" : b.metadata.namespace;
+  const who = "team copilot";
   return (
     <ConfirmForm
       onSubmit={post.onSubmit}
@@ -149,7 +149,7 @@ function Revoke({ b }: { b: WorkloadBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Fjerne App-tilgangen?"
-      question={`Appene kan ikke bestille nye agentjobber, og jobber som kjører, stoppes. Vil du gi tilgang igjen, må både ${b.metadata.namespace} og team copilot godkjenne på nytt.`}
+      question={`Appene kan ikke bestille nye agentjobber, og jobber som kjører, stoppes. Vil du gi tilgang igjen, sender teamet inn App-tilgangen på nytt.`}
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}
@@ -170,7 +170,7 @@ function Revoke({ b }: { b: WorkloadBinding }) {
 /**
  * One binding. `member`: the viewer is in the binding's team (team actions and history). `operatorView`: team copilot's
  * view loaded, which fleet-control gives only to the group while the binding waits for it. Approve is hidden from
- * anyone who already fills a role on the pending version, and without whoami; fleet-control checks both again.
+ * the submitter of the pending version, and without whoami; fleet-control checks both again.
  */
 export function BindingDetail({
   b,
@@ -189,9 +189,8 @@ export function BindingDetail({
   const s = bindingState(b);
   const p = b.status.pending;
   const reason = cond(b, "PendingApproval")?.reason;
-  const hasRole = !me || [p?.submittedBy, b.status.teamApprovedBy, b.status.operatorApprovedBy].some((a) => a?.self);
+  const hasRole = !me || [p?.submittedBy, b.status.operatorApprovedBy].some((a) => a?.self);
   const approvable = !!p?.contentHash && !!p.spec && !isExpired(b);
-  const teamCan = member && approvable && reason === "AwaitingTeamApproval";
   const operatorCan = operatorView && approvable && reason === "AwaitingOperatorApproval";
   const published = !!b.status.publishedGeneration && cond(b, "Revoked")?.status !== "True";
   return (
@@ -221,25 +220,20 @@ export function BindingDetail({
             Sendt inn av {person(p.submittedBy)}
             {p.expiresAt && !isExpired(b) && `. Kan godkjennes til ${date(p.expiresAt)}`}
           </BodyShort>
-          {b.status.teamApprovedBy && (
-            <BodyShort>
-              Godkjent for {team} av {person(b.status.teamApprovedBy)}
-            </BodyShort>
-          )}
           {b.status.operatorApprovedBy && (
             <BodyShort>Godkjent for team copilot av {person(b.status.operatorApprovedBy)}</BodyShort>
           )}
           {p.spec && <BodyShort>Agentprofil: {p.spec.profileRef.name}</BodyShort>}
           <Workloads label={`Apper i versjon ${p.generation}`} items={b.status.pendingWorkloads ?? []} />
-          {(teamCan || operatorCan) &&
+          {operatorCan &&
             (hasRole ? (
               <Alert variant="info" size="small">
                 {me
-                  ? `Du har sendt inn eller godkjent versjon ${p.generation}. En annen på ${operatorCan ? "team copilot" : team} må godkjenne den.`
+                  ? `Du har sendt inn versjon ${p.generation}. En annen på team copilot må godkjenne den.`
                   : "Vi kunne ikke sjekke hvem du er. Last inn siden på nytt for å godkjenne."}
               </Alert>
             ) : (
-              <Approve b={b} operator={operatorCan} />
+              <Approve b={b} />
             ))}
         </VStack>
       )}

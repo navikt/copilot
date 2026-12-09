@@ -11,7 +11,10 @@ import { bindingCrumb, bindingState } from "./app-tilgang-state";
 // Fake values only: the repo is public.
 const spec = { profileRef: { name: "agent" }, workloads: [{ cluster: "dev-gcp", namespace: "team-a", app: "web" }] };
 const future = new Date(Date.now() + 86_400_000).toISOString();
-const binding = (reason = "AwaitingTeamApproval", over: Partial<WorkloadBinding["status"]> = {}): WorkloadBinding => ({
+const binding = (
+  reason = "AwaitingOperatorApproval",
+  over: Partial<WorkloadBinding["status"]> = {}
+): WorkloadBinding => ({
   metadata: { namespace: "team-a", name: "web", resourceVersion: "7" },
   spec,
   status: {
@@ -41,67 +44,59 @@ const view = (b: WorkloadBinding, me: string | undefined, member = true, operato
   render(<BindingDetail b={b} events={[]} me={me} member={member} operatorView={operatorView} />);
 
 describe("BindingDetail", () => {
-  it("hides team approval from the submitter and when whoami failed", () => {
+  it("never offers the team's own approval: F180 removed the route", () => {
+    view(binding("AwaitingTeamApproval"), "C333333");
+    expect(teamButton()).toBeNull();
+    expect(opButton()).toBeNull();
+  });
+
+  it("hides team copilot's approval from the submitter and when whoami failed", () => {
     const own = binding();
     own.status.pending!.submittedBy!.self = true;
-    const { unmount } = view(own, "A111111");
-    expect(teamButton()).toBeNull();
-    expect(screen.getByText(/En annen på team-a må godkjenne den/)).toBeTruthy();
+    const { unmount } = view(own, "A111111", false, true);
+    expect(opButton()).toBeNull();
+    expect(screen.getByText(/En annen på team copilot må godkjenne den/)).toBeTruthy();
     unmount();
-    view(binding(), undefined);
-    expect(teamButton()).toBeNull();
+    view(binding(), undefined, false, true);
+    expect(opButton()).toBeNull();
   });
 
-  it("shows team approval to another member, never to someone outside the team", () => {
-    const { unmount } = view(binding(), "C333333");
-    expect(teamButton()).toBeTruthy();
-    unmount();
-    view(binding(), "C333333", false);
-    expect(teamButton()).toBeNull();
-  });
-
-  it("hides team copilot's approval without its view, and from the one who approved for the team", () => {
-    const op = binding("AwaitingOperatorApproval", { teamApprovedBy: { kind: "User", displayName: "Kari" } });
-    const { unmount } = view(op, "C333333", true, false);
+  it("shows team copilot's approval only with its view", () => {
+    const { unmount } = view(binding(), "C333333", true, false);
     expect(opButton()).toBeNull();
     unmount();
-    const mine = binding("AwaitingOperatorApproval", {
-      teamApprovedBy: { kind: "User", displayName: "Kari", self: true },
-    });
-    const again = view(mine, "B222222", false, true);
-    expect(opButton()).toBeNull();
-    again.unmount();
-    view(op, "C333333", false, true);
+    view(binding(), "C333333", false, true);
     expect(opButton()).toBeTruthy();
   });
 
   it("hides approval of an expired version", () => {
     view(
-      binding("AwaitingTeamApproval", { pending: { ...binding().status.pending!, expiresAt: "2020-01-01T00:00:00Z" } }),
-      "C333333"
+      binding("AwaitingOperatorApproval", {
+        pending: { ...binding().status.pending!, expiresAt: "2020-01-01T00:00:00Z" },
+      }),
+      "C333333",
+      false,
+      true
     );
-    expect(teamButton()).toBeNull();
+    expect(opButton()).toBeNull();
   });
 
   it("never shows a NAV ident", () => {
-    const { container } = view(
-      binding("AwaitingTeamApproval", { teamApprovedBy: { kind: "User", team: "team-a" } }),
-      "C333333"
-    );
+    const { container } = view(binding(), "C333333", false, true);
     expect(container.textContent).not.toMatch(/A111111|B222222|C333333/);
     expect(screen.getByText(/Sendt inn av Ola Nordmann/)).toBeTruthy();
   });
 
   it("sends the generation and hash shown, once on a double click", async () => {
-    view(binding(), "C333333");
-    fireEvent.click(teamButton()!);
-    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn for team-a" });
+    view(binding(), "C333333", false, true);
+    fireEvent.click(opButton()!);
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn for team copilot" });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
-      action: "wbApprove",
+      action: "wbOperatorApprove",
       namespace: "team-a",
       name: "web",
       generation: "3",
@@ -112,9 +107,9 @@ describe("BindingDetail", () => {
   it("shows a stale 409 as the conflict text, not success", async () => {
     const error = "App-tilgangen er endret siden du åpnet siden. Last inn siden på nytt og se over endringene.";
     fetch.mockResolvedValueOnce(Response.json({ error }, { status: 409 }));
-    view(binding(), "C333333");
-    fireEvent.click(teamButton()!);
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn for team-a" }));
+    view(binding(), "C333333", false, true);
+    fireEvent.click(opButton()!);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Godkjenn for team copilot" }));
     expect((await screen.findByRole("alert")).textContent).toContain(error);
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -141,8 +136,9 @@ describe("bindingState", () => {
     expect(s).toMatchObject({ label: "Ukjent status", next: "Last inn siden på nytt." });
   });
   it("says who approves next", () => {
-    expect(bindingState(binding()).next).toContain("En annen på team-a");
-    expect(bindingState(binding("AwaitingOperatorApproval")).label).toBe("Venter på team copilot");
+    expect(bindingState(binding()).label).toBe("Venter på team copilot");
+    // The team role is gone (F180): an old reason falls to the safe default, never «Venter på team-a».
+    expect(bindingState(binding("AwaitingTeamApproval")).label).toBe("Ukjent status");
   });
   it("says the profile changed type when Ready says ProfilePrincipalChanged", () => {
     const b = binding("NothingPending", {
