@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
@@ -453,5 +455,28 @@ func TestLoadConfig_RateLimitCapAtLeastGlobal(t *testing.T) {
 				t.Fatalf("RateLimitCap = %d, want %d", cfg.RateLimitCap, tt.wantCap)
 			}
 		})
+	}
+}
+
+func TestLoadConfig_WarnsOncePilotRoutesFile(t *testing.T) {
+	setBaseValidEnv(t)
+	t.Setenv("PILOT_ROUTES_FILE", "/secret/routes-value.json")
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	if _, err := loadConfigFromEnv(); err != nil {
+		t.Fatalf("start must not be refused: %v", err)
+	}
+	out := buf.String()
+	if n := strings.Count(out, "PILOT_ROUTES_FILE is ignored; routes come from fleet-control"); n != 1 {
+		t.Fatalf("want one warn, got %d: %s", n, out)
+	}
+	if !strings.Contains(out, "level=WARN") {
+		t.Fatalf("want WARN level: %s", out)
+	}
+	if strings.Contains(out, "routes-value") {
+		t.Fatalf("log leaks the value: %s", out)
 	}
 }
