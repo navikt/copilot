@@ -19,6 +19,9 @@ export interface ShellLabels extends Omit<HeaderLabels, "lang"> {
   // Set when the target page is in another language than the shell, so the
   // link carries hreflang and WCAG 3.1.2 is satisfied for the text inside it.
   privacyHrefLang?: string;
+  guidelines: string;
+  guidelinesHref: string;
+  guidelinesHrefLang?: string;
   accessibility: string;
   accessibilityHref: string;
   accessibilityHrefLang?: string;
@@ -94,6 +97,9 @@ export async function SiteShell({
                   </Link>
                   <Link href={labels.privacyHref} hrefLang={labels.privacyHrefLang} data-color="neutral">
                     {labels.privacy}
+                  </Link>
+                  <Link href={labels.guidelinesHref} hrefLang={labels.guidelinesHrefLang} data-color="neutral">
+                    {labels.guidelines}
                   </Link>
                   <Link href={labels.accessibilityHref} hrefLang={labels.accessibilityHrefLang} data-color="neutral">
                     {labels.accessibility}
