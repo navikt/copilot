@@ -885,7 +885,7 @@ func TestAuthBeforeBody(t *testing.T) {
 }
 
 func TestJWKSSkipsWeakOrWrongAlgKeys(t *testing.T) {
-	weak, err := rsa.GenerateKey(rand.Reader, 1024)
+	weak, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // the weak key is the point of the test
 	if err != nil {
 		t.Fatal(err)
 	}
