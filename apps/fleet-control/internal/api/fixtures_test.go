@@ -31,8 +31,8 @@ func liveProfile(t *testing.T, db *DB, ns, name, clientID, risk string) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', 'dolly', 1, 'published') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at, approved_via)
-		VALUES ('copilot', 'dolly', 1, '/mcp/copilot/dolly', 'http://dolly', 'http://dolly', true, ARRAY['hent'], 'seed', now(), 'seed') ON CONFLICT DO NOTHING`); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, spec, submitted_by, published_at, approved_via)
+		VALUES ('copilot', 'dolly', 1, '{"upstream":{"app":"dolly","url":"http://dolly.copilot"},"allowedTools":["hent"]}', 'seed', now(), 'seed') ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
 	// Published last, through the update the approval trigger checks (#3583).

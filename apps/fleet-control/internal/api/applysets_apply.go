@@ -360,7 +360,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if jerr := errors.Join(json.Unmarshal([]byte(rows[i].Labels), &m.Labels), json.Unmarshal([]byte(rows[i].Annots), &m.Annotations)); jerr != nil {
 				return jerr
 			}
-			r, serr := submitServerTx(ctx, tx, c, rows[i], m, o.Spec, o.sv, created[i])
+			r, serr := submitServerTx(ctx, tx, d.Cluster, c, rows[i], m, o.Spec, o.sv, created[i])
 			if serr != nil {
 				return ciSafe(serr)
 			}
@@ -518,7 +518,7 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 			if err != nil {
 				return err
 			}
-			r, reason, err := previewObject(ctx, sp, c, uid, o, created[i])
+			r, reason, err := previewObject(ctx, sp, d.Cluster, c, uid, o, created[i])
 			if err != nil || reason != "" {
 				if rerr := sp.Rollback(ctx); rerr != nil {
 					return errors.Join(err, rerr)
@@ -547,7 +547,7 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 
 // previewObject is one object of the apply on tx, its row already locked: the expected-state guard,
 // submitServerTx, then DecideWrite on what it left. A refusal the apply would answer 4xx to is a reason.
-func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o applyObject, created bool) (previewResultOut, string, error) {
+func previewObject(ctx context.Context, tx pgx.Tx, cluster string, c caller, uid string, o applyObject, created bool) (previewResultOut, string, error) {
 	var res previewResultOut
 	row, err := lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name)
 	if err != nil {
@@ -564,7 +564,7 @@ func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o apply
 	if err = errors.Join(json.Unmarshal([]byte(row.Labels), &m.Labels), json.Unmarshal([]byte(row.Annots), &m.Annotations)); err != nil {
 		return res, "", err
 	}
-	r, err := submitServerTx(ctx, tx, c, row, m, o.Spec, o.sv, created)
+	r, err := submitServerTx(ctx, tx, cluster, c, row, m, o.Spec, o.sv, created)
 	if err != nil {
 		code, reason := 0, ""
 		if se, ok := errors.AsType[*statusError](ciSafe(err)); ok {

@@ -84,7 +84,7 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 				return err
 			}
 		}
-		res, err := submitServerTx(ctx, tx, c, row, m, spec, sv, create)
+		res, err := submitServerTx(ctx, tx, d.Cluster, c, row, m, spec, sv, create)
 		if res.Outcome == outcomePublished {
 			auto = append([]string{}, res.Changed...)
 		}
@@ -196,7 +196,7 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 // revoked (restart). Otherwise only labels and annotations change. created
 // means this transaction inserted the row. The caller checks resourceVersion;
 // CI (applysets) checks its expected state instead.
-func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created bool) (SubmitResult, error) {
+func submitServerTx(ctx context.Context, tx pgx.Tx, cluster string, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created bool) (SubmitResult, error) {
 	if c.CI && (!uuidRegex.MatchString(c.BindingUID) || c.CIActorID <= 0) {
 		return SubmitResult{}, errors.New("a CI submission needs a binding uid and an actor id")
 	}
@@ -242,22 +242,18 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, c caller, row serverRow, m O
 	}
 	version := row.Latest + 1
 	res.Generation, res.Changed = version, d.Change.Changed
-	var registry, path, target, upstream *string
-	var tools []string
+	var registry *string
 	if sv.Registry != nil {
 		r := string(sv.Registry)
 		registry = &r
 	}
-	if r := sv.Route; r != nil {
-		path, target, upstream, tools = &r.Path, &r.Target, &r.UpstreamURL, r.Tools
-	}
-	if err = insertServerVersion(ctx, tx, c, sv, version, registry, path, target, upstream, tools, d.specJSON, d.Hash); err != nil {
+	if err = insertServerVersion(ctx, tx, c, sv, version, registry, d.specJSON, d.Hash); err != nil {
 		return res, err
 	}
 	res.Stored = true
 	if d.Publish {
 		res.Outcome = outcomePublished
-		return res, autoPublish(ctx, tx, c, sv, version, d.Hash, row.Pending, d.Change.Changed)
+		return res, autoPublish(ctx, tx, cluster, c, sv, version, d.Hash, row.Pending, d.Change.Changed)
 	}
 	res.Outcome = outcomeAwaitingApproval
 	if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
@@ -282,17 +278,17 @@ func supersedeCIDraft(ctx context.Context, tx pgx.Tx, c caller, row serverRow) (
 // insertServerVersion stores a new generation. A CI caller (applysets) is
 // kind CI with no oid: submitted_by is ci:<binding uid>, with the binding and
 // GitHub's numeric actor_id beside it. No GitHub username is stored.
-func insertServerVersion(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, registry, path, target, upstream *string, tools []string, specJSON []byte, hash string) error {
+func insertServerVersion(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, registry *string, specJSON []byte, hash string) error {
 	kind, by, oid := "User", c.Ident, &c.Oid
 	var bindingUID *string
 	var actorID *int64
 	if c.CI {
 		kind, by, oid, bindingUID, actorID = "CI", "ci:"+c.BindingUID, nil, &c.BindingUID, &c.CIActorID
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools,
+	_, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry,
 		submitted_by, submitted_by_kind, submitted_by_oid, spec, spec_hash, origin, binding_uid, ci_actor_id)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, true, $8, $9, $10, $11::uuid, $12::jsonb, $13, $14, $15::uuid, $16)`,
-		sv.Namespace, sv.Name, version, registry, path, target, upstream, tools, by, kind, oid, string(specJSON), hash, c.origin(), bindingUID, actorID)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::uuid, $8::jsonb, $9, $10, $11::uuid, $12)`,
+		sv.Namespace, sv.Name, version, registry, by, kind, oid, string(specJSON), hash, c.origin(), bindingUID, actorID)
 	return err
 }
 
@@ -324,8 +320,8 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 // autoPublish publishes an owner-team change that adds no access, in the
 // submit transaction, with the same route-lock and snapshot-budget checks
 // as approveServer. A pending generation it replaces is dropped.
-func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
-	before, err := lockRoutes(ctx, tx)
+func autoPublish(ctx context.Context, tx pgx.Tx, cluster string, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
+	before, err := lockRoutes(ctx, tx, cluster)
 	if err != nil {
 		return err
 	}
@@ -344,7 +340,7 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 		}
 		return err
 	}
-	if err := checkRoutesFit(ctx, tx, sv.Namespace, before); err != nil {
+	if err := checkRoutesFit(ctx, tx, cluster, sv.Namespace, before); err != nil {
 		return err
 	}
 	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced, "origin": c.origin()}
@@ -417,7 +413,7 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			}
 		}
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
-		before, err := lockRoutes(ctx, tx)
+		before, err := lockRoutes(ctx, tx, d.Cluster)
 		if err != nil {
 			return err
 		}
@@ -435,7 +431,7 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			}
 			return err
 		}
-		if err := checkRoutesFit(ctx, tx, ns, before); err != nil {
+		if err := checkRoutesFit(ctx, tx, d.Cluster, ns, before); err != nil {
 			return err
 		}
 		detail := map[string]any{"contentHash": hash, "submittedBy": v.SubName, "outcome": "approved"}
@@ -501,7 +497,7 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		if err != nil {
 			return err
 		}
-		before, err := lockRoutes(ctx, tx)
+		before, err := lockRoutes(ctx, tx, d.Cluster)
 		if err != nil {
 			return err
 		}
@@ -560,7 +556,7 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 			}
 			return err
 		}
-		if err := checkRoutesFit(ctx, tx, ns, before); err != nil {
+		if err := checkRoutesFit(ctx, tx, d.Cluster, ns, before); err != nil {
 			return err
 		}
 		return auditV1(ctx, tx, c, "rolled_back", "MCPServer", ns, name, &target, map[string]any{"reason": reason, "from": from, "by": by})

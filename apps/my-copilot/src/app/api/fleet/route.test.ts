@@ -373,7 +373,9 @@ describe("POST /api/fleet", () => {
   });
 
   it("marks the field from details.causes, and falls back to the detail for unknown fields", async () => {
-    fetch.mockResolvedValueOnce(status(422, "Invalid", "route.upstream_url: host must be docs.team-a", ["spec"]));
+    fetch.mockResolvedValueOnce(
+      status(422, "Invalid", "host must be docs.team-a or docs.team-a.svc.cluster.local", ["spec.upstream.url"])
+    );
     let out = await (await post(register)).json();
     expect(out.fields.url).toMatch(/intern(e)? URL/i);
     expect(out.detail).toBeUndefined();

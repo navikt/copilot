@@ -36,7 +36,7 @@ func ciSubmit(t *testing.T, e *apisEnv, ns, name, body string) (SubmitResult, er
 			return lerr
 		}
 		var serr error
-		res, serr = submitServerTx(context.Background(), tx, ciSubmitter(), row, in.Metadata, spec, sv, tag.RowsAffected() == 1)
+		res, serr = submitServerTx(context.Background(), tx, e.srv.cluster, ciSubmitter(), row, in.Metadata, spec, sv, tag.RowsAffected() == 1)
 		return serr
 	})
 	return res, err
@@ -287,7 +287,7 @@ func TestRealPostgresCISubmitOutcomes(t *testing.T) {
 				return lerr
 			}
 			var serr error
-			res, serr = submitServerTx(ctx, tx, bad, row, in.Metadata, spec, sv, false)
+			res, serr = submitServerTx(ctx, tx, e.srv.cluster, bad, row, in.Metadata, spec, sv, false)
 			return serr
 		})
 		var after int

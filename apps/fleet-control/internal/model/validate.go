@@ -33,7 +33,7 @@ func ValidateRoute(cluster string, r Route) error {
 	if parts[0] != cluster {
 		return fmt.Errorf("route.target must be in cluster %q, where the gateway resolves service DNS", cluster)
 	}
-	if err := validateUpstreamURL(r.UpstreamURL, ns, parts[2]); err != nil {
+	if err := ValidateUpstreamURL(r.UpstreamURL, ns, parts[2]); err != nil {
 		return fmt.Errorf("route.upstream_url: %w", err)
 	}
 	if err := ValidateTools(r.Tools); err != nil {
@@ -69,11 +69,11 @@ func ValidateTools(tools []string) error {
 	return nil
 }
 
-// validateUpstreamURL allows only app's own service DNS in namespace ns, over
+// ValidateUpstreamURL allows only app's own service DNS in namespace ns, over
 // http or https, without userinfo, query string or fragment. An ingress name
 // proves nothing about which app answers. fleet-gateway rejects query strings
 // and fragments, so they would block the whole snapshot.
-func validateUpstreamURL(raw, ns, app string) error {
+func ValidateUpstreamURL(raw, ns, app string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return err
