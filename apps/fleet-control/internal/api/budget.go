@@ -75,24 +75,30 @@ func runCharged(ctx context.Context, tx pgx.Tx, runUID string) (used int64, err 
 // call still open stays charged at its hold until the proxy closes it. An agentøkt whose spend reaches
 // its cap is closed BudgetExceeded.
 func settleRun(ctx context.Context, tx pgx.Tx, runUID string) error {
+	session, purpose, err := lockRunSession(ctx, tx, runUID)
+	if err != nil {
+		return err
+	}
 	used, err := runCharged(ctx, tx, runUID)
 	if err != nil {
 		return err
 	}
-	var session, purpose string
-	err = tx.QueryRow(ctx, `UPDATE run_budget_reservations b SET settled_micro_usd = $2, closed_at = now()
-		FROM agent_sessions s WHERE b.run_uid = $1 AND b.closed_at IS NULL AND s.uid = b.session_uid
-		RETURNING s.uid::text, s.purpose`, runUID, used).Scan(&session, &purpose)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // never claimed, or already settled
-	}
-	if err != nil {
-		return err
+	tag, err := tx.Exec(ctx, `UPDATE run_budget_reservations SET settled_micro_usd = $2, closed_at = now() WHERE run_uid = $1 AND closed_at IS NULL`, runUID, used)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err // never claimed, or already settled
 	}
 	if _, err = tx.Exec(ctx, `UPDATE agent_runs SET budget_used_micro_usd = $2 WHERE uid = $1`, runUID, used); err != nil {
 		return err
 	}
 	return closeOverBudget(ctx, tx, session, runUID, purposeLimits[purpose].Session)
+}
+
+// lockRunSession locks the session row of runUID, before any reservation or call row (the lock order in
+// runs.go), and returns it with its purpose.
+func lockRunSession(ctx context.Context, tx pgx.Tx, runUID string) (session, purpose string, err error) {
+	err = tx.QueryRow(ctx, `SELECT s.uid::text, s.purpose FROM agent_sessions s JOIN agent_runs r ON r.session_uid = s.uid WHERE r.uid = $1 FOR UPDATE OF s`,
+		runUID).Scan(&session, &purpose)
+	return session, purpose, err
 }
 
 // closeOverBudget closes an open agentøkt BudgetExceeded when its spend has reached limit (any spend when
@@ -210,6 +216,10 @@ func (d *DB) CloseCall(ctx context.Context, runUID, leaseID, callID, op string, 
 		if err != nil {
 			return err
 		}
+		session, purpose, err := lockRunSession(ctx, tx, runUID)
+		if err != nil {
+			return err
+		}
 		var prev *string
 		var charged int64
 		err = tx.QueryRow(ctx, `SELECT c.outcome, c.charged_micro_usd, b.reserved_micro_usd FROM run_budget_calls c JOIN run_budget_reservations b ON b.run_uid = c.run_uid
@@ -236,10 +246,9 @@ func (d *DB) CloseCall(ctx context.Context, runUID, leaseID, callID, op string, 
 		}
 		// A run that has ended keeps its settlement current; the sum makes this idempotent. Ended means its
 		// reservation is settled and its state final, not only that the lease is no longer live.
-		var session, purpose string
-		err = tx.QueryRow(ctx, `WITH b AS (UPDATE run_budget_reservations SET settled_micro_usd = $2 WHERE run_uid = $1 AND closed_at IS NOT NULL RETURNING run_uid, session_uid),
+		err = tx.QueryRow(ctx, `WITH b AS (UPDATE run_budget_reservations SET settled_micro_usd = $2 WHERE run_uid = $1 AND closed_at IS NOT NULL RETURNING run_uid),
 			r AS (UPDATE agent_runs SET budget_used_micro_usd = $2 WHERE uid IN (SELECT run_uid FROM b) AND state IN ('Succeeded', 'Failed', 'Killed') RETURNING uid)
-			SELECT s.uid::text, s.purpose FROM b JOIN r ON r.uid = b.run_uid JOIN agent_sessions s ON s.uid = b.session_uid`, runUID, used).Scan(&session, &purpose)
+			SELECT 1 FROM r`, runUID, used).Scan(new(int))
 		ended := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err

@@ -120,7 +120,9 @@ var (
 // finish, sweep and the budget ledger hold it shared.
 //
 // Lock order for every transaction that takes more than one: the kill-switch lock, then agent_runs
-// rows, then agent_sessions rows, then run_leases rows, then run_budget_reservations and run_budget_calls rows.
+// rows, then run_leases rows, then agent_sessions rows, then run_budget_reservations and run_budget_calls
+// rows. lockRun takes a run with its lease; budget code takes the session row (lockRunSession) before
+// any reservation or call row.
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
 // runSwitchOn is true when a kill switch covers session alias s.

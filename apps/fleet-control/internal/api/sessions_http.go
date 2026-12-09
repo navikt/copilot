@@ -164,7 +164,7 @@ func (s sessionRow) contentFor(c caller) bool {
 // viaStartingApp: through /fleet, or through the app that started the agentøkt. Any other app of the team
 // gets nothing (fail closed until the owner decides on team-wide app access).
 func (s sessionRow) viaStartingApp(c caller) bool {
-	return c.ClientID == "" || c.Azp == s.CreatedByAzp
+	return c.ClientID == "" || (s.CreatedByAzp != "" && c.Azp == s.CreatedByAzp)
 }
 
 // metadataFor: content readers, and via /fleet the team and team copilot. An app sees what the person started.
@@ -824,7 +824,7 @@ func mayDecide(s sessionRow, policy string, c caller) error {
 		}
 		// F181: nobody approves their own; the person who started the agentøkt does not approve its requests.
 		var by struct{ Oid string }
-		if json.Unmarshal([]byte(s.CreatedBy), &by) != nil || by.Oid == "" || by.Oid == c.Oid {
+		if json.Unmarshal([]byte(s.CreatedBy), &by) != nil || by.Oid == "" || c.Oid == "" || by.Oid == c.Oid {
 			return stErr(http.StatusForbidden, ReasonForbidden, "another member of the team must answer a request in an agentøkt you started")
 		}
 		return nil
@@ -1161,17 +1161,19 @@ func (s *server) sessionRuns(w http.ResponseWriter, r *http.Request, c caller, d
 	if err != nil {
 		return err
 	}
-	n := 0
+	q, args := `WHERE session_uid = $1 ORDER BY n`, []any{sess.UID}
 	if one != "" {
-		// Only the canonical name <agentøkt>-r<n>, read through UNIQUE (session_uid, n).
+		// Only the canonical name <agentøkt>-r<n> with n in INT range, read through UNIQUE (session_uid, n).
 		digits, ok := strings.CutPrefix(one, sess.Name+"-r")
-		if n, err = strconv.Atoi(digits); !ok || err != nil || n <= 0 || runName(sess.Name, n) != one {
+		n, perr := strconv.ParseInt(digits, 10, 32)
+		if !ok || perr != nil || n <= 0 || runName(sess.Name, int(n)) != one {
 			return errV1NotFound
 		}
+		q, args = `WHERE session_uid = $1 AND n = $2`, append(args, n)
 	}
 	rows, err := db.pool.Query(ctx, `SELECT uid::text, n, trigger, COALESCE(input_request::text, ''), profile_generation, deadline, state, COALESCE(reason, ''),
 		started_at, finished_at, budget_used_micro_usd, stopped_by::text, mcp_until, COALESCE(mcp_reason, ''), created_at
-		FROM agent_runs WHERE session_uid = $1 AND ($2 = 0 OR n = $2) ORDER BY n`, sess.UID, n)
+		FROM agent_runs `+q, args...)
 	// shortcut: the list has no limit/continue (an agentøkt has few kjøringer); page it when runs per agentøkt grow.
 	if err != nil {
 		return err

@@ -177,7 +177,7 @@ func TestRealPostgresSessionRuns(t *testing.T) {
 		t.Errorf("run get = %d %s", rec.Code, rec.Body)
 	}
 	// Only the canonical name, read by (session_uid, n). Guard: the name parse in sessionRuns.
-	for _, name := range []string{"r1-r2", "r1-r01", "r1-r0", "x-r1", "r1-1"} {
+	for _, name := range []string{"r1-r2", "r1-r01", "r1-r0", "x-r1", "r1-1", "r1-r9999999999", "r1-r-1"} {
 		if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/"+name, delegated("A111111"), ""); rec.Code != http.StatusNotFound {
 			t.Errorf("run %s = %d, want 404", name, rec.Code)
 		}
@@ -445,5 +445,59 @@ func TestRealPostgresExpiredLeaseIsNotEnded(t *testing.T) {
 	}
 	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE uid = $1`, session); got != "open" {
 		t.Errorf("after release on an expired lease = %s, want open", got)
+	}
+}
+
+// Budget code locks the session row before any reservation row (lock order in runs.go), on both the
+// endRun path (settleRun) and the late path (CloseCall): while another transaction holds the session row,
+// neither has touched the reservation yet. Guard: lockRunSession first in settleRun and CloseCall
+// (reverted, the reservation is locked before the session and NOWAIT fails, the AB-BA half of a deadlock).
+func TestRealPostgresBudgetLocksSessionBeforeReservation(t *testing.T) {
+	for _, path := range []string{"finish", "late"} {
+		t.Run(path, func(t *testing.T) {
+			e, session, run, lease, call := lateChargeEnv(t, 1_000_000)
+			if path == "late" {
+				if code := e.finish("complete", run, lease, "Completed"); code != http.StatusNoContent {
+					t.Fatalf("complete = %d", code)
+				}
+			}
+			tx, err := e.db.pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			if _, err = tx.Exec(t.Context(), `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, session); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if path == "finish" {
+					e.finish("complete", run, lease, "Completed")
+					return
+				}
+				_, _, _ = e.db.CloseCall(context.Background(), run, lease, call, BudgetSettle, 1_000_000)
+			}()
+			time.Sleep(300 * time.Millisecond)
+			if _, err = tx.Exec(t.Context(), `SAVEPOINT p`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = tx.Exec(t.Context(), `SELECT 1 FROM run_budget_reservations WHERE run_uid = $1 FOR UPDATE NOWAIT`, run); err != nil {
+				t.Errorf("%s locked the reservation before the session: %v", path, err)
+			}
+			_ = tx.Rollback(t.Context())
+			<-done
+		})
+	}
+}
+
+// Fail closed on empty identities. Guards: CreatedByAzp != "" in viaStartingApp, c.Oid == "" in mayDecide.
+func TestEmptyIdentitiesFailClosed(t *testing.T) {
+	if (sessionRow{}).viaStartingApp(caller{ClientID: appClientID}) {
+		t.Error("an app with no azp reads an agentøkt with no stored azp")
+	}
+	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
+	if err := mayDecide(sess, "ProfileTeam", caller{Teams: []string{"team-a"}, ClientID: appClientID, Azp: appClientID}); err == nil {
+		t.Error("a caller without oid may decide")
 	}
 }
