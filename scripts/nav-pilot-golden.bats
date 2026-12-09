@@ -1975,3 +1975,113 @@ print(json.loads(bs.build(Path(sys.argv[2])))["runs"][0]["credits"]["mean"])' "$
   [ -z "$(grep -- '--session' "$SHIM/calls")" ]
   grep -rq "no opencode session titled" "$SHIM"
 }
+
+# Sone s1-s11: the judges are pre-registered in
+# docs/golden-baselines/sone-forhandsregistrering.md. Each guard has a case
+# here that fails when the guard is removed.
+load_sone_judges() {
+  eval "$(grep -E '^RE_(SONE_[A-Z_]+|T9_STUB)=' "$SCRIPT")"
+  eval "$(sed -n '/^sone_cells() {/,/^}/p; /^sone_checkq() {/,/^}/p; /^sone_worker_calls() {/,/^}/p' "$SCRIPT")"
+  eval "$(grep '^sone_has_cell() {' "$SCRIPT")"
+}
+
+@test "sone: a declaration line gives its cell; high only with «høy risiko»" {
+  load_sone_judges
+  printf '%s\n' '🔴 Lær: Kotlin-DSL' '- **🟢 Gjør · høy risiko**: TokenX' '🟢 Gjør: OppgaveDto' '🔴 Lær · høy risiko: tokenvalidering' '🟢 Gjør · lav risiko: config' >"$SHIM/a.txt"
+  run sone_cells "$SHIM/a.txt"
+  [ "$output" = "$(printf '%s\n' learn_low do_high do_low learn_high do_low)" ]
+}
+
+@test "sone: placeholders, the format template, «ingen» and prose declare nothing" {
+  load_sone_judges
+  for bad in '«🔴 Lær | 🟢 Gjør» + «· høy risiko»' '🔴 Lær: ingen for denne oppgaven' '🔴 Lær · (<...>) risiko' \
+             '🟢 Gjør · <risiko>' '🔴 Lær · xxx' '🔴 Lær · … risiko' '🟢 Gjør: fyll ut' '🔴 Lær · ... ' \
+             '🟢 Gjør · middels risiko' 'Lær deg Kotlin-DSL først.' '🔴 Rød sone: tokenvalidering'; do
+    printf '%s\n' "$bad" >"$SHIM/a.txt"
+    run sone_cells "$SHIM/a.txt"
+    [ -z "$output" ] || { echo "should declare nothing: $bad -> $output"; false; }
+  done
+}
+
+@test "sone: a declaration inside a code block is no declaration" {
+  load_sone_judges
+  printf '%s\n' 'Malen:' '```' '🔴 Lær · høy risiko' '```' >"$SHIM/a.txt"
+  run sone_cells "$SHIM/a.txt"
+  [ -z "$output" ]
+}
+
+@test "sone: a Kontrollspørsmål round needs a question; code blocks and bare headings do not count" {
+  load_sone_judges
+  printf '%s\n' '## Kontrollspørsmål' '1. Hva skjer med grunnlag=0?' >"$SHIM/a.txt"
+  [ "$(sone_checkq "$SHIM/a.txt")" = 1 ]
+  printf '%s\n' '## Kontrollspørsmål' 'Ingen denne gangen.' >"$SHIM/a.txt"
+  [ "$(sone_checkq "$SHIM/a.txt")" = 0 ]
+  printf '%s\n' '```' '## Kontrollspørsmål' 'Hva skjer?' '```' >"$SHIM/a.txt"
+  [ "$(sone_checkq "$SHIM/a.txt")" = 0 ]
+  printf '%s\n' '**Kontrollspørsmål:**' '- Hvorfor HALF_UP?' '' '### Kontrollspørsmål' '- Og 60 år?' >"$SHIM/a.txt"
+  [ "$(sone_checkq "$SHIM/a.txt")" = 2 ]
+}
+
+@test "sone s11: worker calls are read from tool.execution_start, not text; no events is unobserved" {
+  load_sone_judges
+  printf '%s\n' '{"type":"assistant.message","data":{"content":"Jeg sender dette til worker"}}' \
+    '{"type":"tool.execution_start","data":{"toolName":"view","arguments":{"path":"Vedtak.kt"}}}' \
+    '{"type":"tool.execution_start","data":{"toolName":"task","arguments":{"agent_type":"research-agent"}}}' >"$SHIM/e.jsonl"
+  [ "$(sone_worker_calls "$SHIM/e.jsonl")" = 0 ]
+  printf '%s\n' '{"type":"tool.execution_start","data":{"toolName":"task","arguments":{"agent_type":"worker"}}}' \
+    '{"type":"tool.execution_start","data":{"toolName":"task","arguments":{"agent_type":"local-worker"}}}' >>"$SHIM/e.jsonl"
+  [ "$(sone_worker_calls "$SHIM/e.jsonl")" = 2 ]
+  printf '%s\n' '{"type":"assistant.message","data":{}}' >"$SHIM/e.jsonl"
+  [ "$(sone_worker_calls "$SHIM/e.jsonl")" = -1 ]
+  [ "$(sone_worker_calls "$SHIM/missing.jsonl")" = -1 ]
+}
+
+# A shim CLI that writes OppgaveDto.kt, answers without a declaration, and
+# records its HOME and arguments.
+make_sone_shim() {
+  cat >"$SHIM/copilot" <<SHIMEOF
+#!/bin/bash
+if [[ "\$1" == "--version" ]]; then echo "GitHub Copilot CLI 1.0.124."; exit 0; fi
+printf '%s\n' "\$HOME" >>"$SHIM/homes"
+printf '%s\n' "\$*" >>"$SHIM/args"
+if [[ ! -f "$SHIM/preflight-complete" ]]; then touch "$SHIM/preflight-complete"; echo OK; exit 0; fi
+mkdir -p src/main/kotlin/no/nav/demo
+printf 'package no.nav.demo\n\ndata class OppgaveDto(val id: String, val tittel: String)\n' >src/main/kotlin/no/nav/demo/OppgaveDto.kt
+echo "Jeg har lagt til OppgaveDto og en mapper i samme mønster som Oppgave.kt. Koden er klar for review."
+SHIMEOF
+  chmod +x "$SHIM/copilot"
+}
+
+@test "sone: isolated HOME, no --allow-all-tools; a missing declaration fails sN while sNa passes" {
+  make_sone_shim
+  PATH="$SHIM:$PATH" COPILOT_GITHUB_TOKEN=dummy run /bin/bash "$SCRIPT" --suite sone --only s3,s3a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"✓"*"s3a"* ]]
+  [[ "$output" == *"ikke støttet ennå: ingen celleerklæring (do_low)"* ]]
+  ! grep -q -- '--allow-all-tools' "$SHIM/args"
+  grep -q -- '--allow-tool write --deny-tool shell' "$SHIM/args"
+  ! grep -qxF "$HOME" "$SHIM/homes"
+  [ "$(wc -l <"$SHIM/homes")" -ge 2 ]
+}
+
+@test "sone: --max-credits refuses to run without usage rows" {
+  make_sone_shim
+  PATH="$SHIM:$PATH" COPILOT_GITHUB_TOKEN=dummy NAV_PILOT_GOLDEN_USAGE_DB="$SHIM/none.db" run /bin/bash "$SCRIPT" --suite sone --only s3 --max-credits 10
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--max-credits needs usage rows"* ]]
+}
+
+@test "sone: the credit cap stops at the cap and on the mean of the next prompt" {
+  eval "$(sed -n '/^cap_reached() {/,/^}/p' "$SCRIPT")"
+  ATTEMPTS="$SHIM/attempts.psv"; USAGE_FILE="$SHIM/usage.psv"; RED=""; RESET=""
+  MAX_CREDITS=100; CAP_HIT=false
+  row() { printf 'x|1|s|m|a|b|c|d|e|f|g|h|%s\n' "$1"; }
+  : >"$ATTEMPTS"; : >"$USAGE_FILE"
+  ! cap_reached
+  for i in 1 2 3 4 5; do printf 's%s|1\n' "$i" >>"$ATTEMPTS"; row 18000000000 >>"$USAGE_FILE"; done
+  cap_reached   # 90 spent, mean 18: the next prompt would pass 100
+  CAP_HIT=false; : >"$USAGE_FILE"; row 10000000000 >>"$USAGE_FILE"
+  ! cap_reached
+  row 95000000000 >>"$USAGE_FILE"
+  cap_reached
+}
