@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/health.json",
+  "title": "GET /healthz response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "harness", "version", "features"],
+  "properties": {
+    "contractVersion": {"const": 1},
+    "harness": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$"},
+    "features": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/cancel-request.json",
+  "title": "POST /cancel request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reason"],
+  "properties": {"reason": {"enum": ["Interrupted", "Cancel", "TokenExpiring"]}}
+}
