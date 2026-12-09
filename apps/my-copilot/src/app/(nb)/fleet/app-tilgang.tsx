@@ -149,7 +149,7 @@ function Revoke({ b }: { b: WorkloadBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Fjerne App-tilgangen?"
-      question={`Appene kan ikke starte nye agentøkter, og kjøringer som pågår, stoppes. Vil du gi tilgang igjen, sender teamet inn App-tilgangen på nytt.`}
+      question={`Appene kan ikke starte nye agentøkter, og agentøkter som pågår, stoppes. Vil du gi tilgang igjen, sender teamet inn App-tilgangen på nytt.`}
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}

@@ -108,7 +108,7 @@ export default async function AdminPage() {
           Pause
         </Heading>
         <BodyLong>
-          <LinkText href="/fleet/pause">Pause Fleet-jobber for alle team eller ett team</LinkText>
+          <LinkText href="/fleet/pause">Pause agentøkter i Fleet for alle team eller ett team</LinkText>
         </BodyLong>
       </VStack>
       <VStack gap="space-8">

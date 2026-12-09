@@ -73,13 +73,13 @@ export function EditServer({
 
   const inFlight = useRef(false);
   async function send() {
+    // A ref, not busy: a second click before the re-render must not send a second request.
+    if (inFlight.current) return;
     const e = registryOnly
       ? validateRegistryOnly(s, requireRemotes)
       : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
-    // A ref, not busy: a second click before the re-render must not send a second request.
-    if (inFlight.current) return;
     inFlight.current = true;
     setSubmit({ busy: true });
     try {
