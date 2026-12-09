@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { mightBeServerReferenceId } from "next/dist/shared/lib/server-reference-info";
 import { introspectToken, parseBearerToken } from "@/lib/introspect";
 import {
   PRIVATE_API_PATHS,
@@ -11,14 +12,12 @@ import {
 
 export { PRIVATE_PAGE_PATHS, PRIVATE_API_PATHS, PUBLIC_API_PATHS, isPrivatePath };
 
-// Next 16.4 expects a 42-character Server Action ID (mightBeServerReferenceId in
-// next/dist/shared/lib/server-reference-info.js) and logs anything else at error
-// itself, which set off MyCopilotErrorLogs when probes sent "x".
-const SERVER_ACTION_ID_LENGTH = 42;
+// Next logs a malformed Server Action ID at error itself, which set off
+// MyCopilotErrorLogs when probes sent "x". Use Next's own check so upgrades follow.
 
 export async function proxy(request: NextRequest) {
   const actionId = request.headers.get("next-action");
-  if (request.method === "POST" && actionId !== null && actionId.length !== SERVER_ACTION_ID_LENGTH) {
+  if (request.method === "POST" && actionId !== null && !mightBeServerReferenceId(actionId)) {
     return new NextResponse(null, { status: 400 });
   }
 
@@ -92,6 +91,7 @@ export const config = {
     // /api/feedback handles its own optional auth and 1 KiB body cap; excluding
     // it here avoids Next cloning and buffering the POST body (up to 10 MiB).
     "/api/:path((?!feedback/?$).*)?",
-    { source: "/:path*", has: [{ type: "header", key: "next-action" }] },
+    // An empty Next-Action header never matches: `has` needs a non-empty value.
+    { source: "/:path((?!api/feedback/?$).*)?", has: [{ type: "header", key: "next-action" }] },
   ],
 };
