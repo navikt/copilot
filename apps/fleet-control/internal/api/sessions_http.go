@@ -818,13 +818,13 @@ func mayDecide(s sessionRow, policy string, c caller) error {
 		if !c.in(s.NS) {
 			return errV1NotFound
 		}
-		// /fleet is for reading (part 5): approval happens in the team's app.
-		if c.ClientID == "" {
-			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the team's app, not in /fleet")
-		}
 		// A row an older version wrote without visibility is not decided on (fail closed).
 		if s.Visibility != VisibilityTeam && s.Visibility != VisibilityApproverOnly {
 			return errV1NotFound
+		}
+		// /fleet is for reading (part 5): approval happens in the team's app.
+		if c.ClientID == "" {
+			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the team's app, not in /fleet")
 		}
 		if !s.notStarter(c) {
 			return stErr(http.StatusForbidden, ReasonForbidden, "another member of the team must answer a request in an agentøkt you started")
@@ -1031,10 +1031,10 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		case cur.Name != "" || cur.Namespace != "":
 			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
 		case cur.ID > 0:
-			after = max(after, cur.ID)
-			if err = db.eventKept(ctx, sess, after); err != nil {
+			if err = db.eventKept(ctx, sess, cur.ID); err != nil {
 				return err
 			}
+			after = max(after, cur.ID)
 		}
 		events, evErr := db.eventsAfter(ctx, sess, after, limit+1)
 		if evErr != nil {
