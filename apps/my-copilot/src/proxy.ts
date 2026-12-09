@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { mightBeServerReferenceId } from "next/dist/shared/lib/server-reference-info";
 import { introspectToken, parseBearerToken } from "@/lib/introspect";
 import {
   PRIVATE_API_PATHS,
@@ -11,7 +12,15 @@ import {
 
 export { PRIVATE_PAGE_PATHS, PRIVATE_API_PATHS, PUBLIC_API_PATHS, isPrivatePath };
 
+// Next logs a malformed Server Action ID at error itself, which set off
+// MyCopilotErrorLogs when probes sent "x". Use Next's own check so upgrades follow.
+
 export async function proxy(request: NextRequest) {
+  const actionId = request.headers.get("next-action");
+  if (request.method === "POST" && actionId !== null && !mightBeServerReferenceId(actionId)) {
+    return new NextResponse(null, { status: 400 });
+  }
+
   // Next routes /%61pi/usage to the /api/usage handler, but nextUrl.pathname
   // keeps the escape. Match on the decoded path, as the router does.
   let pathname = request.nextUrl.pathname;
@@ -82,5 +91,7 @@ export const config = {
     // /api/feedback handles its own optional auth and 1 KiB body cap; excluding
     // it here avoids Next cloning and buffering the POST body (up to 10 MiB).
     "/api/:path((?!feedback/?$).*)?",
+    // An empty Next-Action header never matches: `has` needs a non-empty value.
+    { source: "/:path((?!api/feedback/?$).*)?", has: [{ type: "header", key: "next-action" }] },
   ],
 };
