@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/navikt/copilot/fleet-control/internal/api"
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -39,6 +41,7 @@ const (
 	tenantID  = "55555555-5555-4555-8555-555555555555"
 	opGroup   = "66666666-6666-4666-8666-666666666666"
 	otherApp  = "77777777-7777-4777-8777-777777777777"
+	teamApp   = "88888888-8888-4888-8888-888888888888" // team-a's own app, bound to its profile
 
 	apis = "/apis/fleet.nav.no/v1alpha1"
 )
@@ -49,7 +52,12 @@ var personas = map[string]map[string]any{
 	// Platform team (copilot) and operator group.
 	"operator": person("P999999", "operator@nav.no", "aaaaaaaa-0000-4000-8000-000000000001", myCopID, opGroup),
 	// Owner of team-a, not in the platform team.
-	"owner": person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", myCopID),
+	"owner":    person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", myCopID),
+	"member":   person("A222222", "member@nav.no", "aaaaaaaa-0000-4000-8000-000000000003", myCopID),
+	"outsider": person("B444444", "outsider@nav.no", "aaaaaaaa-0000-4000-8000-000000000004", myCopID),
+	// The same people through team-a's app: Delegated tokens.
+	"ownerapp":  person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", teamApp),
+	"memberapp": person("A222222", "member@nav.no", "aaaaaaaa-0000-4000-8000-000000000003", teamApp),
 	// Right person, wrong client: must be refused.
 	"wrongazp": person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", otherApp),
 	"gateway":  {"idtyp": "app", "azp": gatewayID, "aud": fcID, "tid": tenantID},
@@ -254,6 +262,15 @@ func TestSmoke(t *testing.T) {
 		}
 	})
 
+	db, err := pgx.Connect(ctx, pgURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close(context.Background()) })
+	t.Run("agent sessions", func(t *testing.T) { sessions(t, root.with(t), db, tok) })
+	t.Run("idempotency", func(t *testing.T) { idempotency(root.with(t), tok) })
+	t.Run("consumer access level", func(t *testing.T) { consumerAccess(root.with(t), tok) })
+
 	if dir := os.Getenv("FLEET_SMOKE_UI"); dir != "" {
 		t.Run("my-copilot /fleet", func(t *testing.T) { playwright(ctx, t, cleanEnv, dir, fc, tok["operator"]) })
 	}
@@ -364,7 +381,7 @@ func startFleetControl(ctx context.Context, t *testing.T, env map[string]string)
 	}
 	a, err := api.New(api.Config{
 		Authz:           authz,
-		Teams:           teams{"copilot": {"operator@nav.no"}, "team-a": {"owner@nav.no"}},
+		Teams:           teams{"copilot": {"operator@nav.no"}, "team-a": {"owner@nav.no", "member@nav.no"}, "team-b": {"outsider@nav.no"}},
 		AdminClientID:   myCopID,
 		Cluster:         "dev-gcp",
 		OperatorTeam:    "copilot",
@@ -443,7 +460,15 @@ func (c client) with(t *testing.T) client { c.t = t; return c }
 
 func (c client) want(code int, method, path, tok, body string) answer {
 	c.t.Helper()
+	return c.wantH(code, method, path, tok, body, nil)
+}
+
+func (c client) wantH(code int, method, path, tok, body string, hdr map[string]string) answer {
+	c.t.Helper()
 	req, _ := http.NewRequestWithContext(c.ctx, method, c.base+path, strings.NewReader(body))
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
