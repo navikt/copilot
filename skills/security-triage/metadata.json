@@ -1,0 +1,22 @@
+{
+  "description": "Prioriter sikkerhetsarbeidet for et team, ett repo eller utvalgte tjenester. Sammenhold GitHub-varsler, funn i produksjon og manglende dekning. Få en rapport med felles tiltak, ansvar og ferdigkriterier.",
+  "domain": "general",
+  "tags": ["security", "triage", "github", "nais", "dependabot", "sbom"],
+  "references": [
+    "references/github-evidence.md",
+    "references/nav-evidence.md",
+    "references/manual-checks.md",
+    "references/team-review-report.md",
+    "references/example-report.md"
+  ],
+  "examples": [
+    {
+      "prompt": "/security-triage Hva bør teamet mitt fikse først på tvers av repoene og tjenestene vi kjører i produksjon?",
+      "scenario": "Prioriter tiltak til teamets sikkerhetsgjennomgang"
+    },
+    {
+      "prompt": "/security-triage Vurder bare dette repoet og den delte byggeflyten. Hvilke funn kan vi løse med én endring?",
+      "scenario": "Finn et felles tiltak i et avgrenset utvalg"
+    }
+  ]
+}

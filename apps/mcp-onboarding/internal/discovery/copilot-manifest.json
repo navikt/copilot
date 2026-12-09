@@ -1080,6 +1080,38 @@
     },
     {
       "type": "skill",
+      "name": "security-triage",
+      "displayName": "security-triage",
+      "description": "Prioriter sikkerhetsarbeidet for et team, ett repo eller utvalgte tjenester. Sammenhold GitHub-varsler, funn i produksjon og manglende dekning. Få en rapport med felles tiltak, ansvar og ferdigkriterier.",
+      "filePath": "skills/security-triage/SKILL.md",
+      "contentHash": "5dbdfeaea797ac318d74e6994c8107c4c8c89442282b535178bea5d560f427ac",
+      "installUrl": "",
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/SKILL.md",
+      "references": [
+        {
+          "path": "references/github-evidence.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/github-evidence.md"
+        },
+        {
+          "path": "references/nav-evidence.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/nav-evidence.md"
+        },
+        {
+          "path": "references/manual-checks.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/manual-checks.md"
+        },
+        {
+          "path": "references/team-review-report.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/team-review-report.md"
+        },
+        {
+          "path": "references/example-report.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/example-report.md"
+        }
+      ]
+    },
+    {
+      "type": "skill",
       "name": "spring-boot-scaffold",
       "displayName": "spring-boot-scaffold",
       "description": "Nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og Nav-mønstre. Bruk når du starter en ny Spring Boot-tjeneste (scaffold Spring Boot app).",

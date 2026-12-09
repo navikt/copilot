@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-10T06:22:41.558Z",
+  "generatedAt": "2026-12-10T08:15:16.871Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1842,6 +1842,52 @@
         {
           "path": "references/nav-security-reference.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/references/nav-security-reference.md"
+        }
+      ]
+    },
+    {
+      "id": "security-triage",
+      "name": "security-triage",
+      "description": "Prioriter sikkerhetsarbeidet for et team, ett repo eller utvalgte tjenester. Sammenhold GitHub-varsler, funn i produksjon og manglende dekning. Få en rapport med felles tiltak, ansvar og ferdigkriterier.",
+      "type": "skill",
+      "domain": "general",
+      "filePath": "skills/security-triage/SKILL.md",
+      "repoPath": "skills/security-triage/SKILL.md",
+      "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/SKILL.md",
+      "contentHash": "5dbdfeaea797ac318d74e6994c8107c4c8c89442282b535178bea5d560f427ac",
+      "installUrl": null,
+      "insidersInstallUrl": null,
+      "tags": ["security", "triage", "github", "nais", "dependabot", "sbom"],
+      "examples": [
+        {
+          "prompt": "/security-triage Hva bør teamet mitt fikse først på tvers av repoene og tjenestene vi kjører i produksjon?",
+          "scenario": "Prioriter tiltak til teamets sikkerhetsgjennomgang"
+        },
+        {
+          "prompt": "/security-triage Vurder bare dette repoet og den delte byggeflyten. Hvilke funn kan vi løse med én endring?",
+          "scenario": "Finn et felles tiltak i et avgrenset utvalg"
+        }
+      ],
+      "references": [
+        {
+          "path": "references/github-evidence.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/github-evidence.md"
+        },
+        {
+          "path": "references/nav-evidence.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/nav-evidence.md"
+        },
+        {
+          "path": "references/manual-checks.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/manual-checks.md"
+        },
+        {
+          "path": "references/team-review-report.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/team-review-report.md"
+        },
+        {
+          "path": "references/example-report.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/example-report.md"
         }
       ]
     },

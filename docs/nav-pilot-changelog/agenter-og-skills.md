@@ -6,6 +6,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 - Navs standardinnstillinger for Copilot (managed settings) bruker nå `gpt-6.2-sol` som standardmodell, samme modell som `@nav-pilot` har brukt siden 7. desember. Modellen besto ikke kravet om ingen tilbakegang i golden-målingen (#3540), men GPT-6.1 Sol skal fases ut. ki-utvikling viser GPT-6.2 Sol som standard og anbefaling til daglig koding.
 - 30 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `nais`, `nav-troubleshoot` og `conventional-commit`.
+- Start `/security-triage` i Copilot for å prioritere sikkerhetsarbeidet i teamets repoer og Nais-tjenester. Rapporten viser hvilke tiltak som løser flere funn, hva teamet mangler innsyn i, og hvordan dere kan bekrefte at et tiltak har virket.
 
 ## 2026-12-09
 
