@@ -274,7 +274,7 @@ describe("fleet-control client", () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const ap = (name: string) => ({
       metadata: { namespace: "team-a", name },
-      spec: { principal: "Autonomous" },
+      spec: { principal: "Autonomous", quota: { requestsPerMinute: 1, dailyCalls: 1 } },
       status: { pending: { generation: 2 }, futureField: true },
       extra: 1,
     });

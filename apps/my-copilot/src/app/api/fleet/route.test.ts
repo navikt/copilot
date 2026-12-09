@@ -54,6 +54,19 @@ describe("POST /api/fleet", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  // Each limit counts as fleet-control does: reasonText counts characters, the kill switch bytes.
+  it.each([
+    ["revoke", { action: "revoke", namespace: "team-a", name: "docs" }, 500],
+    ["rollback", { action: "rollback", namespace: "team-a", name: "docs", fromGeneration: "2", generation: "1" }, 500],
+    ["wbRevoke", { action: "wbRevoke", namespace: "team-a", name: "app" }, 500],
+    ["kill switch", { action: "engage", namespace: "" }, 250],
+  ])("takes a %s reason of up to the fleet-control limit in ø", async (_, body, max) => {
+    expect((await post({ ...body, reason: "ø".repeat(max + 1) })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    await post({ ...body, reason: "ø".repeat(max) });
+    expect(JSON.parse(fetch.mock.calls[0][1].body).reason).toBe("ø".repeat(max));
+  });
+
   it("is 404 without FLEET_CONTROL_URL", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "");
     await expect(post({})).rejects.toThrow("NEXT_NOT_FOUND");
@@ -920,14 +933,10 @@ describe("POST /api/fleet", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("revokes App-tilgang with a reason counted in bytes", async () => {
+  it("revokes App-tilgang with the reason", async () => {
     await post({ action: "wbRevoke", namespace: "team-a", name: "app", reason: "ikke i bruk" });
     expect(fetch.mock.calls[0][0]).toBe(`${WB}/revocation`);
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reason: "ikke i bruk" });
-    expect((await post({ action: "wbRevoke", namespace: "team-a", name: "app", reason: "æ".repeat(251) })).status).toBe(
-      400
-    );
-    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -1008,16 +1017,5 @@ describe("POST /api/fleet", () => {
       await expect(res.json()).resolves.toMatchObject({ error: "Noe er galt med skjemaet. Last inn siden på nytt." });
       expect(fetch).not.toHaveBeenCalled();
     });
-  });
-
-  it.each([
-    { action: "revoke", namespace: "team-a", name: "docs" },
-    { action: "rollback", namespace: "team-a", name: "docs", fromGeneration: "2", generation: "1" },
-  ])("$action counts the reason in bytes, like fleet-control", async (form) => {
-    // 400 characters, 520 bytes.
-    const res = await post({ ...form, reason: "æøå".repeat(40) + "x".repeat(280) });
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Æ, ø og å teller som to/) });
-    expect(fetch).not.toHaveBeenCalled();
   });
 });

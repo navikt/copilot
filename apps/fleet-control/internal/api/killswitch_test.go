@@ -118,6 +118,10 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	if c := do(t, e.h, http.MethodPost, engage, op, `{}`).Code; c != 400 {
 		t.Errorf("engage without reason: %d", c)
 	}
+	// The BFF counts this limit in bytes too (my-copilot api/fleet/route.ts): change both or neither.
+	if c := do(t, e.h, http.MethodPost, engage, op, `{"reason":"`+strings.Repeat("ø", 251)+`"}`).Code; c != 400 {
+		t.Errorf("engage with a 502-byte reason: %d", c)
+	}
 	for range 2 { // engage is idempotent: a second operator never gets 409
 		// engage answers the one switch that changed, not the list.
 		if rec := do(t, e.h, http.MethodPost, engage, op, reason); rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"KillSwitch","metadata":{"name":"global"},"status":{"engaged":true,"reason":"drill"`) {
