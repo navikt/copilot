@@ -320,7 +320,7 @@ describe("AdminBudget", () => {
   });
 
   it("filters the whole page when a bar in the distribution is chosen", async () => {
-    const rows = [raise, { ...secondRaise, category: "testing", expectedValue: "laere" }];
+    const rows = [raise, { ...secondRaise, category: "testing", expectedValue: "laere", status: "applied" }];
     mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
     render(<Budget />);
     const chart = within(await screen.findByRole("region", { name: "Hvorfor folk fyller på" }));
@@ -338,6 +338,12 @@ describe("AdminBudget", () => {
     expect(chart.getByRole("button", { name: "Spare tid: 1" })).toBeVisible();
     fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
     expect(screen.getByLabelText("Kategori")).toHaveValue("");
+
+    fireEvent.click(chart.getByRole("button", { name: "Testing: 1" }));
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "failed" } });
+    expect(screen.getByText("Ingen påfyll passer med valgene.")).toBeInTheDocument();
+    fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
+    expect(screen.getByLabelText("Kategori")).toHaveValue("koding");
   });
 
   it("shows an error when copilot-api fails", async () => {

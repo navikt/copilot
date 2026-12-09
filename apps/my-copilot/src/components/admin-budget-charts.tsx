@@ -209,7 +209,7 @@ export function AdminBudgetCharts({
         <Heading id="pafyll-grunn" level="2" size="medium">
           Hvorfor folk fyller på
         </Heading>
-        {rows?.length ? (
+        {rows && (rows.length || reasonRows.category.length || reasonRows.expectedValue.length) ? (
           <>
             <BodyShort size="small">Velg en søyle for å filtrere hele siden.</BodyShort>
             <HGrid columns={{ xs: 1, md: 2 }} gap="space-24">
