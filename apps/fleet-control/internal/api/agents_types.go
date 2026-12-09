@@ -73,6 +73,8 @@ type GrantStatus struct {
 	// (F183), Consent when a person did. Set only by fleet-control.
 	Basis  string `json:"basis,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// revokedAt is the first revocation of the grant or of its server since the grant; never sent.
+	revokedAt *time.Time
 }
 
 // AgentProfileStatus is the status of an AgentProfile resource.

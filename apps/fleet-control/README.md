@@ -219,7 +219,7 @@ The kill switch routes are under `/apis/fleet.nav.no/v1alpha1`, for the button i
 
 Each switch is a `KillSwitch` resource: `killswitches/global` and `killswitches/ci` (cluster-scoped) and `namespaces/{ns}/killswitches/team`. `ci` stops Git deploys (`applysets`) only and kills no kjøring. `status` has `engaged`, and while engaged also `reason`, `setAt`, `setByOperator` and `setBy`, an `Actor` with the operator's name from the token (stored on every write), never the NAVident.
 
-- `POST killswitches/global/engage`, `POST killswitches/ci/engage` and `POST namespaces/{ns}/killswitches/team/engage` with `{"reason": "..."}` (1 to 250 characters): turn the switch on and answer with that switch. Never takes a `resourceVersion` and never answers 409, so two operators or an old tab can always stop. The switch is marked as set by the operator team.
+- `POST killswitches/global/engage`, `POST killswitches/ci/engage` and `POST namespaces/{ns}/killswitches/team/engage` with `{"reason": "..."}` (1 to 500 characters): turn the switch on and answer with that switch. Never takes a `resourceVersion` and never answers 409, so two operators or an old tab can always stop. The switch is marked as set by the operator team.
 - `POST .../release` with `{"reason": "..."}` (same limit): turn it off and answer with the switch, `status: {"engaged": false}`.
 - `GET killswitches/global`, `GET killswitches/ci` and `GET namespaces/{ns}/killswitches/team`: one switch. A switch that is off answers 200 with `engaged: false`.
 - `GET killswitches`: `KillSwitchList` with the engaged switches. A read error is 503, never an empty list.
@@ -299,7 +299,7 @@ kubectl --context dev-gcp -n copilot port-forward svc/fleet-control 8080:80
 kubectl --context prod-gcp -n copilot port-forward svc/fleet-control 8080:80
 ```
 
-Pause: every queued and running kjøring in scope is killed at once, new claims get 204, and heartbeats get 410. Give the alert and criterion as the reason (1 to 250 characters).
+Pause: every queued and running kjøring in scope is killed at once, new claims get 204, and heartbeats get 410. Give the alert and criterion as the reason (1 to 500 characters).
 
 ```sh
 curl -fsS -w '%{http_code}\n' -X POST http://localhost:8080/apis/fleet.nav.no/v1alpha1/killswitches/global/engage \

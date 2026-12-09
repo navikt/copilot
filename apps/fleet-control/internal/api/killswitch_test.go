@@ -118,10 +118,10 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	if c := do(t, e.h, http.MethodPost, engage, op, `{}`).Code; c != 400 {
 		t.Errorf("engage without reason: %d", c)
 	}
-	// The limit is 250 characters, as in the BFF (my-copilot api/fleet/route.ts): change both or neither.
-	for _, long := range []string{strings.Repeat("ø", 251), strings.Repeat("a", 251)} {
+	// The limit is 500 characters, as in the BFF (my-copilot api/fleet/route.ts): change both or neither.
+	for _, long := range []string{strings.Repeat("ø", 501), strings.Repeat("a", 501)} {
 		if c := do(t, e.h, http.MethodPost, engage, op, `{"reason":"`+long+`"}`).Code; c != 400 {
-			t.Errorf("engage with a 251-character reason: %d", c)
+			t.Errorf("engage with a 501-character reason: %d", c)
 		}
 	}
 	for range 2 { // engage is idempotent: a second operator never gets 409
@@ -131,8 +131,8 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		}
 	}
 	ci := apisPrefix + "/killswitches/ci"
-	if rec := do(t, e.h, http.MethodPost, ci+"/engage", op, `{"reason":"`+strings.Repeat("ø", 250)+`"}`); rec.Code != 200 {
-		t.Errorf("engage with 250 ø: %d %s", rec.Code, rec.Body)
+	if rec := do(t, e.h, http.MethodPost, ci+"/engage", op, `{"reason":"`+strings.Repeat("ø", 500)+`"}`); rec.Code != 200 {
+		t.Errorf("engage with 500 ø: %d %s", rec.Code, rec.Body)
 	}
 	if c := do(t, e.h, http.MethodPost, ci+"/release", op, reason).Code; c != 200 {
 		t.Errorf("release ci: %d", c)

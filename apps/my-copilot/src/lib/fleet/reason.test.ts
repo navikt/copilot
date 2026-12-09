@@ -10,6 +10,7 @@ describe("checkReason", () => {
   });
 
   it("never adds a byte note", () => {
-    expect(checkReason("ø".repeat(251), 250)).toBe("Skriv en begrunnelse på høyst 250 tegn.");
+    expect(checkReason("ø".repeat(500))).toBeNull();
+    expect(checkReason("ø".repeat(501))).toBe("Skriv en begrunnelse på høyst 500 tegn.");
   });
 });

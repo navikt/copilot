@@ -428,6 +428,26 @@ func TestRealPostgresConsumerAccessReadyAtFirstRevoke(t *testing.T) {
 	}
 }
 
+// A revoked MCPServer turns Ready False at the server's revocation, not at the
+// profile's publish time. Red when readyAt ignores server_versions.revoked_at.
+func TestRealPostgresReadyAtServerRevoke(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", withAccess(accessOpen, nil), "lookup")
+	submitStudio(e, "srv", "team-b/kodeverk=lookup")
+	e.want(200, "POST", nsBase+"team-b/mcpservers/kodeverk/revocation", person("P999999"), `{"reason":"incident"}`)
+	var revoked time.Time
+	if err := e.db.pool.QueryRow(e.t.Context(), `SELECT min(revoked_at) FROM server_versions WHERE namespace = 'team-b' AND name = 'kodeverk'`).Scan(&revoked); err != nil {
+		t.Fatal(err)
+	}
+	p, g := e.grantOf("srv")
+	if g.Reason != "ServerRevoked" {
+		t.Fatalf("grant = %+v, want ServerRevoked", g)
+	}
+	if r := condOfV1(p.Status.Conditions, "Ready"); r.Reason != "GrantRevoked" || !r.LastTransitionTime.Equal(revoked.UTC()) {
+		t.Fatalf("Ready = %+v, want GrantRevoked at %s", r, revoked.UTC())
+	}
+}
+
 // A rollback that restores a tool on an Open server widens: a tool the server
 // does not list is never covered.
 func TestLevelWidens(t *testing.T) {

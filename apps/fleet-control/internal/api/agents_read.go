@@ -132,13 +132,17 @@ func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, erro
 				st.Reason = "AccessRevoked"
 			}
 			// A server revoked after the grant stops it; republishing does not bring it back.
-			var revokedSince bool
-			if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM server_versions WHERE namespace = $1 AND name = $2 AND revoked_at >= $3)`,
-				gr.ServerRef.Namespace, gr.ServerRef.Name, row.At).Scan(&revokedSince); err != nil {
+			st.revokedAt = row.RevokedAt
+			var serverRevokedAt *time.Time
+			if err := d.pool.QueryRow(ctx, `SELECT min(revoked_at) FROM server_versions WHERE namespace = $1 AND name = $2 AND revoked_at >= $3`,
+				gr.ServerRef.Namespace, gr.ServerRef.Name, row.At).Scan(&serverRevokedAt); err != nil {
 				return nil, err
 			}
-			if revokedSince {
+			if serverRevokedAt != nil {
 				st.Granted, st.Reason = false, "ServerRevoked"
+				if st.revokedAt == nil || serverRevokedAt.Before(*st.revokedAt) {
+					st.revokedAt = serverRevokedAt
+				}
 			}
 		}
 		if i := slices.IndexFunc(servers, func(s model.Server) bool { return s.Key() == key }); i >= 0 && servers[i].Route != nil {
@@ -325,11 +329,11 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	readyAt := pubAt
 	if readyReason == "GrantRevoked" {
 		readyAt = at("agent_profile_published", "agent_profile_revoked")
-		// Ready turned False at the first revocation of a published grant; a later one changes nothing.
+		// Ready turned False at the first revocation of a published grant or its server; a later one changes nothing.
 		var first *time.Time
-		for _, g := range pub.grants {
-			if g.RevokedAt != nil && g.RevokedAt.After(readyAt) && (first == nil || g.RevokedAt.Before(*first)) {
-				first = g.RevokedAt
+		for _, g := range pubGrants {
+			if g.revokedAt != nil && g.revokedAt.After(readyAt) && (first == nil || g.revokedAt.Before(*first)) {
+				first = g.revokedAt
 			}
 		}
 		if first != nil {

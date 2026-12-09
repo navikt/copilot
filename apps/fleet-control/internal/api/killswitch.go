@@ -87,8 +87,8 @@ func setKillSwitch(scope string, on bool) func(http.ResponseWriter, *http.Reques
 		if err := decodeBody(w, r, &body); err != nil {
 			return err
 		}
-		if body.Reason = strings.TrimSpace(body.Reason); body.Reason == "" || utf8.RuneCountInString(body.Reason) > 250 {
-			return refuse(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 250 characters")
+		if body.Reason = strings.TrimSpace(body.Reason); body.Reason == "" || utf8.RuneCountInString(body.Reason) > 500 {
+			return refuse(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
 		}
 		target := switchScope(scope, r)
 		if err := db.SetKillSwitch(r.Context(), c, target, on, body.Reason); err != nil {
