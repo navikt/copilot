@@ -572,9 +572,6 @@ func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow
 		if err := lockLiveBinding(ctx, tx, b); err != nil {
 			return peek, err
 		}
-		if b.Profile != peek.ProfileName {
-			return peek, stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s now binds this app to another agent profile", b.Name)
-		}
 	}
 	if err := checkProfileLive(ctx, tx, peek); err != nil {
 		return peek, err
@@ -590,10 +587,13 @@ func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow
 		return sess, err
 	}
 	// A follow-up runs under the binding stored on the locked agentøkt at create, not whatever binds the app
-	// now, and an agentøkt started through an app never continues without it.
+	// now: an agentøkt started through an app never continues without it, one started directly never through one.
 	stored := sess.BindingNS != nil || sess.BindingName != nil
-	if stored && (b == nil || sess.BindingNS == nil || sess.BindingName == nil || *sess.BindingNS != b.NS || *sess.BindingName != b.Name) {
+	if stored != (b != nil) || (stored && (sess.BindingNS == nil || sess.BindingName == nil || *sess.BindingNS != b.NS || *sess.BindingName != b.Name)) {
 		return sess, stErr(http.StatusForbidden, ReasonBindingNotReady, "the agentøkt continues only through the workload binding it was started under")
+	}
+	if b != nil && b.Profile != sess.ProfileName {
+		return sess, stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s now binds this app to another agent profile", b.Name)
 	}
 	return sess, nil
 }

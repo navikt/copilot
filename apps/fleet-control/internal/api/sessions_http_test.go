@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -510,7 +511,22 @@ func TestRealPostgresFollowUpNeedsStoredBinding(t *testing.T) {
 	e := sessEnv(t)
 	e.create(delegated("A111111"), "f1", "studio")
 	e.endLiveRun("f1")
+	// peek is read before the change, so a check that reads peek instead of the locked row passes.
+	peek, err := e.db.sessionByName(t.Context(), "team-a", "f1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := sessionScope(t.Context(), e.db, caller{ClientID: appClientID, Teams: []string{"team-a"}}, "team-a")
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.exec(`UPDATE agent_sessions SET binding_name = 'en-annen' WHERE name = 'f1'`)
+	lock := func(b *boundBinding, peek sessionRow) error {
+		return pgx.BeginFunc(t.Context(), e.db.pool, func(tx pgx.Tx) error { _, lockErr := lockForRun(t.Context(), tx, b, peek); return lockErr })
+	}
+	if err = lock(b, peek); err == nil || !strings.Contains(err.Error(), "started under") {
+		t.Errorf("lockForRun with a stale peek = %v, want 403 from the locked row", err)
+	}
 	if rec := do(t, e.h, http.MethodPost, sessBase+"/f1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "started under") {
 		t.Errorf("message under another binding = %d %s, want 403", rec.Code, rec.Body)
 	}
@@ -519,13 +535,18 @@ func TestRealPostgresFollowUpNeedsStoredBinding(t *testing.T) {
 		t.Errorf("decision under another binding = %d %s, want 403", rec.Code, rec.Body)
 	}
 	// No binding at all (a caller without an app) never continues an agentøkt started through one.
-	peek, err := e.db.sessionByName(t.Context(), "team-a", "f1", false)
+	if err = lock(nil, peek); err == nil || !strings.Contains(err.Error(), "started under") {
+		t.Errorf("lockForRun without a binding = %v, want 403", err)
+	}
+	// An app never continues an agentøkt a person started directly. Guard: stored != (b != nil).
+	e.create(userTok("A111111"), "f2", "studio")
+	e.endLiveRun("f2")
+	direct, err := e.db.sessionByName(t.Context(), "team-a", "f2", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = pgx.BeginFunc(t.Context(), e.db.pool, func(tx pgx.Tx) error { _, lockErr := lockForRun(t.Context(), tx, nil, peek); return lockErr })
-	if err == nil || !strings.Contains(err.Error(), "started under") {
-		t.Errorf("lockForRun without a binding = %v, want 403", err)
+	if err = lock(b, direct); err == nil || !strings.Contains(err.Error(), "started under") {
+		t.Errorf("lockForRun by an app on a direct agentøkt = %v, want 403", err)
 	}
 }
 
@@ -580,6 +601,40 @@ func TestRealPostgresStreamNeedsTokenExp(t *testing.T) {
 	e.h.ServeHTTP(rec, req.WithContext(ctx))
 	if rec.Code != http.StatusOK {
 		t.Errorf("stream with exp = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+// flipTeams is a team directory whose answer can be emptied while a stream is open.
+type flipTeams struct {
+	staticTeams
+	gone *atomic.Bool
+}
+
+func (f flipTeams) Teams(ctx context.Context, id string) ([]string, error) {
+	if f.gone.Load() {
+		return []string{}, nil
+	}
+	return f.staticTeams.Teams(ctx, id)
+}
+
+// An open stream ends when the person leaves the team. Guard: the teamsNow lookup in streamStillReadable
+// (reverted to the request's teams, the stream runs to the 3 s cap).
+func TestRealPostgresStreamEndsOnTeamRemoval(t *testing.T) {
+	e := sessEnv(t)
+	gone := &atomic.Bool{}
+	e.h = e.srv.routes(testAuthz(t), adminID, flipTeams{testTeams, gone}, testRuntimeAuth(t))
+	old := sseRecheck
+	sseRecheck = 100 * time.Millisecond
+	t.Cleanup(func() { sseRecheck = old })
+	e.create(delegated("A111111"), "m9", "studio")
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		gone.Store(true)
+	}()
+	start := time.Now()
+	streamIDs(t, e, "m9", "")
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("stream ran %s after the person left the team, want an end within the recheck", time.Since(start))
 	}
 }
 
