@@ -50,20 +50,28 @@ func TestRealPostgresVersionNeedsRegistryOrUpstream(t *testing.T) {
 	}
 }
 
-func TestRealPostgresSpecOnlyMigrationRefusesDisabledRoute(t *testing.T) {
+func TestRealPostgresSpecOnlyMigrationRevokesDisabledRoute(t *testing.T) {
 	e := newApisEnv(t)
 	e.publish("team-a", "svc", "A111111", "search")
 	e.exec(`UPDATE server_versions SET enabled = false WHERE namespace = 'team-a' AND name = 'svc'`)
+	e.exec(`ALTER TABLE server_versions DROP CONSTRAINT server_versions_registry_or_upstream`)
 	sql, err := os.ReadFile("../store/migrations/20261209T1800_spec_only_routes.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.pool.Exec(context.Background(), string(sql)); err == nil || !strings.Contains(err.Error(), "enabled = false") {
-		t.Fatalf("want the migration to stop on a disabled route, got %v", err)
+	if _, err := e.db.pool.Exec(context.Background(), string(sql)); err != nil {
+		t.Fatalf("the migration must go through: %v", err)
 	}
-	e.exec(`UPDATE server_versions SET revoked_at = now() WHERE namespace = 'team-a' AND name = 'svc'`)
-	if _, err := e.db.pool.Exec(context.Background(), string(sql)); err != nil && strings.Contains(err.Error(), "enabled = false") {
-		t.Fatalf("a revoked disabled generation must not stop the migration: %v", err)
+	var revoked, blocked bool
+	var audits int
+	var status string
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT revoked_at IS NOT NULL, blocked, (SELECT status FROM servers WHERE namespace = 'team-a' AND name = 'svc'),
+		(SELECT count(*) FROM audit_events WHERE namespace = 'team-a' AND name = 'svc' AND action = 'revoked' AND detail->>'reason' = 'LegacyDisabledRevoked')
+		FROM server_versions WHERE namespace = 'team-a' AND name = 'svc'`).Scan(&revoked, &blocked, &status, &audits); err != nil {
+		t.Fatal(err)
+	}
+	if !revoked || !blocked || status != "revoked" || audits != 1 {
+		t.Fatalf("want revoked, blocked, server revoked and one audit row: %v %v %s %d", revoked, blocked, status, audits)
 	}
 }
 

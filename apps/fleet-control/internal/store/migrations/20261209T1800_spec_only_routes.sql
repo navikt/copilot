@@ -3,14 +3,22 @@
 -- those columns together go. A new version still needs a registry entry or an
 -- upstream object (NOT VALID: unpublished pre-005 drafts may lack both). The columns themselves are dropped in PR 3.
 
--- spec has no enabled flag: a published version disabled only through the
--- legacy column would come back callable, now or after a rollback. Stop here instead.
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM server_versions v WHERE NOT v.enabled AND v.revoked_at IS NULL AND NOT v.blocked) THEN
-        RAISE EXCEPTION 'a server_versions row that is not revoked has enabled = false; revoke that generation before this migration';
-    END IF;
-END $$;
+-- spec has no enabled flag: a generation disabled only through the legacy
+-- column would come back callable, now or after a rollback. It serves nothing
+-- today, so it is revoked and blocked here, with one audit row each.
+WITH fixed AS (
+    UPDATE server_versions SET revoked_at = clock_timestamp(), blocked = true
+    WHERE NOT enabled AND revoked_at IS NULL AND NOT blocked
+    RETURNING namespace, name, version
+), stopped AS (
+    -- A server whose published generation is one of them is revoked, as revokeServer does.
+    UPDATE servers s SET status = 'revoked', pending_version = NULL, updated_at = now()
+    FROM fixed f WHERE s.namespace = f.namespace AND s.name = f.name AND s.published_version = f.version AND s.status = 'published'
+)
+INSERT INTO audit_events (actor, actor_kind, action, resource_kind, namespace, name, version, generation, detail)
+SELECT 'fleet-control', 'System', 'revoked', 'MCPServer', namespace, name, version, version,
+       jsonb_build_object('reason', 'LegacyDisabledRevoked', 'blocked', true, 'by', 'platform')
+FROM fixed;
 DO $$
 DECLARE c text;
 BEGIN
