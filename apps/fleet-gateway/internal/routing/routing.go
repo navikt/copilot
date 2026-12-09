@@ -277,7 +277,7 @@ func isSingleDNSLabel(label string) bool {
 // Table is the set of MCP routes the gateway serves. A route change replaces
 // the whole table rather than editing it (#2641).
 type Table struct {
-	Routes           []Route // file order; Routes[0] is the primary resource
+	Routes           []Route
 	RoutesByPath     map[string]Route
 	AllowedResources map[string]bool
 	PrimaryResource  string

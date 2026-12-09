@@ -142,7 +142,7 @@ func TestToolPolicy_BatchPastDisplayCap(t *testing.T) {
 	}
 }
 
-// parseRoutes validates a route file through routing.Load, the path startup uses.
+// parseRoutes validates routes given as YAML, as tests write them.
 func parseRoutes(t *testing.T, raw []byte) ([]routing.Route, error) {
 	t.Helper()
 	var doc struct {
