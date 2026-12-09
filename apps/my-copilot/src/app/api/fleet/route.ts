@@ -173,11 +173,13 @@ function parseRegistry(
   };
 }
 
-// fleet-control counts bytes: æ, ø and å count twice.
-const REASON_TOO_LONG = "Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.";
-const reasonOf = (b: Body) => {
+// Counted as fleet-control counts: characters (code points) in reasonText, bytes in the kill switch.
+const REASON_TOO_LONG = "Skriv en begrunnelse på høyst 500 tegn.";
+const SWITCH_REASON_TOO_LONG = "Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.";
+const reasonOf = (b: Body, bytes = false) => {
   const reason = str(b, "reason");
-  return reason && new TextEncoder().encode(reason).length <= 500 ? reason : null;
+  const size = bytes ? new TextEncoder().encode(reason).length : [...reason].length;
+  return reason && size <= 500 ? reason : null;
 };
 
 /** The kill switch. namespace "" is the global switch, or with scope "ci" the Git deploy switch. fleet-control checks the operator group again. */
@@ -188,8 +190,8 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   // Only the literal "ci", and only without a team: anything else is refused, never read as another switch.
   const ci = b.scope === "ci";
   if ((b.scope !== undefined && !ci) || (ci && team !== "")) return fail(BAD_FORM, 400);
-  const reason = reasonOf(b);
-  if (!reason) return fail(REASON_TOO_LONG, 400);
+  const reason = reasonOf(b, true);
+  if (!reason) return fail(SWITCH_REASON_TOO_LONG, 400);
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason, ci);
   } catch (err) {
