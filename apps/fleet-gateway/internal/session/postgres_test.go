@@ -204,3 +204,19 @@ func TestPostgresStore_ReadsRowsFromOlderVersion(t *testing.T) {
 		t.Fatalf("Incr after migration 2 = %d, %v", n, err)
 	}
 }
+
+// The DELETE in Pop does not filter on expiry, so the expiry check after it is the only guard.
+func TestPostgresStore_PopRefusesExpired(t *testing.T) {
+	dsn, _ := pgTestURL(t)
+	clk := &testClock{t: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)}
+	s := newPGStore(t, dsn, clk, nil)
+	ctx := context.Background()
+
+	if err := s.Put(ctx, KindSession, "k", []byte("v"), time.Minute); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	clk.Add(2 * time.Minute) // expired but not swept
+	if v, ok, err := s.Pop(ctx, KindSession, "k"); err != nil || ok {
+		t.Fatalf("Pop of expired row = %q, %v, %v; want not found", v, ok, err)
+	}
+}
