@@ -216,8 +216,8 @@ func (d *DB) CloseCall(ctx context.Context, runUID, leaseID, callID, op string, 
 		if err != nil {
 			return err
 		}
-		session, purpose, err := lockRunSession(ctx, tx, runUID)
-		if err != nil {
+		var session, purpose string
+		if session, purpose, err = lockRunSession(ctx, tx, runUID); err != nil {
 			return err
 		}
 		var prev *string
