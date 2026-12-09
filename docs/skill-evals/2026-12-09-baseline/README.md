@@ -10,6 +10,8 @@
 
 Ved behov, ikke etter en tidsplan: før en PR som endrer description på en skill, og før bytte av standardmodell. Taket er 1500 credits per kjøring. Eierbeslutning 2026-12-09.
 
+Grunnlag for credits: 1 credit = 0,01 USD, så eierens tak på 15 USD er 1500 credits (bestemt 2026-12-09).
+
 ## Forhåndsregistrering
 
 Skrevet og committet før første baseline-kjøring.
@@ -100,6 +102,13 @@ Forbruk: A 350,6, B 145,0 og C 389,9 credits, til sammen 885,5. Med 116,4 credit
 - Ingen nesten-treff fyrte sin egen skill. Det kan bety at promptene var for lette. Neste revisjon bør ha nesten-treff som ligger nærmere, for eksempel «skriv en commit-melding» for klarsprak, som faktisk fyrte.
 - De positive promptene er `examples[]`, skrevet av samme forfattere som description. De måler om description dekker egne eksempler, ikke ekte brukerprompter.
 - Arbeidsmappa er tom. Prompter som viser til «denne README-en» eller «Next.js API-rutene mine» finner ingen fil. En skill som først leser koden, kan oppføre seg annerledes i et ekte repo.
-- Shell og skriving er nektet, og kjøringen stoppes fem sekunder etter første skill-lasting. Det måler valget av skill, ikke hva skillen gjør.
+- Shell og skriving er nektet, og kjøringen stoppes fem sekunder etter en skill-lasting. Det måler valget av skill, ikke hva skillen gjør.
 - Lastetallene fra Mimir er små etter de to første skillene (rundt 2 på 30 dager). Utvalget er derfor nesten tilfeldig fra plass 3 og nedover.
 - Arm B har n = 1 og er bare en indikasjon på konkurranse.
+- Endret etter baseline, etter review: tidlig stopp skjer nå når skillen prompten gjelder lastes, ikke ved første skill. Baselinen ble kjørt med stopp ved første skill. Det kan ha kuttet av en målskill som ville lastet etter en annen, og gitt for få falske utløsninger på nesten-treff. I arm A og C lastet bare én kjøring to skills (aksel-builder og klarsprak), så effekten er trolig liten, men den er ikke målt.
+
+## Forhåndsregistrering for neste kjøring: vanskeligere nesten-treff
+
+Baselinen ga 0 falske utløsninger overalt, så regel 2 for description-PR-er kunne ikke feile. Neste kjøring bruker [`naer-treff-v2.tsv`](../../../scripts/skill-utlosning-eval/naer-treff-v2.tsv) (`--fixture`): 4 per skill, 2 på norsk og 2 på engelsk. Promptene ligger nærmere skillens domene, eller i en nabo-skills domene. Ett eksempel er «Skriv en commit-melding for endringene mine» for klarsprak, som fyrte 3 av 3 ganger på begge modellene i baselinen.
+
+Oppsettet er det samme som i arm A og C: de fem skillene, n = 3, gpt-6.2-sol low og gemini-4-neon low. Den kjøringen blir ny baseline for regel 2. Den er ikke kjørt.

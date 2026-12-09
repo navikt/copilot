@@ -8,10 +8,11 @@
 #
 # De valgte skillene (eller alle med --alle-skills) og en kontrollskill ligger i arbeidsmappa samtidig, slik at
 # de konkurrerer som hos en bruker. Kontrollskillen (tidevann) er irrelevant for
-# alle promptene. Fyrer den én gang, eller fyrer ingen skill på noen positiv
-# prompt, er harnesset ugyldig (exit 3): da måler deteksjonen noe annet enn
-# modellens valg. En skill uten fyrende positiv får nesten-treffene merket
-# UGYLDIG: «0 falske» betyr ingenting når skillen aldri fyrer (#583).
+# alle promptene. Fyrer den én gang, er harnesset ugyldig (exit 3): da måler
+# deteksjonen noe annet enn modellens valg. Positivkontroll: fyrer en valgt
+# skill ikke på noen av sine positive prompter, er kjøringen også ugyldig
+# (exit 3), og nesten-treffene merkes UGYLDIG. «0 falske» betyr ingenting når
+# skillen aldri fyrer (#583).
 #
 # DETEKSJON: Copilot CLI skriver «● skill(<navn>)» i transkriptet når den laster
 # en skill (samme som skill-selvutlosning-probe.sh).
@@ -53,6 +54,8 @@ done
 [[ -n "$SKILLS" && -n "$MODEL" && -n "$OUT" && -n "$MAX_CREDITS" ]] \
   || { echo "trenger --skills, --model, --out og --max-credits (0 slår av taket)" >&2; exit 2; }
 command -v copilot >/dev/null || { echo "ingen copilot CLI" >&2; exit 2; }
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout)" \
+  || { echo "fant verken timeout eller gtimeout. macOS: brew install coreutils" >&2; exit 2; }
 for s in $SKILLS; do
   [[ -f "$REPO_ROOT/skills/$s/SKILL.md" ]] || { echo "ukjent skill: $s" >&2; exit 2; }
 done
@@ -89,6 +92,11 @@ RESULTS="$OUT/results.psv"
 [[ -f "$RESULTS" ]] || printf 'skill|type|lang|nr|run|model|fired|bytes|exit|credits\n' >"$RESULTS"
 TOTAL=$(( $(wc -l <"$PROMPTS") * REPEAT ))
 SPENT=0; DONE=0
+# Avbrytes skriptet, skal ikke copilot leve videre og bruke credits.
+CPID=""
+cleanup() { [[ -n "$CPID" ]] && { kill "$CPID" 2>/dev/null; wait "$CPID" 2>/dev/null; }; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 run_one() {
   local skill="$1" kind="$2" lang="$3" nr="$4" prompt="$5" run="$6"
@@ -106,15 +114,17 @@ run_one() {
   local args=(-p "$prompt" --model "$MODEL" --deny-tool shell --deny-tool write --no-color --log-level none --session-id "$sid")
   [[ -n "$EFFORT" ]] && args+=(--reasoning-effort "$EFFORT")
   echo "  $skill/$kind/$nr run $run" >&2
-  (cd "$ws" && exec env "${ISO[@]}" timeout 180 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
-  local pid=$!
-  # Evalen trenger bare skill-lastingen. Fem sekunder etter første skill-linje
-  # stoppes kjøringen, så skillen ikke gjør hele jobben på vår regning.
-  while kill -0 "$pid" 2>/dev/null; do
-    if grep -q '● skill(' "$out" 2>/dev/null; then sleep 5; kill "$pid" 2>/dev/null; break; fi
+  (cd "$ws" && exec env "${ISO[@]}" "$TIMEOUT_BIN" 180 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
+  CPID=$!
+  # Evalen trenger bare skill-lastingen. Fem sekunder etter at skillen prompten
+  # gjelder lastes, stoppes kjøringen, så skillen ikke gjør hele jobben på vår
+  # regning. Stopp på en hvilken som helst skill ville kuttet av målskillen når
+  # en annen laster først, og gitt for få falske utløsninger.
+  while kill -0 "$CPID" 2>/dev/null; do
+    if grep -qF "● skill($skill)" "$out" 2>/dev/null; then sleep 5; kill "$CPID" 2>/dev/null; break; fi
     sleep 1
   done
-  wait "$pid"; rc=$?
+  wait "$CPID"; rc=$?; CPID=""
   bytes="$(wc -c <"$out" | tr -d ' ')"
   fired="$(grep -oE '● skill\([^)]+\)' "$out" | sed -E 's/● skill\((.*)\)/\1/' | sort -u | paste -sd, -)"
   [[ -z "$fired" && "$bytes" -lt 200 ]] && fired="dead"   # tomt transkript uten skill beviser ingenting
@@ -144,16 +154,17 @@ awk -F'|' -v ctl="$CONTROL" 'NR>1 {
     n[k]++; if (index(","$7",", ","$1",")) y[k]++
     if (index(","$7",", ","ctl",")) c++
     if ($2=="positiv" && index(","$7",", ","$1",")) pos[$1]++
+    sk[$1] = 1
     if (!((k, $4) in seen)) { seen[k, $4] = 1; np[k]++ }; cr += $10
   }
   END {
     for (k in n) { split(k, a, "|")
       v = (a[2]=="nesten" && !pos[a[1]]) ? " UGYLDIG: ingen positiv fyrte" : ""
-      printf "  %-20s %-8s %s %d/%d (%d prompter)%s%s\n", a[1], a[2], (a[2]=="positiv" ? "treff" : "falsk"), y[k]+0, n[k], np[k], (d[k] ? ", døde " d[k] : ""), v
-      if (a[2]=="positiv" && y[k]) anypos++ }
+      printf "  %-20s %-8s %s %d/%d (%d prompter)%s%s\n", a[1], a[2], (a[2]=="positiv" ? "treff" : "falsk"), y[k]+0, n[k], np[k], (d[k] ? ", døde " d[k] : ""), v }
     printf "  credits totalt: %.1f\n", cr
     if (c > 0) { printf "UGYLDIG: kontrollskillen %s fyrte %d ganger\n", ctl, c; exit 3 }
-    if (anypos == 0) { print "UGYLDIG: ingen skill fyrte på noen positiv prompt; deteksjonen virker ikke"; exit 3 }
+    for (x in sk) if (!pos[x]) { printf "UGYLDIG: %s fyrte ikke på noen positiv prompt (positivkontroll)\n", x; bad = 1 }
+    if (bad) exit 3
     print "kontroll: " ctl " fyrte 0 ganger, harnesset er gyldig"
   }' "$RESULTS" | sort
 exit "${PIPESTATUS[0]}"
