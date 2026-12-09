@@ -103,6 +103,12 @@ func sweepLoop(ctx context.Context, d *DB, interval time.Duration) {
 			slog.Info("run token sweep", "deleted", n)
 		}
 		tcancel()
+		// Stored answers can hold agentøkt content; delete them at expiry even when no keyed write follows.
+		ictx, icancel := context.WithTimeout(ctx, 10*time.Second)
+		if err := d.sweepIdempotencyKeys(ictx); err != nil {
+			slog.Error("idempotency sweep failed", "error", err)
+		}
+		icancel()
 	}
 }
 

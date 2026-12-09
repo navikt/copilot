@@ -128,4 +128,24 @@ func TestSessionIdempotencyRefusesMCPServerHeaders(t *testing.T) {
 	if _, err := readWriteIdempotency(r, caller{Azp: appClientID}, 202, nil); err == nil {
 		t.Error("key accepted without an oid")
 	}
+	if _, err := readWriteIdempotency(r, caller{Oid: testOid("A111111")}, 202, nil); err == nil {
+		t.Error("key accepted without an azp")
+	}
+}
+
+// Guard: the periodic sweep. Revert (no delete) and the expired answer with agentøkt content stays.
+func TestRealPostgresIdempotencySweep(t *testing.T) {
+	e := sessEnv(t)
+	if rec := doKey(t, e.h, http.MethodPost, sessBase, delegated("A111111"), sessionJSON("i5", "studio", ""), "sweep-1"); rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	if _, err := e.db.pool.Exec(t.Context(), `UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.sweepIdempotencyKeys(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM idempotency_keys`); got != "0" {
+		t.Errorf("keys after sweep = %s, want 0", got)
+	}
 }

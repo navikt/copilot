@@ -276,8 +276,8 @@ func readWriteIdempotency(r *http.Request, c caller, status int, in any) (*serve
 	if i.requestHash != "" || i.replayOnly {
 		return nil, badIdempotencyKey(requestHashHeader + " and " + replayOnlyHeader + " apply to MCPServer PUT only")
 	}
-	if c.Oid == "" {
-		// The key is scoped per person; without an oid there is no scope to keep it in (fail closed).
+	if c.Oid == "" || c.Azp == "" {
+		// The key is scoped per person and app; without both there is no scope to keep it in (fail closed).
 		return nil, badIdempotencyKey("Idempotency-Key needs a person token")
 	}
 	// MCPServer keys keep azp '' so rows and locks match older replicas during a rolling deploy.
@@ -340,4 +340,10 @@ func (i *serverIdempotency) write(w http.ResponseWriter, code int, v any) {
 		return
 	}
 	writeObject(w, code, v)
+}
+
+func (d *DB) sweepIdempotencyKeys(ctx context.Context) error {
+	_, err := d.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE ctid IN
+		(SELECT ctid FROM idempotency_keys WHERE expires_at <= clock_timestamp() LIMIT 1000 FOR UPDATE SKIP LOCKED)`)
+	return err
 }
