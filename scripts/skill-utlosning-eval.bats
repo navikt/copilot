@@ -18,6 +18,7 @@ prompt="$2"
   && "$XDG_CACHE_HOME" == "$HOME"/* ]] || exit 1
 # Ingen shell eller skriving: modellen skal bare velge skill, ikke kjøre noe.
 [[ " $* " == *" --deny-tool shell "* && " $* " == *" --deny-tool write "* && " $* " != *allow-all* ]] || exit 1
+[[ "$GIT_CEILING_DIRECTORIES" == "$EXPECT_HOME"* ]] || exit 1
 [[ "$(git rev-parse --show-toplevel)" == "$(pwd -P)" ]] || exit 1
 printf 'transkript %.0s' $(seq 1 30); echo
 fire="${STUB_FIRE:-}"

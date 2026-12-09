@@ -71,7 +71,7 @@ mkdir -p "$H/.copilot" "$H/.nav-pilot" "$H/.config" "$H/.local/share" "$H/.local
 # brukerens HOME.
 ISO=(HOME="$H" COPILOT_HOME="$H/.copilot" NAV_PILOT_CONFIG="$H/.nav-pilot/config.toml"
   XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" XDG_STATE_HOME="$H/.local/state"
-  XDG_CACHE_HOME="$H/.cache")
+  XDG_CACHE_HOME="$H/.cache" GIT_CEILING_DIRECTORIES="$OUT")
 DB="$H/.copilot/session-store.db"
 USAGE_HELPER="$REPO_ROOT/scripts/copilot-usage.py"
 
