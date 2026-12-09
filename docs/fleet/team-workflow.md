@@ -278,6 +278,11 @@ Plattform-workflowen sendte feil innholdstype. Meld fra i #ki-produktutvikling-d
 
 Oppsummeringen viser hvilke felt som er feil og hvorfor. Felt workflowen ikke kjenner, vises som «et felt».
 
+<a id="feil-422-registernavn"></a>
+### 422 `RegistryNameNotYours`
+
+Teamet kan ikke bruke dette registernavnet. Bruk `no.nav.<namespace>/<navn>` eller `io.github.navikt/<namespace>`.
+
 <a id="feil-429"></a>
 ### 429
 

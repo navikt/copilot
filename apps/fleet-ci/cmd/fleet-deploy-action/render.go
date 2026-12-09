@@ -65,6 +65,11 @@ var byReason = map[int]map[string]reasonText{
 	},
 }
 
+// byReason422 gives a 422 its own text only for these reasons; any other 422 keeps "Ugyldig innhold.".
+var byReason422 = map[string]reasonText{
+	"RegistryNameNotYours": {"feil-422-registernavn", "Teamet kan ikke bruke dette registernavnet. Bruk `no.nav.<namespace>/<navn>` eller `io.github.navikt/<namespace>`."},
+}
+
 // standardReasons are the Kubernetes StatusReasons fleet-ci and fleet-control send outside the 403/409 tables.
 var standardReasons = map[string]bool{
 	"BadRequest": true, "Unauthorized": true, "NotFound": true, "RequestEntityTooLarge": true,
@@ -80,6 +85,9 @@ func knownReason(httpCode int, reason string) string {
 		return reason
 	}
 	if _, ok := causeTexts[reason]; ok {
+		return reason
+	}
+	if _, ok := byReason422[reason]; ok && httpCode == 422 {
 		return reason
 	}
 	return ""
@@ -111,6 +119,9 @@ func k8sCause(reason string) string {
 
 // reasonFor picks the fixed text. An unmapped 403 or 409 reason gets the generic text, never a guess.
 func reasonFor(code int, reason string) reasonText {
+	if t, ok := byReason422[reason]; code == 422 && ok {
+		return t
+	}
 	if m, ok := byReason[code]; ok {
 		if t, ok := m[reason]; ok {
 			return t
@@ -503,16 +514,15 @@ func hasDrift(body []byte) bool {
 
 // Fixed text per cause reason in a dry run; the core's reason string itself is never shown.
 var causeTexts = map[string]string{
-	"ContentBlocked":       "Innholdet er blokkert i fleet.",
-	"RosRequired":          "Krever ROS (`spec.rosRef`).",
-	"ChangedOutsideGit":    "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
-	"ExistsOutsideGit":     "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
-	"PersonDraftPending":   "En person har en endring som venter på godkjenning i /fleet.",
-	"RegistryNameTaken":    "Registernavnet (`spec.registry.name`) brukes av en annen server. Velg et annet navn.",
-	"RegistryNameNotYours": "Teamet kan ikke bruke dette registernavnet. Bruk `no.nav.<namespace>/<navn>` eller `io.github.navikt/<namespace>`.",
-	"OverTeamBudget":       "Teamets servere blir for store. Fjern eller krymp servere i `.nais/fleet/`.",
-	"OverSnapshotBudget":   "Fleet har ikke plass til flere ruter nå. Meld fra i #ki-produktutvikling-diskusjon.",
-	"InvalidSnapshot":      "Ville gitt et ugyldig rutesett i fleet. Meld fra i #ki-produktutvikling-diskusjon.",
+	"ContentBlocked":     "Innholdet er blokkert i fleet.",
+	"RosRequired":        "Krever ROS (`spec.rosRef`).",
+	"ChangedOutsideGit":  "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
+	"ExistsOutsideGit":   "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
+	"PersonDraftPending": "En person har en endring som venter på godkjenning i /fleet.",
+	"RegistryNameTaken":  "Registernavnet (`spec.registry.name`) brukes av en annen server. Velg et annet navn.",
+	"OverTeamBudget":     "Teamets servere blir for store. Fjern eller krymp servere i `.nais/fleet/`.",
+	"OverSnapshotBudget": "Fleet har ikke plass til flere ruter nå. Meld fra i #ki-produktutvikling-diskusjon.",
+	"InvalidSnapshot":    "Ville gitt et ugyldig rutesett i fleet. Meld fra i #ki-produktutvikling-diskusjon.",
 }
 
 func causeText(reason string) string {

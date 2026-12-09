@@ -949,8 +949,11 @@ func TestFleetControlReasonsKnown(t *testing.T) {
 			}
 			mustContain(t, out.log, "reason "+r)
 			mustNotContain(t, out.summary+out.log, "server prose")
-			if c == 409 {
-				mustContain(t, out.summary, byReason[409][r].text[:20])
+			if rt, ok := byReason[c][r]; ok {
+				mustContain(t, out.summary, rt.text)
+			}
+			if rt, ok := byReason422[r]; ok && c == 422 {
+				mustContain(t, out.summary, rt.text)
 			}
 		}
 	}
@@ -958,7 +961,7 @@ func TestFleetControlReasonsKnown(t *testing.T) {
 
 // PR previews name the same reasons with fixed texts instead of "Blir avvist.".
 func TestPreviewCauseTexts(t *testing.T) {
-	for _, r := range []string{"RegistryNameTaken", "RegistryNameNotYours", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"} {
+	for _, r := range []string{"RegistryNameTaken", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"} {
 		if causeText(r) == "Blir avvist." {
 			t.Errorf("%s: generic text", r)
 		}
