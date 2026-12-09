@@ -850,3 +850,24 @@ func TestRunDeadlineBoundsStoredValue(t *testing.T) {
 		}
 	}
 }
+
+// Pause stops new agentøkter in its scope and only there. Guard: lockSwitchAndCheck in session create
+// (reverted, the order under Pause is created).
+func TestRealPostgresPauseRefusesNewSession(t *testing.T) {
+	e := sessEnv(t)
+	pause := func(scope string) {
+		if err := e.db.SetKillSwitch(t.Context(), caller{Kind: "User", Ident: "B111111"}, scope, true, "øvelse"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pause("team:team-b")
+	e.create(delegated("A111111"), "utenfor", "studio")
+	pause("team:team-a")
+	rec := do(t, e.h, http.MethodPost, sessBase, delegated("A111111"), sessionJSON("under", "studio", ""))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), ReasonKillSwitchOn) {
+		t.Errorf("create under Pause = %d %s, want 503 KillSwitchOn", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM agent_sessions WHERE name = 'under'`); got != "0" {
+		t.Errorf("Pause let %s agentøkter be created", got)
+	}
+}
