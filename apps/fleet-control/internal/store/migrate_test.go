@@ -514,7 +514,8 @@ func TestMigrationPauseEngage(t *testing.T) {
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	const name = "20261209T2200_pause_engage.sql"
+	// The later file redefines fleet_pause_engage, so a rerun replays both in order.
+	names := []string{"20261209T2200_pause_engage.sql", "20261210T0200_pause_engage_session_closed.sql"}
 	state := func() string {
 		t.Helper()
 		var s string
@@ -525,12 +526,18 @@ func TestMigrationPauseEngage(t *testing.T) {
 		return s
 	}
 	before := state()
-	sql, err := migrationFS.ReadFile("migrations/" + name)
+	sql, err := migrationFS.ReadFile("migrations/" + names[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, string(sql)); err != nil {
-		t.Fatalf("rerun: %v", err)
+	for _, name := range names {
+		b, err := migrationFS.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, string(b)); err != nil {
+			t.Fatalf("rerun %s: %v", name, err)
+		}
 	}
 	if after := state(); after != before {
 		t.Errorf("rerun changed the functions:\n%s\n%s", before, after)
