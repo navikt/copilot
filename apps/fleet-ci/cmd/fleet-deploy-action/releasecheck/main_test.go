@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -15,7 +16,7 @@ type fake struct {
 	onMain  bool
 	config  string
 	runs    string
-	jobs    string
+	jobs    map[string]string // run id -> fleet job conclusions
 	fetched bool
 }
 
@@ -35,14 +36,19 @@ func (f *fake) run(name string, args ...string) ([]byte, error) {
 	case strings.Contains(cmd, "/workflows/"+e2eWorkflow+"/runs"):
 		return []byte(f.runs), nil
 	case strings.Contains(cmd, "/actions/runs/") && strings.Contains(cmd, "/jobs"):
-		return []byte(f.jobs), nil
+		id := strings.SplitN(strings.SplitN(cmd, "/actions/runs/", 2)[1], "/", 2)[0]
+		return []byte(f.jobs[id]), nil
 	}
 	return nil, errors.New("unexpected command: " + cmd)
 }
 
 func runJSON(id, status, sha string) string {
+	return runPathJSON(id, status, "navikt/copilot/.github/workflows/fleet-deploy.yaml@v1", sha)
+}
+
+func runPathJSON(id, status, path, sha string) string {
 	return `{"id":` + id + `,"html_url":"https://github.com/navikt/fleet-e2e-dev/actions/runs/` + id + `","status":"` + status +
-		`","referenced_workflows":[{"path":"navikt/copilot/.github/workflows/fleet-deploy.yaml@v1","sha":"` + sha + `"}]}`
+		`","referenced_workflows":[{"path":"` + path + `","sha":"` + sha + `"}]}`
 }
 
 func ready() *fake {
@@ -50,11 +56,13 @@ func ready() *fake {
 		onMain: true,
 		config: "fleet_ci_workflow_ref: refs/tags/v1\nfleet_ci_workflow_shas: " + otherSHA + "@2027-01-08," + goodSHA + "\n",
 		runs:   "[" + runJSON("3", "completed", otherSHA) + "," + runJSON("2", "completed", goodSHA) + "," + runJSON("1", "completed", goodSHA) + "]",
-		jobs:   `["success"]`,
+		jobs:   map[string]string{"3": `["success"]`, "2": `["success"]`, "1": `["failure"]`},
 	}
 }
 
 func TestCheck(t *testing.T) {
+	now = func() time.Time { return time.Date(2026, 12, 9, 23, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { now = time.Now })
 	for _, tc := range []struct {
 		name, sha, want string
 		mod             func(*fake)
@@ -67,8 +75,17 @@ func TestCheck(t *testing.T) {
 		{name: "allowed only in a comment", sha: goodSHA, mod: func(f *fake) { f.config = "# fleet_ci_workflow_shas: " + goodSHA + "\n" }, want: "står ikke i"},
 		{name: "e2e missing", sha: goodSHA, mod: func(f *fake) { f.runs = "[" + runJSON("3", "completed", otherSHA) + "]" }, want: "ingen fullført e2e-kjøring"},
 		{name: "e2e only in progress", sha: goodSHA, mod: func(f *fake) { f.runs = "[" + runJSON("3", "in_progress", goodSHA) + "]" }, want: "ingen fullført e2e-kjøring"},
-		{name: "e2e red", sha: goodSHA, mod: func(f *fake) { f.jobs = `["failure"]` }, want: "er ikke grønn"},
-		{name: "e2e fleet job absent", sha: goodSHA, mod: func(f *fake) { f.jobs = `[]` }, want: "er ikke grønn"},
+		{name: "e2e red", sha: goodSHA, mod: func(f *fake) { f.jobs["2"] = `["failure"]` }, want: "er ikke grønn"},
+		{name: "e2e newest red beats older green", sha: goodSHA, mod: func(f *fake) { f.jobs["2"], f.jobs["1"] = `["failure"]`, `["success"]` }, want: "runs/2"},
+		{name: "e2e in progress skipped for older green", sha: goodSHA, mod: func(f *fake) {
+			f.runs = "[" + runJSON("4", "in_progress", goodSHA) + "," + runJSON("2", "completed", goodSHA) + "]"
+		}},
+		{name: "e2e fleet job absent", sha: goodSHA, mod: func(f *fake) { f.jobs["2"] = `[]` }, want: "er ikke grønn"},
+		{name: "e2e other workflow path", sha: goodSHA, mod: func(f *fake) {
+			f.runs = "[" + runPathJSON("2", "completed", "navikt/copilot/.github/workflows/other.yaml@v1", goodSHA) + "]"
+		}, want: "ingen fullført e2e-kjøring"},
+		{name: "allowed until date", sha: goodSHA, mod: func(f *fake) { f.config = "fleet_ci_workflow_shas: " + goodSHA + "@2026-12-09\n" }},
+		{name: "allowed but expired", sha: goodSHA, mod: func(f *fake) { f.config = "fleet_ci_workflow_shas: " + goodSHA + "@2026-12-08\n" }, want: "står ikke i"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := ready()

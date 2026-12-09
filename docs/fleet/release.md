@@ -18,8 +18,8 @@ Workflowen bygger klienten fra kildekoden i `apps/fleet-ci/cmd/fleet-deploy-acti
 2. **Tillat C.** En PR legger C til `FLEET_CI_WORKFLOW_SHAS` i fleet-controls dev-konfigurasjon. Merge og deploy.
 3. **Sjekk før tagging.**
    - `mise run fleet-deploy:release-check C` fra rota av repoet. Den avviser og gir exitkode 1 hvis ett av disse ikke stemmer:
-     - C er en full SHA på 40 tegn og en forgjenger til `origin/main`.
-     - C står i `fleet_ci_workflow_shas` i `apps/fleet-control/.nais/dev-gcp.yaml` på `origin/main`.
+     - C er en full SHA (40 små hex-tegn) og en forgjenger til `origin/main`.
+     - C står i `fleet_ci_workflow_shas` i `apps/fleet-control/.nais/dev-gcp.yaml` på `origin/main`, uten utløpt dato.
      - Den siste fullførte kjøringen av `fleet.yaml` i navikt/fleet-e2e-dev som brukte klient C, har en grønn `fleet / fleet`-jobb. Skriptet ser på de 100 siste kjøringene. En kjøring brukte klient C når `referenced_workflows` i kjøringen har `navikt/copilot/.github/workflows/fleet-deploy.yaml@…` med `sha` lik C. Det er den samme verdien som `job_workflow_sha`, og klienten bygges fra den commiten.
    - Hver klare fleet-control-pod i hvert åpent cluster har både C og P (nåværende `v1`, målet for tilbakerulling) i `FLEET_CI_WORKFLOW_SHAS`, uten utløpt dato: `kubectl --context dev-gcp -n copilot get pods -l app=fleet-control -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].env[?(@.name=="FLEET_CI_WORKFLOW_SHAS")].value}{"\n"}{end}'`. Legg til `--context prod-gcp` når prod åpner.
    - Noter gammel `v1`: `git ls-remote origin refs/tags/v1`.
@@ -36,12 +36,13 @@ Når en SHA blir erstattet, får den utløpsdato 30 dager fram: `FLEET_CI_WORKFL
 ## Tilbakerulling ved feil
 
 1. Sjekk at P står på hver pod i hvert åpent cluster (som steg 3).
-2. Flytt `v1` tilbake til P med compare-and-swap.
-3. Fjern C fra listen.
+2. Flytt `v1` tilbake til P med compare-and-swap, som annotert tagg (steg 4).
+3. Logg flyttingen i [fleet-deploy-releases.md](fleet-deploy-releases.md).
+4. Fjern C fra listen.
 
 ## Tilbakerulling ved sikkerhetsfeil
 
-1. Flytt `v1` tilbake til P med en gang.
+1. Flytt `v1` tilbake til P med en gang, og logg flyttingen i [fleet-deploy-releases.md](fleet-deploy-releases.md).
 2. Slå på «Pause deploy fra Git» på `/fleet/pause` (scope `ci`, #3601). Da svarer fleet-control 503 på alle `applysets`-kall fra fleet-ci, også forhåndsvisningen i pull requests. Jobbene går som vanlig.
 3. Fjern C fra listen og deploy. Sjekk at hver pod avviser C.
 4. Slå av pausen for deploy fra Git.

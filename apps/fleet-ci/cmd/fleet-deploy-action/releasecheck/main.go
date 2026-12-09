@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -23,6 +24,8 @@ const (
 )
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+var now = time.Now
 
 // runner runs a command and returns stdout. Tests replace it.
 type runner func(name string, args ...string) ([]byte, error)
@@ -60,13 +63,13 @@ func check(run runner, sha string) error {
 		return fmt.Errorf("kunne ikke lese %s fra origin/main: %w", devConfig, err)
 	}
 	if !allowed(string(cfg), sha) {
-		return fmt.Errorf("%s står ikke i FLEET_CI_WORKFLOW_SHAS i %s på origin/main", sha, devConfig)
+		return fmt.Errorf("%s står ikke i FLEET_CI_WORKFLOW_SHAS (fleet_ci_workflow_shas i %s på origin/main), eller datoen er utløpt", sha, devConfig)
 	}
 	return e2eGreen(run, sha)
 }
 
-// allowed reports whether sha is an entry (optionally sha@date) of fleet_ci_workflow_shas,
-// the Nais variable app.yaml puts in FLEET_CI_WORKFLOW_SHAS.
+// allowed reports whether sha is an unexpired entry (sha, or sha@YYYY-MM-DD valid to the end of that
+// UTC day, as fleet-control reads it) of fleet_ci_workflow_shas, the Nais variable behind FLEET_CI_WORKFLOW_SHAS.
 func allowed(cfg, sha string) bool {
 	for _, l := range strings.Split(cfg, "\n") {
 		v, ok := strings.CutPrefix(strings.TrimSpace(l), "fleet_ci_workflow_shas:")
@@ -74,9 +77,15 @@ func allowed(cfg, sha string) bool {
 			continue
 		}
 		for _, e := range strings.Split(strings.Trim(strings.TrimSpace(v), `"'`), ",") {
-			if strings.SplitN(strings.TrimSpace(e), "@", 2)[0] == sha {
+			s, exp, dated := strings.Cut(strings.TrimSpace(e), "@")
+			if s != sha {
+				continue
+			}
+			if !dated {
 				return true
 			}
+			d, err := time.Parse("2006-01-02", exp)
+			return err == nil && now().Before(d.AddDate(0, 0, 1))
 		}
 	}
 	return false
@@ -105,7 +114,7 @@ func e2eGreen(run runner, sha string) error {
 		if r.Status != "completed" || !usesClient(r, sha) {
 			continue
 		}
-		jobs, err := run("gh", "api", fmt.Sprintf("repos/%s/actions/runs/%d/jobs", e2eRepo, r.ID), "--jq", `[.jobs[]|select(.name=="`+fleetJob+`")|.conclusion]`)
+		jobs, err := run("gh", "api", fmt.Sprintf("repos/%s/actions/runs/%d/jobs?per_page=100", e2eRepo, r.ID), "--jq", `[.jobs[]|select(.name=="`+fleetJob+`")|.conclusion]`)
 		if err != nil {
 			return fmt.Errorf("kunne ikke hente jobbene i %s: %w", r.HTMLURL, err)
 		}
