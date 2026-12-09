@@ -473,6 +473,9 @@ func TestLoadConfig_WarnsOncePilotRoutesFile(t *testing.T) {
 	if n := strings.Count(out, "PILOT_ROUTES_FILE is ignored; routes come from fleet-control"); n != 1 {
 		t.Fatalf("want one warn, got %d: %s", n, out)
 	}
+	if !strings.Contains(out, "level=WARN") {
+		t.Fatalf("want WARN level: %s", out)
+	}
 	if strings.Contains(out, "routes-value") {
 		t.Fatalf("log leaks the value: %s", out)
 	}
