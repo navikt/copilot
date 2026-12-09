@@ -575,3 +575,93 @@ func TestMigrationPauseEngage(t *testing.T) {
 		t.Error("the status trigger ran for another table")
 	}
 }
+
+func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	if err := db.migrateTo(ctx, "20261209T1800_spec_only_routes.sql"); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO servers (namespace, name, status) VALUES ('t', 'old', 'draft'), ('t', 'new', 'draft')`,
+		`INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, tools, submitted_by)
+			VALUES ('t', 'old', 1, '{}', '/mcp/t/old', 'dev-gcp:t:old', 'http://old.t', ARRAY['a'], 'x')`,
+		`INSERT INTO server_versions (namespace, name, version, spec, submitted_by) VALUES ('t', 'new', 1, '{"upstream":{"app":"new","url":"http://new.t"}}', 'x')`,
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A JSON null spec, or a spec without upstream.app beside a legacy route, also stops it.
+	for _, spec := range []string{`'null'`, `'{"registry":{}}'`, `'{"upstream":{}}'`} {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+` WHERE name = 'old'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("spec %s: want the migration to stop, got %v", spec, err)
+		}
+	}
+	// Each legacy column alone needs its spec value: 1800 dropped the CHECK that tied them.
+	for _, c := range [][2]string{
+		{`'{"registry":{}}'`, "route_path = '/mcp/t/old'"},
+		{`'{"registry":{}}'`, "target = 'dev-gcp:t:old'"},
+		{`'{"upstream":{"app":"old"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"url":"http://old.t"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"url":"http://old.t"},"allowedTools":["a"]}'`, "tools = ARRAY['a']"},
+		{`'{"upstream":{"app":"old","url":"http://old.t"}}'`, "tools = ARRAY['a']"},
+		{`'{"upstream":{"app":"old","url":"http://old.t"},"allowedTools":[]}'`, "tools = ARRAY['a']"},
+	} {
+		col := c[1]
+		for _, q := range []string{
+			`UPDATE server_versions SET spec = ` + c[0] + `, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`,
+			`UPDATE server_versions SET ` + col + ` WHERE name = 'old'`,
+		} {
+			if _, err := db.pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("%s with spec %s: want the migration to stop, got %v", col, c[0], err)
+		}
+	}
+	// A registry-only row (no legacy columns) without a spec object stops it on its own.
+	for _, spec := range []string{`NULL`, `'null'`} {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+`, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("registry-only spec %s: want the migration to stop, got %v", spec, err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = NULL, route_path = '/mcp/t/old', target = 'dev-gcp:t:old', upstream_url = 'http://old.t', tools = ARRAY['a'] WHERE name = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+		t.Fatalf("want the migration to stop on a version without spec, got %v", err)
+	}
+	var path string
+	if err := db.pool.QueryRow(ctx, `SELECT route_path FROM server_versions WHERE name = 'old'`).Scan(&path); err != nil || path != "/mcp/t/old" {
+		t.Fatalf("the legacy route must survive a stopped migration: %q %v", path, err)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM server_versions WHERE name = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'server_versions'
+		AND column_name IN ('route_path', 'target', 'upstream_url', 'enabled', 'tools')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("legacy columns left: %d %v", left, err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by) VALUES ('t', 'new', 2, '{}', 'x')`); err == nil {
+		t.Fatal("a version without spec must be refused after the migration")
+	}
+	again, err := migrationFS.ReadFile("migrations/20261209T2300_drop_legacy_route_columns.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, string(again)); err != nil {
+		t.Fatalf("the migration must be rerunnable: %v", err)
+	}
+}
