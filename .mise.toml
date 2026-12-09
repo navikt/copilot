@@ -291,3 +291,8 @@ run = "ratchet lint .github/workflows/*.y?ml"
 [tasks."ratchet:unpin"]
 description = "Unpin GitHub Actions (restore to tags)"
 run = "ratchet unpin .github/workflows/*.y?ml"
+
+[tasks."fleet-deploy:release-check"]
+description = "Check that a commit may become fleet-deploy v1 (docs/fleet/release.md): fleet-deploy:release-check <sha>"
+dir = "{{config_root}}/apps/fleet-ci/cmd/fleet-deploy-action"
+run = "go run ./releasecheck"
