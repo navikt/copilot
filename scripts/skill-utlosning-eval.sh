@@ -105,12 +105,12 @@ run_one() {
   local args=(-p "$prompt" --model "$MODEL" --deny-tool shell --deny-tool write --no-color --log-level none --session-id "$sid")
   [[ -n "$EFFORT" ]] && args+=(--reasoning-effort "$EFFORT")
   echo "  $skill/$kind/$nr run $run" >&2
-  (cd "$ws" && env "${ISO[@]}" timeout 300 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
+  (cd "$ws" && env "${ISO[@]}" timeout 180 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
   local pid=$!; wait "$pid"; rc=$?
   kill "$pid" 2>/dev/null
   bytes="$(wc -c <"$out" | tr -d ' ')"
   fired="$(grep -oE '● skill\([^)]+\)' "$out" | sed -E 's/● skill\((.*)\)/\1/' | sort -u | paste -sd, -)"
-  [[ "$bytes" -lt 200 ]] && fired="dead"   # tomt transkript beviser ingenting
+  [[ -z "$fired" && "$bytes" -lt 200 ]] && fired="dead"   # tomt transkript uten skill beviser ingenting
   if [[ -f "$DB" ]]; then
     credits="$(python3 "$USAGE_HELPER" export "$DB" --session "$sid" --after "$cursor" --slug "$skill" --run "$run" 2>/dev/null \
       | tee -a "$OUT/usage.psv" | awk -F'|' '{s += $13 / 1e9} END {printf "%.3f", s}')"
