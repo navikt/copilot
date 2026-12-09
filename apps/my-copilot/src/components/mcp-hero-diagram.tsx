@@ -983,7 +983,7 @@ export function McpHeroDiagram() {
 
       <div className="mh-log">
         <HStack justify="space-between" align="center" gap="space-8" wrap className="mh-log-head">
-          <BodyShort weight="semibold">Revisjonslogg</BodyShort>
+          <BodyShort weight="semibold">Logg</BodyShort>
           <Switch size="small" checked={live} onChange={(ev) => setLive(ev.target.checked)}>
             Les opp nye linjer
           </Switch>
