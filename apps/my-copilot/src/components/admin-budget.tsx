@@ -13,26 +13,19 @@ import {
   Table,
   Tag,
   TextField,
+  UNSAFE_Combobox,
   VStack,
 } from "@navikt/ds-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState, useTransition } from "react";
-import { AdminBudgetCharts } from "./admin-budget-charts";
+import { AdminBudgetCharts, type ReasonKey } from "./admin-budget-charts";
 import { AdminBudgetOverview, type BudgetPressure } from "./admin-budget-overview";
 import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { ScrollRegion } from "@/components/scroll-region";
 import { AdminFilters } from "@/components/admin/admin-filters";
 import { benefitLabel, countsAsExtraBudget } from "@/lib/admin-budget";
-import { formatNumber, formatUSD } from "@/lib/format";
-import {
-  type Loaded,
-  label,
-  load,
-  raiseAmount,
-  raiseStatusLabels,
-  raiseStatusVariant,
-  raiseTime,
-} from "@/lib/budget-raise";
+import { formatNumber } from "@/lib/format";
+import { type Loaded, label, load, raiseStatusLabels, raiseStatusVariant, raiseTime } from "@/lib/budget-raise";
 
 // Admin view of budget raises (PRD #3254, phase 1). Raises only, never consumption per person.
 // Free text is fetched one raise at a time; copilot-api logs every read and sends no text if it cannot.
@@ -69,6 +62,7 @@ interface AdminUsers {
 }
 
 const CATEGORIES = ["koding", "feilsoking", "testing", "dokumentasjon", "analyse_data", "laering", "annet"];
+const BENEFITS = ["spare_tid", "levere_raskere", "bedre_kvalitet", "laere", "utforske", "annet"];
 const FLAGS = {
   stuck: { text: "Henger", variant: "warning" },
   reconciling: { text: "Avstemmes", variant: "info" },
@@ -83,9 +77,9 @@ const timeFmt = new Intl.DateTimeFormat("nb-NO", {
 });
 const monthFmt = new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric" });
 
-async function loadRaises(query: string, month: string, active: () => boolean): Promise<Loaded<FetchedRaises>> {
+async function loadRaises(month: string, active: () => boolean): Promise<Loaded<FetchedRaises>> {
   const rows = new Map<string, AdminRaise>();
-  const params = new URLSearchParams(query);
+  const params = new URLSearchParams({ month });
   let first: AdminRaises | undefined;
   // The API's monthly summary ignores filters. Use the paginated matches instead.
   for (let page = 1; active(); page++) {
@@ -126,49 +120,54 @@ export function AdminBudget({
   const [changingMonth, startMonthChange] = useTransition();
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
+  const [benefit, setBenefit] = useState("");
   const [login, setLogin] = useState("");
-  const [loginFilter, setLoginFilter] = useState("");
   const [team, setTeam] = useState("");
   const [page, setPage] = useState(1);
   const [onlyExtraBudget, setOnlyExtraBudget] = useState(false);
-  const [raisesRes, setRaises] = useState<{ query: string; res: Loaded<FetchedRaises> }>();
+  const [raisesRes, setRaises] = useState<{ month: string; res: Loaded<FetchedRaises> }>();
   const [usersRes, setUsers] = useState<AdminUsers>();
 
-  const q = new URLSearchParams({ month });
-  if (status) q.set("status", status);
-  if (category) q.set("category", category);
-  if (loginFilter) q.set("login", loginFilter);
-  if (team.trim()) q.set("team", team.trim());
-  const query = q.toString();
-  const raises = raisesRes?.query === query ? raisesRes.res : undefined;
+  const raises = raisesRes?.month === month ? raisesRes.res : undefined;
+  const all = raises && "data" in raises ? raises.data.raises : [];
+  const loginQuery = login.trim().toLowerCase();
+  const filtered: Loaded<FetchedRaises> | undefined =
+    raises && "data" in raises
+      ? {
+          data: {
+            ...raises.data,
+            raises: all.filter(
+              (r) =>
+                (!status || r.status === status) &&
+                (!category || r.category === category) &&
+                (!benefit || r.expectedValue === benefit) &&
+                (!team || r.teamId === team) &&
+                (!loginQuery || r.githubLogin.toLowerCase().includes(loginQuery)) &&
+                (!onlyExtraBudget || countsAsExtraBudget(r))
+            ),
+          },
+        }
+      : raises;
   const incomplete = raises && "data" in raises && !raises.data.complete;
-  const aggregates: Loaded<AdminRaises> | undefined = incomplete ? { error: "failed" } : raises;
+  const aggregates: Loaded<AdminRaises> | undefined = incomplete ? { error: "failed" } : filtered;
   const users = usersRes?.month === month ? usersRes.users : [];
   const missing = [
     ...(raises && "error" in raises ? ["påfyll"] : []),
     ...(incomplete ? ["samlede tall for påfyll"] : []),
     ...(!pressure?.asOf ? ["tall for budsjettgrensen"] : []),
   ];
-
-  useEffect(() => {
-    const value = login.trim();
-    // copilot-api also requires the first character to be alphanumeric.
-    const next = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(value) ? value : "";
-    if (next === loginFilter) return;
-    const timer = setTimeout(() => {
-      setLoginFilter(next);
-      setPage(1);
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [login, loginFilter]);
+  const options = (known: string[], key: "category" | "expectedValue") => [
+    ...new Set([...known, ...all.map((r) => r[key])]),
+  ];
+  const teams = [...new Set(all.map((r) => r.teamId).filter(Boolean))].sort((a, b) => a.localeCompare(b, "nb"));
 
   useEffect(() => {
     let live = true;
-    loadRaises(query, month, () => live).then((res) => live && setRaises({ query, res }));
+    loadRaises(month, () => live).then((res) => live && setRaises({ month, res }));
     return () => {
       live = false;
     };
-  }, [query, month]);
+  }, [month]);
 
   useEffect(() => {
     let live = true;
@@ -214,24 +213,42 @@ export function AdminBudget({
     ...(category
       ? [{ id: "category", label: `Kategori: ${label(category)}`, onRemove: () => filter(setCategory)("") }]
       : []),
-    ...(loginFilter
-      ? [
-          {
-            id: "login",
-            label: `GitHub-bruker: ${loginFilter}`,
-            onRemove: () => {
-              setLogin("");
-              filter(setLoginFilter)("");
-            },
-          },
-        ]
+    ...(benefit
+      ? [{ id: "benefit", label: `Nytte: ${benefitLabel(benefit)}`, onRemove: () => filter(setBenefit)("") }]
       : []),
-    ...(team.trim() ? [{ id: "team", label: `Team: ${team.trim()}`, onRemove: () => filter(setTeam)("") }] : []),
+    ...(team ? [{ id: "team", label: `Team: ${team}`, onRemove: () => filter(setTeam)("") }] : []),
+    ...(loginQuery
+      ? [{ id: "login", label: `GitHub-bruker: ${login.trim()}`, onRemove: () => filter(setLogin)("") }]
+      : []),
     ...(onlyExtraBudget ? [{ id: "extra", label: "Aktive og utløpte påfyll", onRemove: () => showRaises(false) }] : []),
   ];
 
+  const active = chips.filter((chip) => chip.id !== "month");
+  const reset = () => {
+    for (const set of [setStatus, setCategory, setBenefit, setTeam, setLogin]) set("");
+    showRaises(false);
+  };
+  const pick = (reason: ReasonKey, value: string) => filter(reason === "category" ? setCategory : setBenefit)(value);
+
   return (
     <VStack gap="space-32">
+      <MissingDataAlert sources={missing} />
+      {active.length > 0 && (
+        <HStack gap="space-8" align="center" wrap role="status">
+          <BodyShort weight="semibold">Filtrert: {active.map((chip) => chip.label).join(" · ")}</BodyShort>
+          <Button size="xsmall" variant="tertiary" onClick={reset}>
+            Nullstill
+          </Button>
+        </HStack>
+      )}
+      <AdminBudgetOverview raises={aggregates} pressure={pressure} onShowRaises={showRaises} />
+      {monthlyDetails}
+      <AdminBudgetCharts
+        raises={aggregates}
+        month={month}
+        selected={{ category, expectedValue: benefit }}
+        onPick={pick}
+      />
       <AdminFilters chips={chips}>
         <HStack gap="space-16" align="end" wrap>
           <Select label="Måned" value={month} disabled={changingMonth} onChange={(e) => changeMonth(e.target.value)}>
@@ -251,30 +268,31 @@ export function AdminBudget({
           </Select>
           <Select label="Kategori" value={category} onChange={(e) => filter(setCategory)(e.target.value)}>
             <option value="">Alle</option>
-            {CATEGORIES.map((c) => (
+            {options(CATEGORIES, "category").map((c) => (
               <option key={c} value={c}>
                 {label(c)}
               </option>
             ))}
           </Select>
-          <TextField label="GitHub-bruker" value={login} onChange={(e) => setLogin(e.target.value)} />
-          <TextField label="Team" value={team} onChange={(e) => filter(setTeam)(e.target.value)} />
+          <Select label="Forventet nytte" value={benefit} onChange={(e) => filter(setBenefit)(e.target.value)}>
+            <option value="">Alle</option>
+            {options(BENEFITS, "expectedValue").map((b) => (
+              <option key={b} value={b}>
+                {benefitLabel(b)}
+              </option>
+            ))}
+          </Select>
+          <UNSAFE_Combobox
+            label="Team"
+            options={teams}
+            selectedOptions={team ? [team] : []}
+            onToggleSelected={(value, isSelected) => filter(setTeam)(isSelected ? value : "")}
+          />
+          <TextField label="GitHub-bruker" value={login} onChange={(e) => filter(setLogin)(e.target.value)} />
         </HStack>
       </AdminFilters>
 
-      <MissingDataAlert sources={missing} />
-      <AdminBudgetOverview raises={aggregates} pressure={pressure} onShowRaises={showRaises} />
-      {monthlyDetails}
-      <AdminBudgetCharts raises={aggregates} month={month} />
-      <RaisesSection
-        key={`${query}&page=${page}&extra=${onlyExtraBudget}`}
-        raises={raises}
-        users={users}
-        page={page}
-        onPage={setPage}
-        onlyExtraBudget={onlyExtraBudget}
-        onClearExtraBudget={() => showRaises(false)}
-      />
+      <RaisesSection key={`${month}&page=${page}`} raises={filtered} users={users} page={page} onPage={setPage} />
     </VStack>
   );
 }
@@ -284,15 +302,11 @@ function RaisesSection({
   users,
   page,
   onPage,
-  onlyExtraBudget,
-  onClearExtraBudget,
 }: {
   raises?: Loaded<FetchedRaises>;
   users: AdminUsers["users"];
   page: number;
   onPage: (p: number) => void;
-  onlyExtraBudget: boolean;
-  onClearExtraBudget: () => void;
 }) {
   const [activeText, setActiveText] = useState<{ label: string; state: FreeText }>();
 
@@ -317,8 +331,7 @@ function RaisesSection({
     );
   }
   if ("error" in raises) return null;
-  const { raises: fetched, pageSize } = raises.data;
-  const all = onlyExtraBudget ? fetched.filter(countsAsExtraBudget) : fetched;
+  const { raises: all, pageSize } = raises.data;
   const rows = all.slice((page - 1) * pageSize, page * pageSize);
   const byLogin = new Map(users.map((user) => [user.githubLogin, user]));
   const freeTextLabels = new Map<string, number>();
@@ -327,14 +340,6 @@ function RaisesSection({
       <Heading id="pafyll" level="2" size="medium">
         Påfyll
       </Heading>
-      {onlyExtraBudget && (
-        <HStack gap="space-8" align="center" wrap>
-          <BodyShort size="small">Viser aktive og utløpte påfyll.</BodyShort>
-          <Button size="xsmall" variant="tertiary" onClick={onClearExtraBudget}>
-            Fjern avgrensningen
-          </Button>
-        </HStack>
-      )}
       {rows.length === 0 ? (
         <BodyShort>Ingen påfyll passer med valgene.</BodyShort>
       ) : (
@@ -344,11 +349,8 @@ function RaisesSection({
               <Table.Row>
                 <Table.HeaderCell scope="col">Tidspunkt</Table.HeaderCell>
                 <Table.HeaderCell scope="col">GitHub-bruker</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Påfyll</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Månedsbudsjett</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Påfyll igjen</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Formål</Table.HeaderCell>
-                <Table.HeaderCell scope="col">Team</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Status</Table.HeaderCell>
                 <Table.HeaderCell scope="col">Fritekst</Table.HeaderCell>
               </Table.Row>
@@ -368,16 +370,12 @@ function RaisesSection({
                       {r.displayName ?? r.githubLogin}
                       {r.displayName && <Detail textColor="subtle">{r.githubLogin}</Detail>}
                     </Table.DataCell>
-                    <Table.DataCell className="whitespace-nowrap">{raiseAmount(r)}</Table.DataCell>
-                    <Table.DataCell className="whitespace-nowrap">
-                      {user ? formatUSD(user.budgetUsd) : "Ukjent"}
-                    </Table.DataCell>
                     <Table.DataCell>{user ? formatNumber(user.raisesLeft) : "Ukjent"}</Table.DataCell>
                     <Table.DataCell>
                       {label(r.category)}
                       <Detail textColor="subtle">{benefitLabel(r.expectedValue)}</Detail>
+                      {r.teamId && <Detail textColor="subtle">Team: {r.teamId}</Detail>}
                     </Table.DataCell>
-                    <Table.DataCell className="wrap-anywhere">{r.teamId}</Table.DataCell>
                     <Table.DataCell>
                       <HStack gap="space-4" wrap>
                         <Tag size="xsmall" variant={raiseStatusVariant(r.status)}>
