@@ -58,7 +58,6 @@ var byReason = map[int]map[string]reasonText{
 		"OperationConflict":      {"feil-409", "Denne commiten ble sendt før med annet innhold. Kjør workflowen fra siste commit på `main`."},
 		"Conflict":               {"feil-409-konflikt", "Et objekt er endret i /fleet utenfor Git. Ingenting er publisert. Gjør det som står under, og kjør workflowen på nytt."},
 		"RepositoryAlreadyBound": {"feil-409-bundet", "Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet."},
-		"AlreadyExists":          {"feil-409-finnes", "Et objekt med samme navn finnes allerede i fleet. Ingenting er publisert. Gi objektet nytt navn i repoet, eller slett det i /fleet."},
 		"RegistryNameTaken":      {"feil-409-registernavn", "Registernavnet (`spec.registry.name`) brukes av en annen server. Ingenting er publisert. Velg et annet navn."},
 		"OverTeamBudget":         {"feil-409-storrelse", "Teamets servere blir for store til å publiseres samlet. Ingenting er publisert. Fjern eller krymp servere i `.nais/fleet/`."},
 		"OverSnapshotBudget":     {"feil-409-storrelse", "Fleet har ikke plass til flere ruter nå. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon."},
@@ -504,11 +503,16 @@ func hasDrift(body []byte) bool {
 
 // Fixed text per cause reason in a dry run; the core's reason string itself is never shown.
 var causeTexts = map[string]string{
-	"ContentBlocked":     "Innholdet er blokkert i fleet.",
-	"RosRequired":        "Krever ROS (`spec.rosRef`).",
-	"ChangedOutsideGit":  "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
-	"ExistsOutsideGit":   "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
-	"PersonDraftPending": "En person har en endring som venter på godkjenning i /fleet.",
+	"ContentBlocked":       "Innholdet er blokkert i fleet.",
+	"RosRequired":          "Krever ROS (`spec.rosRef`).",
+	"ChangedOutsideGit":    "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
+	"ExistsOutsideGit":     "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
+	"PersonDraftPending":   "En person har en endring som venter på godkjenning i /fleet.",
+	"RegistryNameTaken":    "Registernavnet (`spec.registry.name`) brukes av en annen server. Velg et annet navn.",
+	"RegistryNameNotYours": "Teamet kan ikke bruke dette registernavnet. Bruk `no.nav.<namespace>/<navn>` eller `io.github.navikt/<namespace>`.",
+	"OverTeamBudget":       "Teamets servere blir for store. Fjern eller krymp servere i `.nais/fleet/`.",
+	"OverSnapshotBudget":   "Fleet har ikke plass til flere ruter nå. Meld fra i #ki-produktutvikling-diskusjon.",
+	"InvalidSnapshot":      "Ville gitt et ugyldig rutesett i fleet. Meld fra i #ki-produktutvikling-diskusjon.",
 }
 
 func causeText(reason string) string {

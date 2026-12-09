@@ -938,14 +938,29 @@ func TestLogReason(t *testing.T) {
 // fleet-control's own reasons get a known code and a fixed text, never "ukjent årsak" or the server message.
 func TestFleetControlReasonsKnown(t *testing.T) {
 	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
-	for _, r := range []string{"AlreadyExists", "RegistryNameTaken", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"} {
-		out := newFake(t, reply(409, statusBody(409, r))).run(t, ws, nil)
-		mustContain(t, out.summary, byReason[409][r].text)
-		mustNotContain(t, out.log, "ukjent årsak")
+	for c, rs := range map[int][]string{
+		409: {"RegistryNameTaken", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"},
+		413: {"RequestTooLarge"}, 422: {"RegistryNameNotYours"}, 429: {"RateLimited"}, 503: {"KillSwitchOn"},
+	} {
+		for _, r := range rs {
+			out := newFake(t, reply(c, statusBody(c, r))).run(t, ws, nil)
+			if out.code != 1 {
+				t.Fatalf("%d %s: exit %d", c, r, out.code)
+			}
+			mustContain(t, out.log, "reason "+r)
+			mustNotContain(t, out.summary+out.log, "server prose")
+			if c == 409 {
+				mustContain(t, out.summary, byReason[409][r].text[:20])
+			}
+		}
 	}
-	for c, r := range map[int]string{413: "RequestTooLarge", 503: "KillSwitchOn", 429: "RateLimited"} {
-		if knownCode(c, r) == "ukjent årsak" {
-			t.Errorf("%d %s: ukjent årsak", c, r)
+}
+
+// PR previews name the same reasons with fixed texts instead of "Blir avvist.".
+func TestPreviewCauseTexts(t *testing.T) {
+	for _, r := range []string{"RegistryNameTaken", "RegistryNameNotYours", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"} {
+		if causeText(r) == "Blir avvist." {
+			t.Errorf("%s: generic text", r)
 		}
 	}
 }

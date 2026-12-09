@@ -245,11 +245,6 @@ Et objekt er endret i /fleet utenfor Git, så ingenting ble publisert. Oppsummer
 
 Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet.
 
-<a id="feil-409-finnes"></a>
-### 409 `AlreadyExists`
-
-Et objekt med samme navn finnes allerede i fleet. Ingenting er publisert. Gi objektet nytt navn i repoet, eller slett det i /fleet.
-
 <a id="feil-409-registernavn"></a>
 ### 409 `RegistryNameTaken`
 
