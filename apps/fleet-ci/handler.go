@@ -94,25 +94,8 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 		writeStatus(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "body over 256 KiB", 0)
 		return outcome{"rejected", "too_large", nil}
 	}
-	// Contract §2 check 1 and §4 answer a limit hit with 429 + Retry-After.
-	select {
-	case s.bodySlots <- struct{}{}:
-	default:
-		writeStatus(w, http.StatusTooManyRequests, "TooManyRequests", "rate limit", 1)
-		return outcome{"rejected", "body_slots", nil}
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
-	<-s.bodySlots
-	if mbe := (*http.MaxBytesError)(nil); errors.As(err, &mbe) {
-		writeStatus(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "body over 256 KiB", 0)
-		return outcome{"rejected", "too_large", nil}
-	}
-	if err != nil {
-		writeStatus(w, http.StatusBadRequest, "BadRequest", "could not read body", 0)
-		return outcome{"rejected", "body_read", nil}
-	}
-
-	// 3-4. JWT signature and claims.
+	// 3-4. JWT signature and claims, before any body byte is read: without a valid token from an allowed
+	// owner nobody can hold a body slot (M2). The token is in a header, bounded by ReadHeaderTimeout.
 	token, ok := bearer(r)
 	if !ok {
 		writeUnauthorized(w)
@@ -132,6 +115,24 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 	if c.RepositoryID == "" || c.RepositoryOwnerID == "" || !slices.Contains(s.ownerIDs, c.RepositoryOwnerID) {
 		writeUnauthorized(w)
 		return outcome{"rejected", "owner", c}
+	}
+
+	// Contract §2 check 1 and §4 answer a limit hit with 429 + Retry-After.
+	select {
+	case s.bodySlots <- struct{}{}:
+	default:
+		writeStatus(w, http.StatusTooManyRequests, "TooManyRequests", "rate limit", 1)
+		return outcome{"rejected", "body_slots", nil}
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	<-s.bodySlots
+	if mbe := (*http.MaxBytesError)(nil); errors.As(err, &mbe) {
+		writeStatus(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "body over 256 KiB", 0)
+		return outcome{"rejected", "too_large", nil}
+	}
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, "BadRequest", "could not read body", 0)
+		return outcome{"rejected", "body_read", nil}
 	}
 
 	if !json.Valid(body) {
