@@ -399,3 +399,23 @@ func TestAPIsRoutesNeedPersonRow(t *testing.T) {
 		}()
 	}
 }
+
+// Approval, revocation, rollback and input decisions use a fresh team lookup; reads do not.
+func TestDecisionRoute(t *testing.T) {
+	ns := apisPrefix + "/namespaces/{namespace}/"
+	for pattern, want := range map[string]bool{
+		"POST " + ns + "mcpservers/{name}/approval":                       true,
+		"POST " + ns + "agentprofiles/{name}/revocation":                  true,
+		"POST " + ns + "mcpservers/{name}/rollback":                       true,
+		"POST " + ns + "agentsessions/{name}/inputrequests/{id}/decision": true,
+		"GET " + ns + "mcpservers/{name}":                                 false,
+		"POST " + ns + "mcpservers":                                       false,
+	} {
+		if _, ok := routeTable[pattern]; !ok {
+			t.Errorf("%s is not a route", pattern)
+		}
+		if got := decisionRoute(pattern); got != want {
+			t.Errorf("%s: got %v, want %v", pattern, got, want)
+		}
+	}
+}

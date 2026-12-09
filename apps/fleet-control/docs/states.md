@@ -125,7 +125,7 @@ column with `draft/approved/expired/revoked` was dropped
 | Published | `published_generation` set, `revoked = false` | Live, if also verified and not expired. |
 | Revoked | `revoked = true`, generation `revoked_at` and `blocked = true` | Stopped; the revoked generation is blocked and `pending_generation` is cleared. A new submission with different content restarts it. |
 | Expired approval | derived: `expires_at <= now()`, 6 months from the oldest grant (`api/agents.go:89`, `api/apis_agents.go:962-967`) | Not stored. Condition `Expired`/`ApprovalExpired` (`api/apis_agents.go:688`, `:728-737`). |
-| Revoked grant | `agent_profile_grants.revoked_at` | One server's grant removed; profile stays published. |
+| Revoked grant | `agent_profile_grants.revoked_at` | One server's grant removed; profile stays published, `Ready` is `False` (`GrantRevoked`). |
 | + Pending expired | derived, 30 days (`api/apis_agents.go:509`) | `PendingApproval` stays `True` (`:735`). |
 | Needs resubmit | pending submitted by a non-User | Seeded draft; nobody can grant it (`api/apis_agents.go:665`). |
 
@@ -134,7 +134,7 @@ Profiles carry no app identity since migration `20261208T2330_workload_bindings.
 Conditions (`api/apis_agents.go:690-740`): `Published`, `PendingApproval`
 (`AwaitingGrant`, `AwaitingOperatorApproval` once every grant is given and team copilot must approve), `Revoked`, `Expired` (`ApprovalExpired`),
 `Ready`
-(`Serving`/`ToolsMissing`/`ApprovalExpired`/`Revoked`/`PendingApproval`).
+(`Serving`/`ToolsMissing`/`GrantRevoked`/`ApprovalExpired`/`Revoked`/`PendingApproval`); `GrantRevoked` is `False`: a grant on the published generation is revoked, so runs are refused.
 
 ### Transitions
 

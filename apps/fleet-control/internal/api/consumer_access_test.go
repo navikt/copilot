@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -421,12 +422,25 @@ func TestRealPostgresConsumerAccessOwnerRevokeSticks(t *testing.T) {
 	if g.Granted || g.Basis != "Consent" || g.Reason != "AccessRevoked" {
 		t.Fatalf("an owner revoke is Consent and shown as revoked: %+v", g)
 	}
+	// The profile stays published, but runs are refused, so it is not ready.
+	if i := slices.IndexFunc(p.Status.Conditions, func(c Condition) bool { return c.Type == "Ready" }); i < 0 || p.Status.Conditions[i].Status != "False" || p.Status.Conditions[i].Reason != "GrantRevoked" {
+		t.Fatalf("a revoked grant must make Ready False/GrantRevoked: %+v", p.Status.Conditions)
+	}
 	q := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/user", person("A111111"), profileJSON("aksel-studio", "user", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
 	if q.Status.Pending != nil || q.Status.PublishedGeneration != 1 {
 		t.Fatalf("an identical resubmission after an owner revoke must not make a new generation: %+v", q.Status)
 	}
 	if _, g := e.grantOf("user"); g.Granted {
 		t.Fatalf("the level must not give back an owner-revoked grant: %+v", g)
+	}
+	// A pending generation shows its own grants; Ready still follows the published one.
+	e.publishAccess("other", readRisk, "lookup")
+	r := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/user", person("A111111"), profileJSON("aksel-studio", "user", q.Metadata.ResourceVersion, "team-b/kodeverk=lookup", "team-b/other=lookup")))
+	if r.Status.Pending == nil || r.Status.PublishedGeneration != 1 {
+		t.Fatalf("a changed spec must wait as a pending generation: %+v", r.Status)
+	}
+	if i := slices.IndexFunc(r.Status.Conditions, func(c Condition) bool { return c.Type == "Ready" }); i < 0 || r.Status.Conditions[i].Reason != "GrantRevoked" {
+		t.Fatalf("a pending generation must not hide the published one's revoked grant: %+v", r.Status.Conditions)
 	}
 }
 

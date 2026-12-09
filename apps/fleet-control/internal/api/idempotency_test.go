@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -83,7 +84,7 @@ func idemCount(t *testing.T, db *DB, sql string, want int) {
 }
 
 func TestRealPostgresIdempotencyScope(t *testing.T) {
-	for _, scope := range []string{"user", "environment", "method", "path", "key"} {
+	for _, scope := range []string{"user", "environment", "method", "path", "key", "azp", "row without azp"} {
 		t.Run(scope, func(t *testing.T) {
 			e := newApisEnv(t)
 			h := idemHandler(t, e.srv, apisTeams)
@@ -103,6 +104,14 @@ func TestRealPostgresIdempotencyScope(t *testing.T) {
 				second = idemCall(idemHandler(t, prod, apisTeams), "POST", idemCollection, actor, body, idemKey)
 			case "key":
 				second = idemCall(h, "POST", idemCollection, actor, body, "another-key")
+			case "azp", "row without azp":
+				// Another client's row, or one stored before azp was in the key, is never replayed.
+				azp := "11111111-2222-4333-8444-555555555555"
+				if scope == "row without azp" {
+					azp = ""
+				}
+				idemExec(t, e.db, `UPDATE idempotency_keys SET azp = $1`, azp)
+				second = idemCall(h, "POST", idemCollection, actor, body, idemKey)
 			case "method", "path":
 				path, name, rv := idemPath, "svc", decodeServer(t, first.Body.String()).Metadata.ResourceVersion
 				if scope == "method" {
@@ -671,5 +680,27 @@ func TestRealPostgresIdempotencyOldShapeNotReplayed(t *testing.T) {
 	idemExec(t, e.db, `UPDATE idempotency_keys SET key = 'key.a_B~1-2', response = '{"submittedBy":{"name":"A111111"}}'`)
 	if w := idemCall(h, "POST", idemCollection, person("A111111"), body, idemKey); strings.Contains(w.Body.String(), "A111111") {
 		t.Fatalf("old shape replayed: %s", w.Body)
+	}
+}
+
+// During a rollout an MCPServer key locks as older pods do (no azp), and an agentøkt key keeps its azp.
+func TestIdempotencyLockKey(t *testing.T) {
+	c := caller{Oid: "00000000-0000-4000-8000-000041111111", Azp: "app"}
+	r := httptest.NewRequest("POST", idemCollection, strings.NewReader("{}"))
+	r.Header.Set(idempotencyHeader, idemKey)
+	server, err := readIdempotency(r, c, 201)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := readWriteIdempotency(r, c, 201, map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(parts ...string) string { return hex.EncodeToString([]byte(strings.Join(parts, "\x00"))) }
+	if got, want := server.lockKey(), key("", c.Oid, "POST", idemCollection, idempotencyShape+idemKey); got != want {
+		t.Errorf("MCPServer lock: got %s, want %s", got, want)
+	}
+	if got, want := session.lockKey(), key("", c.Oid, "app", "POST", idemCollection, idempotencyShape+idemKey); got != want {
+		t.Errorf("agentøkt lock: got %s, want %s", got, want)
 	}
 }

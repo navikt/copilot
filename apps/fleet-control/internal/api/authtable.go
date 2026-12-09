@@ -295,3 +295,9 @@ func (c *tableCaller) asCaller() caller {
 	}
 	return caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}
 }
+
+// decisionRoute reports whether a route approves, revokes, rolls back or decides an input request: those decide on team
+// membership as Nais Console has it now, not as cached for up to a minute.
+func decisionRoute(pattern string) bool {
+	return strings.HasPrefix(pattern, "POST ") && (strings.HasSuffix(pattern, "/approval") || strings.HasSuffix(pattern, "/revocation") || strings.HasSuffix(pattern, "/rollback") || strings.HasSuffix(pattern, "/decision"))
+}
