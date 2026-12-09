@@ -461,7 +461,7 @@ func TestRealPostgresIdempotencyAtomic(t *testing.T) {
 func TestRealPostgresIdempotencyFailureRollsBackAudit(t *testing.T) {
 	e := newApisEnv(t)
 	lines := captureAuditLines(t)
-	i := &serverIdempotency{scope: [5]string{"dev-gcp", testOid("A111111"), "POST", idemCollection, idemKey}}
+	i := &serverIdempotency{scope: [6]string{"dev-gcp", testOid("A111111"), "", "POST", idemCollection, idemKey}}
 	failure := stErr(409, ReasonAlreadyExists, "write failed")
 	err := e.db.submitIdempotent(t.Context(), i, "team-a", "svc", func(tx pgx.Tx) error {
 		if err := store.InsertAudit(t.Context(), tx, store.AuditRow{Actor: "test", Action: "discard", Namespace: "team-a", Name: "svc"}); err != nil {

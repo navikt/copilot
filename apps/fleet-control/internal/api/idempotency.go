@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -31,15 +32,19 @@ var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
 // Postgres errors can include the primary key in their details.
 var errIdempotencyDB = errors.New("idempotency store unavailable")
 
+const idempotencyMismatch = "Idempotency-Key was already used with a different request body"
+
 type serverIdempotency struct {
-	scope    [5]string
+	scope    [6]string
 	bodyHash string
 	// requestHash is attested by the caller, within its own scope: a wrong value can only
 	// replay that caller's own earlier answer.
 	requestHash string
 	replayOnly  bool
-	response    idempotencyResponse
-	replayed    bool
+	// conflictOnMismatch answers a reused key with another body with 409 (R6); MCPServer keeps its 400 for now.
+	conflictOnMismatch bool
+	response           idempotencyResponse
+	replayed           bool
 }
 
 type idempotencyResponse struct {
@@ -83,7 +88,7 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 	i := &serverIdempotency{
-		scope:      [5]string{request.environment, c.Oid, r.Method, r.URL.Path, idempotencyShape + keys[0]},
+		scope:      [6]string{request.environment, c.Oid, c.Azp, r.Method, r.URL.Path, idempotencyShape + keys[0]},
 		replayOnly: replayOnly,
 		response:   idempotencyResponse{status: status},
 	}
@@ -102,7 +107,7 @@ func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-const idempotencyScope = `environment = $1 AND actor_oid = $2::uuid AND method = $3 AND path = $4 AND key = $5`
+const idempotencyScope = `environment = $1 AND actor_oid = $2::uuid AND azp = $3 AND method = $4 AND path = $5 AND key = $6`
 
 type idempotencyDB interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -110,7 +115,7 @@ type idempotencyDB interface {
 }
 
 func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked bool) (bool, error) {
-	args := []any{i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4]}
+	args := []any{i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.scope[5]}
 	var hash string
 	var stored *string
 	var live bool
@@ -138,7 +143,11 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 		// A row from before request_hash cannot be matched without the decoded body.
 		return false, nil
 	case !i.matches(hash, stored):
-		return false, badIdempotencyKey("Idempotency-Key was already used with a different request body")
+		if i.conflictOnMismatch {
+			return false, &statusError{code: http.StatusConflict, reason: ReasonConflict, msg: idempotencyMismatch,
+				causes: []Cause{{Field: "idempotency-key", Reason: ReasonConflict, Message: idempotencyMismatch}}}
+		}
+		return false, badIdempotencyKey(idempotencyMismatch)
 	}
 	if locked {
 		i.response = response
@@ -155,9 +164,9 @@ func (i *serverIdempotency) matches(bodyHash string, requestHash *string) bool {
 }
 
 func (i *serverIdempotency) insert(ctx context.Context, tx pgx.Tx, response idempotencyResponse) error {
-	const query = `INSERT INTO idempotency_keys (environment, actor_oid, method, path, key, body_hash, status, response, etag, request_hash)
-		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`
-	if _, err := tx.Exec(ctx, query, i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.bodyHash,
+	const query = `INSERT INTO idempotency_keys (environment, actor_oid, azp, method, path, key, body_hash, status, response, etag, request_hash)
+		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''))`
+	if _, err := tx.Exec(ctx, query, i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.scope[5], i.bodyHash,
 		response.status, response.body, response.etag, i.requestHash); err != nil {
 		return errIdempotencyDB
 	}
@@ -251,4 +260,64 @@ func (d *DB) submitIdempotent(ctx context.Context, i *serverIdempotency, ns, nam
 		i.replayed = false
 	}
 	return err
+}
+
+// readWriteIdempotency reads the optional key for a write that stores only its successful answer
+// (agentøkt create, messages, decision). in is the decoded request; its JSON is the body hash.
+func readWriteIdempotency(r *http.Request, c caller, status int, in any) (*serverIdempotency, error) {
+	i, err := readIdempotency(r, c, status)
+	if i == nil || err != nil {
+		return nil, err
+	}
+	if i.requestHash != "" || i.replayOnly {
+		return nil, badIdempotencyKey(requestHashHeader + " and " + replayOnlyHeader + " apply to MCPServer PUT only")
+	}
+	if c.Oid == "" {
+		// The key is scoped per person; without an oid there is no scope to keep it in (fail closed).
+		return nil, badIdempotencyKey("Idempotency-Key needs a person token")
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	hash := sha256.Sum256(body)
+	i.bodyHash, i.conflictOnMismatch = hex.EncodeToString(hash[:]), true
+	return i, nil
+}
+
+// replay locks the key's scope in the write's own transaction and loads a stored answer. Concurrent
+// requests with the same key wait here; the second sees the first's answer once it commits.
+func (i *serverIdempotency) replay(ctx context.Context, tx pgx.Tx) (bool, error) {
+	if i == nil {
+		return false, nil
+	}
+	if err := i.lock(ctx, tx); err != nil {
+		return false, err
+	}
+	found, err := i.lookup(ctx, tx, true)
+	i.replayed = found
+	return found, err
+}
+
+// store saves the successful answer in the write's transaction; a failed write stores nothing.
+func (i *serverIdempotency) store(ctx context.Context, tx pgx.Tx, v any) error {
+	if i == nil {
+		return nil
+	}
+	body, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	i.response.body = string(body)
+	return i.insert(ctx, tx, i.response)
+}
+
+// write answers with the stored body on a replay, else with v.
+func (i *serverIdempotency) write(w http.ResponseWriter, code int, v any) {
+	if i != nil && i.replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
+		writeObject(w, i.response.status, json.RawMessage(i.response.body))
+		return
+	}
+	writeObject(w, code, v)
 }
