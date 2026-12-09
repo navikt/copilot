@@ -74,7 +74,7 @@ func TestSmoke(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 
-	pgURL := "postgres://postgres:test@" + container(ctx, t, "5432", "--tmpfs", "/var/lib/postgresql:rw,mode=1777", "-e", "POSTGRES_PASSWORD=test", postgresImage) + "/postgres?sslmode=disable"
+	pgURL := "postgres://postgres:test@" + container(ctx, t, "5432", "-e", "POSTGRES_PASSWORD=test", postgresImage) + "/postgres?sslmode=disable"
 	var cbs []map[string]any
 	for name, claims := range personas {
 		cbs = append(cbs, map[string]any{"requestParam": "client_id", "match": name, "claims": claims})
