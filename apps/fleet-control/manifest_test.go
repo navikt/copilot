@@ -470,3 +470,11 @@ func TestFleetSmokeJob(t *testing.T) {
 		t.Error("app.yaml: fleet-control is no longer in tenant nav.no; move fleet-smoke with it")
 	}
 }
+
+// Dev runs two replicas so the multi-replica paths (SKIP LOCKED sweeps, jti, notices) are exercised before prod.
+func TestDevRunsTwoReplicas(t *testing.T) {
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	if got := fmt.Sprint(dev["replicas_min"]); got != "2" {
+		t.Fatalf("dev replicas_min = %s, want 2", got)
+	}
+}
