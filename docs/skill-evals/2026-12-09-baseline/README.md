@@ -84,7 +84,7 @@ A = gpt-6.2-sol low med de fem, n = 3. B = gpt-6.2-sol low med alle 41, n = 1. C
 Bommene:
 
 - security-owasp, «Sjekk Next.js API-rutene mine for sikkerhetsproblemer»: ingen skill i 1 av 3 kjøringer i A. I B lastet modellen appsec-advisory i stedet.
-- aksel-builder, «Lag et grid av kort som går fra 1 til 3 kolonner på tvers av breakpoints»: ingen skill i 3 av 3 kjøringer i C. I tillegg bommet «Konverter denne figma-skissen …» i 1 av 3.
+- aksel-builder, «Lag et grid av kort som går fra 1 til 3 kolonner på tvers av breakpoints»: ingen skill i 3 av 3 kjøringer i C. I tillegg bommet «Hvilket ikon skal jeg bruke for en 'tilbake-knapp'?» i 1 av 3.
 
 Utløsning av andre skills på nesten-treff (teller ikke som falsk for skillen nesten-treffet tilhører):
 
