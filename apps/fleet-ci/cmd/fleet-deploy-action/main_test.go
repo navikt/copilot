@@ -934,3 +934,36 @@ func TestLogReason(t *testing.T) {
 	mustNotContain(t, out.log, "reason")
 	mustNotContain(t, out.log, "ukjent")
 }
+
+// fleet-control's own reasons get a known code and a fixed text, never "ukjent årsak" or the server message.
+func TestFleetControlReasonsKnown(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	for c, rs := range map[int][]string{
+		409: {"RegistryNameTaken", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"},
+		413: {"RequestTooLarge"}, 422: {"RegistryNameNotYours"}, 429: {"RateLimited"}, 503: {"KillSwitchOn"},
+	} {
+		for _, r := range rs {
+			out := newFake(t, reply(c, statusBody(c, r))).run(t, ws, nil)
+			if out.code != 1 {
+				t.Fatalf("%d %s: exit %d", c, r, out.code)
+			}
+			mustContain(t, out.log, "reason "+r)
+			mustNotContain(t, out.summary+out.log, "server prose")
+			if rt, ok := byReason[c][r]; ok {
+				mustContain(t, out.summary, rt.text)
+			}
+			if rt, ok := byReason422[r]; ok && c == 422 {
+				mustContain(t, out.summary, rt.text)
+			}
+		}
+	}
+}
+
+// PR previews name the same reasons with fixed texts instead of "Blir avvist.".
+func TestPreviewCauseTexts(t *testing.T) {
+	for _, r := range []string{"RegistryNameTaken", "OverTeamBudget", "OverSnapshotBudget", "InvalidSnapshot"} {
+		if causeText(r) == "Blir avvist." {
+			t.Errorf("%s: generic text", r)
+		}
+	}
+}
