@@ -84,6 +84,12 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 		if len(spec.AllowedTools) == 0 {
 			return spec, model.Server{}, invalid("spec.allowedTools", "upstream needs at least one allowed tool")
 		}
+		if err := model.ValidateTools(spec.AllowedTools); err != nil {
+			return spec, model.Server{}, invalid("spec.allowedTools", "%v", err)
+		}
+		if err := model.ValidateUpstreamURL(u.URL, ns, u.App); err != nil {
+			return spec, model.Server{}, invalid("spec.upstream.url", "%v", err)
+		}
 		spec.AllowedTools = slices.Sorted(slices.Values(spec.AllowedTools))
 		route = &model.Route{Target: cluster + ":" + ns + ":" + u.App, UpstreamURL: u.URL, Enabled: true, Tools: spec.AllowedTools}
 	} else if len(spec.AllowedTools) > 0 {

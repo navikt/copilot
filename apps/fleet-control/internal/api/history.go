@@ -17,7 +17,7 @@ func (d *DB) rememberName(ctx context.Context, ident, name string) error {
 
 // history returns the newest events for one resource, and whether it exists.
 // history reads newest first, the events before id beforeID when it is set.
-func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string, beforeID int64, limit int) ([]AuditEvent, bool, error) {
+func (d *DB) history(ctx context.Context, kind, ns, name string, beforeID int64, limit int) ([]AuditEvent, bool, error) {
 	table := "servers"
 	switch kind {
 	case "AgentProfile":
@@ -32,8 +32,8 @@ func (d *DB) history(ctx context.Context, kind, ns, name string, legacy []string
 		return nil, found, err
 	}
 	rows, err := d.pool.Query(ctx, `SELECT id, at, actor, COALESCE((SELECT n.name FROM person_names n WHERE n.ident = actor), ''), COALESCE(actor_kind, ''), COALESCE(actor_client_id, ''), COALESCE(actor_oid::text, ''), action, COALESCE(generation, version), COALESCE(detail, 'null'::jsonb)::text
-		FROM audit_events WHERE namespace = $1 AND name = $2 AND (resource_kind = $3 OR (resource_kind IS NULL AND action = ANY($4)))
-		AND ($6 = 0 OR id < $6) ORDER BY id DESC LIMIT $5`, ns, name, kind, legacy, limit, beforeID)
+		FROM audit_events WHERE namespace = $1 AND name = $2 AND resource_kind = $3
+		AND ($5 = 0 OR id < $5) ORDER BY id DESC LIMIT $4`, ns, name, kind, limit, beforeID)
 	if err != nil {
 		return nil, true, err
 	}

@@ -110,7 +110,7 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 
 // grantStatus is the live state of each grant in g.
 func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, error) {
-	servers, err := store.QueryServers(ctx, d.pool)
+	servers, err := store.QueryServers(ctx, d.pool, d.Cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +257,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			st.OperatorApprovedBy = newActor(ctx, "User", *opBy, deref(opOid), deref(opName), operatorTeamOf(ctx))
 		}
 	}
-	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)
+	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name)
 	if err != nil {
 		return obj, err
 	}

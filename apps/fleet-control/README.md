@@ -341,6 +341,7 @@ Existing migrations, checked against the rule (#2761):
 | 010           | Adds `runtime_kill_switches.set_by_operator` with a default. An old image ignores it, so it can clear an operator-set switch (#2854)                                                                                                                                 |
 | 011           | **Destructive, the approved exception (#2895).** Drops `agent_profiles`, `agent_profile_approvals` and `server_versions.content_hash` in one release, before prod has data                                                                                           |
 | 012           | Nullable columns `identity_issuer`/`identity_subject` and `orderer_issuer`/`orderer_client`/`orderer_sub`, filled on each start from `AZURE_OPENID_CONFIG_ISSUER` (#2896); drops `NOT NULL` on `entra_client_id` (loosening). Checks old rows and old images satisfy |
+| 20261209T1800 | Routes come from `spec` alone. Drops the 001 checks that tie `route_path`, `target`, `upstream_url` and `tools` together and requires a registry entry or `spec.upstream`. New versions leave those columns NULL, so an older image does not see their routes. No rollback to an older image (F162) |
 
 ### Rollback after 011
 

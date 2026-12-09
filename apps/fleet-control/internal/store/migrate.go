@@ -273,8 +273,12 @@ func (d *Store) EnsureBreakGlass(ctx context.Context) error {
 	}
 	defer func() {
 		// A session that kept the lock must never go back to the pool: close it.
-		if _, uerr := conn.Exec(context.WithoutCancel(ctx), breakGlassUnlockSQL, breakGlassLockKey); uerr != nil {
-			_ = conn.Hijack().Close(context.WithoutCancel(ctx))
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, uerr := conn.Exec(cctx, breakGlassUnlockSQL, breakGlassLockKey); uerr != nil {
+			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer closeCancel()
+			_ = conn.Hijack().Close(closeCtx)
 		}
 	}()
 	if _, err = conn.Exec(ctx, revokeBreakGlassSQL); err != nil {

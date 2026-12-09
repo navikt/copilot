@@ -138,6 +138,7 @@ func (a *API) Connect(ctx context.Context) {
 			slog.Error("seeding runtime bindings from FLEET_RUNTIME_CLIENT_IDS failed; workers without a binding get 403", "error", err)
 		}
 	}
+	db.Cluster = a.srv.cluster
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	if a.srv.notifier != nil {

@@ -33,6 +33,7 @@ func openTestDB(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
+	db.Cluster = "dev-gcp"
 	entraIssuer = testIssuer
 	if _, err := db.pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
 		t.Fatal(err)
@@ -46,12 +47,12 @@ func publishRoutes(t *testing.T, db *DB, names ...string) []model.Server {
 	slices.Sort(names)
 	out := make([]model.Server, 0, len(names))
 	for _, n := range names {
-		r := model.Route{Path: "/mcp/copilot/" + n, Target: "prod-gcp:copilot:" + n, UpstreamURL: "http://" + n + ".copilot/", Enabled: true, Tools: []string{"t"}}
+		r := model.Route{Path: "/mcp/copilot/" + n, Target: "dev-gcp:copilot:" + n, UpstreamURL: "http://" + n + ".copilot/", Enabled: true, Tools: []string{"t"}}
 		if _, err := db.pool.Exec(t.Context(), `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', $1, 1, 'published')`, n); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.pool.Exec(t.Context(), `INSERT INTO server_versions (namespace, name, version, route_path, target, upstream_url, enabled, tools, submitted_by, published_at)
-			VALUES ('copilot', $1, 1, $2, $3, $4, true, $5, 'test', now())`, n, r.Path, r.Target, r.UpstreamURL, r.Tools); err != nil {
+		if _, err := db.pool.Exec(t.Context(), `INSERT INTO server_versions (namespace, name, version, spec, submitted_by, published_at)
+			VALUES ('copilot', $1, 1, jsonb_build_object('upstream', jsonb_build_object('app', $1::text, 'url', $2::text), 'allowedTools', to_jsonb($3::text[])), 'test', now())`, n, r.UpstreamURL, r.Tools); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, model.Server{Namespace: "copilot", Name: n, Status: "published", Route: &r})
