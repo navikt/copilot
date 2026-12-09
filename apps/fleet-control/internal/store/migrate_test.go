@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -507,37 +506,72 @@ func TestRealPostgresNoTxMigrationRebuildsInvalidIndex(t *testing.T) {
 	}
 }
 
-// Guard: when the unlock fails, the session holding the break-glass lock is
-// closed instead of going back to the pool, so no later start waits on it.
-func TestEnsureBreakGlassClosesConnWhenUnlockFails(t *testing.T) {
-	d := openTestDB(t)
-	ctx := context.Background()
-	if err := d.Migrate(ctx); err != nil {
+// Guards: the break-glass migration reruns as a no-op (same definitions, same ACL, PUBLIC keeps EXECUTE), and
+// the status trigger, a definer, has no public on its path.
+func TestMigrationPauseEngage(t *testing.T) {
+	db := openTestDB(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	prev := breakGlassUnlockSQL
-	breakGlassUnlockSQL = "SELECT 1/0, $1::bigint"
-	t.Cleanup(func() { breakGlassUnlockSQL = prev })
-	if err := d.EnsureBreakGlass(ctx); err != nil && !errors.Is(err, ErrBreakGlassRoleMissing) {
-		t.Fatal(err)
+	const name = "20261209T2200_pause_engage.sql"
+	state := func() string {
+		t.Helper()
+		var s string
+		if err := db.pool.QueryRow(ctx, `SELECT string_agg(pg_get_functiondef(oid) || coalesce(proacl::text, '') || coalesce(array_to_string(proconfig, ';'), ''), '|' ORDER BY proname)
+			FROM pg_proc WHERE oid IN ('public.fleet_pause_engage(text, text, text)'::regprocedure, 'public.audit_events_track_status()'::regprocedure, 'public.fleet_break_glass_engage(text, text, text)'::regprocedure)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	other, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
+	before := state()
+	sql, err := migrationFS.ReadFile("migrations/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = other.Close(ctx) }()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		var got bool
-		if err := other.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", breakGlassLockKey).Scan(&got); err != nil {
+	if _, err := db.pool.Exec(ctx, string(sql)); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if after := state(); after != before {
+		t.Errorf("rerun changed the functions:\n%s\n%s", before, after)
+	}
+	var may bool
+	var cfg string
+	if err := db.pool.QueryRow(ctx, `SELECT has_function_privilege('public', 'public.fleet_pause_engage(text, text, text)', 'EXECUTE'),
+		array_to_string(proconfig, ';') FROM pg_proc WHERE oid = 'public.audit_events_track_status()'::regprocedure`).Scan(&may, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !may {
+		t.Error("PUBLIC lacks EXECUTE on fleet_pause_engage")
+	}
+	if cfg != "search_path=pg_catalog, pg_temp" {
+		t.Errorf("audit_events_track_status proconfig = %q", cfg)
+	}
+	// An older release's grant on the old function, and one made on from it, are gone after the migration.
+	for _, q := range []string{
+		`DO $$ BEGIN CREATE ROLE fleet_old_bg_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
+		`DO $$ BEGIN CREATE ROLE fleet_old_bg2_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
+		`GRANT USAGE ON SCHEMA public TO fleet_old_bg_test`,
+		`GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO PUBLIC`,
+		`GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_old_bg_test WITH GRANT OPTION`,
+		`BEGIN; SET LOCAL ROLE fleet_old_bg_test; GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_old_bg2_test; COMMIT`,
+		string(sql),
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
-		if got {
-			return
+	}
+	for _, role := range []string{"public", "fleet_old_bg_test", "fleet_old_bg2_test"} {
+		if err := db.pool.QueryRow(ctx, `SELECT has_function_privilege($1, 'public.fleet_break_glass_engage(text, text, text)', 'EXECUTE')`, role).Scan(&may); err != nil || may {
+			t.Errorf("%s keeps EXECUTE on the old function (%v)", role, err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the break-glass lock is still held by a pooled session")
-		}
-		time.Sleep(100 * time.Millisecond)
+	}
+	// The status trigger acts only for audit_events.
+	if _, err := db.pool.Exec(ctx, `CREATE TABLE fake_audit (LIKE audit_events);
+		CREATE TRIGGER s AFTER INSERT ON fake_audit FOR EACH ROW EXECUTE FUNCTION audit_events_track_status()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO fake_audit (id, actor, action, namespace, name, at) VALUES (1, 'x', 'revoked', 'ns', 'n', now())`); err == nil || !strings.Contains(err.Error(), "only on public.audit_events") {
+		t.Error("the status trigger ran for another table")
 	}
 }

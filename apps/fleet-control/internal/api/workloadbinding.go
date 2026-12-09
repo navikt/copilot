@@ -597,8 +597,9 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	if gen != nil {
 		return nil
 	}
-	rows, err = tx.Query(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'Killed', stopped_by = $3::jsonb
-		WHERE binding_namespace = $1 AND binding_name = $2 AND closed_at IS NULL RETURNING uid::text`, ns, name, mustJSON(map[string]string{"kind": "System", "name": "fleet-control", "reason": reason}))
+	// Lock in uid order, like every other bulk session lock, so two revocations cannot deadlock.
+	rows, err = tx.Query(ctx, `WITH l AS (SELECT uid FROM agent_sessions WHERE binding_namespace = $1 AND binding_name = $2 AND closed_at IS NULL ORDER BY uid FOR UPDATE)
+		UPDATE agent_sessions s SET closed_at = now(), closed_reason = 'Killed', stopped_by = $3::jsonb FROM l WHERE s.uid = l.uid RETURNING s.uid::text`, ns, name, mustJSON(map[string]string{"kind": "System", "name": "fleet-control", "reason": reason}))
 	if err != nil {
 		return err
 	}

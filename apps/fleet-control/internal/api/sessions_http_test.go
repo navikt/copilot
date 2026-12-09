@@ -690,3 +690,47 @@ func TestRealPostgresStreamReconnectRechecksBinding(t *testing.T) {
 		t.Errorf("reconnect after revoke = 200, want refused")
 	}
 }
+
+// Guard: a revocation locks the binding's agentøkter in uid order. The highest uid is stored first and held
+// by another transaction: in uid order the revocation has every other row locked when it waits; in storage
+// order it waits holding none.
+func TestRealPostgresBindingRevokeLocksInUIDOrder(t *testing.T) {
+	e := newRunEnv(t)
+	ctx := context.Background()
+	for _, uid := range []string{"ffffffff-ffff-4fff-8fff-ffffffffffff", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"} {
+		e.exec(`INSERT INTO agent_sessions (uid, namespace, name, profile_namespace, profile_name, profile_generation, message, created_by, orderer, person_oid, trace_id, idle_expires_at, expires_at, runs, binding_namespace, binding_name)
+			VALUES ($1, 'team-a', 'okt-' || left($1, 4), 'team-a', 'studio', 1, '{"text":"hei"}', '{"kind":"User"}', '{"kind":"User"}', $2, md5($1), now() + interval '7 days', now() + interval '30 days', 0, 'team-a', 'b-order')`,
+			uid, runPersonOid)
+	}
+	holder, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM agent_sessions WHERE uid = 'ffffffff-ffff-4fff-8fff-ffffffffffff' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
+			return cancelBindingJobs(ctx, tx, caller{Kind: "System"}, "team-a", "b-order", nil, ReasonBindingRevoked)
+		})
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.scalar(`SELECT count(*)::text FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`) == "0" {
+		if time.Now().After(deadline) {
+			t.Fatal("the revocation never waited on the held row")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if free := e.scalar(`SELECT count(*)::text FROM (SELECT 1 FROM agent_sessions WHERE binding_name = 'b-order' FOR UPDATE SKIP LOCKED) x`); free != "0" {
+		t.Errorf("%s agentøkter unlocked while the revocation waits, want 0 (uid order)", free)
+	}
+	_ = holder.Rollback(ctx)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM agent_sessions WHERE binding_name = 'b-order' AND closed_reason = 'Killed'`); n != "3" {
+		t.Errorf("%s agentøkter closed, want 3", n)
+	}
+}
