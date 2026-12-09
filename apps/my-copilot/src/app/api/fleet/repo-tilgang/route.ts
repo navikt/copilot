@@ -14,8 +14,9 @@ const fail = (error: string, status: number, fields?: Record<string, string>) =>
   NextResponse.json({ error, fields }, { status });
 
 const BAD_REPO = "Skriv repoet som eier/navn, for eksempel navikt/copilot. Ikke lim inn en URL.";
+const NOT_NAVIKT = "Bare repoer i navikt kan få tilgang.";
 const REPO_MESSAGES: Record<RepoLookupError["kind"], [string, number]> = {
-  notfound: ["Fant ikke repoet på GitHub. Sjekk navnet. Bare offentlige repoer kan legges til her foreløpig.", 404],
+  notfound: ["Fant ikke repoet på GitHub. Sjekk navnet.", 404],
   unavailable: ["Vi får ikke slått opp repoet på GitHub akkurat nå. Prøv igjen om litt.", 503],
 };
 
@@ -39,7 +40,8 @@ function fleetFailure(err: unknown) {
 
 export async function POST(request: Request) {
   requireFleet();
-  if (!(await getUser(false)) || !(await getUserToken())) return fail("Logg inn på nytt og prøv igjen.", 401);
+  const token = await getUserToken();
+  if (!(await getUser(false)) || !token) return fail("Logg inn på nytt og prøv igjen.", 401);
   if (!isSameOrigin(request.headers))
     return fail("Vi kunne ikke bekrefte at skjemaet kom fra denne siden. Last inn siden på nytt.", 403);
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -56,9 +58,10 @@ export async function POST(request: Request) {
     if (action === "lookup" || action === "create") {
       const repo = parseRepo(str("repository"));
       if (!repo) return fail(BAD_REPO, 400, { repository: BAD_REPO });
+      if (repo.owner.toLowerCase() !== "navikt") return fail(NOT_NAVIKT, 400, { repository: NOT_NAVIKT });
       let gh;
       try {
-        gh = await lookupRepo(repo.owner, repo.name);
+        gh = await lookupRepo(repo.owner, repo.name, token);
       } catch (err) {
         const [msg, status] = REPO_MESSAGES[err instanceof RepoLookupError ? err.kind : "unavailable"];
         return fail(msg, status, { repository: msg });
