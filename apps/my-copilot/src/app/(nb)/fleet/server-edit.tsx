@@ -2,7 +2,7 @@
 
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
@@ -71,12 +71,16 @@ export function EditServer({
   const changes = specChanges(published, registryOnly ? { ...spec, registry: merged } : spec);
   const approval = changes.some((c) => c.approval);
 
+  const inFlight = useRef(false);
   async function send() {
     const e = registryOnly
       ? validateRegistryOnly(s, requireRemotes)
       : Object.assign({}, ...[2, 3, 4, 5].map((n) => validateStep(n, s, { requireRos })));
     setErrors(e);
     if (Object.keys(e).length) return setSubmit({ error: "Rett feltene som er merket, og prøv igjen." });
+    // A ref, not busy: a second click before the re-render must not send a second request.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSubmit({ busy: true });
     try {
       const res = await fetch("/api/fleet", {
@@ -106,6 +110,8 @@ export function EditServer({
       setSubmit({ error: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail });
     } catch {
       setSubmit({ error: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
+    } finally {
+      inFlight.current = false;
     }
   }
 

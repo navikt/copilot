@@ -78,7 +78,7 @@ function Engage({ team }: { team: boolean }) {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        {team ? "Pause ett team" : "Pause alle jobber"}
+        {team ? "Pause ett team" : "Pause alle agentøkter"}
       </Heading>
       <BodyLong>
         {team
@@ -87,9 +87,9 @@ function Engage({ team }: { team: boolean }) {
       </BodyLong>
       <ConfirmForm
         onSubmit={engage.onSubmit}
-        heading={team ? "Pause for jobbene til teamet?" : "Pause alle jobber?"}
+        heading={team ? "Pause for jobbene til teamet?" : "Pause alle agentøkter?"}
         question="Nye jobber får nei, og køen tømmes. Jobber som kjører, stoppes og startes ikke på nytt. Bare team copilot kan fortsette jobbene etter en pause."
-        confirm={team ? "Pause teamet…" : "Pause alle jobber…"}
+        confirm={team ? "Pause teamet…" : "Pause alle agentøkter…"}
         confirmModal="Pause"
         busy={engage.busy}
         validate={team ? validateTeam : validateReason}

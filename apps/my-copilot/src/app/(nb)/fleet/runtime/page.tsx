@@ -8,7 +8,7 @@ import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { RuntimeBindings } from "./bindings";
 
 const TITLE = "Runtime-tilgang";
-const DESCRIPTION = "Hvilke runtime-apper som kan hente agentjobbene til hvilke team. Bare for team copilot.";
+const DESCRIPTION = "Hvilke runtime-apper som kan hente agentøktene til hvilke team. Bare for team copilot.";
 
 export const metadata: Metadata = { title: `${TITLE} – Fleet`, robots: fleetRobots };
 
@@ -36,7 +36,7 @@ export default async function RuntimeBindingPage() {
     <FleetFrame title={TITLE} description={DESCRIPTION}>
       <KortFortalt>
         <BodyLong>
-          En runtime-app får bare agentjobber fra team som en godkjent Runtime-tilgang nevner. Fleet må også kjenne
+          En runtime-app får bare agentøkter fra team som en godkjent Runtime-tilgang nevner. Fleet må også kjenne
           klient-ID-en fra før.
         </BodyLong>
         <BodyLong>

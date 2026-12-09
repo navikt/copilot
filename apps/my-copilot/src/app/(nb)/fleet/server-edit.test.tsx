@@ -273,6 +273,21 @@ describe("EditServer and the shared fields", () => {
     });
   });
 
+  it("sends one request for a double click", async () => {
+    render(<EditServer {...props} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tillat search" }));
+    fetch.mockReturnValue(new Promise(() => {}));
+    const button = screen.getByRole("button", { name: "Publiser endringen" });
+    // Both clicks in one act: the second comes before React re-renders the busy button.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("raising the data category needs approval", () => {
     render(<EditServer {...props} />);
     fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
