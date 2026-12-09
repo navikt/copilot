@@ -16,6 +16,7 @@ on:
       # The smoke job runs my-copilot /fleet against fleet-control.
       - 'apps/my-copilot/src/app/(nb)/fleet/**'
       - 'apps/my-copilot/src/lib/fleet-*'
+      - 'apps/my-copilot/src/lib/fleet/**'
       - 'apps/my-copilot/src/lib/fleet-v1/**'
       - 'apps/my-copilot/e2e/fleet.smoke.ts'
       - 'apps/my-copilot/playwright.fleet.config.ts'
@@ -101,8 +102,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-    env:
-      GITHUB_PACKAGES_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
@@ -112,14 +111,17 @@ jobs:
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
-      - name: Configure GitHub Packages auth
-        run: |
-          umask 077
-          printf '%s\n' "//npm.pkg.github.com/:_authToken=\${GITHUB_PACKAGES_TOKEN}" > "$RUNNER_TEMP/github-packages.npmrc"
-          printf 'NPM_CONFIG_USERCONFIG=%s\n' "$RUNNER_TEMP/github-packages.npmrc" >> "$GITHUB_ENV"
+      # The token reaches the install step only, not the smoke run.
       - working-directory: apps/my-copilot
         timeout-minutes: 4
-        run: mise run install
+        env:
+          GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          npmrc="$RUNNER_TEMP/github-packages.npmrc"
+          printf '%s\n' "//npm.pkg.github.com/:_authToken=\${GITHUB_PACKAGES_TOKEN}" > "$npmrc"
+          NPM_CONFIG_USERCONFIG="$npmrc" mise run install
+          rm -f "$npmrc"
       - working-directory: apps/my-copilot
         timeout-minutes: 3
         run: pnpm exec playwright install chromium

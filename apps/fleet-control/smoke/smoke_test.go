@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -63,12 +64,17 @@ func TestSmoke(t *testing.T) {
 	if os.Getenv("FLEET_SMOKE") != "1" {
 		t.Skip("FLEET_SMOKE=1 not set")
 	}
-	// Taken before t.Setenv: NAIS_TOKEN_INTROSPECTION_ENDPOINT would turn off my-copilot's local bypass.
-	cleanEnv := os.Environ()
+	// Taken before t.Setenv, without NAIS_* and AZURE_*: any of them turns off my-copilot's local bypass.
+	var cleanEnv []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "NAIS_") && !strings.HasPrefix(kv, "AZURE_") && !strings.HasPrefix(kv, "NODE_ENV=") {
+			cleanEnv = append(cleanEnv, kv)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 
-	pgURL := "postgres://postgres:test@" + container(ctx, t, "5432", "--tmpfs", "/var/lib/postgresql", "-e", "POSTGRES_PASSWORD=test", postgresImage) + "/postgres?sslmode=disable"
+	pgURL := "postgres://postgres:test@" + container(ctx, t, "5432", "--tmpfs", "/var/lib/postgresql:rw,mode=1777", "-e", "POSTGRES_PASSWORD=test", postgresImage) + "/postgres?sslmode=disable"
 	var cbs []map[string]any
 	for name, claims := range personas {
 		cbs = append(cbs, map[string]any{"requestParam": "client_id", "match": name, "claims": claims})
@@ -176,7 +182,9 @@ func TestSmoke(t *testing.T) {
 		}
 		approval := fmt.Sprintf(`{"generation":%d,"contentHash":%q}`, m.Status.Pending.Generation, m.Status.Pending.ContentHash)
 		// Owner team outside the platform team: 403, never its own approval.
-		c.want(403, "POST", "/namespaces/team-a/mcpservers/smoke/approval", tok["owner"], approval)
+		if a := c.want(403, "POST", "/namespaces/team-a/mcpservers/smoke/approval", tok["owner"], approval); !strings.Contains(a.body, "NotPlatformTeam") {
+			t.Errorf("owner approval body: %s", a.body)
+		}
 		c.want(200, "POST", "/namespaces/team-a/mcpservers/smoke/approval", tok["operator"], approval)
 
 		var list struct {
@@ -265,6 +273,10 @@ func playwright(ctx context.Context, t *testing.T, env []string, dir, fc, tok st
 	cmd.Dir = dir
 	cmd.Env = slices.Concat(env, []string{"FLEET_CONTROL_URL=" + proxy.URL, "FLEET_SMOKE_PORT=" + freePort(t), "DEV_USER_EMAIL=operator@nav.no"})
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	// On timeout, kill next dev and the browser too, not only pnpm.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("playwright: %v", err)
 	}
@@ -291,7 +303,8 @@ func container(ctx context.Context, t *testing.T, port string, args ...string) s
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", id).Run() })  //nolint:gosec // docker with test-owned arguments
 	out, err = exec.CommandContext(ctx, "docker", "port", id, port).Output() //nolint:gosec // docker with test-owned arguments
 	if err != nil {
-		t.Fatalf("docker port: %v", err)
+		// --rm: a container that exited is gone, logs included.
+		t.Fatalf("docker port %s: %v (did the container exit?)", args[len(args)-1], err)
 	}
 	return strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 }
@@ -331,6 +344,10 @@ func (m teams) Teams(_ context.Context, email string) ([]string, error) {
 // The env var stays unset, so the database runs as one owner role, as locally.
 func startFleetControl(ctx context.Context, t *testing.T, env map[string]string) string {
 	t.Helper()
+	// A developer shell may carry these; api.New and setupDB read them directly.
+	for _, k := range []string{"NAIS_CLUSTER_NAME", "READWRITE_PGHOST", "FLEET_LEASE_LOOKUP", "FLEET_RUNTIME_CLIENT_IDS", "FLEET_NODSTOPP", "FLEET_AUDIT_RETENTION_DELETE", "AZURE_APP_PRE_AUTHORIZED_APPS"} {
+		t.Setenv(k, "")
+	}
 	for k, v := range env {
 		t.Setenv(k, v)
 	}
@@ -360,6 +377,8 @@ func startFleetControl(ctx context.Context, t *testing.T, env map[string]string)
 	return srv.URL
 }
 
+var pollClient = &http.Client{Timeout: 5 * time.Second}
+
 func waitFor(ctx context.Context, t *testing.T, u string) { waitForAuth(ctx, t, u, "") }
 
 // waitForAuth polls u until it answers 200; an API read is 503 until fleet-control has its database.
@@ -372,7 +391,7 @@ func waitForAuth(ctx context.Context, t *testing.T, u, tok string) {
 		if tok != "" {
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
-		if resp, err := http.DefaultClient.Do(req); err == nil { //nolint:gosec // local test servers only
+		if resp, err := pollClient.Do(req); err == nil { //nolint:gosec // local test servers only
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return
