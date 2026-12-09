@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,32 @@ type ActiveLease struct {
 	Principal string       `json:"principal"`
 	Profile   LeaseProfile `json:"profile"`
 	Grants    []LeaseGrant `json:"grants"`
+	// PolicyVersion says how to read the grants (part 14.7). A gateway refuses grants from a version it
+	// does not know.
+	PolicyVersion int `json:"policyVersion"`
+}
+
+// leasePolicyVersion 1: every grant carries approval, Required or None.
+const leasePolicyVersion = 1
+
+// Approval of a grant's tool calls (part 5): anything above read needs a decision first.
+const (
+	ApprovalRequired = "Required"
+	ApprovalNone     = "None"
+)
+
+// approvalCapable: the caller sent Fleet-Capabilities: approval=v1, so it asks for a decision before a
+// call under an approval: Required grant. Without it those grants are left out (part 12, 14.7), so a
+// gateway older than the approval flow never lets a write through unapproved.
+func approvalCapable(r *http.Request) bool {
+	for _, v := range r.Header.Values("Fleet-Capabilities") {
+		for c := range strings.SplitSeq(v, ",") {
+			if strings.TrimSpace(c) == "approval=v1" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // LeaseProfile is the AgentProfile generation the agentøkt was created under.
@@ -46,6 +73,8 @@ type LeaseGrant struct {
 	Route   string   `json:"route"`
 	Tools   []string `json:"tools"`
 	MaxRisk string   `json:"max_risk"`
+	// Approval is Required or None; a gateway reads a missing or unknown value as Required.
+	Approval string `json:"approval"`
 }
 
 // sweepLoop runs SweepLeases every interval until ctx ends, so leases expire
@@ -220,6 +249,9 @@ func (s *server) activeLease(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAPIError(w, "active lease lookup", err)
 		return
+	}
+	if !approvalCapable(r) {
+		l.Grants = slices.DeleteFunc(l.Grants, func(g LeaseGrant) bool { return g.Approval != ApprovalNone })
 	}
 	writeJSON(w, l)
 }

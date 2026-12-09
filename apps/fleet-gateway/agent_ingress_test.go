@@ -52,6 +52,7 @@ type agentEnv struct {
 	leaseCode   int
 	noStore     bool
 	lookups     []url.Values
+	caps        []string // Fleet-Capabilities on each lease lookup
 	upstream    *http.Request
 	person      map[string]any // fleet-control orderer token answer
 	personCode  int
@@ -77,8 +78,9 @@ func validLease() map[string]any {
 	return map[string]any{
 		"run_uid": agentRunUID, "session_uid": agentSessionUID, "team": "team-etterlevelse", "lease_id": agentLeaseID,
 		"lease_ttl_seconds": 50, "principal": "Delegated",
-		"profile": map[string]any{"namespace": "team-etterlevelse", "name": "reviewer", "generation": 3, "uid": "66666666-6666-4666-8666-666666666666"},
-		"grants":  []map[string]any{{"route": "team-etterlevelse/etterlevelse", "tools": []string{"get"}, "max_risk": "read"}},
+		"profile":       map[string]any{"namespace": "team-etterlevelse", "name": "reviewer", "generation": 3, "uid": "66666666-6666-4666-8666-666666666666"},
+		"grants":        []map[string]any{{"route": "team-etterlevelse/etterlevelse", "tools": []string{"get"}, "max_risk": "read", "approval": "None"}},
+		"policyVersion": 1,
 	}
 }
 
@@ -140,6 +142,7 @@ func newAgentEnvWith(t *testing.T, sub, aud string, te *testEnv) *agentEnv {
 			return
 		}
 		e.lookups = append(e.lookups, r.URL.Query())
+		e.caps = append(e.caps, r.Header.Get("Fleet-Capabilities"))
 		if e.noStore {
 			w.Header().Set("Cache-Control", "no-store")
 		}
@@ -412,10 +415,17 @@ func TestAgent_LeaseVerdicts(t *testing.T) {
 		"route not granted": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"] = []any{} }, want: http.StatusForbidden},
 		"grant above read":  {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["max_risk"] = "write" }, want: http.StatusServiceUnavailable},
 		"other grant malformed": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
-			l["grants"] = append(l["grants"].([]map[string]any), map[string]any{"route": "x/y", "max_risk": "admin"})
+			l["grants"] = append(l["grants"].([]map[string]any), map[string]any{"route": "x/y", "max_risk": "admin", "approval": "None"})
 		}, want: http.StatusServiceUnavailable},
-		"grant without tools": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["tools"] = []string{} }, want: http.StatusServiceUnavailable},
-		"duplicate grant":     {code: http.StatusOK, noStore: true, change: func(l map[string]any) { g := l["grants"].([]map[string]any); l["grants"] = append(g, g[0]) }, want: http.StatusServiceUnavailable},
+		// 14.7: an unknown grant format gives no grants; a missing or unknown approval reads as Required, and
+		// Required grants are dropped until the gateway runs the approval flow.
+		"unknown policyVersion": {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["policyVersion"] = 2 }, want: http.StatusForbidden},
+		"no policyVersion":      {code: http.StatusOK, noStore: true, change: func(l map[string]any) { delete(l, "policyVersion") }, want: http.StatusForbidden},
+		"approval Required":     {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["approval"] = "Required" }, want: http.StatusForbidden},
+		"approval missing":      {code: http.StatusOK, noStore: true, change: func(l map[string]any) { delete(l["grants"].([]map[string]any)[0], "approval") }, want: http.StatusForbidden},
+		"approval unknown":      {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["approval"] = "none" }, want: http.StatusForbidden},
+		"grant without tools":   {code: http.StatusOK, noStore: true, change: func(l map[string]any) { l["grants"].([]map[string]any)[0]["tools"] = []string{} }, want: http.StatusServiceUnavailable},
+		"duplicate grant":       {code: http.StatusOK, noStore: true, change: func(l map[string]any) { g := l["grants"].([]map[string]any); l["grants"] = append(g, g[0]) }, want: http.StatusServiceUnavailable},
 		"profile without name": {code: http.StatusOK, noStore: true, change: func(l map[string]any) {
 			l["profile"] = map[string]any{"namespace": "team-etterlevelse", "generation": 3}
 		}, want: http.StatusServiceUnavailable},
@@ -638,5 +648,14 @@ func TestAgent_LeaseEndsBeforeHandoff(t *testing.T) {
 	}
 	if _, ok := e.te.gw.agent.tokens.Get(personTokenKey(actorjwt.Actor{Team: "team-etterlevelse", RunUID: agentRunUID})); ok {
 		t.Error("token of an ended lease still cached")
+	}
+}
+
+// 14.7: the lookup states the grant format it reads, so fleet-control may send approval: Required grants.
+func TestAgent_LeaseLookupSendsCapabilities(t *testing.T) {
+	e := newAgentEnv(t, actorSub, agentMCPAud)
+	e.do(t, nil)
+	if len(e.caps) == 0 || e.caps[0] != "approval=v1" {
+		t.Fatalf("Fleet-Capabilities = %q, want approval=v1", e.caps)
 	}
 }

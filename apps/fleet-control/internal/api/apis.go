@@ -416,6 +416,9 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentsessions/{name}/messages", "agentsessions", s.postMessage},
 		{"GET " + ns + "agentsessions/{name}/events", "agentsessions", s.sessionEvents},
 		{"GET " + ns + "agentsessions/{name}/inputrequests", "agentsessions", s.listInputRequests},
+		{"GET " + ns + "agentsessions/{name}/inputrequests/{id}", "agentsessions", s.listInputRequests},
+		{"GET " + ns + "agentsessions/{name}/runs", "agentsessions", s.sessionRuns},
+		{"GET " + ns + "agentsessions/{name}/runs/{run}", "agentsessions", s.sessionRuns},
 		{"POST " + ns + "agentsessions/{name}/inputrequests/{id}/decision", "agentsessions", s.decideInput},
 		{"POST " + ns + "agentsessions/{name}/interruption", "agentsessions", s.stopSession(false)},
 		{"POST " + ns + "agentsessions/{name}/termination", "agentsessions", s.stopSession(true)},
@@ -504,8 +507,13 @@ var discoveryResources = sync.OnceValue(func() []discoveryResource {
 			verb = "update"
 		case len(seg) == 2:
 			verb = "create"
-		default:
+		case len(seg) == 3 && method == http.MethodGet && hasItemRoute(pattern):
+			name, verb = seg[0]+"/"+seg[2], "list"
+		case len(seg) <= 4:
 			name, verb = seg[0]+"/"+seg[2], map[string]string{http.MethodGet: "get", http.MethodPost: "create"}[method]
+		default:
+			// .../{name}/inputrequests/{id}/decision is its own subresource, not a create on inputrequests.
+			name, verb = seg[0]+"/"+seg[2]+"/"+seg[4], map[string]string{http.MethodGet: "get", http.MethodPost: "create"}[method]
 		}
 		r := byName[name]
 		if r == nil {
@@ -530,6 +538,17 @@ var discoveryResources = sync.OnceValue(func() []discoveryResource {
 	slices.SortFunc(out, func(a, b discoveryResource) int { return strings.Compare(a.Name, b.Name) })
 	return out
 })
+
+// hasItemRoute: a GET on a sub-collection that also has GET .../{id} is a list.
+func hasItemRoute(pattern string) bool {
+	for p := range routeTable {
+		method, _, _ := strings.Cut(p, " ")
+		if rest, ok := strings.CutPrefix(p, pattern+"/{"); ok && method == http.MethodGet && strings.Count(rest, "/") == 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // whoami is the only answer that holds an oid: the caller's own.
 func whoami(w http.ResponseWriter, _ *http.Request, c caller, _ *DB) error {

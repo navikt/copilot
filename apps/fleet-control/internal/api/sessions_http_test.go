@@ -278,7 +278,7 @@ func TestRealPostgresDecisionAutonomous(t *testing.T) {
 	if rec := decide(e, userTok("C333333"), "aut", id, argsHash); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
-	// /fleet is for reading: a member there gets 403 and the request stays Pending (team-app approval is PR3).
+	// /fleet is for reading: a member there gets 403 and the request stays Pending.
 	if rec := decide(e, userTok("A222222"), "aut", id, argsHash); rec.Code != http.StatusForbidden {
 		t.Errorf("member via /fleet = %d %s, want 403", rec.Code, rec.Body)
 	}
@@ -444,11 +444,11 @@ func TestRealPostgresSessionList(t *testing.T) {
 // mayDecide needs membership of the team now for ProfileTeam, also when the route's own scope check is
 // bypassed. Guard: the c.in check in mayDecide.
 func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
-	sess := sessionRow{NS: "team-a"}
+	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
 	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("C333333")}); err == nil {
 		t.Error("a non-member may decide")
 	}
-	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}, ClientID: appClientID}); err != nil {
+	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}, ClientID: appClientID, Azp: appClientID}); err != nil {
 		t.Errorf("a member through the team's app may not decide: %v", err)
 	}
 	// Guard: the ClientID check in mayDecide's ProfileTeam case (reverted, /fleet approves).
