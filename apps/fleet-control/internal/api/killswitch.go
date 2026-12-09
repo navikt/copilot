@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -86,7 +87,7 @@ func setKillSwitch(scope string, on bool) func(http.ResponseWriter, *http.Reques
 		if err := decodeBody(w, r, &body); err != nil {
 			return err
 		}
-		if body.Reason = strings.TrimSpace(body.Reason); body.Reason == "" || len(body.Reason) > 500 {
+		if body.Reason = strings.TrimSpace(body.Reason); body.Reason == "" || utf8.RuneCountInString(body.Reason) > 500 {
 			return refuse(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
 		}
 		target := switchScope(scope, r)

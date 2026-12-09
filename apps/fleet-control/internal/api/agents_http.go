@@ -186,16 +186,22 @@ func (s *server) submitProfileHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err = checkGrantServers(r.Context(), db.pool, spec.Grants); err != nil {
 		return err
 	}
-	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, create); err != nil {
+	var obj AgentProfileV1
+	var dec Decision
+	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, create, func(t *DB) error {
+		var readErr error
+		if dec, readErr = DecideWrite(r.Context(), t.pool, "agentprofiles", ns, in.Metadata.Name); readErr != nil {
+			return readErr
+		}
+		obj, readErr = t.profileObject(r.Context(), ns, in.Metadata.Name)
+		return readErr
+	}); err != nil {
 		return err
 	}
-	if err = setDecision(r.Context(), w, db, "agentprofiles", ns, in.Metadata.Name); err != nil {
-		return err
+	if afterSubmitCommit != nil {
+		afterSubmitCommit()
 	}
-	obj, err := db.profileObject(r.Context(), ns, in.Metadata.Name)
-	if err != nil {
-		return err
-	}
+	writeDecision(w, dec)
 	code := http.StatusOK
 	if create {
 		code = http.StatusCreated

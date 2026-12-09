@@ -98,7 +98,7 @@ func (e *runEnv) heartbeat(run, lease string) (int, HeartbeatResponse) {
 
 func (e *runEnv) finish(path, run, lease, reason string) int {
 	e.t.Helper()
-	return do(e.t, e.h, http.MethodPost, "/runtime/v1/"+path, runtimeID, fmt.Sprintf(`{"run_uid":%q,"lease_id":%q,"reason":%q}`, run, lease, reason)).Code
+	return do(e.t, e.h, http.MethodPost, "/runtime/v1/"+path, runtimeID, fmt.Sprintf(`{"run_uid":%q,"lease_id":%q,"reason":%q,"message":%q}`, run, lease, reason, strings.Repeat("ø", 500))).Code
 }
 
 func (e *runEnv) runState(run string) string {

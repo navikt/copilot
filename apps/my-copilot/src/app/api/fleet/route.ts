@@ -183,8 +183,7 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   const ci = b.scope === "ci";
   if ((b.scope !== undefined && !ci) || (ci && team !== "")) return fail(BAD_FORM, 400);
   const reason = str(b, "reason");
-  // fleet-control's kill switch counts bytes.
-  const tooLong = checkReason(reason, 500, "bytes");
+  const tooLong = checkReason(reason);
   if (tooLong) return fail(tooLong, 400);
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason, ci);

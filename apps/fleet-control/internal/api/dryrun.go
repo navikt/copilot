@@ -226,7 +226,11 @@ func setDecision(ctx context.Context, w http.ResponseWriter, db *DB, kind, ns, n
 	if err != nil {
 		return err
 	}
+	writeDecision(w, d)
+	return nil
+}
+
+func writeDecision(w http.ResponseWriter, d Decision) {
 	w.Header().Set("Fleet-Requires-Approval", strconv.FormatBool(d.RequiresApproval))
 	w.Header().Set("Fleet-Approvals", strings.Join(d.Approvals, ","))
-	return nil
 }

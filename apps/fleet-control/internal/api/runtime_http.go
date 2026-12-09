@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -326,7 +327,7 @@ func finish(ok bool) runtimeHandler {
 		if err := validLease(req.RunUID, req.LeaseID); err != nil {
 			return err
 		}
-		if !reasonRegex.MatchString(req.Reason) || len(req.Message) > 500 {
+		if !reasonRegex.MatchString(req.Reason) || utf8.RuneCountInString(req.Message) > 500 {
 			return refuse(http.StatusBadRequest, ReasonBadRequest, "reason must match [A-Za-z]{1,64} and message be at most 500 characters")
 		}
 		ctx, cancel := dbCtx(r)

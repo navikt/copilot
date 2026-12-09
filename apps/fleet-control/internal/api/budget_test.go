@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -260,5 +261,24 @@ func TestRealPostgresBudgetLimitsFromPurpose(t *testing.T) {
 	body := fmt.Sprintf(`{"op":"reserve","run_uid":%q,"lease_id":%q,"reservation_id":%q,"amount_micro_usd":1,"cap_micro_usd":99000000}`, run2, l.LeaseID, callID(1))
 	if code := do(t, e.h, http.MethodPost, budgetPath, runtimeGatewayID, body).Code; code != http.StatusBadRequest {
 		t.Errorf("cap in request = %d, want 400", code)
+	}
+}
+
+// A live run shows what its calls have charged, in the run list and the agentøkt's total.
+// Red when runBudgetUsed reads only budget_used_micro_usd, which is written when a run ends.
+func TestRealPostgresBudgetLiveRunShowsSpend(t *testing.T) {
+	e := budgetEnv(t)
+	_, run := e.queueRun("team-a", "s1", time.Hour)
+	l := e.claimed(tok(1))
+	if code, _ := e.budgetOp(BudgetReserve, run, l.LeaseID, callID(1), 1_000_000); code != http.StatusOK {
+		t.Fatalf("reserve = %d", code)
+	}
+	sess, err := e.db.sessionByName(context.Background(), "team-a", "s1", false)
+	if err != nil || sess.BudgetMicroUSD != 1_000_000 {
+		t.Fatalf("agentøkt spend = %d, %v; want 1000000", sess.BudgetMicroUSD, err)
+	}
+	rec := do(t, e.h, http.MethodGet, "/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentsessions/s1/runs", userTok("A111111"), "")
+	if !strings.Contains(rec.Body.String(), `"budgetUsedUSD":1`) {
+		t.Fatalf("runs = %d %s", rec.Code, rec.Body)
 	}
 }
