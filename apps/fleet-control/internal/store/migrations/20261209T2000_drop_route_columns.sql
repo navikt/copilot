@@ -5,9 +5,12 @@
 DO $$
 DECLARE n bigint;
 BEGIN
-    SELECT count(*) INTO n FROM server_versions WHERE spec IS NULL;
+    -- JSON null counts as missing, and a legacy route needs spec.upstream.
+    SELECT count(*) INTO n FROM server_versions
+    WHERE spec IS NULL OR jsonb_typeof(spec) <> 'object'
+       OR (route_path IS NOT NULL AND jsonb_typeof(spec->'upstream') IS DISTINCT FROM 'object');
     IF n > 0 THEN
-        RAISE EXCEPTION 'server_versions: % row(s) have no spec; their route exists only in the legacy columns. Fill spec or delete them before this migration', n;
+        RAISE EXCEPTION 'server_versions: % row(s) have no spec object, or a legacy route without spec.upstream; the route would be lost. Fill spec (and spec_hash) from the legacy columns before this migration; do not delete rows a server points to', n;
     END IF;
 END $$;
 

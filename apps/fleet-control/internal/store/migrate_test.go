@@ -558,7 +558,23 @@ func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec") {
+	// A JSON null spec, or a spec without upstream beside a legacy route, also stops it.
+	for _, spec := range []string{`'null'`, `'{"registry":{}}'`} {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+` WHERE name = 'old'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("spec %s: want the migration to stop, got %v", spec, err)
+		}
+	}
+	for _, q := range []string{
+		`UPDATE server_versions SET spec = NULL WHERE name = 'old'`,
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
 		t.Fatalf("want the migration to stop on a version without spec, got %v", err)
 	}
 	var path string
