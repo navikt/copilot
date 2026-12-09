@@ -185,11 +185,13 @@ function DailyTrend({ rows, month }: { rows: AdminRaise[]; month: string }) {
 export function AdminBudgetCharts({
   raises,
   month,
+  reasonRows,
   selected,
   onPick,
 }: {
   raises?: Loaded<{ raises: AdminRaise[] }>;
   month: string;
+  reasonRows: Record<ReasonKey, AdminRaise[]>;
   selected: Record<ReasonKey, string>;
   onPick: (reason: ReasonKey, value: string) => void;
 }) {
@@ -213,7 +215,7 @@ export function AdminBudgetCharts({
             <HGrid columns={{ xs: 1, md: 2 }} gap="space-24">
               <ReasonBars
                 title="Kategori"
-                rows={rows}
+                rows={reasonRows.category}
                 reason="category"
                 toText={label}
                 selected={selected.category}
@@ -221,7 +223,7 @@ export function AdminBudgetCharts({
               />
               <ReasonBars
                 title="Forventet nytte"
-                rows={rows}
+                rows={reasonRows.expectedValue}
                 reason="expectedValue"
                 toText={benefitLabel}
                 selected={selected.expectedValue}

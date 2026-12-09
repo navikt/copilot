@@ -103,6 +103,8 @@ describe("AdminBudget", () => {
     const purpose = first.getByRole("cell", { name: "Koding Spare tid Team: team-a" });
     expect(within(purpose).getByText("Team: team-a")).toHaveClass("aksel-detail");
     expect(table.getByRole("table").querySelector(".wrap-anywhere")).toBeNull();
+    const left = table.getAllByRole("cell")[2];
+    expect(within(left).getByText(/^\+10\sUSD$/)).toHaveClass("aksel-detail");
     openCard("Påfyll brukt per person");
     for (const status of ["Feilet", "Aktiv", "Venter", "Utløpt", "Prøvekjøring", "Henger"]) {
       expect(table.getByText(status)).toHaveClass("aksel-tag");
@@ -169,7 +171,7 @@ describe("AdminBudget", () => {
     render(<Budget />);
     const table = within(await screen.findByRole("region", { name: "Påfyll" }));
     expect(table.getByRole("button", showText(raise))).toBeVisible();
-    expect(table.getByRole("cell", { name: "0" })).toBeVisible();
+    expect(table.getByRole("cell", { name: /^0 \+10\sUSD$/ })).toBeVisible();
     openCard("Påfyll brukt per person");
     for (const name of ["Personer med påfyll", "Påfyll brukt per person", "Påfyll per dag", "Hvorfor folk fyller på"]) {
       expect(within(screen.getByRole("region", { name })).getAllByText("Ukjent")[0]).toBeVisible();
@@ -327,11 +329,14 @@ describe("AdminBudget", () => {
     expect(screen.getByText(/^Filtrert:/)).toHaveTextContent("Filtrert: Kategori: Testing");
     expect(within(screen.getByRole("region", { name: "Påfyll i måneden" })).getByText("1")).toBeVisible();
     expect(chart.getByRole("button", { name: "Testing: 1" })).toHaveAttribute("aria-pressed", "true");
-    expect(chart.queryByRole("button", { name: "Koding: 1" })).toBeNull();
+    expect(chart.getByRole("button", { name: "Koding: 1" })).toHaveAttribute("aria-pressed", "false");
+    expect(chart.getByRole("button", { name: "Lære: 1" })).toBeVisible();
+    expect(chart.queryByRole("button", { name: "Spare tid: 1" })).toBeNull();
 
-    fireEvent.click(chart.getByRole("button", { name: "Lære: 1" }));
-    expect(screen.getByLabelText("Forventet nytte")).toHaveValue("laere");
-    fireEvent.click(chart.getByRole("button", { name: "Testing: 1" }));
+    fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
+    expect(screen.getByLabelText("Kategori")).toHaveValue("koding");
+    expect(chart.getByRole("button", { name: "Spare tid: 1" })).toBeVisible();
+    fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
     expect(screen.getByLabelText("Kategori")).toHaveValue("");
   });
 

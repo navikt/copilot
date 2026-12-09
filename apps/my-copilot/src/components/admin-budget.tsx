@@ -24,7 +24,7 @@ import { MissingDataAlert } from "@/components/admin/missing-data-alert";
 import { ScrollRegion } from "@/components/scroll-region";
 import { AdminFilters } from "@/components/admin/admin-filters";
 import { benefitLabel, countsAsExtraBudget } from "@/lib/admin-budget";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, formatUSD } from "@/lib/format";
 import { type Loaded, label, load, raiseStatusLabels, raiseStatusVariant, raiseTime } from "@/lib/budget-raise";
 
 // Admin view of budget raises (PRD #3254, phase 1). Raises only, never consumption per person.
@@ -131,23 +131,16 @@ export function AdminBudget({
   const raises = raisesRes?.month === month ? raisesRes.res : undefined;
   const all = raises && "data" in raises ? raises.data.raises : [];
   const loginQuery = login.trim().toLowerCase();
+  const matches = (except?: ReasonKey) => (r: AdminRaise) =>
+    (!status || r.status === status) &&
+    (except === "category" || !category || r.category === category) &&
+    (except === "expectedValue" || !benefit || r.expectedValue === benefit) &&
+    (!team || r.teamId === team) &&
+    (!loginQuery || r.githubLogin.toLowerCase().includes(loginQuery)) &&
+    (!onlyExtraBudget || countsAsExtraBudget(r));
   const filtered: Loaded<FetchedRaises> | undefined =
-    raises && "data" in raises
-      ? {
-          data: {
-            ...raises.data,
-            raises: all.filter(
-              (r) =>
-                (!status || r.status === status) &&
-                (!category || r.category === category) &&
-                (!benefit || r.expectedValue === benefit) &&
-                (!team || r.teamId === team) &&
-                (!loginQuery || r.githubLogin.toLowerCase().includes(loginQuery)) &&
-                (!onlyExtraBudget || countsAsExtraBudget(r))
-            ),
-          },
-        }
-      : raises;
+    raises && "data" in raises ? { data: { ...raises.data, raises: all.filter(matches()) } } : raises;
+  const reasonRows = { category: all.filter(matches("category")), expectedValue: all.filter(matches("expectedValue")) };
   const incomplete = raises && "data" in raises && !raises.data.complete;
   const aggregates: Loaded<AdminRaises> | undefined = incomplete ? { error: "failed" } : filtered;
   const users = usersRes?.month === month ? usersRes.users : [];
@@ -246,6 +239,7 @@ export function AdminBudget({
       <AdminBudgetCharts
         raises={aggregates}
         month={month}
+        reasonRows={reasonRows}
         selected={{ category, expectedValue: benefit }}
         onPick={pick}
       />
@@ -283,12 +277,18 @@ export function AdminBudget({
             ))}
           </Select>
           <UNSAFE_Combobox
+            className="w-48"
             label="Team"
             options={teams}
             selectedOptions={team ? [team] : []}
             onToggleSelected={(value, isSelected) => filter(setTeam)(isSelected ? value : "")}
           />
-          <TextField label="GitHub-bruker" value={login} onChange={(e) => filter(setLogin)(e.target.value)} />
+          <TextField
+            htmlSize={14}
+            label="GitHub-bruker"
+            value={login}
+            onChange={(e) => filter(setLogin)(e.target.value)}
+          />
         </HStack>
       </AdminFilters>
 
@@ -370,7 +370,10 @@ function RaisesSection({
                       {r.displayName ?? r.githubLogin}
                       {r.displayName && <Detail textColor="subtle">{r.githubLogin}</Detail>}
                     </Table.DataCell>
-                    <Table.DataCell>{user ? formatNumber(user.raisesLeft) : "Ukjent"}</Table.DataCell>
+                    <Table.DataCell className="whitespace-nowrap">
+                      {user ? formatNumber(user.raisesLeft) : "Ukjent"}
+                      <Detail textColor="subtle">+{formatUSD(r.amountUsd)}</Detail>
+                    </Table.DataCell>
                     <Table.DataCell>
                       {label(r.category)}
                       <Detail textColor="subtle">{benefitLabel(r.expectedValue)}</Detail>
