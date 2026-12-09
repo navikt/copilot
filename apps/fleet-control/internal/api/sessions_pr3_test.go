@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,14 +12,26 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A member of the profile's team decides a ProfileTeam request through the team's app (part 5); the new
-// kjøring runs without the app's binding and without a token. Guard: authOnly in lockForRun (reverted, the
-// stored-binding check refuses with 403 because the Autonomous agentøkt has none).
+const otherAppID = "66666666-6666-4666-8666-666666666666"
+
+// autonomousViaApp creates an Autonomous agentøkt as if appClientID had started it (create through an app
+// is refused for Autonomous today, so the row is marked), with another bound app of team-a beside it.
+func autonomousViaApp(t *testing.T, e *runEnv, name string) {
+	t.Helper()
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), name, "lag")
+	e.exec(`UPDATE agent_sessions SET created_by_azp = $1 WHERE name = $2`, appClientID, name)
+	e.endLiveRun(name)
+	liveProfile(t, e.db, "team-a", "andre", "", "Read")
+	liveBinding(t, e.db, "team-a", "andre", "andre", "andre-api", otherAppID)
+}
+
+// A member of the profile's team decides a ProfileTeam request through the app that started the agentøkt
+// (part 5); the new kjøring runs without the app's binding and without a token. Guard: authOnly in
+// lockForRun (reverted, the stored-binding check refuses with 403 because the Autonomous agentøkt has none).
 func TestRealPostgresDecisionAutonomousViaTeamApp(t *testing.T) {
 	e := sessEnv(t)
-	autonomousProfile(t, e, "lag", "")
-	e.create(userTok("A111111"), "aut", "lag")
-	e.endLiveRun("aut")
+	autonomousViaApp(t, e, "aut")
 	id := e.pendingRequest("aut", "ProfileTeam")
 	// The app shows the request before it enables Approve (14.1).
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/aut/inputrequests/"+id, delegated("A222222"), ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"tittel"`) {
@@ -256,9 +269,7 @@ func TestRealPostgresLeaseLookupApprovalCapability(t *testing.T) {
 // Guards: the app check in postMessage and in stopSession (reverted, 403 or 200).
 func TestRealPostgresAppNeverContinuesAutonomous(t *testing.T) {
 	e := sessEnv(t)
-	autonomousProfile(t, e, "lag", "")
-	e.create(userTok("A111111"), "aut", "lag")
-	e.endLiveRun("aut")
+	autonomousViaApp(t, e, "aut")
 	for path, body := range map[string]string{"messages": `{"text":"hei"}`, "interruption": `{}`, "termination": `{"mode":"Kill"}`} {
 		if rec := do(t, e.h, http.MethodPost, sessBase+"/aut/"+path, delegated("A222222"), body); rec.Code != http.StatusNotFound {
 			t.Errorf("app %s = %d %s, want 404", path, rec.Code, rec.Body)
@@ -309,5 +320,116 @@ func TestRealPostgresLateChargeClosesSession(t *testing.T) {
 	}
 	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE session_uid = $1`, session); got != "Expired" {
 		t.Errorf("request = %s, want Expired", got)
+	}
+}
+
+// Policy until the owner decides: the person who started an Autonomous agentøkt does not approve its
+// requests (F181). Guard: the creator check in mayDecide (reverted, 200).
+func TestRealPostgresNoSelfApprovalAutonomous(t *testing.T) {
+	e := sessEnv(t)
+	autonomousViaApp(t, e, "selv")
+	id := e.pendingRequest("selv", "ProfileTeam")
+	if rec := decide(e, delegated("A111111"), "selv", id, argsHash); rec.Code != http.StatusForbidden {
+		t.Errorf("creator approves own = %d %s, want 403", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE id = $1`, id); got != "Pending" {
+		t.Errorf("request = %s, want Pending", got)
+	}
+}
+
+// Policy until the owner decides: only the app that started an Autonomous agentøkt reads it or carries a
+// decision; another bound app of the team gets 404. Guard: viaStartingApp (reverted, 200).
+func TestRealPostgresOnlyStartingAppReadsAutonomous(t *testing.T) {
+	e := sessEnv(t)
+	autonomousViaApp(t, e, "egen")
+	id := e.pendingRequest("egen", "ProfileTeam")
+	other := "user:" + otherAppID + ":A222222"
+	for _, path := range []string{"", "/events", "/inputrequests", "/inputrequests/" + id, "/runs"} {
+		if rec := do(t, e.h, http.MethodGet, sessBase+"/egen"+path, other, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("other app GET %q = %d %s, want 404", path, rec.Code, rec.Body)
+		}
+	}
+	if rec := decide(e, other, "egen", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("other app decides = %d %s, want 404", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/egen", delegated("A222222"), ""); rec.Code != http.StatusOK {
+		t.Errorf("starting app GET = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+// lateChargeEnv: an ended kjøring of an agentøkt that has spent 23 USD, with an open call of 1 USD.
+func lateChargeEnv(t *testing.T) (e *runEnv, session, run, lease, call string) {
+	t.Helper()
+	e = newRunEnv(t)
+	session, run = e.queueRun("team-a", "sen", time.Hour)
+	l := e.claimed(tok(1))
+	call = newUUID()
+	if _, _, err := e.db.Reserve(t.Context(), run, l.LeaseID, call, 1_000_000); err != nil {
+		t.Fatal(err)
+	}
+	old := e.scalar(`INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state, finished_at) VALUES ($1, 50, 'Message', 1, now(), 'Succeeded', now()) RETURNING uid::text`, session)
+	e.exec(`INSERT INTO run_budget_reservations (run_uid, session_uid, lease_id, reserved_micro_usd, settled_micro_usd, closed_at) VALUES ($1, $2, gen_random_uuid(), 23000000, 23000000, now())`, old, session)
+	return e, session, run, l.LeaseID, call
+}
+
+// A late charge never closes an agentøkt while a follow-up kjøring is queued: that kjøring settles it.
+// Guard: the live-run check in closeOverBudget (reverted, the agentøkt closes and the queued run is stranded).
+func TestRealPostgresLateChargeWaitsForFollowUp(t *testing.T) {
+	e, session, run, lease, call := lateChargeEnv(t)
+	if code := e.finish("complete", run, lease, "Completed"); code != http.StatusNoContent {
+		t.Fatalf("complete = %d", code)
+	}
+	e.exec(`INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline) VALUES ($1, 60, 'Message', 1, now() + interval '1 hour')`, session)
+	if _, _, err := e.db.CloseCall(t.Context(), run, lease, call, BudgetSettle, 2_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE uid = $1`, session); got != "open" {
+		t.Errorf("agentøkt with a queued follow-up = %s, want open", got)
+	}
+}
+
+// Late settlement reads the spend under the session row lock: it waits for a holder of that lock.
+// Guard: FOR UPDATE in closeOverBudget (reverted, CloseCall finishes while the row is held).
+func TestRealPostgresLateChargeLocksSession(t *testing.T) {
+	e, session, run, lease, call := lateChargeEnv(t)
+	if code := e.finish("complete", run, lease, "Completed"); code != http.StatusNoContent {
+		t.Fatalf("complete = %d", code)
+	}
+	tx, err := e.db.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(t.Context(), `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, session); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, cerr := e.db.CloseCall(context.Background(), run, lease, call, BudgetSettle, 2_000_000)
+		done <- cerr
+	}()
+	select {
+	case <-done:
+		t.Error("CloseCall settled without the session row lock")
+	case <-time.After(500 * time.Millisecond):
+	}
+	_ = tx.Rollback(t.Context())
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE uid = $1`, session); got != "BudgetExceeded" {
+		t.Errorf("after the lock = %s, want BudgetExceeded", got)
+	}
+}
+
+// A lease that is no longer live is not a finished kjøring: releasing a call of a Running kjøring whose lease
+// expired (not yet swept) closes nothing. Guard: the ended check in CloseCall (reverted, !live closes it).
+func TestRealPostgresExpiredLeaseIsNotEnded(t *testing.T) {
+	e, session, run, lease, call := lateChargeEnv(t)
+	e.exec(`UPDATE run_leases SET expires_at = now() - interval '1 second' WHERE run_uid = $1`, run)
+	if _, _, err := e.db.CloseCall(t.Context(), run, lease, call, BudgetRelease, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE uid = $1`, session); got != "open" {
+		t.Errorf("after release on an expired lease = %s, want open", got)
 	}
 }

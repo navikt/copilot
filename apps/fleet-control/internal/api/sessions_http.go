@@ -158,7 +158,13 @@ func (s sessionRow) contentFor(c caller) bool {
 	if s.delegated() {
 		return c.Oid != "" && c.Oid == *s.PersonOid && c.Azp == s.CreatedByAzp
 	}
-	return c.in(s.NS) && s.Visibility != VisibilityApproverOnly
+	return c.in(s.NS) && s.Visibility != VisibilityApproverOnly && s.viaStartingApp(c)
+}
+
+// viaStartingApp: through /fleet, or through the app that started the agentøkt. Any other app of the team
+// gets nothing (fail closed until the owner decides on team-wide app access).
+func (s sessionRow) viaStartingApp(c caller) bool {
+	return c.ClientID == "" || c.Azp == s.CreatedByAzp
 }
 
 // metadataFor: content readers, and via /fleet the team and team copilot. An app sees what the person started.
@@ -168,7 +174,7 @@ func (s sessionRow) metadataFor(c caller, operatorTeam string) bool {
 		return true
 	}
 	if c.ClientID != "" {
-		return !s.delegated() && c.in(s.NS)
+		return !s.delegated() && c.in(s.NS) && s.viaStartingApp(c)
 	}
 	return c.in(s.NS) || (operatorTeam != "" && c.in(operatorTeam))
 }
@@ -813,6 +819,14 @@ func mayDecide(s sessionRow, policy string, c caller) error {
 		if c.ClientID == "" {
 			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the team's app, not in /fleet")
 		}
+		if !s.viaStartingApp(c) {
+			return errV1NotFound
+		}
+		// F181: nobody approves their own; the person who started the agentøkt does not approve its requests.
+		var by struct{ Oid string }
+		if json.Unmarshal([]byte(s.CreatedBy), &by) != nil || by.Oid == "" || by.Oid == c.Oid {
+			return stErr(http.StatusForbidden, ReasonForbidden, "another member of the team must answer a request in an agentøkt you started")
+		}
 		return nil
 	}
 	return errV1NotFound
@@ -1101,7 +1115,7 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	if err != nil {
 		return err
 	}
-	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.in(sess.NS)
+	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.in(sess.NS) && sess.viaStartingApp(c)
 	// /fleet never shows the arguments of a Delegated agentøkt (part 14.11), even to its person.
 	if (!sess.contentFor(c) && !approverOnly) || (sess.delegated() && c.ClientID == "") {
 		return errV1NotFound
@@ -1147,9 +1161,17 @@ func (s *server) sessionRuns(w http.ResponseWriter, r *http.Request, c caller, d
 	if err != nil {
 		return err
 	}
+	n := 0
+	if one != "" {
+		// Only the canonical name <agentøkt>-r<n>, read through UNIQUE (session_uid, n).
+		digits, ok := strings.CutPrefix(one, sess.Name+"-r")
+		if n, err = strconv.Atoi(digits); !ok || err != nil || n <= 0 || runName(sess.Name, n) != one {
+			return errV1NotFound
+		}
+	}
 	rows, err := db.pool.Query(ctx, `SELECT uid::text, n, trigger, COALESCE(input_request::text, ''), profile_generation, deadline, state, COALESCE(reason, ''),
 		started_at, finished_at, budget_used_micro_usd, stopped_by::text, mcp_until, COALESCE(mcp_reason, ''), created_at
-		FROM agent_runs WHERE session_uid = $1 AND ($2 = '' OR $2 = $3 || '-r' || n::text) ORDER BY n`, sess.UID, one, sess.Name)
+		FROM agent_runs WHERE session_uid = $1 AND ($2 = 0 OR n = $2) ORDER BY n`, sess.UID, n)
 	// shortcut: the list has no limit/continue (an agentøkt has few kjøringer); page it when runs per agentøkt grow.
 	if err != nil {
 		return err

@@ -444,11 +444,11 @@ func TestRealPostgresSessionList(t *testing.T) {
 // mayDecide needs membership of the team now for ProfileTeam, also when the route's own scope check is
 // bypassed. Guard: the c.in check in mayDecide.
 func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
-	sess := sessionRow{NS: "team-a"}
+	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
 	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("C333333")}); err == nil {
 		t.Error("a non-member may decide")
 	}
-	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}, ClientID: appClientID}); err != nil {
+	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("A222222"), Teams: []string{"team-a"}, ClientID: appClientID, Azp: appClientID}); err != nil {
 		t.Errorf("a member through the team's app may not decide: %v", err)
 	}
 	// Guard: the ClientID check in mayDecide's ProfileTeam case (reverted, /fleet approves).

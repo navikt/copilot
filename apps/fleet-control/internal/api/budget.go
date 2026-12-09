@@ -58,7 +58,7 @@ func reserveRun(ctx context.Context, tx pgx.Tx, by caller, runUID, leaseID strin
 		if _, err := endRun(ctx, tx, by, runUID, RunKilled, ReasonRunBudgetExceeded, "", map[string]any{"session_spent_micro_usd": spent}); err != nil {
 			return false, err
 		}
-		return false, closeOverBudget(ctx, tx, session, -1)
+		return false, closeOverBudget(ctx, tx, session, runUID, -1)
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO run_budget_reservations (run_uid, session_uid, lease_id, reserved_micro_usd) VALUES ($1, $2, $3, $4)`,
 		runUID, session, leaseID, hold)
@@ -92,14 +92,21 @@ func settleRun(ctx context.Context, tx pgx.Tx, runUID string) error {
 	if _, err = tx.Exec(ctx, `UPDATE agent_runs SET budget_used_micro_usd = $2 WHERE uid = $1`, runUID, used); err != nil {
 		return err
 	}
-	return closeOverBudget(ctx, tx, session, purposeLimits[purpose].Session)
+	return closeOverBudget(ctx, tx, session, runUID, purposeLimits[purpose].Session)
 }
 
 // closeOverBudget closes an open agentøkt BudgetExceeded when its spend has reached limit (any spend when
-// limit < 0). Like every close, it ends the stream and expires pending input requests.
-func closeOverBudget(ctx context.Context, tx pgx.Tx, session string, limit int64) error {
+// limit < 0). Like every close, it ends the stream and expires pending input requests. The session row is
+// locked first (after the caller's run row), so two settlements of one agentøkt read the spend in turn. It
+// leaves the agentøkt open while a kjøring other than runUID is Queued or Running: that kjøring's own
+// settlement closes it, and closing now would strand it unclaimable or unfinishable.
+func closeOverBudget(ctx context.Context, tx pgx.Tx, session, runUID string, limit int64) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, session); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'BudgetExceeded'
-		WHERE uid = $1 AND closed_at IS NULL AND ($2 < 0 OR (`+sessionSpendSQL+`) >= $2)`, session, limit)
+		WHERE uid = $1 AND closed_at IS NULL AND ($2 < 0 OR (`+sessionSpendSQL+`) >= $2)
+		AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_uid = $1 AND r.uid <> $3::uuid AND r.state IN ('Queued', 'Running'))`, session, limit, runUID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -227,24 +234,25 @@ func (d *DB) CloseCall(ctx context.Context, runUID, leaseID, callID, op string, 
 		if used, err = runCharged(ctx, tx, runUID); err != nil {
 			return err
 		}
-		// A run that has ended keeps its settlement current; the sum makes this idempotent.
-		if _, err = tx.Exec(ctx, `WITH b AS (UPDATE run_budget_reservations SET settled_micro_usd = $2 WHERE run_uid = $1 AND closed_at IS NOT NULL RETURNING run_uid)
-			UPDATE agent_runs SET budget_used_micro_usd = $2 WHERE uid IN (SELECT run_uid FROM b)`, runUID, used); err != nil {
+		// A run that has ended keeps its settlement current; the sum makes this idempotent. Ended means its
+		// reservation is settled and its state final, not only that the lease is no longer live.
+		var session, purpose string
+		err = tx.QueryRow(ctx, `WITH b AS (UPDATE run_budget_reservations SET settled_micro_usd = $2 WHERE run_uid = $1 AND closed_at IS NOT NULL RETURNING run_uid, session_uid),
+			r AS (UPDATE agent_runs SET budget_used_micro_usd = $2 WHERE uid IN (SELECT run_uid FROM b) AND state IN ('Succeeded', 'Failed', 'Killed') RETURNING uid)
+			SELECT s.uid::text, s.purpose FROM b JOIN r ON r.uid = b.run_uid JOIN agent_sessions s ON s.uid = b.session_uid`, runUID, used).Scan(&session, &purpose)
+		ended := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		err = nil
 		if live && used > hold {
 			_, err = endRun(ctx, tx, runSystem, runUID, RunKilled, ReasonRunBudgetExceeded, "", map[string]any{"used_micro_usd": used, "call": callID})
 		}
-		if err != nil || live {
+		if err != nil || !ended {
 			return err
 		}
 		// A late charge on an ended run can still take the agentøkt to its cap: close it like settleRun would.
-		var session, purpose string
-		if err = tx.QueryRow(ctx, `SELECT s.uid::text, s.purpose FROM run_budget_reservations b JOIN agent_sessions s ON s.uid = b.session_uid WHERE b.run_uid = $1`,
-			runUID).Scan(&session, &purpose); err != nil {
-			return err
-		}
-		return closeOverBudget(ctx, tx, session, purposeLimits[purpose].Session)
+		return closeOverBudget(ctx, tx, session, runUID, purposeLimits[purpose].Session)
 	})
 	return used, hold, err
 }
