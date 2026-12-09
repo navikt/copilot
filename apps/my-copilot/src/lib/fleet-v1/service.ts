@@ -111,12 +111,12 @@ async function dispatch<T>(
             }
             if (!response.ok) {
               const failure = fleetStatusError(response.status, data);
-              // A probe's 409 is a miss, unless it is the key mismatch (cause idempotency-key), which is final.
+              // Only "no stored key" is a probe miss; a key mismatch or any other 409 is final.
               if (
                 mutation?.replayOnly &&
                 response.status === 409 &&
                 response.headers.get("Idempotency-Replayed") !== "true" &&
-                !failure.fields.includes("idempotency-key")
+                failure.reason === "StaleResourceVersion"
               ) {
                 throw new ReplayMiss();
               }

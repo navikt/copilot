@@ -295,6 +295,15 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       expect(writes()).toHaveLength(0);
     });
 
+    it("treats a probe 409 other than StaleResourceVersion as final, with no read or write", async () => {
+      const precondition = await handle();
+      fake.calls.length = 0;
+      fake.local.mode = "probe-conflict";
+      const response = await put({}, "retry-2", precondition);
+      expect(response.ok).toBe(false);
+      expect(fake.calls).toHaveLength(1);
+    });
+
     it("treats reordered spec properties as the same request", async () => {
       const precondition = await handle();
       await put({}, "retry-1", precondition);

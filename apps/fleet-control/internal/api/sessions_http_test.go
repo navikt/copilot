@@ -210,6 +210,22 @@ func TestRealPostgresSessionAutonomousVisibility(t *testing.T) {
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) || !strings.Contains(rec.Body.String(), `"server":"copilot/dolly"`) {
 		t.Errorf("ApproverOnly: approver's requests = %d %s", rec.Code, rec.Body)
 	}
+	// A resolved request and a pending one for the session principal stay metadata for the approver, unaudited.
+	// Guard: the State/ApproverPolicy check (reverted, their arguments show and the read is audited).
+	resolved := e.pendingRequestOnNewRun("godkj", "ProfileTeam")
+	e.exec(`UPDATE agent_input_requests SET state = 'Rejected' WHERE id = $1`, resolved)
+	other := e.pendingRequestOnNewRun("godkj", "SessionPrincipal")
+	for _, id := range []string{resolved, other} {
+		before := e.contentReads()
+		rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests/"+id, userTok("A222222"), "")
+		if rec.Code != 200 || strings.Contains(rec.Body.String(), `"arguments"`) || strings.Contains(rec.Body.String(), `"server"`) ||
+			strings.Contains(rec.Body.String(), `"route"`) || !strings.Contains(rec.Body.String(), `"argumentsHash"`) {
+			t.Errorf("ApproverOnly: approver reads %s = %d %s, want metadata", id, rec.Code, rec.Body)
+		}
+		if got := e.contentReads(); got != before {
+			t.Errorf("ApproverOnly: metadata read of %s audited", id)
+		}
+	}
 	// F181: the starter cannot approve, so under ApproverOnly gets metadata and the hash (part 14.9), unaudited.
 	// Guard: the content/approverOnly check before arguments are set (reverted, the arguments show).
 	reads := e.contentReads()
