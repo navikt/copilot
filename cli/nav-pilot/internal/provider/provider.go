@@ -401,9 +401,7 @@ func (openCodeProvider) SyncContext(ref, sourceRepo string, apply, jsonOutput, h
 		for _, p := range report.Kept {
 			fmt.Printf("  %s %s %s\n", domain.Dim("⊘"), p, domain.Dim("(deleted in source, changed here: kept)"))
 		}
-		for _, p := range report.Skipped {
-			fmt.Printf("  %s %s %s\n", domain.Dim("⊘"), p, domain.Dim("(OpenCode leser prosjektets egen kopi: ikke kopiert)"))
-		}
+		sayOpenCodeProjectSkills(report)
 		if !apply && Verbose {
 			// The mirror of the repo's own .github/ is compared with the repo as
 			// it is now; what the repo scope is about to remove goes here too

@@ -806,6 +806,7 @@ func syncScope(scope *InstallScope, ref, sourceRepo, adopted string, apply, json
 	}
 
 	if !apply {
+		warnAgentsSkillShadows(os.Stderr, scope, syncState, jsonOutput)
 		fmt.Printf("Run %s to apply updates.\n", bold("nav-pilot sync --apply"))
 		return errUpdatesAvailable
 	}

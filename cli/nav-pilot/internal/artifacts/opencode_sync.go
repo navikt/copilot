@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -108,11 +109,12 @@ func withScopeExtras(entries []source.Resolved, scopeDir string, kind *source.Ar
 		return entries
 	}
 	seen := make(map[string]bool, len(entries))
+	// Case-insensitive: on macOS and Windows Foo and foo are one directory.
 	for _, e := range entries {
-		seen[e.Name] = true
+		seen[strings.ToLower(e.Name)] = true
 	}
 	for _, e := range source.NewSourceResolver(scopeDir).List(kind) {
-		if !seen[e.Name] {
+		if !seen[strings.ToLower(e.Name)] {
 			entries = append(entries, e)
 		}
 	}
@@ -120,49 +122,83 @@ func withScopeExtras(entries []source.Resolved, scopeDir string, kind *source.Ar
 }
 
 // openCodeProjectSkills names, lowercased, the skills OpenCode reads itself
-// for a session in the repo whose scope is scopeDir: .opencode/skills,
-// .claude/skills and .agents/skills from the repo root up to the filesystem
-// root (opencode.ai/docs/skills, "Project skill directories"; nav-pilot
-// supports only opencode 2, see opencode_policy.go). Not .github/skills, which
-// OpenCode does not read. $HOME/.opencode/skills is left out: OpenCode's global
-// directory is ~/.config/opencode/skills. Lowercased because macOS and Windows
-// file systems treat Foo and foo as one directory.
+// from the repo whose scope is scopeDir: .opencode/skills, .claude/skills and
+// .agents/skills (opencode.ai/docs/skills, "Project skill directories";
+// nav-pilot supports only opencode 2, see opencode_policy.go). OpenCode also
+// walks above the repo, but only the repo root counts here: a directory
+// outside the repo, such as /tmp/.agents/skills, must not stop nav-pilot from
+// writing a copy. A missed name costs a duplicate, a wrong one a missing
+// skill. Symlinks anywhere between the repo root and SKILL.md disqualify it.
+// Lowercased because macOS and Windows file systems treat Foo and foo as one
+// directory.
 func openCodeProjectSkills(scopeDir string) map[string]bool {
 	names := map[string]bool{}
 	if scopeDir == "" {
 		return names
 	}
-	home, _ := os.UserHomeDir()
-	dir := filepath.Dir(scopeDir)
-	for {
-		for _, sub := range []string{".opencode", ".claude", ".agents"} {
-			if sub == ".opencode" && home != "" && dir == home {
+	abs, err := filepath.Abs(filepath.Clean(scopeDir))
+	if err != nil {
+		return names
+	}
+	repo := filepath.Dir(abs)
+	for _, sub := range []string{".opencode", ".claude", ".agents"} {
+		root := filepath.Join(repo, sub, "skills")
+		entries, _ := os.ReadDir(root)
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
-			root := filepath.Join(dir, sub, "skills")
-			entries, _ := os.ReadDir(root)
-			for _, e := range entries {
-				if strings.HasPrefix(e.Name(), ".") {
-					continue
-				}
-				if fi, err := os.Stat(filepath.Join(root, e.Name(), "SKILL.md")); err == nil && fi.Mode().IsRegular() {
-					names[strings.ToLower(e.Name())] = true
-				}
+			md := filepath.Join(root, e.Name(), "SKILL.md")
+			if source.CheckSymlink(md, repo) != nil {
+				continue
+			}
+			if fi, err := os.Lstat(md); err == nil && fi.Mode().IsRegular() {
+				names[strings.ToLower(e.Name())] = true
 			}
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return names
-		}
-		dir = parent
 	}
+	return names
+}
+
+// lockOutputDir takes an flock on outputDir: shared for a dry run, which only
+// reads, exclusive otherwise. EINTR is retried. Where the file system has no
+// locks (ENOLCK on NFS without lockd, EOPNOTSUPP on some SMB and FUSE mounts)
+// it warns and goes on unlocked, as telemetry's spool does. A dry run on a
+// directory that does not exist yet has nothing to lock.
+func lockOutputDir(outputDir string, dryRun bool) (func(), error) {
+	f, err := os.Open(outputDir)
+	if err != nil {
+		if dryRun && os.IsNotExist(err) {
+			return func() {}, nil
+		}
+		return nil, fmt.Errorf("opening %s to lock it: %w", outputDir, err)
+	}
+	how := syscall.LOCK_EX
+	if dryRun {
+		how = syscall.LOCK_SH
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), how)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if errors.Is(err, syscall.ENOLCK) || errors.Is(err, syscall.EOPNOTSUPP) {
+		fmt.Fprintf(os.Stderr, "%s Kan ikke låse %s (filsystemet støtter ikke låser). Fortsetter uten lås.\n", domain.Yellow("⚠"), outputDir)
+		err = nil
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("locking %s: %w", outputDir, err)
+	}
+	return func() { _ = f.Close() }, nil
 }
 
 // priorEntry is the state entry an earlier sync recorded for path.
 func priorEntry(state *domain.StateFile, path string) (domain.InstalledFile, bool) {
 	if state != nil {
 		for _, f := range state.Files {
-			if f.Path == path {
+			if strings.EqualFold(f.Path, path) {
 				return f, true
 			}
 		}
@@ -203,6 +239,13 @@ func SyncOpenCodeArtifacts(client, sourceDir, scopeDir, outputDir, sourceVersion
 	return syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceSHA, sourceRepo, false, &OpenCodeSyncReport{})
 }
 
+// SyncOpenCodeArtifactsWithReport is [SyncOpenCodeArtifacts] that also
+// returns the report, for a launch that has notices to give from it.
+func SyncOpenCodeArtifactsWithReport(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceSHA, sourceRepo string) (skills, commands, agents, instructions int, report OpenCodeSyncReport, err error) {
+	skills, commands, agents, instructions, report.Conflicts, err = syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceSHA, sourceRepo, false, &report)
+	return skills, commands, agents, instructions, report, err
+}
+
 // OpenCodeSyncReport is what one materialization did, or on a dry run would
 // do, to files a previous one wrote.
 type OpenCodeSyncReport struct {
@@ -210,6 +253,9 @@ type OpenCodeSyncReport struct {
 	// Skipped names repo skills not written because OpenCode reads a project
 	// copy with the same name itself.
 	Skipped []string
+	// Shadowed names agentpakke skills that were written although the repo
+	// has its own skill with that name, which OpenCode uses instead.
+	Shadowed []string
 	// Removed names files nav-pilot wrote that the new set no longer has, and
 	// that were still byte-for-byte nav-pilot's, so they went.
 	Removed []string
@@ -231,6 +277,12 @@ func SyncOpenCodeArtifactsReport(client, sourceDir, scopeDir, outputDir, sourceV
 }
 
 func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceSHA, sourceRepo string, dryRun bool, report *OpenCodeSyncReport) (skills, commands, agents, instructions int, conflicts []string, err error) {
+	// Composing may fetch bases over git, so it runs before the lock.
+	resolver, bases, err := composedContent(sourceDir, sourceRepo)
+	if err != nil {
+		return 0, 0, 0, 0, nil, err
+	}
+	defer bases.Cleanup()
 	// Two launches, or a launch and a sync, read, write and prune the same
 	// directory and state file; the lock orders them as withConsent does.
 	if !dryRun {
@@ -238,13 +290,10 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 			return 0, 0, 0, 0, nil, err
 		}
 	}
-	if lock, err := os.Open(outputDir); err == nil {
-		defer lock.Close() //nolint:errcheck
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-			return 0, 0, 0, 0, nil, fmt.Errorf("locking %s: %w", outputDir, err)
-		}
-	} else if !dryRun {
-		return 0, 0, 0, 0, nil, fmt.Errorf("opening %s to lock it: %w", outputDir, err)
+	if unlock, err := lockOutputDir(outputDir, dryRun); err != nil {
+		return 0, 0, 0, 0, nil, err
+	} else {
+		defer unlock()
 	}
 	existingState, _ := ReadOpenCodeState(outputDir)
 	stateHashes := map[string]string{}
@@ -315,11 +364,6 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 	}
 
 	var files []domain.InstalledFile
-	resolver, bases, err := composedContent(sourceDir, sourceRepo)
-	if err != nil {
-		return skills, commands, agents, instructions, conflicts, err
-	}
-	defer bases.Cleanup()
 	primaries, err := openCodePrimaries(sourceDir)
 	if err != nil {
 		return skills, commands, agents, instructions, conflicts, err
@@ -385,6 +429,10 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 				files = append(files, prior)
 			}
 			continue
+		}
+		if native[strings.ToLower(skill.Name)] {
+			// The agentpakke skill is still written; OpenCode uses the repo's.
+			report.Shadowed = append(report.Shadowed, relPath)
 		}
 		if conflict, currentHash := isConflict(relPath, dstDir, true); conflict {
 			files = append(files, domain.InstalledFile{Path: relPath, Hash: conflictHash(dstDir, true, currentHash), Status: domain.FileStatusConflict})

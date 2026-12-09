@@ -213,10 +213,12 @@ func ensureOpenCodeNavContext(ref, sourceRepo string, launch bool) (string, func
 		recordFreshness("opencode", artifacts.OpenCodeScopeName, assessment)
 	}
 
-	skills, commands, agents, instrCount, conflicts, err := artifacts.SyncOpenCodeArtifacts("opencode", src.Dir, repoScopeDir(), outputDir, src.Version, src.SHA, src.Repo)
+	skills, commands, agents, instrCount, report, err := artifacts.SyncOpenCodeArtifactsWithReport("opencode", src.Dir, repoScopeDir(), outputDir, src.Version, src.SHA, src.Repo)
 	if err != nil {
 		return "", refresh, err
 	}
+	conflicts := report.Conflicts
+	sayOpenCodeProjectSkills(report)
 
 	sayConflicts("context-modified-opencode", "Nav context file modified locally, not overwriting: %s", conflicts)
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
 
 func teamSkill(t *testing.T, repo, name string) {
@@ -112,12 +113,119 @@ func TestSyncOpenCodeWaitsForLock(t *testing.T) {
 		done <- err
 	}()
 	select {
-	case <-done:
-		t.Fatal("sync ran while another process held the lock")
+	case err := <-done:
+		t.Fatalf("sync ran while another process held the lock (err=%v)", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A dry run only reads, so it shares the lock with another reader.
+func TestSyncOpenCodeDryRunSharesLock(t *testing.T) {
+	sourceDir := setupTestSource(t)
+	outputDir := t.TempDir()
+	lock, err := os.Open(outputDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := SyncOpenCodeArtifactsReport("opencode", sourceDir, "", outputDir, "v", "abc", "", true)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		<-done
+		t.Fatal("dry run waited for a shared lock")
+	}
+}
+
+func scopeWithSkill(t *testing.T, name string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), ".github")
+	mustWrite(t, filepath.Join(dir, "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: repo\n---\n")
+	return dir
+}
+
+// Names differ only in case between repos: A skips its Watson-Setup because
+// OpenCode reads it, and B's watson-setup copy must survive the trip.
+func TestSyncOpenCodeSkipMixedCaseAcrossRepos(t *testing.T) {
+	sourceDir := setupTestSource(t)
+	scopeA := scopeWithSkill(t, "Watson-Setup")
+	teamSkill(t, filepath.Dir(scopeA), "watson-setup")
+	scopeB := scopeWithSkill(t, "watson-setup")
+	outputDir := t.TempDir()
+
+	if _, err := SyncOpenCodeArtifactsReport("opencode", sourceDir, scopeB, outputDir, "v", "abc", "", false); err != nil {
+		t.Fatal(err)
+	}
+	want := readSkill(t, outputDir, "watson-setup")
+	r, err := SyncOpenCodeArtifactsReport("opencode", sourceDir, scopeA, outputDir, "v", "abc", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.Skipped, "skills/Watson-Setup/") || len(r.Removed) != 0 {
+		t.Errorf("report = skipped %v removed %v, want Watson-Setup skipped and nothing removed", r.Skipped, r.Removed)
+	}
+	if got := readSkill(t, outputDir, "watson-setup"); got != want {
+		t.Error("repo B's copy changed while syncing repo A")
+	}
+}
+
+// An agentpakke skill the repo also has is written, and reported as shadowed.
+func TestSyncOpenCodeWritesShadowedSourceSkill(t *testing.T) {
+	sourceDir := setupTestSource(t)
+	scopeDir := scopeWithSkill(t, "unrelated")
+	teamSkill(t, filepath.Dir(scopeDir), "Security-Review")
+	r, err := SyncOpenCodeArtifactsReport("opencode", sourceDir, scopeDir, t.TempDir(), "v", "abc", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(r.Shadowed, "skills/security-review/") {
+		t.Errorf("Shadowed = %v, want security-review", r.Shadowed)
+	}
+}
+
+// Only the repo root counts, and a symlinked SKILL.md does not.
+func TestOpenCodeProjectSkillsRepoRootOnly(t *testing.T) {
+	parent := t.TempDir()
+	repo := filepath.Join(parent, "repo")
+	teamSkill(t, parent, "outside")
+	teamSkill(t, repo, "inside")
+	target := filepath.Join(parent, "target.md")
+	mustWrite(t, target, "x")
+	mustMkdir(t, filepath.Join(repo, ".agents", "skills", "linked"))
+	if err := os.Symlink(target, filepath.Join(repo, ".agents", "skills", "linked", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	teamSkill(t, parent, "elsewhere")
+	if err := os.Symlink(filepath.Join(parent, ".agents", "skills", "elsewhere"), filepath.Join(repo, ".agents", "skills", "linkeddir")); err != nil {
+		t.Fatal(err)
+	}
+	got := openCodeProjectSkills(filepath.Join(repo, ".github"))
+	if !got["inside"] || got["outside"] || got["linked"] || got["linkeddir"] {
+		t.Errorf("openCodeProjectSkills = %v, want only inside", got)
+	}
+}
+
+// A scope skill that differs from a source skill only in case is the same
+// directory on macOS and Windows, so it is not an extra.
+func TestWithScopeExtrasIgnoresCase(t *testing.T) {
+	scopeDir := scopeWithSkill(t, "Security-Review")
+	src := []source.Resolved{{Name: "security-review"}}
+	if got := withScopeExtras(src, scopeDir, source.KindSkill); len(got) != 1 {
+		t.Errorf("withScopeExtras = %v, want the source entry only", got)
 	}
 }

@@ -465,6 +465,12 @@ func interactiveSyncAndLaunch(repoScope *InstallScope, repoState *StateFile, use
 		}
 	}
 
+	if wd, err := os.Getwd(); err == nil {
+		repo := ScopeRepo(wd)
+		if st, _ := readScopedState(repo); st != nil {
+			warnAgentsSkillShadows(os.Stderr, repo, st, false)
+		}
+	}
 	return offerLaunchCopilotWithAgents(allAgents, resolved)
 }
 

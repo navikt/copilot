@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,5 +71,34 @@ func sayConflicts(key, format string, conflicts []string) {
 	}
 	for _, c := range conflicts {
 		fmt.Fprintf(os.Stderr, "%s "+format+"\n", domain.Yellow("⚠"), c)
+	}
+}
+
+// sayOpenCodeProjectSkills tells, once per change on a launch, which skills
+// OpenCode takes from the repo instead of from nav-pilot's copy. The empty
+// set is recorded too, so the notice comes back if a name returns.
+func sayOpenCodeProjectSkills(r artifacts.OpenCodeSyncReport) {
+	if artifacts.FirstRun {
+		return
+	}
+	names := func(paths []string) string {
+		out := make([]string, len(paths))
+		for i, p := range paths {
+			out[i] = strings.TrimSuffix(strings.TrimPrefix(p, "skills/"), "/")
+		}
+		return strings.Join(out, ", ")
+	}
+	skipped, shadowed := names(r.Skipped), names(r.Shadowed)
+	repo, _ := os.Getwd()
+	sum := sha256.Sum256([]byte(repo))
+	changed := SeenChanged("opencode-project-skills-"+hex.EncodeToString(sum[:8]), skipped+"\n"+shadowed)
+	if !(changed || Verbose || !artifacts.LaunchNotices) {
+		return
+	}
+	if skipped != "" {
+		fmt.Fprintf(os.Stderr, "%s OpenCode leser disse skillene fra repoet selv, så nav-pilot kopierer dem ikke: %s.\n", domain.Dim("→"), skipped)
+	}
+	if shadowed != "" {
+		fmt.Fprintf(os.Stderr, "%s Repoet har egne skills med samme navn som skills i agentpakka: %s. OpenCode bruker repoets versjon. Gi dem et annet navn hvis du vil ha begge.\n", domain.Yellow("⚠"), shadowed)
 	}
 }

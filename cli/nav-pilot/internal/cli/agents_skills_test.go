@@ -88,3 +88,23 @@ func TestRepoStateRejectsAgentsSkills(t *testing.T) {
 		t.Error("repo scope accepted a state path under .agents/skills")
 	}
 }
+
+// Fixed, then re-added: the notice comes back on the next launch.
+func TestAgentsSkillShadowReturnsAfterFix(t *testing.T) {
+	isolatedConfig(t)
+	prev := artifacts.LaunchNotices
+	artifacts.LaunchNotices = true
+	t.Cleanup(func() { artifacts.LaunchNotices = prev })
+
+	root := t.TempDir()
+	writeTeamSkill(t, root, "aksel")
+	shadowed := &StateFile{Files: []InstalledFile{{Path: ".github/skills/aksel/"}}}
+	clean := &StateFile{Files: []InstalledFile{{Path: ".github/skills/nais/"}}}
+	if shadowWarning(root, shadowed, false) == "" {
+		t.Fatal("first launch said nothing")
+	}
+	_ = shadowWarning(root, clean, false)
+	if shadowWarning(root, shadowed, false) == "" {
+		t.Error("the clash came back, the notice did not")
+	}
+}

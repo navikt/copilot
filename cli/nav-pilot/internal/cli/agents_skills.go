@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
+	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
 
 // teamAgentsSkills lists the skills a team keeps in <root>/.agents/skills, the
@@ -72,12 +73,14 @@ func agentsSkillShadows(scope *InstallScope, state *StateFile) []string {
 // launch it is said once per set of names; a command the user ran says it
 // every time. Nothing in JSON mode.
 func warnAgentsSkillShadows(w io.Writer, scope *InstallScope, state *StateFile, jsonOutput bool) {
-	names := agentsSkillShadows(scope, state)
-	if jsonOutput || len(names) == 0 {
+	if jsonOutput || scope == nil || scope.IsUser() || artifacts.FirstRun {
 		return
 	}
+	names := agentsSkillShadows(scope, state)
 	sum := sha256.Sum256([]byte(scope.RootDir))
-	if artifacts.LaunchNotices && !artifacts.SeenChanged("agents-skill-shadow-"+hex.EncodeToString(sum[:8]), strings.Join(names, ",")) {
+	// Recorded when empty too, so the notice returns if a name comes back.
+	changed := artifacts.SeenChanged("agents-skill-shadow-"+hex.EncodeToString(sum[:8]), strings.Join(names, ","))
+	if len(names) == 0 || !(changed || providerpkg.Verbose || !artifacts.LaunchNotices) {
 		return
 	}
 	fmt.Fprintf(w, "%s Disse skillene finnes både i .agents/skills/ og .github/skills/: %s. Copilot CLI og OpenCode laster da to med samme navn. Gi skillen i .agents/skills/ et nytt navn.\n",
