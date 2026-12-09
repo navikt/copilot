@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -169,7 +170,7 @@ func post(ctx context.Context, d deps, host, token string, body []byte) attempt 
 	return attempt{resp: &response{
 		code:       resp.StatusCode,
 		body:       b,
-		requestID:  resp.Header.Get("X-Request-Id"),
+		requestID:  safeRequestID(resp.Header.Get("X-Request-Id")),
 		retryAfter: resp.Header.Get("Retry-After"),
 	}}
 }
@@ -254,4 +255,14 @@ func apply(ctx context.Context, d deps, c cluster, reqURL, reqToken, sha string,
 		}
 		d.sleep(time.Duration(wait) * time.Second)
 	}
+}
+
+var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// safeRequestID keeps a server-supplied request ID only when it is short and plain, since it is logged and shown.
+func safeRequestID(id string) string {
+	if requestIDPattern.MatchString(id) {
+		return id
+	}
+	return ""
 }

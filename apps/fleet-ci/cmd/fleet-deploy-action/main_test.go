@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -895,4 +896,41 @@ func TestUnmappedReasonNotEchoed(t *testing.T) {
 	out = newFake(t, reply(422, body)).run(t, ws, nil)
 	mustNotContain(t, out.summary+out.log, "SECRET")
 	mustContain(t, out.summary, "ugyldig verdi")
+}
+
+// A request ID is shown only when short and plain.
+func TestSafeRequestID(t *testing.T) {
+	for in, want := range map[string]string{
+		"req-1.A_b":              "req-1.A_b",
+		strings.Repeat("a", 128): strings.Repeat("a", 128),
+		strings.Repeat("a", 129): "",
+		"req\x1b[31m":            "",
+		"req\tid":                "",
+		"<code>x</code>":         "",
+	} {
+		if got := safeRequestID(in); got != want {
+			t.Errorf("safeRequestID(%q) = %q", in, got)
+		}
+	}
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	long := strings.Repeat("Z", 200)
+	out := newFake(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Request-Id", long)
+		w.WriteHeader(201)
+		_, _ = io.WriteString(w, results(res("MCPServer", "team-a", "x", "published", 1)))
+	}).run(t, ws, nil)
+	mustNotContain(t, out.summary+out.log, "ZZZ")
+}
+
+// The log names a mapped reason in plain text, never markup, and no reason on 2xx.
+func TestLogReason(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	out := newFake(t, reply(404, statusBody(404, "NotFound"))).run(t, ws, nil)
+	mustContain(t, out.log, "reason NotFound,")
+	mustContain(t, out.summary, "<code>NotFound</code>")
+	mustNotContain(t, out.log, "<code>")
+	out = newFake(t, reply(201, strings.Replace(results(res("MCPServer", "team-a", "x", "published", 1)), `"status"`, `"reason":"SECRET-2xx","status"`, 1))).run(t, ws, nil)
+	mustNotContain(t, out.log+out.summary, "SECRET")
+	mustNotContain(t, out.log, "reason")
+	mustNotContain(t, out.log, "ukjent")
 }

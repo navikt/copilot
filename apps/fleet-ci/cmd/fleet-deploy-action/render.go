@@ -61,13 +61,27 @@ var byReason = map[int]map[string]reasonText{
 	},
 }
 
-// knownCode shows a server reason code only when the client maps it, so no server value is echoed.
-func knownCode(httpCode int, reason string) string {
-	if _, ok := byReason[httpCode][reason]; ok {
-		return code(reason)
+// standardReasons are the Kubernetes StatusReasons fleet-ci and fleet-control send outside the 403/409 tables.
+var standardReasons = map[string]bool{
+	"BadRequest": true, "Unauthorized": true, "NotFound": true, "RequestEntityTooLarge": true,
+	"UnsupportedMediaType": true, "Invalid": true, "TooManyRequests": true, "ServiceUnavailable": true,
+	"MethodNotAllowed": true, "InternalError": true,
+}
+
+// knownReason returns the reason only when the client maps it, so no server value is echoed; "" otherwise.
+func knownReason(httpCode int, reason string) string {
+	if _, ok := byReason[httpCode][reason]; ok || standardReasons[reason] {
+		return reason
 	}
 	if _, ok := causeTexts[reason]; ok {
-		return code(reason)
+		return reason
+	}
+	return ""
+}
+
+func knownCode(httpCode int, reason string) string {
+	if r := knownReason(httpCode, reason); r != "" {
+		return code(r)
 	}
 	return "ukjent årsak"
 }
