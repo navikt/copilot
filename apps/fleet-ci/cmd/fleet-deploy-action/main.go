@@ -102,7 +102,7 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 		v.requestID = r.resp.requestID
 		var st status
 		_ = json.Unmarshal(r.resp.body, &st)
-		_, _ = fmt.Fprintf(log, "fleet: HTTP %d, reason %q, X-Request-Id %q\n", r.resp.code, st.Reason, r.resp.requestID)
+		_, _ = fmt.Fprintf(log, "fleet: HTTP %d, %s, X-Request-Id %q\n", r.resp.code, knownCode(r.resp.code, st.Reason), r.resp.requestID)
 	}
 	if v.dryRun && r.resp != nil && hasDrift(r.resp.body) {
 		_, _ = fmt.Fprintln(log, "fleet: contract breach: status.drift on pull_request, ignored")

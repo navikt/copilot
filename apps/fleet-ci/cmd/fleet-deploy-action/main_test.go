@@ -193,6 +193,7 @@ func TestUnknown2xxIsRed(t *testing.T) {
 		"no generation":  {200, results(`{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published"}`)},
 		"202":            {202, results(x)},
 		"unknown drift":  {201, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[` + x + `],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Gone"}]}}`},
+		"drift kind":     {201, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[` + x + `],"drift":[{"kind":"Secret","namespace":"team-a","name":"q","type":"Extra"}]}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t, reply(tc.code, tc.body))
@@ -833,6 +834,7 @@ func TestApprovalTexts(t *testing.T) {
 		"foreign":      {`["Grant:team-b/SECRET-8"]`, "Venter på godkjenning fra teamet som eier en server objektet bruker", "SECRET-8"},
 		"unknown":      {`["SECRET-9"]`, "Etter merge: Venter på godkjenning |", "SECRET-9"},
 		"no approvals": {`[]`, "Etter merge: Venter på godkjenning |", "en annen"},
+		"duplicates":   {`["Grant:team-b/a","Grant:team-b/b"]`, "objektet bruker |", "; "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := results(preview("x", "unchanged", `,"requiresApproval":true,"approvals":`+tc.approvals))
@@ -878,4 +880,14 @@ func TestStrictSuccessDecoding(t *testing.T) {
 			mustContain(t, out.summary, tc.want)
 		})
 	}
+}
+
+// Unmapped reason and cause codes are server values: neither the summary nor the log shows them.
+func TestUnmappedReasonNotEchoed(t *testing.T) {
+	ws := workspace(t, map[string]string{"a.yaml": obj("MCPServer", "team-a", "x")})
+	body := strings.Replace(statusBody(409, "SECRET-R"), `"message"`, `"details":{"causes":[{"field":"spec.objects[0]","reason":"SECRET-C"}]},"message"`, 1)
+	out := newFake(t, reply(409, body)).run(t, ws, nil)
+	mustNotContain(t, out.summary+out.log, "SECRET")
+	mustContain(t, out.summary, "Avvist.")
+	mustContain(t, out.log, "ukjent årsak")
 }

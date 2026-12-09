@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -45,7 +46,7 @@ var txtProtocol = reasonText{"feil-uventet", "Fleet svarte som om noe ble publis
 // Fixed text per 403 and 409 reason. A 409 is not always fixed by a rerun, so each reason says what is.
 var byReason = map[int]map[string]reasonText{
 	403: {
-		"Forbidden":           {"feil-403", "Hendelsen eller branchen er ikke tillatt. Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen."},
+		"Forbidden":           {"feil-403", "Hendelsen eller branchen er ikke tillatt, eller repo-tilgangen er trukket tilbake (se /fleet). Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen."},
 		"WorkflowNotAllowed":  {"feil-403-workflow", "Workflowen eller versjonen er ikke godkjent. Bruk `navikt/copilot/.github/workflows/fleet-deploy.yaml@v1`. Kjør hele workflowen på nytt (ikke bare feilede jobber)."},
 		"DeclarationMissing":  {"feil-403-erklaering", "Repoet mangler erklæring. Legg til `.nais/fleet/repositorybinding.yaml` med namespace og navn på repo-tilgangen."},
 		"DeclarationMismatch": {"feil-403-erklaering", "Erklæringen i `.nais/fleet/repositorybinding.yaml` peker ikke på en godkjent repo-tilgang for dette repoet. Sjekk namespace og navn i /fleet."},
@@ -58,6 +59,17 @@ var byReason = map[int]map[string]reasonText{
 		"Conflict":               {"feil-409-konflikt", "Et objekt er endret i /fleet utenfor Git. Ingenting er publisert. Gjør det som står under, og kjør workflowen på nytt."},
 		"RepositoryAlreadyBound": {"feil-409-bundet", "Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet."},
 	},
+}
+
+// knownCode shows a server reason code only when the client maps it, so no server value is echoed.
+func knownCode(httpCode int, reason string) string {
+	if _, ok := byReason[httpCode][reason]; ok {
+		return code(reason)
+	}
+	if _, ok := causeTexts[reason]; ok {
+		return code(reason)
+	}
+	return "ukjent årsak"
 }
 
 // reasonFor picks the fixed text. An unmapped 403 or 409 reason gets the generic text, never a guess.
@@ -276,11 +288,13 @@ func renderResult(v view, r result, submitted []object) summary {
 		return fail(v, txtUnexpected, txtUnexpected.text, fmt.Sprintf("HTTP %d.", resp.code))
 	}
 	t := reasonFor(resp.code, st.Reason)
-	extra := []string{fmt.Sprintf("HTTP %d, %s.", resp.code, code(st.Reason))}
+	extra := []string{fmt.Sprintf("HTTP %d, %s.", resp.code, knownCode(resp.code, st.Reason))}
 	if st.Details != nil {
 		for _, c := range st.Details.Causes {
 			// 409 causes are object conflicts with fixed recovery texts; the English code is never shown.
-			if resp.code == 409 {
+			if _, known := causeTexts[c.Reason]; resp.code == 409 && !known {
+				extra = append(extra, "- "+fieldLabel(c.Field)+": Avvist.")
+			} else if resp.code == 409 {
 				extra = append(extra, "- "+fieldLabel(c.Field)+": "+causeText(c.Reason))
 			} else {
 				extra = append(extra, "- "+fieldLabel(c.Field)+": "+code(c.Reason))
@@ -325,7 +339,8 @@ func approvalText(codes []string, submitted []object) string {
 	if len(out) == 0 {
 		return txtApprove
 	}
-	return strings.Join(out, "; ")
+	slices.Sort(out)
+	return strings.Join(slices.Compact(out), "; ")
 }
 
 func ownServer(srv string, submitted []object) bool {
@@ -374,7 +389,7 @@ func renderSuccess(v view, resp *response, submitted []object) summary {
 	}
 	if !v.dryRun {
 		for _, d := range as.Status.Drift {
-			if !validDrift[d.Type] {
+			if !validDrift[d.Type] || !allowedKinds[d.Kind] {
 				return fail(v, txtUnexpected, txtUnexpected.text)
 			}
 		}

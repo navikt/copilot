@@ -199,7 +199,7 @@ Tokenet ble ikke godtatt. Kjør jobben på nytt. Sjekk `permissions: id-token: w
 <a id="feil-403"></a>
 ### 403 `Forbidden`
 
-Hendelsen eller branchen er ikke tillatt. Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen.
+Hendelsen eller branchen er ikke tillatt, eller repo-tilgangen er trukket tilbake (se /fleet). Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen.
 
 <a id="feil-403-workflow"></a>
 ### 403 `WorkflowNotAllowed`
