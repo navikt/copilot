@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -507,37 +506,45 @@ func TestRealPostgresNoTxMigrationRebuildsInvalidIndex(t *testing.T) {
 	}
 }
 
-// Guard: when the unlock fails, the session holding the break-glass lock is
-// closed instead of going back to the pool, so no later start waits on it.
-func TestEnsureBreakGlassClosesConnWhenUnlockFails(t *testing.T) {
-	d := openTestDB(t)
-	ctx := context.Background()
-	if err := d.Migrate(ctx); err != nil {
+// Guards: the break-glass migration reruns as a no-op (same definitions, same ACL, PUBLIC keeps EXECUTE), and
+// the status trigger, a definer, has no public on its path.
+func TestMigrationPauseEngage(t *testing.T) {
+	db := openTestDB(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	prev := breakGlassUnlockSQL
-	breakGlassUnlockSQL = "SELECT 1/0, $1::bigint"
-	t.Cleanup(func() { breakGlassUnlockSQL = prev })
-	if err := d.EnsureBreakGlass(ctx); err != nil && !errors.Is(err, ErrBreakGlassRoleMissing) {
-		t.Fatal(err)
+	const name = "20261209T2200_pause_engage.sql"
+	state := func() string {
+		t.Helper()
+		var s string
+		if err := db.pool.QueryRow(ctx, `SELECT string_agg(pg_get_functiondef(oid) || coalesce(proacl::text, '') || coalesce(array_to_string(proconfig, ';'), ''), '|' ORDER BY proname)
+			FROM pg_proc WHERE oid IN ('public.fleet_pause_engage(text, text, text)'::regprocedure, 'public.audit_events_track_status()'::regprocedure, 'public.fleet_break_glass_engage(text, text, text)'::regprocedure)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
-	other, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
+	before := state()
+	sql, err := migrationFS.ReadFile("migrations/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = other.Close(ctx) }()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		var got bool
-		if err := other.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", breakGlassLockKey).Scan(&got); err != nil {
-			t.Fatal(err)
-		}
-		if got {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the break-glass lock is still held by a pooled session")
-		}
-		time.Sleep(100 * time.Millisecond)
+	if _, err := db.pool.Exec(ctx, string(sql)); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if after := state(); after != before {
+		t.Errorf("rerun changed the functions:\n%s\n%s", before, after)
+	}
+	var may bool
+	var cfg string
+	if err := db.pool.QueryRow(ctx, `SELECT has_function_privilege('public', 'public.fleet_pause_engage(text, text, text)', 'EXECUTE'),
+		array_to_string(proconfig, ';') FROM pg_proc WHERE oid = 'public.audit_events_track_status()'::regprocedure`).Scan(&may, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !may {
+		t.Error("PUBLIC lacks EXECUTE on fleet_pause_engage")
+	}
+	if cfg != "search_path=pg_catalog, pg_temp" {
+		t.Errorf("audit_events_track_status proconfig = %q", cfg)
 	}
 }

@@ -78,20 +78,13 @@ func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := s.resolve(r.Context(), kind); err != nil && !errors.Is(err, errEmptySnapshot) {
-			msg := kind + " snapshot unavailable"
-			if breakGlassFailed.Load() {
-				msg += "; break-glass role not ready"
-			}
-			http.Error(w, msg, http.StatusServiceUnavailable)
+			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
 			return
 		}
 	}
 	w.WriteHeader(http.StatusOK)
 	if s.teamsUnbound {
 		_, _ = w.Write([]byte("team lookups unavailable: no Console service account bound\n"))
-	}
-	if breakGlassFailed.Load() {
-		_, _ = w.Write([]byte("break-glass role not ready: see fleet_control_break_glass_ready\n"))
 	}
 }
 

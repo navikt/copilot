@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"embed"
-	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -71,11 +70,6 @@ func (d *Store) migrateTo(ctx context.Context, last string) error {
 
 // notxLockKey serialises *.notx.sql migrations across replicas.
 const notxLockKey = LockKey + 3
-
-const breakGlassLockKey = LockKey + 4
-
-// breakGlassUnlockSQL is a var so a test can make the unlock fail.
-var breakGlassUnlockSQL = "SELECT pg_advisory_unlock($1)"
 
 // migrateNoTx runs a *.notx.sql migration statement by statement outside a
 // transaction, for CREATE INDEX CONCURRENTLY. It polls pg_try_advisory_lock:
@@ -215,82 +209,4 @@ func (d *Store) PruneAudit(ctx context.Context) (int64, error) {
 		return err
 	})
 	return n, err
-}
-
-// revokeBreakGlassSQL takes EXECUTE on the break-glass function from every
-// role but the owner and a NOLOGIN, non-superuser fleet_break_glass. It runs first and on its own, so
-// a failure to make the role never leaves another grant in place.
-const revokeBreakGlassSQL = `REVOKE ALL ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM PUBLIC;
-DO $$
-DECLARE r record;
-BEGIN
-    -- fleet_break_glass is skipped below, so take any grant option from it
-    -- and, with CASCADE, every grant it made onward.
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
-        REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM fleet_break_glass CASCADE;
-    END IF;
-    FOR r IN SELECT DISTINCT a.grantee
-             FROM pg_proc p, aclexplode(p.proacl) a
-             WHERE p.oid = 'public.fleet_break_glass_engage(text, text, text)'::regprocedure
-               AND a.grantee <> 0 AND a.grantee <> p.proowner
-               AND NOT (pg_get_userbyid(a.grantee) = 'fleet_break_glass'
-                        AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass' AND NOT rolcanlogin AND NOT rolsuper))
-    LOOP
-        EXECUTE format('REVOKE EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %I CASCADE', pg_get_userbyid(r.grantee));
-    END LOOP;
-END $$`
-
-// ErrBreakGlassRoleMissing means fleet_break_glass does not exist. The app
-// never creates it: the owner lacks CREATEROLE in Cloud SQL, so a person with
-// CREATEROLE makes it once (README, Break-glass role).
-var ErrBreakGlassRoleMissing = errors.New("role fleet_break_glass does not exist; create it once: CREATE ROLE fleet_break_glass NOLOGIN")
-
-// ensureBreakGlassSQL refuses a fleet_break_glass that can log in and grants
-// it only EXECUTE on the function. It runs only when the role exists.
-const ensureBreakGlassSQL = `DO $$
-BEGIN
-    -- revokeBreakGlassSQL has already taken EXECUTE from such a role.
-    IF (SELECT rolcanlogin OR rolsuper FROM pg_roles WHERE rolname = 'fleet_break_glass') THEN
-        RAISE EXCEPTION 'fleet_break_glass must be a NOLOGIN, non-superuser role';
-    END IF;
-    GRANT USAGE ON SCHEMA public TO fleet_break_glass;
-    GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_break_glass;
-END $$`
-
-// EnsureBreakGlass runs at every start with the owner pool. It takes EXECUTE
-// from every other role first, so a missing role leaves the function callable
-// by the owner only, and returns ErrBreakGlassRoleMissing.
-func (d *Store) EnsureBreakGlass(ctx context.Context) error {
-	// Replicas starting together would race on the function's ACL ("tuple
-	// concurrently updated"); one lock per start keeps them in line.
-	conn, err := d.pool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock($1)", breakGlassLockKey); err != nil {
-		return err
-	}
-	defer func() {
-		// A session that kept the lock must never go back to the pool: close it.
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, uerr := conn.Exec(cctx, breakGlassUnlockSQL, breakGlassLockKey); uerr != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer closeCancel()
-			_ = conn.Hijack().Close(closeCtx)
-		}
-	}()
-	if _, err = conn.Exec(ctx, revokeBreakGlassSQL); err != nil {
-		return err
-	}
-	var exists bool
-	if err = conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fleet_break_glass')`).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
-		return ErrBreakGlassRoleMissing
-	}
-	_, err = conn.Exec(ctx, ensureBreakGlassSQL)
-	return err
 }

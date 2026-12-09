@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const ordererPath = "/internal/v1/runtime/orderertokens"
@@ -294,14 +297,61 @@ func TestRealPostgresRunTokenNotLogged(t *testing.T) {
 	}
 }
 
-// Guard: break-glass, run as the database function, kills the queued and running kjøringer in its
-// scope like the button does: lease ended, token deleted, budget settled, one run_ended row each.
+// pauseWriter is the login a Nais personal write login stands for in tests: every table right in public.
+const pauseWriter = "fleet_pause_writer_test"
+
+// pauseLogin makes role a login with the table rights of a Nais write login, then takes away each of revoke
+// ("DELETE ON public.run_tokens").
+func (e *runEnv) pauseLogin(role string, revoke ...string) {
+	e.t.Helper()
+	e.exec(`DO $$ BEGIN CREATE ROLE ` + role + `; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
+	e.exec(`GRANT USAGE ON SCHEMA public TO ` + role)
+	e.exec(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ` + role)
+	for _, r := range revoke {
+		e.exec(`REVOKE ` + r + ` FROM ` + role)
+	}
+}
+
+// asLogin runs fn on one connection whose session_user is role, as a personal login would be.
+func (e *runEnv) asLogin(role string, fn func(conn *pgxpool.Conn) error) error {
+	e.t.Helper()
+	ctx := context.Background()
+	conn, err := e.db.pool.(*pgxpool.Pool).Acquire(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SET SESSION AUTHORIZATION `+role); err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() {
+		if _, err := conn.Exec(ctx, `ROLLBACK; RESET SESSION AUTHORIZATION; RESET search_path`); err != nil {
+			_ = conn.Hijack().Close(ctx)
+		}
+	}()
+	return fn(conn)
+}
+
+// pauseAs calls fleet_pause_engage as role and returns the kill count.
+func (e *runEnv) pauseAs(role, scope, ident, reason string) (int, error) {
+	e.t.Helper()
+	var n int
+	err := e.asLogin(role, func(conn *pgxpool.Conn) error {
+		return conn.QueryRow(context.Background(), `SELECT public.fleet_pause_engage($1, $2, $3)`, scope, ident, reason).Scan(&n)
+	})
+	return n, err
+}
+
+// Guard: break-glass, run as the database function by a personal login, kills the queued and running
+// kjøringer in its scope like the button does: lease ended, token deleted, budget settled, one run_ended
+// row each. The login is the actor; the NAVident is only claimed.
 func TestRealPostgresBreakGlassKillsRuns(t *testing.T) {
 	e, run, lease := tokenEnv(t)
 	_, queued := e.queueRun("team-a", "okt-queued", time.Hour)
 	_, other := e.queueRun("team-b", "okt-other", time.Hour)
-	if n := e.scalar(`SELECT fleet_break_glass_engage('team:team-a', 'A123456', 'drill')::text`); n != "2" {
-		t.Fatalf("break-glass killed %s runs, want 2", n)
+	e.pauseLogin(pauseWriter)
+	if n, err := e.pauseAs(pauseWriter, "team:team-a", "A123456", "drill"); err != nil || n != 2 {
+		t.Fatalf("break-glass killed %d runs (%v), want 2", n, err)
 	}
 	for _, r := range []string{run, queued} {
 		if s := e.scalar(`SELECT state || '/' || reason FROM agent_runs WHERE uid = $1`, r); s != "Killed/KillSwitch" {
@@ -325,6 +375,214 @@ func TestRealPostgresBreakGlassKillsRuns(t *testing.T) {
 	}
 	if n := e.scalar(`SELECT count(*)::text FROM audit_events WHERE action = 'run_ended' AND detail->>'via' = 'break-glass' AND run_uid IS NOT NULL AND session_uid IS NOT NULL AND trace_id IS NOT NULL`); n != "2" {
 		t.Errorf("%s break-glass run_ended rows with ids, want 2", n)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM audit_events WHERE detail->>'via' = 'break-glass' AND actor = $1 AND detail->>'claimed_ident' = 'A123456'`, pauseWriter); n != "3" {
+		t.Errorf("%s break-glass rows with the login as actor and the claimed ident, want 3", n)
+	}
+	if n := e.scalar(`SELECT count(*)::text FROM audit_events WHERE actor = 'A123456'`); n != "0" {
+		t.Errorf("%s rows name the claimed ident as actor", n)
+	}
+	if s := e.scalar(`SELECT set_by FROM runtime_kill_switches WHERE scope = 'team:team-a'`); s != pauseWriter {
+		t.Errorf("set_by = %s, want the login", s)
+	}
+}
+
+// Guard: the privilege gate, one case per right the function uses. A login missing any one is refused
+// and nothing is written; so are a read-only login and the owner.
+func TestRealPostgresPauseEngageNeedsEveryRight(t *testing.T) {
+	e := newRunEnv(t)
+	e.queueRun("team-a", "okt-gate", time.Hour)
+	const role = "fleet_pause_lacking_test"
+	for _, r := range []string{
+		"INSERT ON public.runtime_kill_switches", "UPDATE ON public.runtime_kill_switches",
+		"INSERT ON public.audit_events",
+		"SELECT ON public.agent_runs", "UPDATE ON public.agent_runs",
+		"SELECT ON public.agent_sessions", "UPDATE ON public.agent_sessions",
+		"UPDATE ON public.run_leases", "DELETE ON public.run_tokens",
+		"SELECT ON public.run_budget_reservations", "UPDATE ON public.run_budget_reservations",
+		"SELECT ON public.run_budget_calls",
+		"UPDATE ON public.agent_input_requests", "INSERT ON public.agent_session_events",
+	} {
+		e.pauseLogin(role, r)
+		if _, err := e.pauseAs(role, "global", "A123456", "drill"); err == nil || !strings.Contains(err.Error(), "lacks") {
+			t.Errorf("without %s: err %v, want refused", r, err)
+		}
+	}
+	e.exec(`DO $$ BEGIN CREATE ROLE fleet_pause_reader_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
+	e.exec(`GRANT USAGE ON SCHEMA public TO fleet_pause_reader_test`)
+	e.exec(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO fleet_pause_reader_test`)
+	if _, err := e.pauseAs("fleet_pause_reader_test", "global", "A123456", "drill"); err == nil {
+		t.Error("a read-only login engaged the switch")
+	}
+	if _, err := e.db.pool.Exec(t.Context(), `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`); err == nil || !strings.Contains(err.Error(), "not as the owner") {
+		t.Errorf("owner: err %v, want refused", err)
+	}
+	if n := e.scalar(`SELECT ((SELECT count(*) FROM runtime_kill_switches) + (SELECT count(*) FROM audit_events WHERE action = 'kill_switch'))::text`); n != "0" {
+		t.Errorf("refused calls wrote %s rows", n)
+	}
+	if may := e.scalar(`SELECT has_function_privilege('public', 'public.fleet_pause_engage(text, text, text)', 'EXECUTE')::text`); may != "true" {
+		t.Error("PUBLIC lacks EXECUTE on fleet_pause_engage")
+	}
+}
+
+// Guard: SET search_path on the function. A caller's schema ahead of pg_catalog, with a shadowing btrim and
+// tables, and a temp table of the same name, are never used; the path holds no public.
+func TestRealPostgresPauseEngageSearchPath(t *testing.T) {
+	e := newRunEnv(t)
+	e.pauseLogin(pauseWriter)
+	e.exec(`DROP SCHEMA IF EXISTS fleet_pause_evil CASCADE`)
+	e.exec(`CREATE SCHEMA fleet_pause_evil`)
+	t.Cleanup(func() { e.exec(`DROP SCHEMA IF EXISTS fleet_pause_evil CASCADE`) })
+	e.exec(`CREATE FUNCTION fleet_pause_evil.btrim(text) RETURNS text LANGUAGE sql AS $$ SELECT 'hijacked' $$`)
+	e.exec(`CREATE TABLE fleet_pause_evil.runtime_kill_switches (LIKE public.runtime_kill_switches)`)
+	e.exec(`GRANT USAGE ON SCHEMA fleet_pause_evil TO ` + pauseWriter)
+	e.exec(`GRANT ALL ON ALL TABLES IN SCHEMA fleet_pause_evil TO ` + pauseWriter)
+	err := e.asLogin(pauseWriter, func(conn *pgxpool.Conn) error {
+		ctx := context.Background()
+		if _, err := conn.Exec(ctx, `CREATE TEMP TABLE runtime_kill_switches (LIKE public.runtime_kill_switches)`); err != nil {
+			return err
+		}
+		if _, err := conn.Exec(ctx, `SET search_path = fleet_pause_evil, pg_temp, pg_catalog, public`); err != nil {
+			return err
+		}
+		if _, err := conn.Exec(ctx, `SELECT public.fleet_pause_engage('global', 'A123456', ' drill ')`); err != nil {
+			return err
+		}
+		var shadow int
+		if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM pg_temp.runtime_kill_switches) + (SELECT count(*) FROM fleet_pause_evil.runtime_kill_switches)`).Scan(&shadow); err != nil {
+			return err
+		}
+		if shadow != 0 {
+			t.Errorf("%d rows went to a shadow table", shadow)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := e.scalar(`SELECT reason FROM public.runtime_kill_switches WHERE scope = 'global'`); s != "drill" {
+		t.Errorf("reason = %q, want drill (a shadow btrim gives hijacked)", s)
+	}
+	if cfg := e.scalar(`SELECT array_to_string(proconfig, ';') FROM pg_proc WHERE oid = 'public.fleet_pause_engage(text, text, text)'::regprocedure`); cfg != "search_path=pg_catalog, pg_temp;lock_timeout=10s" {
+		t.Errorf("proconfig = %q", cfg)
+	}
+}
+
+// Guard: parameters only. A reason that looks like SQL is stored as written and runs nothing; bad scope,
+// ident and reason are refused.
+func TestRealPostgresPauseEngageInjection(t *testing.T) {
+	e := newRunEnv(t)
+	e.pauseLogin(pauseWriter)
+	evil := `'); DROP TABLE public.agent_runs; --`
+	if _, err := e.pauseAs(pauseWriter, "global", "A123456", evil); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.scalar(`SELECT reason FROM runtime_kill_switches WHERE scope = 'global'`); s != evil {
+		t.Errorf("reason = %q", s)
+	}
+	if s := e.scalar(`SELECT to_regclass('public.agent_runs')::text`); s != "agent_runs" {
+		t.Error("agent_runs is gone")
+	}
+	for name, args := range map[string][3]string{
+		"scope":  {"team:'; DROP TABLE x; --", "A123456", "drill"},
+		"ident":  {"global", "A123456'); --", "drill"},
+		"reason": {"global", "A123456", "   "},
+	} {
+		if _, err := e.pauseAs(pauseWriter, args[0], args[1], args[2]); err == nil {
+			t.Errorf("bad %s accepted", name)
+		}
+	}
+}
+
+// Guard: the switch, its audit rows and the kills are one transaction. Rolled back, none of them exists.
+func TestRealPostgresPauseEngageOneTransaction(t *testing.T) {
+	e := newRunEnv(t)
+	_, run := e.queueRun("team-a", "okt-tx", time.Hour)
+	e.pauseLogin(pauseWriter)
+	err := e.asLogin(pauseWriter, func(conn *pgxpool.Conn) error {
+		ctx := context.Background()
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`); err != nil {
+			return err
+		}
+		return tx.Rollback(ctx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := e.scalar(`SELECT ((SELECT count(*) FROM runtime_kill_switches) + (SELECT count(*) FROM audit_events WHERE detail->>'via' = 'break-glass'))::text`); n != "0" {
+		t.Errorf("%s rows outlived the rollback", n)
+	}
+	if s := e.scalar(`SELECT state FROM agent_runs WHERE uid = $1`, run); s != "Queued" {
+		t.Errorf("run = %s after rollback, want Queued", s)
+	}
+}
+
+// Guard: lock_timeout on the function. With the kill-switch lock held elsewhere the call fails with
+// lock_not_available instead of hanging.
+func TestRealPostgresPauseEngageLockTimeout(t *testing.T) {
+	e := newRunEnv(t)
+	e.pauseLogin(pauseWriter)
+	ctx := context.Background()
+	holder, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	err = e.asLogin(pauseWriter, func(conn *pgxpool.Conn) error {
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		_, err := conn.Exec(cctx, `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`)
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		t.Fatalf("err %v, want lock_not_available", err)
+	}
+	if d := time.Since(start); d < 9*time.Second || d > 15*time.Second {
+		t.Errorf("gave up after %s, want about 10s", d)
+	}
+}
+
+// Guard: like settleRun, a kill that takes an agentøkt's spend exactly to its cap closes it BudgetExceeded:
+// pending requests expire and the stream gets session.closed. One below the cap stays open.
+func TestRealPostgresPauseEngageClosesOverBudget(t *testing.T) {
+	e, run, lease := tokenEnv(t)
+	session := e.scalar(`SELECT session_uid::text FROM agent_runs WHERE uid = $1`, run)
+	under, run2 := e.queueRun("team-a", "okt-under", time.Hour)
+	l2 := e.claimed(tok(2))
+	if l2.RunUID != run2 {
+		t.Fatalf("claimed %s, want %s", l2.RunUID, run2)
+	}
+	limit := purposeLimits["Production"].Session
+	e.exec(`INSERT INTO run_budget_calls (id, run_uid, lease_id, reserved_micro_usd, charged_micro_usd, outcome, closed_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, $3, 'settled', now())`, run, lease, limit)
+	e.exec(`INSERT INTO run_budget_calls (id, run_uid, lease_id, reserved_micro_usd, charged_micro_usd, outcome, closed_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, $3, 'settled', now())`, run2, l2.LeaseID, limit-1)
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	e.pauseLogin(pauseWriter)
+	if _, err := e.pauseAs(pauseWriter, "team:team-a", "A123456", "drill"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT closed_reason FROM agent_sessions WHERE uid = $1`, session); got != "BudgetExceeded" {
+		t.Errorf("closed_reason at the cap = %s, want BudgetExceeded", got)
+	}
+	if got := e.scalar(`SELECT closed_reason FROM agent_sessions WHERE uid = $1`, under); got != "<nil>" {
+		t.Errorf("closed_reason under the cap = %s, want open", got)
+	}
+	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE session_uid = $1`, session); got != "Expired" {
+		t.Errorf("pending request = %s, want Expired", got)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM agent_session_events WHERE session_uid = $1 AND type = 'session.closed' AND data->>'reason' = 'BudgetExceeded'`, session); got != "1" {
+		t.Errorf("session.closed events = %s, want 1", got)
 	}
 }
 

@@ -13,11 +13,8 @@ import (
 
 	"time"
 
-	"github.com/navikt/copilot/fleet-control/internal/metrics"
-
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 	"github.com/navikt/copilot/fleet-control/internal/model"
-	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 // Config is what main reads from the environment and hands to New.
@@ -215,7 +212,6 @@ func setupDB(ctx context.Context) (*DB, error) {
 	if err := owner.RevokeAuditChange(ctx); err != nil {
 		slog.Warn("revoke audit_events rights", "error", err)
 	}
-	markBreakGlass(owner.EnsureBreakGlass(ctx))
 	if os.Getenv("READWRITE_PGHOST") == "" {
 		if err := ownerFallbackAllowed(os.Getenv("NAIS_CLUSTER_NAME")); err != nil {
 			return nil, err
@@ -293,30 +289,4 @@ type server struct {
 
 func newServer() *server {
 	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes(""), resolveClientID: auth.ResolveAppClientID}
-}
-
-// breakGlassFailed is set when the break-glass role could not be set up; /ready says so.
-var breakGlassFailed atomic.Bool
-
-// breakGlassMissingWarned keeps the missing-role warning to one line per process.
-var breakGlassMissingWarned atomic.Bool
-
-// markBreakGlass records the outcome of EnsureBreakGlass. A failure keeps the
-// app up (the button still works) but is never silent: a log line, the gauge
-// at 0 and a line in /ready. A missing role is a known one-off operator step,
-// so it warns once instead of logging an error.
-func markBreakGlass(err error) {
-	breakGlassFailed.Store(err != nil)
-	if err == nil {
-		metrics.BreakGlassReady.Set(1)
-		return
-	}
-	metrics.BreakGlassReady.Set(0)
-	if errors.Is(err, store.ErrBreakGlassRoleMissing) {
-		if breakGlassMissingWarned.CompareAndSwap(false, true) {
-			slog.Warn("break-glass role missing: the kill switch works from /fleet only", "error", err)
-		}
-		return
-	}
-	slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
 }
