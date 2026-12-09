@@ -886,7 +886,28 @@ const (
 // GetRepository looks up one repository with the App's installation token.
 // Found and not found are cached (5 and 1 minute); other errors are not.
 func (g *Client) GetRepository(ctx context.Context, owner, name string) (*Repository, error) {
-	key := strings.ToLower(owner + "/" + name)
+	return g.repository(ctx, strings.ToLower(owner+"/"+name), "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name), owner)
+}
+
+// GetRepositoryByID looks up a repository by its GitHub id, with the same
+// cache and 404 policy as GetRepository. A repo outside owner is not found.
+func (g *Client) GetRepositoryByID(ctx context.Context, owner string, id int64) (*Repository, error) {
+	// ':' cannot occur in an owner or repo name, so this never meets a name key.
+	key := "id:" + strings.ToLower(owner) + "/" + strconv.FormatInt(id, 10)
+	r, err := g.repository(ctx, key, "/repositories/"+strconv.FormatInt(id, 10), owner)
+	if errors.Is(err, errOwnerMismatch) {
+		// Cached like a 404, so a repo outside owner costs and looks the same as an unknown id.
+		if g.repoCache != nil {
+			g.repoCache.SetWithTTL(key, repoNotFound{}, repoNotFoundTTL)
+		}
+		return nil, ErrRepoNotFound
+	}
+	return r, err
+}
+
+var errOwnerMismatch = errors.New("unexpected repository response")
+
+func (g *Client) repository(ctx context.Context, key, path, owner string) (*Repository, error) {
 	if g.repoCache != nil {
 		if v, ok := g.repoCache.Get(key); ok {
 			if r, ok := v.(*Repository); ok {
@@ -896,7 +917,7 @@ func (g *Client) GetRepository(ctx context.Context, owner, name string) (*Reposi
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://api.github.com/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name), nil)
+		"https://api.github.com"+path, nil)
 	if err != nil {
 		return nil, errors.New("building repository request")
 	}
@@ -934,8 +955,11 @@ func (g *Client) GetRepository(ctx context.Context, owner, name string) (*Reposi
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&d); err != nil {
 		return nil, errors.New("decode repository response")
 	}
-	if d.ID <= 0 || d.Owner.ID <= 0 || d.FullName == "" || d.DefaultBranch == "" || !strings.EqualFold(d.Owner.Login, owner) {
+	if d.ID <= 0 || d.Owner.ID <= 0 || d.FullName == "" || d.DefaultBranch == "" {
 		return nil, errors.New("unexpected repository response")
+	}
+	if !strings.EqualFold(d.Owner.Login, owner) {
+		return nil, errOwnerMismatch
 	}
 	r := &Repository{ID: d.ID, OwnerID: d.Owner.ID, FullName: d.FullName, Private: d.Private, DefaultBranch: d.DefaultBranch}
 	if g.repoCache != nil {

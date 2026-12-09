@@ -254,3 +254,48 @@ func TestGetRepository(t *testing.T) {
 		t.Fatalf("502 was cached: calls %d, want %d", calls, before+2)
 	}
 }
+
+func TestGetRepositoryByID(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		switch r.URL.Path {
+		case "/repositories/7":
+			_, _ = w.Write([]byte(`{"id":7,"full_name":"navikt/secret","private":true,"default_branch":"main","owner":{"id":9,"login":"navikt"}}`))
+		case "/repositories/8":
+			_, _ = w.Write([]byte(`{"id":8,"full_name":"other/x","default_branch":"main","owner":{"id":3,"login":"other"}}`))
+		case "/repositories/9":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	g := &Client{httpClient: &http.Client{Transport: rewrite{srv}}, org: "navikt",
+		token: "inst", tokenExpiry: time.Now().Add(time.Hour), repoCache: cache.New(time.Minute)}
+	defer g.repoCache.Stop()
+	ctx := context.Background()
+
+	r, err := g.GetRepositoryByID(ctx, "navikt", 7)
+	if err != nil || r.FullName != "navikt/secret" || r.OwnerID != 9 {
+		t.Fatalf("GetRepositoryByID = %+v, %v", r, err)
+	}
+	if _, err := g.GetRepositoryByID(ctx, "navikt", 7); err != nil || calls != 1 {
+		t.Fatalf("cache hit: err %v, GitHub calls %d, want 1", err, calls)
+	}
+	for _, id := range []int64{8, 404} {
+		if _, err := g.GetRepositoryByID(ctx, "navikt", id); !errors.Is(err, ErrRepoNotFound) {
+			t.Fatalf("id %d: err = %v, want ErrRepoNotFound", id, err)
+		}
+	}
+	before := calls
+	if _, err := g.GetRepositoryByID(ctx, "navikt", 8); !errors.Is(err, ErrRepoNotFound) || calls != before {
+		t.Fatalf("outside navikt not cached: err %v, calls %d, want %d", err, calls, before)
+	}
+	if _, err := g.GetRepositoryByID(ctx, "navikt", 404); !errors.Is(err, ErrRepoNotFound) || calls != before {
+		t.Fatalf("404 not cached: err %v, calls %d, want %d", err, calls, before)
+	}
+	if _, err := g.GetRepositoryByID(ctx, "navikt", 9); err == nil || errors.Is(err, ErrRepoNotFound) {
+		t.Fatalf("502: err = %v, want a non-404 error", err)
+	}
+}

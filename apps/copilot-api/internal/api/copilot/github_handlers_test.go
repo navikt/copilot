@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,6 +34,11 @@ type mockGitHubClient struct {
 	repo            *github.Repository
 	repoErr         error
 	repoCalls       []string
+}
+
+func (m *mockGitHubClient) GetRepositoryByID(_ context.Context, owner string, id int64) (*github.Repository, error) {
+	m.repoCalls = append(m.repoCalls, owner+"#"+strconv.FormatInt(id, 10))
+	return m.repo, m.repoErr
 }
 
 func (m *mockGitHubClient) GetRepository(_ context.Context, owner, name string) (*github.Repository, error) {
@@ -662,6 +668,37 @@ func TestHandleGetFleetRepository(t *testing.T) {
 			}
 			if tc.status == 200 && !strings.Contains(rec.Body.String(), `"default_branch":"main"`) {
 				t.Fatalf("body = %s", rec.Body)
+			}
+		})
+	}
+}
+
+func TestHandleGetFleetRepositoryByID(t *testing.T) {
+	found := &github.Repository{ID: 7, OwnerID: 2, FullName: "navikt/secret", Private: true, DefaultBranch: "main"}
+	for _, tc := range []struct {
+		name, id string
+		mock     *mockGitHubClient
+		status   int
+		wantCall string
+	}{
+		{"found", "7", &mockGitHubClient{repo: found}, 200, "navikt#7"},
+		{"not a number", "x7", &mockGitHubClient{repo: found}, 400, ""},
+		{"zero", "0", &mockGitHubClient{repo: found}, 400, ""},
+		{"negative", "-7", &mockGitHubClient{repo: found}, 400, ""},
+		{"leading zero", "07", &mockGitHubClient{repo: found}, 400, ""},
+		{"not found or outside navikt", "8", &mockGitHubClient{repoErr: github.ErrRepoNotFound}, 404, "navikt#8"},
+		{"github down", "9", &mockGitHubClient{repoErr: errors.New("GitHub API returned 502")}, 503, "navikt#9"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/fleet/repos/by-id/x", nil)
+			req.SetPathValue("id", tc.id)
+			rec := httptest.NewRecorder()
+			NewGitHubHandlers(tc.mock).HandleGetFleetRepositoryByID(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.status, rec.Body)
+			}
+			if got := strings.Join(tc.mock.repoCalls, ","); got != tc.wantCall {
+				t.Fatalf("GitHub calls = %q, want %q", got, tc.wantCall)
 			}
 		})
 	}

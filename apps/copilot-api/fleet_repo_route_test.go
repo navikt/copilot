@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,10 @@ import (
 type fleetRepoGitHub struct{ copilot.GitHubAPI }
 
 func (fleetRepoGitHub) GetRepository(context.Context, string, string) (*github.Repository, error) {
+	return &github.Repository{ID: 1, OwnerID: 2, FullName: "navikt/x", DefaultBranch: "main"}, nil
+}
+
+func (fleetRepoGitHub) GetRepositoryByID(context.Context, string, int64) (*github.Repository, error) {
 	return &github.Repository{ID: 1, OwnerID: 2, FullName: "navikt/x", DefaultBranch: "main"}, nil
 }
 
@@ -82,16 +87,21 @@ func TestFleetRepoRoute(t *testing.T) {
 		{"other client OBO", sign(key, cli, "", "access_as_user"), 403},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			if tt.token != "" {
-				req.Header.Set("Authorization", "Bearer "+tt.token)
-			}
-			mux := http.NewServeMux()
-			registerAPIRoutes(mux, cfg, validate, identity, api)
-			rec := httptest.NewRecorder()
-			mux.ServeHTTP(rec, req)
-			if rec.Code != tt.status {
-				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.status, rec.Body)
+			for _, path := range []string{path, "/api/v1/fleet/repos/by-id/1"} {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				if tt.token != "" {
+					req.Header.Set("Authorization", "Bearer "+tt.token)
+				}
+				mux := http.NewServeMux()
+				registerAPIRoutes(mux, cfg, validate, identity, api)
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+				if rec.Code != tt.status {
+					t.Fatalf("%s: status = %d, want %d: %s", path, rec.Code, tt.status, rec.Body)
+				}
+				if tt.status == 200 && !strings.Contains(rec.Body.String(), `"full_name":"navikt/x"`) {
+					t.Fatalf("%s: body = %s", path, rec.Body)
+				}
 			}
 		})
 	}
