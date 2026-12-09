@@ -24,7 +24,7 @@ import {
 import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import type { CatalogEntry } from "@/lib/fleet-control";
 import { isName, refKey } from "@/lib/fleet-names";
-import { accessLabel, consumerHint, registryRunLabel } from "@/lib/fleet-wizard";
+import { accessLabel, consumerHint, openAllowed, registryRunLabel } from "@/lib/fleet-wizard";
 import { CardList, FleetTable, SERVER_GROUPS } from "./fleet-ui";
 import { AdminFilters, searchFilterChip } from "@/components/admin/admin-filters";
 
@@ -126,7 +126,9 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                             <Detail key="r">{registryRunLabel(e.spec.registry)}</Detail>
                           ),
                           <Detail key="o">Team: {e.metadata.namespace}</Detail>,
-                          <Detail key="a">Tilgang: {accessLabel(e.spec.consumerAccess)}</Detail>,
+                          ...(registryOnly
+                            ? []
+                            : [<Detail key="a">Tilgang: {accessLabel(e.spec.consumerAccess)}</Detail>]),
                         ],
                       }))}
                     />
@@ -138,7 +140,7 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                           <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
                           <Table.HeaderCell scope="col">Team</Table.HeaderCell>
                           <Table.HeaderCell scope="col">Datakategori</Table.HeaderCell>
-                          <Table.HeaderCell scope="col">Tilgang</Table.HeaderCell>
+                          {!registryOnly && <Table.HeaderCell scope="col">Tilgang</Table.HeaderCell>}
                         </Table.Row>
                       </Table.Header>
                       <Table.Body>
@@ -160,7 +162,7 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                             <Table.DataCell>
                               <CategoryTag category={e.spec.dataCategory} />
                             </Table.DataCell>
-                            <Table.DataCell>{accessLabel(e.spec.consumerAccess)}</Table.DataCell>
+                            {!registryOnly && <Table.DataCell>{accessLabel(e.spec.consumerAccess)}</Table.DataCell>}
                           </Table.Row>
                         ))}
                       </Table.Body>
@@ -296,6 +298,16 @@ export function NoTeam() {
       </VStack>
     </Box>
   );
+}
+
+const askOwner = (owner: string) =>
+  `${owner} får forespørselen under «Til godkjenning» og godkjenner tilgangen, eller sier nei.`;
+
+/** Step 2 of «Be om tilgang», by the level. Mirrors levelCovers: above Intern every profile waits for the owner. */
+function accessStep(owner: string, access?: string, dataCategory?: string) {
+  if (!openAllowed(dataCategory) || (access !== "Open" && access !== "ApproveWrites")) return askOwner(owner);
+  if (access === "Open") return `Agentprofilen får tilgang uten at ${owner} godkjenner.`;
+  return `Bruker agentprofilen bare verktøy med risikonivået «Leser», får den tilgang uten godkjenning. Ellers: ${askOwner(owner)}`;
 }
 
 /** Status, route and facts under the H1 of another team's MCP server. */
@@ -436,9 +448,7 @@ export function ServerReadOnly({
               <List.Item>
                 Legg til MCP-serveren og verktøyene dere trenger i en agentprofil i teamet ditt, og send den inn.
               </List.Item>
-              <List.Item>
-                {owner} får forespørselen under «Til godkjenning» og godkjenner tilgangen, eller sier nei.
-              </List.Item>
+              <List.Item>{accessStep(owner, entry.spec.consumerAccess, entry.spec.dataCategory)}</List.Item>
               <List.Item>
                 Har dere spørsmål først, finner dere kontaktinformasjon og Slack-kanalen til {owner} i{" "}
                 <Link href={`${NAIS_CONSOLE}team/${owner}`}>Nais Console</Link>.

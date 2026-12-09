@@ -309,6 +309,9 @@ describe("/fleet", () => {
         expect(group.getAllByRole("link")).toHaveLength(1);
         expect(group.getByRole("link", { name })).toBeInTheDocument();
         if (name === "demo-ext") expect(group.getByText("Ekstern: sse")).toBeInTheDocument();
+        // Fleet does not control access to a registry-only entry, so no level there.
+        if (name === "demo-ext") expect(group.queryByText(/Tilgang|Godkjenn alle/)).not.toBeInTheDocument();
+        else expect(group.getByText(/Godkjenn alle/)).toBeInTheDocument();
       }
     }
     fireEvent.change(screen.getByRole("textbox", { name: /Søk/ }), { target: { value: "demo-ext" } });
@@ -612,6 +615,7 @@ describe("/fleet", () => {
     expect(screen.getByText(/Henter én sak\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Godkjenn|Avpubliser|Endre/ })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Be team-b om tilgang" })).toBeInTheDocument();
+    expect(screen.getByText(/team-b får forespørselen under «Til godkjenning»/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nais Console" })).toHaveAttribute(
       "href",
       "https://console.nav.cloud.nais.io/team/team-b"
@@ -647,6 +651,10 @@ describe("/fleet", () => {
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.getByRole("heading", { name: "Tilgang for andre team: Godkjenn skriving" })).toBeInTheDocument();
     expect(screen.getByText(/Profiler som bare leser, får tilgang uten godkjenning/)).toBeInTheDocument();
+    const steps = within(screen.getByRole("heading", { name: "Be team-a om tilgang" }).parentElement!);
+    expect(
+      steps.getByText(/bare verktøy med risikonivået «Leser», får den tilgang uten godkjenning/)
+    ).toBeInTheDocument();
   });
 
   it("does not fall back to the catalogue on 503", async () => {
