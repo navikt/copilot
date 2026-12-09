@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -305,7 +304,7 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 	}
 	var prev string
 	var via *string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(v.spec, `+legacySpecSQL+`)::text, v.approved_via FROM server_versions v
+	if err := tx.QueryRow(ctx, `SELECT v.spec::text, v.approved_via FROM server_versions v
 		WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, *row.Published).Scan(&prev, &via); err != nil {
 		return model.Change{}, err
 	}
@@ -561,53 +560,4 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		}
 		return auditV1(ctx, tx, c, "rolled_back", "MCPServer", ns, name, &target, map[string]any{"reason": reason, "from": from, "by": by})
 	})
-}
-
-// BackfillSpecs fills spec and spec_hash for every server version that was
-// ever published and has none. It runs on every start and touches only rows
-// without spec, so it catches rows that old pods wrote during a rolling
-// deploy or after a rollback. Pending versions never get a hash: they must
-// be submitted again by a person.
-func (d *DB) BackfillSpecs(ctx context.Context) (int, error) {
-	n := 0
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", store.LockKey); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT v.namespace, v.name, v.version, `+legacySpecSQL+`::text FROM server_versions v WHERE v.spec IS NULL AND v.published_at IS NOT NULL`)
-		if err != nil {
-			return err
-		}
-		type todo struct {
-			NS, Name string
-			V        int
-			Spec     string
-		}
-		list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[todo])
-		if err != nil {
-			return err
-		}
-		for _, t := range list {
-			var spec MCPServerSpec
-			if err := json.Unmarshal([]byte(t.Spec), &spec); err != nil {
-				return err
-			}
-			spec.AllowedTools = slices.Sorted(slices.Values(spec.AllowedTools))
-			if len(spec.AllowedTools) == 0 {
-				spec.AllowedTools = nil
-			}
-			hash, err := canon.Hash(spec)
-			if err != nil {
-				return err
-			}
-			raw, _ := json.Marshal(spec)
-			if _, err := tx.Exec(ctx, `UPDATE server_versions SET spec = $4::jsonb, spec_hash = $5 WHERE namespace = $1 AND name = $2 AND version = $3 AND spec IS NULL`,
-				t.NS, t.Name, t.V, string(raw), hash); err != nil {
-				return err
-			}
-			n++
-		}
-		return nil
-	})
-	return n, err
 }

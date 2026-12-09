@@ -69,7 +69,7 @@ func QueryServers(ctx context.Context, q Querier, cluster string) ([]model.Serve
 			return s, err
 		}
 		if !hasSpec {
-			return s, fmt.Errorf("%s/%s: published version %d has no spec; BackfillSpecs fills it from the legacy columns at startup; if that failed, fix the row by hand", s.Namespace, s.Name, version)
+			return s, fmt.Errorf("%s/%s: published version %d has no spec; fill spec from the legacy columns by hand", s.Namespace, s.Name, version)
 		}
 		if registry != nil {
 			s.Registry = json.RawMessage(*registry)

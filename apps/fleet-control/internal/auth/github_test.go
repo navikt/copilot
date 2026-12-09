@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -410,5 +411,56 @@ func TestGitHubWorkflowSHAExpiry(t *testing.T) {
 		if _, err := v.Verify(context.Background(), ghToken(c)); !errors.Is(err, tc.want) {
 			t.Errorf("%s at %s: %v, want %v", tc.sha[:4], tc.at, err, tc.want)
 		}
+	}
+}
+
+// M6: a slow refresh holds no lock. A cached kid answers at once, and a second caller for the missing kid
+// waits for the same fetch and gets the new key, instead of a 401 from the cooldown.
+func TestGitHubJWKSFetchHoldsNoLock(t *testing.T) {
+	j := newTestJWKS(t)
+	j.hold = make(chan struct{})
+	release := sync.OnceFunc(func() { close(j.hold) })
+	t.Cleanup(release)
+	j.keys.Store(&[]map[string]string{ghJWK("k1", &testGHKey.PublicKey), ghJWK("k2", &testGHKey.PublicKey)})
+	now := time.Unix(1_800_000_000, 0)
+	v := testVerifier(t, j, now)
+	v.keys, v.fetched, v.lastTry, v.lastOK = map[string]*rsa.PublicKey{"k1": &testGHKey.PublicKey}, now, now, true
+	now = now.Add(2 * time.Minute)
+	v.now = func() time.Time { return now }
+	k2 := ghSign(map[string]any{"alg": "RS256", "kid": "k2"}, ghClaims(now))
+	errs := make(chan error, 2)
+	go func() { _, err := v.Verify(context.Background(), k2); errs <- err }()
+	deadline := time.After(5 * time.Second)
+	for j.fetches.Load() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("JWKS fetch never started")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	go func() { _, err := v.Verify(context.Background(), k2); errs <- err }()
+	hit := make(chan error, 1)
+	go func() { _, err := v.Verify(context.Background(), ghToken(ghClaims(now))); hit <- err }()
+	select {
+	case err := <-hit:
+		if err != nil {
+			t.Errorf("cached kid during a refresh: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("cached kid waited for the JWKS fetch")
+	}
+	select {
+	case err := <-errs:
+		t.Fatalf("a caller for the missing kid returned before the fetch ended: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("missing kid after the refresh: %v, want the new key", err)
+		}
+	}
+	if n := j.fetches.Load(); n != 1 {
+		t.Errorf("fetches = %d, want 1", n)
 	}
 }

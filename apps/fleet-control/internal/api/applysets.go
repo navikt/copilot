@@ -73,23 +73,31 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		writeCIStatus(w, r, err)
 		return
 	}
-	if left, rerr := db.ciRate(r.Context(), b.Metadata.UID); rerr != nil {
-		if left > 0 {
-			w.Header().Set("Retry-After", strconv.Itoa(int(left.Seconds())+1))
-		}
-		writeCIStatus(w, r, rerr)
-		return
-	}
 	for i := range objs {
 		if verr := s.validateApplyObject(b, &objs[i]); verr != nil {
 			writeCIStatus(w, r, verr)
 			return
 		}
 	}
+	preview := claims.EventName == "pull_request"
+	// Unlocked pre-check so only an apply from the protected default branch spends the apply quota (M1);
+	// lockBindingForApply repeats it on the locked row.
+	if !preview && (claims.Ref != "refs/heads/"+b.Spec.DefaultBranch || !claims.RefProtected) {
+		writeCIStatus(w, r, stErr(http.StatusForbidden, ReasonBranchNotProtected,
+			"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch))
+		return
+	}
+	if left, rerr := db.ciRate(r.Context(), b.Metadata.UID, preview); rerr != nil {
+		if left > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(left.Seconds())+1))
+		}
+		writeCIStatus(w, r, rerr)
+		return
+	}
 	c := caller{Kind: "Application", Ident: "fleet-ci", Azp: tc.azp, CI: true, BindingUID: b.Metadata.UID, CIActorID: claims.ActorID}
 	c.CIAudit = map[string]any{"origin": originCI, "sha": claims.SHA, "run_id": claims.RunID, "run_attempt": claims.RunAttempt,
 		"ci_actor_id": claims.ActorID, "repository_id": claims.RepositoryID, "binding_uid": b.Metadata.UID, "request_id": requestID(r)}
-	if claims.EventName == "pull_request" {
+	if preview {
 		// Before the first verified apply the binding may not be this repo's yet: validation only, nothing live.
 		if b.Status.DeclarationVerifiedAt == nil {
 			writeObject(w, http.StatusOK, previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}})
