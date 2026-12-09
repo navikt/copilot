@@ -449,6 +449,65 @@ func TestRealPostgresDelegatedAppNeedsNoMembership(t *testing.T) {
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/ute/events", delegated("A111111"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("another person through the app = %d, want 404", rec.Code)
 	}
+	// The outsider sees nothing else of the team: not a member's Delegated agentøkt, not an Autonomous one.
+	// Guard: c.in(s.NS) in metadataFor and the membership parameter in listSessions.
+	e.create(delegated("A111111"), "inne", "studio")
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), "lagokt", "lag")
+	for _, name := range []string{"inne", "lagokt"} {
+		if rec := do(t, e.h, http.MethodGet, sessBase+"/"+name, delegated("C333333"), ""); rec.Code != http.StatusNotFound {
+			t.Errorf("outsider GET %s = %d, want 404", name, rec.Code)
+		}
+	}
+	rec := do(t, e.h, http.MethodGet, sessBase, delegated("C333333"), "")
+	if body := rec.Body.String(); !strings.Contains(body, `"ute"`) || strings.Contains(body, `"inne"`) || strings.Contains(body, `"lagokt"`) {
+		t.Errorf("outsider list = %d %s, want only their own", rec.Code, body)
+	}
+}
+
+// 14.18: fleet-radar is team copilot as operator, which may interrupt and terminate an agentøkt in another
+// team's namespace. Guard: the operatorTeam branch in metadataFor (reverted, 404).
+func TestRealPostgresOperatorStopsOtherTeamsSession(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "radar", "studio")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/radar/interruption", userTok("B111111"), `{}`); rec.Code != http.StatusOK {
+		t.Errorf("operator interrupts = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/radar/termination", userTok("B111111"), `{"mode":"Kill","reason":"radar"}`); rec.Code != http.StatusOK {
+		t.Errorf("operator terminates = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE name = 'radar'`); got != "Killed" {
+		t.Errorf("closed_reason = %s, want Killed", got)
+	}
+}
+
+// spec.runDeadline sets each kjøring's deadline, read from the generation the agentøkt is locked to; without it
+// the platform default. Guard: runDeadline/sessionRunDeadline (reverted to maxRuntimeOrDefault, both are 1 h).
+func TestRealPostgresRunDeadlineFromProfile(t *testing.T) {
+	e := sessEnv(t)
+	runFor := func(name string) time.Duration {
+		t.Helper()
+		v := e.scalar(`SELECT extract(epoch FROM r.deadline - r.created_at)::bigint::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
+			WHERE s.name = $1 ORDER BY r.n DESC LIMIT 1`, name)
+		n, _ := strconv.Atoi(v)
+		return time.Duration(n) * time.Second
+	}
+	e.create(delegated("A111111"), "std", "studio")
+	if d := runFor("std"); d < 59*time.Minute || d > 61*time.Minute {
+		t.Errorf("default deadline = %s, want the platform default 1h", d)
+	}
+	e.exec(`UPDATE agent_profile_generations SET spec = spec || '{"runDeadline":"15m"}' WHERE namespace = 'team-a' AND name = 'studio'`)
+	e.create(delegated("A111111"), "kort", "studio")
+	if d := runFor("kort"); d < 14*time.Minute || d > 16*time.Minute {
+		t.Errorf("create deadline = %s, want 15m", d)
+	}
+	e.endLiveRun("kort")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/kort/messages", delegated("A111111"), `{"text":"igjen"}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("message = %d %s", rec.Code, rec.Body)
+	}
+	if d := runFor("kort"); d < 14*time.Minute || d > 16*time.Minute {
+		t.Errorf("message deadline = %s, want 15m", d)
+	}
 }
 
 // lateChargeEnv: a kjøring with an open call of 1 USD in an agentøkt whose earlier kjøring spent spentMicro.

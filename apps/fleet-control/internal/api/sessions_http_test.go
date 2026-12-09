@@ -474,6 +474,14 @@ func TestSessionVisibilityValidation(t *testing.T) {
 			t.Errorf("Autonomous %q: err = %v", v, err)
 		}
 	}
+	// spec.runDeadline: empty is the default; 5m to 24h; anything else 400. Guard: the bounds in validateProfileSpec.
+	for v, ok := range map[string]bool{"": true, "15m": true, "5m": true, "24h": true, "4m59s": false, "25h": false, "kort": false} {
+		spec := base
+		spec.RunDeadline = v
+		if _, err := validateProfileSpec(spec); (err == nil) != ok {
+			t.Errorf("runDeadline %q: err = %v", v, err)
+		}
+	}
 	spec := base
 	spec.Principal, spec.SessionVisibility = PrincipalDelegated, VisibilityTeam
 	spec.Grants = []AgentGrantV1{{ServerRef: TypedRef{Group: apiGroup, Kind: "MCPServer", Namespace: "copilot", Name: "dolly"}, AllowedTools: []string{"hent"}, MaxRisk: "Read"}}

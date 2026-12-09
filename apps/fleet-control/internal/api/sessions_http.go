@@ -307,6 +307,28 @@ func newTraceID() string {
 	return fmt.Sprintf("%x", b)
 }
 
+// runDeadline is the profile generation's spec.runDeadline, or the platform default (validated at submit).
+func (d *DB) runDeadline(prof AgentProfileSpec) time.Duration {
+	if v, err := time.ParseDuration(prof.RunDeadline); err == nil && v > 0 {
+		return v
+	}
+	return d.maxRuntimeOrDefault()
+}
+
+// sessionRunDeadline reads the deadline from the generation the agentøkt is locked to, not the profile now.
+func (d *DB) sessionRunDeadline(ctx context.Context, s sessionRow) (time.Duration, error) {
+	var raw string
+	if err := d.pool.QueryRow(ctx, `SELECT spec::text FROM agent_profile_generations WHERE namespace = $1 AND name = $2 AND generation = $3`,
+		s.ProfileNS, s.ProfileName, s.ProfileGen).Scan(&raw); err != nil {
+		return 0, err
+	}
+	var prof AgentProfileSpec
+	if err := json.Unmarshal([]byte(raw), &prof); err != nil {
+		return 0, err
+	}
+	return d.runDeadline(prof), nil
+}
+
 // runToken exchanges and seals the person's fresh token for a new kjøring of a Delegated agentøkt, before
 // any lock. nil when no token is stored: Autonomous (no MCP, F155) or the store off.
 func (s *server) runToken(ctx context.Context, r *http.Request, sess sessionRow, c caller, runUID string, deadline time.Time) *sealedToken {
@@ -505,7 +527,7 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the token's oid or azp is unknown")
 	}
 	runUID := newUUID()
-	deadline := time.Now().Add(db.maxRuntimeOrDefault())
+	deadline := time.Now().Add(db.runDeadline(prof))
 	tok := s.runToken(ctx, r, sess, c, runUID, deadline)
 	actor, _ := json.Marshal(sessionActor(c, ns))
 	orderer := actor
@@ -662,7 +684,11 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 		return errV1NotFound
 	}
 	runUID := newUUID()
-	deadline := time.Now().Add(db.maxRuntimeOrDefault())
+	runFor, err := db.sessionRunDeadline(ctx, peek)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(runFor)
 	tok := s.runToken(ctx, r, peek, c, runUID, deadline)
 	var sess sessionRow
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
@@ -738,7 +764,11 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 		b.authOnly = true
 	}
 	runUID := newUUID()
-	deadline := time.Now().Add(db.maxRuntimeOrDefault())
+	runFor, err := db.sessionRunDeadline(ctx, peek)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(runFor)
 	var tok *sealedToken
 	if policy == "SessionPrincipal" {
 		// The approved call runs as the person: without a sealed token the approval would be spent for nothing.

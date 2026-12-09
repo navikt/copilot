@@ -12,6 +12,9 @@ const (
 	tokenMargin = 2 * time.Minute
 	// minTokenLife is the least a person's token must have left to be stored on a kjøring (part 6.3).
 	minTokenLife = 10 * time.Minute
+	// minRunDeadline and maxRunDeadline bound spec.runDeadline; the max is FLEET_RUNTIME_MAX_JOB_RUNTIME's ceiling.
+	minRunDeadline = 5 * time.Minute
+	maxRunDeadline = 24 * time.Hour
 )
 
 // causeTokenTooShort is mcp.reason for a kjøring whose person's token had under minTokenLife left.
