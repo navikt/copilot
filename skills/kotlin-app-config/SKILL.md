@@ -1,6 +1,6 @@
 ---
 name: kotlin-app-config
-description: Sealed class-konfigurasjon for Kotlin-applikasjoner med miljøspesifikke innstillinger
+description: 'Konfigurasjon med sealed classes for Kotlin-applikasjoner, med egne innstillinger per miljø. Bruk når du setter opp eller endrer app-konfigurasjon (environment config) i en Kotlin-app.'
 license: MIT
 compatibility: Kotlin application
 metadata:

@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Bruk før commit, push eller pull request for å sjekke at koden er trygg å merge
+description: 'Sikkerhetssjekk av endringene dine før commit, push eller pull request. Bruk når brukeren ber om en sikkerhetsgjennomgang (security review) eller vil vite om koden er trygg å merge.'
 license: MIT
 metadata:
   domain: auth

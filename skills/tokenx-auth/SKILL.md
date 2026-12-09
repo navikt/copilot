@@ -1,6 +1,6 @@
 ---
 name: tokenx-auth
-description: TokenX i Nais – token exchange og validering av innkommende TokenX-tokens via Texas. Bruk nav-auth for Entra ID, ID-porten og Maskinporten.
+description: 'TokenX i Nais: token exchange og validering av innkommende TokenX-tokener via Texas. Bruk når en tjeneste skal kalle en annen på vegne av en innlogget bruker. Bruk nav-auth for Entra ID, ID-porten og Maskinporten.'
 license: MIT
 compatibility: Application on Nais with TokenX
 metadata:

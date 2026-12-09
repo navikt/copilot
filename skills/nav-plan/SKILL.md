@@ -1,6 +1,6 @@
 ---
 name: nav-plan
-description: Arkitekturplanlegging med beslutningstrær for auth, kommunikasjon, database og Nais-konfigurasjon
+description: 'Arkitekturplanlegging med beslutningstrær for auth, kommunikasjon, database og Nais-konfigurasjon. Bruk når du planlegger en ny tjeneste eller en større endring før du skriver kode (architecture planning).'
 license: MIT
 metadata:
   domain: general

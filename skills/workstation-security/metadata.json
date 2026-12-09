@@ -1,5 +1,5 @@
 {
-  "description": "Sikkerhetssjekk for macOS-utviklermaskiner — brannmur, SSH, Git, hemmeligheter, nettverk og Nav-plattformverktøy",
+  "description": "Sikkerhetssjekk av macOS-maskiner for utviklere: brannmur, SSH, Git, hemmeligheter, nettverk og Nav-plattformverktøy. Bruk når brukeren vil sjekke eller herde sin egen maskin (workstation security, hardening).",
   "domain": "auth",
   "tags": ["security", "macos", "developer-tools", "audit", "hardening"],
   "examples": [

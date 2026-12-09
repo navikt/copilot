@@ -1,6 +1,6 @@
 ---
 name: observability-setup
-description: Sett opp Prometheus-metrikker, OpenTelemetry-tracing og health check-endpoints for Nais-applikasjoner
+description: 'Sett opp Prometheus-metrikker, OpenTelemetry-tracing og health checks for Nais-applikasjoner. Bruk når en app skal få metrikker, tracing eller helsesjekker (observability, monitoring).'
 license: MIT
 compatibility: Application deployed on Nais
 metadata:

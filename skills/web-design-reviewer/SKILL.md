@@ -1,6 +1,6 @@
 ---
 name: web-design-reviewer
-description: 'Visuell inspeksjon av nettsider for å identifisere og fikse designproblemer. Trigges av forespørsler som "sjekk designet", "gå gjennom UI-en", "fiks layouten", "finn designfeil". Finner problemer med responsivt design, tilgjengelighet, visuell konsistens og layout, og fikser dem i kildekoden.'
+description: 'Visuell inspeksjon av nettsider som finner og fikser designfeil i responsivt design, tilgjengelighet, visuell konsistens og layout, rett i kildekoden. Bruk når brukeren ber deg sjekke designet, gå gjennom UI-en, fikse layouten eller finne designfeil (design review, UI review).'
 license: MIT
 compatibility: Web application with browser access
 metadata:

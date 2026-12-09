@@ -1,5 +1,5 @@
 {
-  "description": "Generer conventional commit-meldinger med Nav-relevante scopes og breaking change-format",
+  "description": "Lag commit-meldinger etter Conventional Commits, med Nav-relevante scopes og format for breaking changes. Bruk når brukeren vil skrive eller rette en commit-melding (commit message) eller PR-tittel.",
   "domain": "general",
   "tags": ["git", "commit", "conventional-commits", "changelog"],
   "examples": [

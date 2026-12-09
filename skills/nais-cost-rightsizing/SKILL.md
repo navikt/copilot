@@ -1,6 +1,6 @@
 ---
 name: nais-cost-rightsizing
-description: Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser
+description: 'Finn ut hva Nais-ressursene koster, og bruk målt bruk til å justere størrelsen på apper, NaisJobs og databaser eller fjerne ubrukte GCP-ressurser. Bruk når brukeren vil kutte kostnader (cost, rightsizing) eller lurer på om ressursene er for store.'
 license: MIT
 compatibility: Applikasjon på Nais
 metadata:

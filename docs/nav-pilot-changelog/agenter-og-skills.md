@@ -4,6 +4,8 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 ## 2026-12-09
 
+- 33 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `security-review`, `security-owasp`, `playwright-testing`, `nais` og `conventional-commit`.
+
 - Skillen `deliberate-ai-use` gjengir kildene mer presist. Tallene for bruksmønstre i Anthropics studie bygger på 2–7 personer per mønster og viser ikke årsak. Tre-forsøks-regelen er merket som Nav-praksis, ikke et forskningsfunn. Bastani et al. (PNAS 2025) og Prather et al. (ICER 2024) er lagt til som kilder. Agenten oppfører seg som før.
 
 ## 2026-12-05

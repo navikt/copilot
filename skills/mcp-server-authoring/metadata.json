@@ -1,5 +1,5 @@
 {
-  "description": "Skriv, test og registrer MCP-servere som kjører bak fleet-gateway på Nais, med Texas-auth, verktøydesign for agenter, ROS og OWASP MCP Top 10",
+  "description": "Skriv, test og registrer MCP-servere som kjører bak fleet-gateway på Nais, med Texas-auth, verktøydesign for agenter, ROS og OWASP MCP Top 10. Bruk når du bygger eller endrer en MCP-server (MCP server, tools for agents).",
   "domain": "platform",
   "tags": [
     "mcp",

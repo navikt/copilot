@@ -1,6 +1,6 @@
 ---
 name: java-to-kotlin
-description: Trinnvis Java-til-Kotlin-migrering med rammeverk-bevisste transformasjoner for Spring, Ktor og Nav-mønstre
+description: 'Trinnvis migrering fra Java til Kotlin, med omskriving tilpasset Spring, Ktor og Nav-mønstre. Bruk når brukeren vil konvertere Java-kode til Kotlin (Java to Kotlin migration).'
 license: MIT
 compatibility: Java project migrating to Kotlin
 metadata:

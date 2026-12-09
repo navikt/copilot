@@ -1,6 +1,6 @@
 ---
 name: kafka
-description: Rapids & Rivers, eventdrevet arkitektur, Kafka-mønstre og schema-design for Nav-applikasjoner
+description: 'Rapids & Rivers, hendelsesdrevet arkitektur (event-driven), Kafka-mønstre og skjemadesign for Nav-applikasjoner. Bruk når du skal produsere eller konsumere Kafka-meldinger, lage en river eller designe hendelser og topics.'
 license: MIT
 compatibility: Kotlin/JVM application with Kafka on Nais
 metadata:

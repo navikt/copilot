@@ -1,6 +1,6 @@
 ---
 name: observability-debugging
-description: Feilsøk produksjonsproblemer med Mimir-metrikker, Loki-logger og Tempo-traces gjennom strukturerte debugging-workflows for Nav-utviklere
+description: 'Feilsøk produksjonsproblemer med Mimir-metrikker, Loki-logger og Tempo-traces, steg for steg. Bruk når noe er galt i produksjon og du må finne årsaken i metrikker, logger eller traces (debugging, incident).'
 license: MIT
 compatibility: Application deployed on Nais
 metadata:

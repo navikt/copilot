@@ -1,6 +1,6 @@
 ---
 name: threat-model
-description: STRIDE-A trusselmodellering for Nais-mikrotjenester — dataflyt, tillitsgrenser og risikovurdering
+description: 'Trusselmodellering med STRIDE-A for mikrotjenester på Nais: dataflyt, tillitsgrenser og risikovurdering. Bruk når du skal lage eller oppdatere en trusselmodell (threat model) for en tjeneste.'
 license: MIT
 metadata:
   domain: auth

@@ -1,6 +1,6 @@
 ---
 name: security-owasp
-description: OWASP Top 10:2025 kodenivå-mønstre for Kotlin, Go, Java og Node.js — tilgangskontroll, forsyningskjede, injeksjon og feilhåndtering
+description: 'Mønstre på kodenivå for OWASP Top 10:2025 i Kotlin, Go, Java og Node.js: tilgangskontroll, forsyningskjede, injeksjon og feilhåndtering. Bruk når du skriver eller retter kode som håndterer input, tilgang eller avhengigheter, og vil unngå sårbarheter (vulnerabilities, secure coding).'
 license: MIT
 metadata:
   domain: auth
