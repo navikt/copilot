@@ -428,6 +428,10 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 	if _, ok := prod["fleet_smoke"]; ok {
 		t.Fatal("prod-gcp.yaml must not name fleet_smoke, with any value")
 	}
+	// Part A ships the flag off: fleet-control refuses to start until the fleet-smoke Naisjob exists.
+	if v, ok := dev["fleet_smoke"]; !ok || v != false {
+		t.Errorf("dev-gcp.yaml fleet_smoke = %v, want false until the fleet-smoke Naisjob exists", v)
+	}
 	for k := range dev {
 		if _, ok := prod[k]; !ok {
 			prod[k] = nil

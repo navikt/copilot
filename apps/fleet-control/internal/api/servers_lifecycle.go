@@ -155,10 +155,14 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 			if v == nil || d.Match != 0 {
 				continue
 			}
-			var h *string
+			var h, kind *string
 			var at time.Time
-			if err = tx.QueryRow(ctx, `SELECT spec_hash, created_at FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`, row.NS, row.Name, *v).Scan(&h, &at); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT spec_hash, created_at, submitted_by_kind FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`, row.NS, row.Name, *v).Scan(&h, &at, &kind); err != nil {
 				return d, err
+			}
+			// A person resubmitting an Application's (the smoke's) draft gets a generation of their own to approve.
+			if v == row.Pending && deref(kind) == "Application" && !c.CI && c.actor().Kind == "User" {
+				continue
 			}
 			// An expired pending generation does not count: the same content may be submitted again.
 			if live := v == row.Published || now.Before(at.Add(pendingValidity)); live && deref(h) == d.Hash {

@@ -204,8 +204,20 @@ func TestRealPostgresSmokeSubmitIsApplication(t *testing.T) {
 	}
 	e.wantReason(403, ReasonSubmitterNotPerson, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash))
 
-	e.exec(`UPDATE server_versions SET approved_by = 'P999999', approved_by_oid = '00000000-0000-4000-8000-000050999999', approved_at = now(), published_at = now(), approved_via = 'platform' WHERE namespace = 'smoke-fleet' AND name = 'svc'`)
-	e.exec(`UPDATE servers SET published_version = 1, pending_version = NULL, status = 'published', registry_name = 'no.nav.smoke-fleet/svc' WHERE namespace = 'smoke-fleet' AND name = 'svc'`)
+	// A person in the team resubmitting the same spec gets a User generation that the platform team may approve.
+	apisTeams[smokeTeam] = []string{"B555555"}
+	t.Cleanup(func() { delete(apisTeams, smokeTeam) })
+	cur0 := decodeServer(t, e.want(200, "GET", base+"/svc", person("B555555"), ""))
+	var b0 map[string]any
+	_ = json.Unmarshal([]byte(registryServerJSON(smokeTeam, "svc", "no.nav."+smokeTeam+"/svc")), &b0)
+	b0["metadata"].(map[string]any)["resourceVersion"] = cur0.Metadata.ResourceVersion
+	raw0, _ := json.Marshal(b0)
+	re := decodeServer(t, e.want(200, "PUT", base+"/svc", person("B555555"), string(raw0)))
+	if re.Status.Pending == nil || re.Status.Pending.Generation != 2 {
+		t.Fatalf("person resubmit: pending %+v, want a new generation 2", re.Status.Pending)
+	}
+	e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(2, re.Status.Pending.ContentHash))
+
 	cur := decodeServer(t, e.want(200, "GET", base+"/svc", tok, ""))
 	var body map[string]any
 	_ = json.Unmarshal([]byte(registryServerJSON(smokeTeam, "svc", "no.nav."+smokeTeam+"/svc")), &body)
@@ -213,7 +225,7 @@ func TestRealPostgresSmokeSubmitIsApplication(t *testing.T) {
 	body["spec"].(map[string]any)["registry"].(map[string]any)["title"] = "new"
 	raw, _ := json.Marshal(body)
 	got := decodeServer(t, e.want(200, "PUT", base+"/svc", tok, string(raw)))
-	if got.Status.PublishedGeneration != 1 || got.Status.Pending == nil {
+	if got.Status.PublishedGeneration != 2 || got.Status.Pending == nil {
 		t.Fatalf("smoke title change: published %d pending %v, want it to wait for approval", got.Status.PublishedGeneration, got.Status.Pending)
 	}
 }
