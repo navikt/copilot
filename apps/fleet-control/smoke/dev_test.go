@@ -77,6 +77,8 @@ func devFlow(c client, tok, run string) {
 	c.want(403, "GET", "/namespaces/copilot/mcpservers", tok, "")
 	// Read-only: a regression must not let the hourly run pause every team in dev.
 	c.want(403, "GET", "/killswitches", tok, "")
+	// Before the server draft: its cleanup then also releases a switch an earlier, interrupted run left on.
+	pauseDrill(c, tok, run)
 
 	// One server draft with a fixed name, reused every run: fleet-control cannot revoke or delete a server
 	// that was never published, so a name per run would leave a draft behind each hour.
@@ -95,7 +97,6 @@ func devFlow(c client, tok, run string) {
 	c.decode(c.want(200, "GET", ns+"/mcpservers/"+name, tok, ""), &cur)
 	c.want(200, "PUT", ns+"/mcpservers/"+name, tok, srv(cur.Metadata.ResourceVersion))
 
-	pauseDrill(c, tok, run)
 }
 
 // drillSwitch is the only switch the drill touches. TestDrillScope fails if it ever names ci or global.
@@ -116,9 +117,9 @@ func pauseDrill(c client, tok, run string) {
 	})
 	engaged := func(want bool) {
 		t.Helper()
-		var ks struct{ Status struct{ Engaged bool } }
+		var ks struct{ Status struct{ Engaged *bool } }
 		c.decode(c.want(200, "GET", drillSwitch, tok, ""), &ks)
-		if ks.Status.Engaged != want {
+		if ks.Status.Engaged == nil || *ks.Status.Engaged != want {
 			t.Fatalf("Pause for %s engaged = %v, want %v", smokeTeam, ks.Status.Engaged, want)
 		}
 	}

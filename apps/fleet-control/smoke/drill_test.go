@@ -25,11 +25,13 @@ func TestDrillScope(t *testing.T) {
 func TestDrillReleases(t *testing.T) {
 	var mu sync.Mutex
 	on, releases := false, 0
-	var paths []string
+	var calls []string
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		paths = append(paths, r.URL.Path)
+		calls = append(calls, r.Method+" "+r.URL.Path)
 		switch {
 		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/engage"):
 			on = true
@@ -45,14 +47,16 @@ func TestDrillReleases(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Run("drill", func(t *testing.T) {
-		pauseDrill(client{t: t, ctx: context.Background(), base: srv.URL}, "tok", "test")
+		pauseDrill(client{t: t, ctx: ctx, base: srv.URL}, "tok", "test")
+		// Runs before the drill's cleanup: the run's context is gone, as after a timeout.
+		t.Cleanup(cancel)
 	})
 	if on || releases != 2 {
 		t.Fatalf("after the drill: engaged %v, releases %d, want off and 2 (inline and cleanup)", on, releases)
 	}
-	for _, p := range paths {
-		if !strings.HasPrefix(p, drillSwitch) {
-			t.Fatalf("drill called %s outside %s", p, drillSwitch)
-		}
+	want := []string{"POST " + drillSwitch + "/engage", "GET " + drillSwitch, "POST " + drillSwitch + "/release",
+		"GET " + drillSwitch, "POST " + drillSwitch + "/release"}
+	if strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 }
