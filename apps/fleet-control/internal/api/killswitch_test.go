@@ -362,8 +362,8 @@ func TestRealPostgresCIKillSwitch(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'kill_switch' AND name = 'ci' AND detail->>'on' = 'true'`); n != 1 {
 		t.Errorf("ci audit rows: %d", n)
 	}
-	if err := e.db.SetKillSwitch(context.Background(), caller{Ident: "C111111"}, "cix", true, "x"); err == nil {
-		t.Error("unknown scope accepted")
+	if err := e.db.SetKillSwitch(context.Background(), caller{Ident: "C111111"}, "cix", true, "x"); err == nil || !strings.Contains(err.Error(), "scope must be") {
+		t.Errorf("unknown scope not refused before the database: %v", err)
 	}
 	if _, err := e.db.pool.Exec(context.Background(), `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('bogus', 'x', 'op')`); err == nil {
 		t.Error("database accepted an unknown scope")

@@ -174,7 +174,7 @@ stateDiagram-v2
 `reason` from the cause catalogue (`store/migrations/20261209T1500_agent_sessions.sql`).
 One lease per kjøring in `run_leases`, at most one live kjøring per agentøkt
 (`agent_runs_one_live`). A kjøring is never retried. Kill switches in
-`runtime_kill_switches`, scope `global` or `team:<name>`. The public agentøkt
+`runtime_kill_switches`, scope `global`, `ci` (stops `applysets` only, no kjøring) or `team:<name>`. The public agentøkt
 routes that create kjøringer come in PR2 of #3812.
 
 ### Transitions

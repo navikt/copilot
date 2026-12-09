@@ -180,6 +180,10 @@ func TestRealPostgresApplySetKillSwitch(t *testing.T) {
 				if n := e.count(`SELECT (SELECT count(*) FROM ci_rate) + (SELECT count(*) FROM servers)`); n != 0 {
 					t.Errorf("kill switch on, %d rows written", n)
 				}
+				// Checked before the body is read: even a broken body gets 503.
+				if code, reason := e.postApply("{", mod); code != http.StatusServiceUnavailable || reason != ReasonKillSwitchOn {
+					t.Errorf("broken body with the switch on: %d %s", code, reason)
+				}
 				e.exec(`DELETE FROM runtime_kill_switches WHERE scope = '` + scope + `'`)
 				if code, reason := e.postApply(applyBody("team-a", "app"), mod); code == http.StatusServiceUnavailable {
 					t.Errorf("a team switch alone stopped applysets: %d %s", code, reason)
