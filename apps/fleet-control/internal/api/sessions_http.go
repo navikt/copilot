@@ -391,9 +391,14 @@ func startRun(ctx context.Context, tx pgx.Tx, c caller, s sessionRow, runUID, tr
 		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7)`, runUID, s.UID, s.Runs+1, trigger, inputRequest, s.ProfileGen, deadline); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE agent_sessions SET runs = runs + 1, idle_expires_at = LEAST(now() + $2 * interval '1 second', expires_at) WHERE uid = $1`,
-		s.UID, int64(sessionIdleTTL/time.Second)); err != nil {
+	// Rechecked here: an expired agentøkt never gets its idle time back.
+	tag, err := tx.Exec(ctx, `UPDATE agent_sessions s SET runs = runs + 1, idle_expires_at = LEAST(now() + $2 * interval '1 second', expires_at) WHERE uid = $1 AND NOT `+sessionExpiredSQL,
+		s.UID, int64(sessionIdleTTL/time.Second))
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return conflict("", ReasonSessionExpired, "agentøkt %s has expired; start a new agentøkt", s.Name)
 	}
 	if tok != nil {
 		// The oid is the agentøkt's person, never the caller's: runToken refuses a token for anyone else.

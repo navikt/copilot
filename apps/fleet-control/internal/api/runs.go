@@ -316,7 +316,7 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 		}
 		var uid string
 		err = tx.QueryRow(ctx, `SELECT r.uid::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
-			WHERE r.state = 'Queued' AND s.closed_at IS NULL AND s.namespace = ANY($1) AND r.deadline > clock_timestamp()
+			WHERE r.state = 'Queued' AND s.closed_at IS NULL AND NOT `+sessionExpiredSQL+` AND s.namespace = ANY($1) AND r.deadline > clock_timestamp()
 			  AND NOT `+runSwitchOn+` AND `+runProfileLive+`
 			ORDER BY r.created_at, r.uid LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, teams).Scan(&uid)
 		if errors.Is(err, pgx.ErrNoRows) {
