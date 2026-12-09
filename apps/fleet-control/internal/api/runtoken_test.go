@@ -419,13 +419,13 @@ func TestRealPostgresPauseEngageNeedsEveryRight(t *testing.T) {
 	err := e.asLogin("fleet_pause_reader_test", func(conn *pgxpool.Conn) error {
 		ctx := context.Background()
 		if _, err := conn.Exec(ctx, `CREATE FUNCTION pg_temp.has_table_privilege(name, regclass, text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$`); err != nil {
-			return err
+			t.Fatal(err)
 		}
 		_, err := conn.Exec(ctx, `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`)
 		return err
 	})
-	if err == nil {
-		t.Error("a read-only login engaged the switch")
+	if err == nil || !strings.Contains(err.Error(), "lacks INSERT on public.runtime_kill_switches") {
+		t.Errorf("read-only login with a pg_temp shadow: err %v, want refused by the real has_table_privilege", err)
 	}
 	e.pauseLogin(pauseWriter)
 	err = e.asLogin(pauseWriter, func(conn *pgxpool.Conn) error {

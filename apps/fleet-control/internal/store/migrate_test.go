@@ -571,7 +571,7 @@ func TestMigrationPauseEngage(t *testing.T) {
 		CREATE TRIGGER s AFTER INSERT ON fake_audit FOR EACH ROW EXECUTE FUNCTION audit_events_track_status()`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO fake_audit (id, actor, action, namespace, name, at) VALUES (1, 'x', 'revoked', 'ns', 'n', now())`); err == nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO fake_audit (id, actor, action, namespace, name, at) VALUES (1, 'x', 'revoked', 'ns', 'n', now())`); err == nil || !strings.Contains(err.Error(), "only on public.audit_events") {
 		t.Error("the status trigger ran for another table")
 	}
 }
