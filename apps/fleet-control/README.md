@@ -339,6 +339,7 @@ Not built yet: the public ingress fleet-runtime will reach this through (#2686),
 | `FLEET_LEASE_LOOKUP` | `on` mounts `GET /internal/v1/runtime/leases` (live lease of one kjøring: run, agentøkt, team, lease, expiry, profile and grants) for the runtime gateway (dev) and fleet-gateway's agent ingress, and the budget route for the runtime gateway only. Empty: off. Any other value stops startup. See `docs/fleet-runtime-run-contract.md` |
 | `FLEET_GATEWAY_RUNTIME_CLIENT_ID` | fleet-gateway-runtime's Entra client id (the Vertex proxy, #3369), local fallback for `AZURE_APP_PRE_AUTHORIZED_APPS`. Lease lookup only. Outside a dev cluster any id stops startup; it must differ from the other callers and admin clients |
 | `FLEET_RUNTIME_SWEEP_INTERVAL`            | Lease sweep interval, 1s to 5m. Default 15s                                                                                                                                                                                                                                                                                                                                                 |
+| `FLEET_SESSION_RETENTION_INTERVAL` | Agentøkt retention sweep interval (see «Agentøkt retention»), 1m to 24h. Default 1h. Any other value stops startup |
 | `FLEET_NODSTOPP`                          | `on` runs the nødstopp detector, which only alerts; it needs `FLEET_RUNTIME_CLIENT_IDS`. Unset: no detector. Anything else, `off` included, stops startup |
 | `FLEET_CONTROL_OPERATOR_TEAM`             | Platform team: the only approver of MCPServer versions, revocation in every namespace, vendor registry names. Dev and prod: `copilot`. Required: no start without it.                                                                                                                                                                                                                                                                                         |
 | `FLEET_CONTROL_OPERATOR_GROUP_ID`         | Entra group object id whose direct members engage and release the kill switch from `/fleet`, read from the token's `groups` claim. Needs `FLEET_CONTROL_OPERATOR_TEAM` too. Unset: those routes are not mounted. Not a UUID: startup fails |
@@ -430,6 +431,20 @@ Every committed `audit_events` row is also written to stdout as one JSON line, `
 {service_name="fleet-control"} |= "audit fleet-control" | json | subject_id="Z123456"
 {service_name="fleet-control"} |= "audit fleet-control" | json | resource_id="team-a/my-server"
 ```
+
+## Agentøkt retention (#3887)
+
+Closed agentøkter are cleaned up by a sweep in every replica, hourly by default (okter-design part 10, F163, F175). An open agentøkt (`closed_at` empty) is never touched.
+
+- **30 days after `closed_at`:** content is blanked. `agent_sessions.title` and `message` become NULL, `agent_session_events.data` becomes `{}`, and `agent_input_requests.arguments` becomes empty. Type, time, ids, hashes, state and decisions stay.
+- **90 days after `closed_at`:** the agentøkt and every row that hangs on it are deleted: runs, leases, person tokens, budget reservations and calls, events and input requests.
+- An agentøkt that still has a queued or running kjøring waits for both steps. Deletion also waits while another transaction holds any of its kjøringer, such as a late budget settlement.
+- `audit_events` keeps its own 90 days on `at` (see «Audit retention»), independent of the agentøkt. A row written after closing, such as `session_content_read`, lives 90 days from that read.
+- `resource_status` keeps the newest time per action for the agentøkt's namespace and name after the agentøkt is gone. It holds no person and no content.
+
+Each batch (100 agentøkter) is one transaction that locks its rows with `FOR UPDATE SKIP LOCKED`, so two replicas never take the same agentøkt. The two steps run independently, each with its own five minutes: a failing or slow deletion does not hold back blanking. Each batch writes one `session_retention` audit row with counts only (`step`, `sessions`, `events`, `input_requests`), never content. A failed sweep counts `fleet_control_session_retention_failures_total`, logs a warning and runs again at the next interval. It never stops the server.
+
+No migration: blanked values fit the existing columns, so older replicas keep reading the rows during a rolling deploy. Artefakter and `SessionState` in the object store are not built yet and are not covered.
 
 ## Alerts
 

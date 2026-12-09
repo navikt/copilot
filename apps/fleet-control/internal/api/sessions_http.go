@@ -1008,7 +1008,12 @@ func (s *server) stopSession(terminate bool) apisHandler {
 		if err != nil {
 			return err
 		}
+		uid := sess.UID
 		sess, err = db.sessionByName(ctx, ns, name, false)
+		if err == nil && sess.UID != uid {
+			// Retention deleted it and the name was taken again: never answer with another agentøkt.
+			err = errV1NotFound
+		}
 		if err == nil {
 			writeObject(w, http.StatusOK, sess.object(ctx, false))
 		}
