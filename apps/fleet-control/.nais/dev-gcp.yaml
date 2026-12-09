@@ -2,7 +2,7 @@ cluster: dev-gcp
 env: dev
 ingresses:
   - https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1
-replicas_min: "1"
+replicas_min: "2"
 replicas_max: "2"
 cpu_request: 10m
 memory_request: 32Mi
