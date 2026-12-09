@@ -572,6 +572,8 @@ func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
 		{`'{"registry":{}}'`, "route_path = '/mcp/t/old'"},
 		{`'{"registry":{}}'`, "target = 'dev-gcp:t:old'"},
 		{`'{"upstream":{"app":"old"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"url":"http://old.t"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"url":"http://old.t"},"allowedTools":["a"]}'`, "tools = ARRAY['a']"},
 		{`'{"upstream":{"app":"old","url":"http://old.t"}}'`, "tools = ARRAY['a']"},
 		{`'{"upstream":{"app":"old","url":"http://old.t"},"allowedTools":[]}'`, "tools = ARRAY['a']"},
 	} {

@@ -6,7 +6,7 @@ DO $$
 DECLARE n bigint;
 BEGIN
     -- JSON null counts as missing. Each legacy column needs its spec counterpart:
-    -- route_path/target spec.upstream.app, upstream_url spec.upstream.url, tools spec.allowedTools.
+    -- every one needs spec.upstream.app; upstream_url also spec.upstream.url, tools also spec.allowedTools.
     -- Rerunnable: the legacy columns are gone once this migration has run.
     -- pg_attribute on the regclass resolves the same table as the statements below.
     IF EXISTS (SELECT 1 FROM pg_attribute
@@ -14,7 +14,8 @@ BEGIN
         -- 1800 dropped the CHECK that tied the legacy columns together, so check each one.
         EXECUTE $q$SELECT count(*) FROM server_versions
             WHERE spec IS NULL OR jsonb_typeof(spec) <> 'object'
-               OR ((route_path IS NOT NULL OR target IS NOT NULL) AND COALESCE(spec->'upstream'->>'app', '') = '')
+               OR ((route_path IS NOT NULL OR target IS NOT NULL OR upstream_url IS NOT NULL OR tools IS NOT NULL)
+                   AND COALESCE(spec->'upstream'->>'app', '') = '')
                OR (upstream_url IS NOT NULL AND COALESCE(spec->'upstream'->>'url', '') = '')
                OR (tools IS NOT NULL AND (jsonb_typeof(spec->'allowedTools') IS DISTINCT FROM 'array'
                                           OR jsonb_array_length(spec->'allowedTools') = 0))$q$ INTO n;
