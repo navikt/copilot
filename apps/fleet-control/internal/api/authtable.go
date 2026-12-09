@@ -30,6 +30,8 @@ const (
 	callerPerson callerType = "person"
 	// callerPersonDelegated is callerPerson, or a person's token through the team's own app.
 	callerPersonDelegated callerType = "person-delegated"
+	// callerSmoke is fleet-smoke's app token on an operator route; operatorKind admits it only where smokeAllowed.
+	callerSmoke callerType = "smoke"
 )
 
 // routeTable is the core's one table of who may call every route (#3602): snapshot, lease, runtime, kill
@@ -150,6 +152,8 @@ type gate struct {
 	adminClientID string
 	ra            *runtimeAuth
 	operatorGroup string
+	// smokeID is fleet-smoke's client id; operatorKind admits it on the smoke team's switch only.
+	smokeID string
 }
 
 func (g gate) handle(pattern string, h http.HandlerFunc) {
@@ -235,6 +239,14 @@ func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.Handl
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		ident, oid, name, err := g.a.Operator(ctx, r.Header.Get("Authorization"), g.adminClientID, g.operatorGroup)
+		if errors.Is(err, auth.ErrUnauthorized) && g.smokeID != "" {
+			if soid, serr := g.a.Smoke(ctx, r.Header.Get("Authorization"), g.smokeID); serr == nil {
+				cancel()
+				c := &tableCaller{typ: callerSmoke, azp: g.smokeID, ident: smokeIdent, oid: soid}
+				h(w, r.WithContext(context.WithValue(r.Context(), callerCtxKey{}, c)))
+				return
+			}
+		}
 		cancel()
 		switch {
 		case errors.Is(err, auth.ErrUnauthorized):
@@ -274,4 +286,12 @@ func (g gate) authorizeFleetCI(h http.HandlerFunc) http.HandlerFunc {
 		ctx := auth.WithCaller(context.WithValue(r.Context(), callerCtxKey{}, c), string(c.typ))
 		h(w, r.WithContext(ctx))
 	}
+}
+
+// asCaller is the handler's caller for an operator route: a person, or the smoke as an Application.
+func (c *tableCaller) asCaller() caller {
+	if c.typ == callerSmoke {
+		return caller{Kind: "Application", Ident: c.ident, Oid: c.oid, Azp: c.azp, Teams: []string{smokeTeam}}
+	}
+	return caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}
 }
