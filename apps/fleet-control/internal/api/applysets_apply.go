@@ -166,9 +166,10 @@ func ciKillSwitchIn(ctx context.Context, q interface {
 }
 
 // ciRate counts one request for the binding in the current hour, in its own transaction so a refused apply
-// still counts, and prunes old windows. It counts only after the kill switch, read under the shared lock,
+// still counts, and prunes old windows. Previews count in their own bucket per binding, so pull requests
+// cannot use up the apply quota. It counts only after the kill switch, read under the shared lock,
 // is off. Over the limit: 429 and the time left in the window.
-func (d *DB) ciRate(ctx context.Context, uid string) (time.Duration, error) {
+func (d *DB) ciRate(ctx context.Context, uid string, preview bool) (time.Duration, error) {
 	var count int
 	var left time.Duration
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -182,9 +183,9 @@ func (d *DB) ciRate(ctx context.Context, uid string) (time.Duration, error) {
 			return err
 		}
 		return tx.QueryRow(ctx, `WITH pruned AS (DELETE FROM ci_rate WHERE window_start < date_trunc('hour', now()) - interval '1 hour')
-		INSERT INTO ci_rate (binding_uid, window_start, count) VALUES ($1::uuid, date_trunc('hour', now()), 1)
+		INSERT INTO ci_rate (binding_uid, window_start, count) VALUES (CASE WHEN $2 THEN md5('preview:' || $1::text)::uuid ELSE $1::text::uuid END, date_trunc('hour', now()), 1)
 		ON CONFLICT (binding_uid, window_start) DO UPDATE SET count = ci_rate.count + 1
-		RETURNING count, date_trunc('hour', now()) + interval '1 hour' - now()`, uid).Scan(&count, &left)
+		RETURNING count, date_trunc('hour', now()) + interval '1 hour' - now()`, uid, preview).Scan(&count, &left)
 	})
 	if err != nil {
 		return 0, err

@@ -852,3 +852,32 @@ func TestRequestIDOnEveryResponse(t *testing.T) {
 		t.Errorf("404: X-Request-Id = %q", rec.Header().Get("X-Request-Id"))
 	}
 }
+
+type countingReader struct{ n atomic.Int64 }
+
+func (c *countingReader) Read(p []byte) (int, error) { c.n.Add(int64(len(p))); return 0, io.EOF }
+
+// M2: no token, a bad token or a foreign owner is refused before a body slot is taken or a body byte read.
+func TestAuthBeforeBody(t *testing.T) {
+	f := newFixture(t)
+	foreign := f.claims()
+	foreign["repository_owner_id"] = "999"
+	for name, tok := range map[string]string{"none": "", "garbage": "x.y.z", "foreign owner": token(foreign)} {
+		for range maxBodyReaders {
+			f.s.bodySlots <- struct{}{}
+		}
+		var rd countingReader
+		w := f.post(tok, func(r *http.Request) {
+			r.Body = io.NopCloser(&rd)
+			if tok == "" {
+				r.Header.Del("Authorization")
+			}
+		})
+		for range maxBodyReaders {
+			<-f.s.bodySlots
+		}
+		if w.Code != http.StatusUnauthorized || rd.n.Load() != 0 {
+			t.Errorf("%s: %d, %d body bytes asked for; want 401 and none", name, w.Code, rd.n.Load())
+		}
+	}
+}
