@@ -45,6 +45,9 @@ type AgentProfileSpec struct {
 	DPIA      *AgentDPIAV1   `json:"dpia,omitempty"`
 	Sandbox   *AgentSandbox  `json:"sandbox,omitempty"`
 	Harness   *AgentHarness  `json:"harness,omitempty"`
+	// SessionVisibility is who reads an Autonomous agentøkt's content: Team (default) or ApproverOnly (F177).
+	// A Delegated agentøkt is for its person and app only, so the field is 400 there.
+	SessionVisibility string `json:"sessionVisibility,omitempty"`
 }
 
 // AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.

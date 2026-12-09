@@ -37,6 +37,12 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 	case pol.AllowMCP && (len(spec.Grants) == 0 || len(spec.Grants) > 20):
 		return spec, invalid("spec.grants", "must list 1 to 20 grants")
 	}
+	switch {
+	case spec.SessionVisibility != "" && spec.Principal != PrincipalAutonomous:
+		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility: only an Autonomous profile has it; a Delegated agentøkt is for its person and app only")
+	case spec.SessionVisibility != "" && spec.SessionVisibility != VisibilityTeam && spec.SessionVisibility != VisibilityApproverOnly:
+		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility must be Team or ApproverOnly")
+	}
 	grants := make([]AgentGrantV1, 0, len(spec.Grants))
 	seen := map[string]bool{}
 	for _, g := range spec.Grants {

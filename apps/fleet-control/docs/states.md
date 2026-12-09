@@ -174,8 +174,8 @@ stateDiagram-v2
 `reason` from the cause catalogue (`store/migrations/20261209T1500_agent_sessions.sql`).
 One lease per kjøring in `run_leases`, at most one live kjøring per agentøkt
 (`agent_runs_one_live`). A kjøring is never retried. Kill switches in
-`runtime_kill_switches`, scope `global`, `ci` (stops `applysets` only, no kjøring) or `team:<name>`. The public agentøkt
-routes that create kjøringer come in PR2 of #3812.
+`runtime_kill_switches`, scope `global`, `ci` (stops `applysets` only, no kjøring) or `team:<name>`. Kjøringer are created
+by the agentøkt routes: create, messages and decision.
 
 ### Transitions
 
@@ -196,7 +196,7 @@ the budget in the same transaction, and a kjøring ends once.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Queued: created with the agentøkt or a message (PR2)
+    [*] --> Queued: created with the agentøkt, a message or a decision
     Queued --> Running: R1 claim
     Queued --> Killed: R2 / R8 / R9
     Running --> Running: R3 heartbeat

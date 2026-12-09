@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -224,6 +225,10 @@ type caller struct {
 	// ClientID is the ordering app's azp for a delegated request,
 	// "" for a person via my-copilot.
 	ClientID string
+	// TokenExp is the bearer token's verified expiry; zero when the token had none.
+	TokenExp time.Time
+	// teamsNow looks the caller's teams up again, for checks during a long request such as an event stream.
+	teamsNow func(context.Context) ([]string, error)
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
 	Azp string
@@ -281,7 +286,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		r = r.WithContext(context.WithValue(r.Context(), apisRequestKey{}, request))
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		ident, email, oid, azp, displayName, tokExp, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
 		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
 			return
@@ -304,10 +309,11 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, stErr(http.StatusBadRequest, ReasonBadRequest, "namespace and name must be lowercase DNS labels"))
 			return
 		}
-		c := caller{Ident: ident, Oid: oid, Azp: azp}
+		c := caller{Ident: ident, Oid: oid, Azp: azp, TokenExp: tokExp}
 		if !a.IsAdmin(adminClientID, azp) {
 			c.ClientID = azp
 		}
+		c.teamsNow = func(ctx context.Context) ([]string, error) { return teams.Teams(ctx, email) }
 		if c.Teams, err = teams.Teams(ctx, email); err != nil {
 			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
 			return
@@ -344,6 +350,10 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
+		}
+		if kind == "agentsessions" && path.Base(r.URL.Path) == "events" && strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+			// An event stream outlives the 5 s budget for auth and lookups; it ends when the client goes.
+			ctx = context.WithValue(r.Context(), actorCtxKey{}, actorCtx{oid, s.operatorTeam})
 		}
 		writeStatus(w, r, kind, h(w, r.WithContext(ctx), c, db))
 	}
@@ -400,6 +410,15 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
 		{"GET " + ns + "repositorybindings/{name}/history", "repositorybindings", historyOf(bindingKind, bindingGuard)},
+		{"GET " + ns + "agentsessions", "agentsessions", s.listSessions},
+		{"POST " + ns + "agentsessions", "agentsessions", s.createSession},
+		{"GET " + ns + "agentsessions/{name}", "agentsessions", s.getSession},
+		{"POST " + ns + "agentsessions/{name}/messages", "agentsessions", s.postMessage},
+		{"GET " + ns + "agentsessions/{name}/events", "agentsessions", s.sessionEvents},
+		{"GET " + ns + "agentsessions/{name}/inputrequests", "agentsessions", s.listInputRequests},
+		{"POST " + ns + "agentsessions/{name}/inputrequests/{id}/decision", "agentsessions", s.decideInput},
+		{"POST " + ns + "agentsessions/{name}/interruption", "agentsessions", s.stopSession(false)},
+		{"POST " + ns + "agentsessions/{name}/termination", "agentsessions", s.stopSession(true)},
 	}
 	for _, rt := range routes {
 		// routeTable decides who may call: a route without a person row is never mounted.
@@ -444,7 +463,7 @@ func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
 var resourceKinds = map[string]string{
 	"mcpservers": "MCPServer", "mcpservercatalogentries": "MCPServerCatalogEntry", "agentprofiles": "AgentProfile",
 	"workloadbindings": "WorkloadBinding", "repositorybindings": "RepositoryBinding",
-	"runtimebindings": "RuntimeBinding", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
+	"runtimebindings": "RuntimeBinding", "agentsessions": "AgentSession", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
 }
 
 // discoveryResource is one entry in discovery. A subresource is "resource/sub", as in Kubernetes.

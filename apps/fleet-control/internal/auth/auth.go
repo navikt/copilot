@@ -241,6 +241,8 @@ type TokenClaims struct {
 	// Oid is the Entra object id of a person. The two-person rule in
 	// v1alpha1 compares it.
 	Oid string `json:"oid"`
+	// Exp is the token's expiry (seconds since epoch), as Texas verified it.
+	Exp int64 `json:"exp"`
 	// acct is an optional Entra claim: 0 member, 1 guest. Nais does not
 	// document it, so it may be absent.
 	Acct *json.Number `json:"acct"`
@@ -296,23 +298,26 @@ func (a *Authz) checkUser(claims *TokenClaims, adminClientID string, allowExtra 
 // person's OBO token obtained by another app. azp is then that app's client
 // id, and the handler must bind it to a published agent profile. Texas and
 // Introspect have checked aud, so the app is one preauthorized in accessPolicy.inbound.
-func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, err error) {
+func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, exp time.Time, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
-		return "", "", "", "", "", err
+		return "", "", "", "", "", exp, err
 	}
 	if claims.Idtyp == "app" {
-		return "", "", "", "", "", ErrAppToken
+		return "", "", "", "", "", exp, ErrAppToken
 	}
 	if !uuidRe.MatchString(claims.Oid) {
-		return "", "", "", "", "", ErrUnauthorized
+		return "", "", "", "", "", exp, ErrUnauthorized
+	}
+	if claims.Exp > 0 {
+		exp = time.Unix(claims.Exp, 0)
 	}
 	client := adminClientID
 	if delegated && adminClientID != "" && !a.IsAdmin(adminClientID, claims.Azp) && uuidRe.MatchString(claims.Azp) {
 		client = claims.Azp
 	}
 	ident, email, err = a.checkUser(claims, client, true)
-	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), err
+	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), exp, err
 }
 
 // Operator returns the NAVident and oid of a person token that the primary

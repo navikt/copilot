@@ -20,6 +20,8 @@ const (
 	ReasonContentHashMismatch       = "ContentHashMismatch"
 	ReasonContentRefused            = "ContentRefused"
 	ReasonForbidden                 = "Forbidden"
+	ReasonRunInProgress             = "RunInProgress"
+	ReasonProfileChanged            = "ProfileChanged"
 	ReasonBranchNotProtected        = "BranchNotProtected"
 	ReasonDeclarationMismatch       = "DeclarationMismatch"
 	ReasonDeclarationMissing        = "DeclarationMissing"

@@ -260,7 +260,7 @@ func TestAdminClientSet(t *testing.T) {
 			if tc.userOK && err != nil || !tc.userOK && !errors.Is(err, ErrUnauthorized) {
 				t.Errorf("User: got %v, want authorized=%t", err, tc.userOK)
 			}
-			_, _, _, azp, _, err := a.Orderer(ctx, header, tc.primary, tc.delegated)
+			_, _, _, azp, _, _, err := a.Orderer(ctx, header, tc.primary, tc.delegated)
 			if tc.wantOrdererAZP == "" {
 				if !errors.Is(err, ErrUnauthorized) {
 					t.Errorf("Orderer: got %v, want unauthorized", err)
@@ -407,7 +407,7 @@ func TestEveryGuardRefusesWrongAudAndIss(t *testing.T) {
 		if _, _, err := a.User(context.Background(), "Bearer "+person, gatewayID); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("User %s: %v, want ErrUnauthorized", extra, err)
 		}
-		if _, _, _, _, _, err := a.Orderer(context.Background(), "Bearer "+person, gatewayID, false); !errors.Is(err, ErrUnauthorized) {
+		if _, _, _, _, _, _, err := a.Orderer(context.Background(), "Bearer "+person, gatewayID, false); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("Orderer %s: %v, want ErrUnauthorized", extra, err)
 		}
 	}
