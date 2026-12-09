@@ -22,33 +22,22 @@ import (
 // publishes it. Any one member can revoke or roll back to the previously
 // published version: stopping takes one person, starting takes two.
 
-// draftSpec is the request body for a draft. The route path is not sent: it
-// is always /mcp/<namespace>/<name>, so a team can only claim routes in its
-// own namespace.
-type draftSpec struct {
-	Registry json.RawMessage `json:"registry,omitempty"`
-	Route    *struct {
-		Target      string   `json:"target"`
-		UpstreamURL string   `json:"upstream_url"`
-		Enabled     *bool    `json:"enabled"`
-		Tools       []string `json:"tools"`
-	} `json:"route,omitempty"`
-}
-
-// validateDraft applies the seed's validation (model.ValidateRoute) to hostile input and returns
-// the server it describes.
-func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, error) {
+// validateServer applies model.ValidateRoute and the registry rules to hostile input and returns
+// the server it describes. The route path is always /mcp/<namespace>/<name>, so a team can only
+// claim routes in its own namespace.
+func validateServer(cluster, ns, name string, route *model.Route, registry json.RawMessage) (model.Server, error) {
 	s := model.Server{Namespace: ns, Name: name}
-	if spec.Route == nil && len(spec.Registry) == 0 {
+	if route == nil && len(registry) == 0 {
 		return s, errors.New("registry or route is required")
 	}
-	if r := spec.Route; r != nil {
-		s.Route = &model.Route{Path: "/mcp/" + ns + "/" + name, Target: r.Target, UpstreamURL: r.UpstreamURL, Enabled: r.Enabled == nil || *r.Enabled, Tools: r.Tools}
-		if err := model.ValidateRoute(cluster, *s.Route); err != nil {
+	if route != nil {
+		route.Path = "/mcp/" + ns + "/" + name
+		if err := model.ValidateRoute(cluster, *route); err != nil {
 			return s, err
 		}
+		s.Route = route
 	}
-	if len(spec.Registry) > 0 {
+	if len(registry) > 0 {
 		// mcp-registry rejects the whole snapshot without these.
 		// shortcut: only the required fields; a validator shared with
 		// mcp-registry is the full fix (#2690).
@@ -56,16 +45,16 @@ func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, erro
 			Description any `json:"description"`
 			Version     any `json:"version"`
 		}
-		_ = json.Unmarshal(spec.Registry, &req)
+		_ = json.Unmarshal(registry, &req)
 		desc, _ := req.Description.(string)
 		ver, _ := req.Version.(string)
 		if strings.TrimSpace(desc) == "" || len(desc) > 100 || strings.TrimSpace(ver) == "" {
 			return s, errors.New("registry: description (1 to 100 characters) and version are required strings")
 		}
-		if err := validateRegistryExtras(spec.Registry); err != nil {
+		if err := validateRegistryExtras(registry); err != nil {
 			return s, fmt.Errorf("registry: %w", err)
 		}
-		e, err := parseRegistryEntry(spec.Registry)
+		e, err := parseRegistryEntry(registry)
 		if err != nil {
 			return s, fmt.Errorf("registry: %w", err)
 		}

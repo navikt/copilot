@@ -35,7 +35,7 @@ export function AccessPolicy({ app }: { app?: string }) {
         Slipp inn fleet-gateway
       </Heading>
       <BodyLong>
-        fleet-gateway kaller {app ? <code>{app}</code> : "appen"} på den interne adressen. Det virker bare hvis appen
+        fleet-gateway kaller {app ? <code>{app}</code> : "appen"} på den interne URL-en. Det virker bare hvis appen
         slipper inn fleet-gateway i <code>accessPolicy.inbound</code>. Fleet kan ikke sjekke dette ennå, så sjekk selv
         at <code>nais.yaml</code> har dette:
       </BodyLong>
@@ -157,7 +157,7 @@ export function ToolDiscovery({
                   <ListItem>
                     Appen har Entra ID (<code>azure.application.enabled</code>) og godtar OBO-tokener fra fleet-gateway.
                   </ListItem>
-                  <ListItem>Appen svarer som en MCP-server på adressen.</ListItem>
+                  <ListItem>Appen svarer som en MCP-server på URL-en.</ListItem>
                   <ListItem>Svaret er mindre enn 512 KiB.</ListItem>
                 </List>
               </>

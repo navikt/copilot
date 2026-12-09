@@ -8,7 +8,8 @@ import {
   type TeamApp,
 } from "@/lib/fleet-control";
 import { isName, isSameOrigin } from "@/lib/fleet-names";
-import { CLEARABLE_REGISTRY_FIELDS, isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
+import { clearable, decodeMCPServer, jsonObject, registryObject } from "@/lib/fleet/decode";
+import { isRegistryOnly, mergeHeld, newLoopback } from "@/lib/fleet-wizard";
 import { BodyTooLarge, MAX_BODY_BYTES, readCapped } from "@/lib/read-capped";
 import { issueCursor, issueHandle, openCursor, readHandle, readKeys } from "./codec";
 import { readEnvelope, type Answer } from "./envelope";
@@ -20,28 +21,6 @@ const kind = "MCPServer";
 const collection = `${API}/mcpservers`;
 const teamCollection = (team: string) => `${API}/namespaces/${team}/mcpservers`;
 const editScope = (env: Environment, team: string, name: string) => ({ env, kind, team, name, op: "edit" });
-const jsonObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-const optionalString = (value: unknown) => value === undefined || typeof value === "string";
-const clearable = (value: Record<string, unknown>) =>
-  Object.fromEntries(
-    Object.entries(value).filter(
-      ([k, v]) => !(v === null && (CLEARABLE_REGISTRY_FIELDS as readonly string[]).includes(k))
-    )
-  );
-const registryObject = (raw: unknown) => jsonObject(raw) && registryFields(clearable(raw));
-const registryFields = (value: Record<string, unknown>) =>
-  ["name", "title", "description", "version", "websiteUrl"].every((key) => optionalString(value[key])) &&
-  (value.tags === undefined || (Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === "string"))) &&
-  (value.repository === undefined ||
-    (jsonObject(value.repository) &&
-      optionalString(value.repository.url) &&
-      optionalString(value.repository.source))) &&
-  (value.remotes === undefined ||
-    (Array.isArray(value.remotes) &&
-      value.remotes.every(
-        (remote) => jsonObject(remote) && typeof remote.url === "string" && optionalString(remote.type)
-      )));
 const validName = (value: unknown): value is string => typeof value === "string" && isName(value);
 const invalidRequest = () => new FleetV1Error(400, "invalid_request");
 const notFound = () => new FleetV1Error(404, "not_found");
@@ -165,36 +144,16 @@ async function dispatch<T>(
 }
 
 function server(value: unknown, env: Environment, expected?: { team: string; name: string }, invalid = unavailable) {
+  const decoded = decodeMCPServer(value);
   if (
-    !jsonObject(value) ||
-    ("environment" in value && value.environment !== env) ||
-    ("kind" in value && value.kind !== kind) ||
-    !jsonObject(value.metadata) ||
-    !validName(value.metadata.namespace) ||
-    !validName(value.metadata.name) ||
-    !jsonObject(value.status) ||
-    (value.status.conditions !== undefined &&
-      (!Array.isArray(value.status.conditions) || !value.status.conditions.every(jsonObject))) ||
-    (value.status.pending !== undefined && !jsonObject(value.status.pending)) ||
-    (value.status.pending !== undefined &&
-      value.status.pending.spec !== undefined &&
-      !jsonObject(value.status.pending.spec)) ||
-    (value.status.route !== undefined && !jsonObject(value.status.route)) ||
-    (jsonObject(value.status.route) &&
-      value.status.route.path !== undefined &&
-      typeof value.status.route.path !== "string") ||
-    (value.status.publishedGeneration !== undefined && !Number.isFinite(value.status.publishedGeneration)) ||
-    (value.spec !== undefined && !jsonObject(value.spec)) ||
-    (jsonObject(value.spec) && value.spec.registry !== undefined && !registryObject(value.spec.registry)) ||
-    (jsonObject(value.status.pending) &&
-      jsonObject(value.status.pending.spec) &&
-      value.status.pending.spec.registry !== undefined &&
-      !registryObject(value.status.pending.spec.registry)) ||
-    (expected && (expected.team !== value.metadata.namespace || expected.name !== value.metadata.name))
+    !decoded ||
+    ("environment" in decoded && decoded.environment !== env) ||
+    ("kind" in decoded && decoded.kind !== kind) ||
+    (expected && (expected.team !== decoded.metadata.namespace || expected.name !== decoded.metadata.name))
   ) {
     throw invalid();
   }
-  return value as MCPServer;
+  return decoded;
 }
 
 async function ownerTeams(ctx: Context, call: Call, servers: MCPServer[]) {
@@ -253,7 +212,7 @@ async function read(request: Request, ctx: Context, resource?: { team: string; n
             return answer;
           }
           const params = new URLSearchParams({ limit: String(limit) });
-          if (after) params.set("cursor", after);
+          if (after) params.set("continue", after);
           const page = await call(`${collection}?${params}`);
           if (
             !jsonObject(page) ||
@@ -420,12 +379,23 @@ export async function readTeamApps(environment: Environment, team: string): Prom
   if (!localUrl || !validName(team)) throw unavailable();
   const caller = identity().then((principal) => ({ ...principal, localUrl }));
   return dispatch(caller, environment, false, async (call) => {
-    const list = await call(`${API}/namespaces/${team}/apps`);
-    if (!jsonObject(list) || !Array.isArray(list.items)) throw unavailable();
-    return list.items.map((item: unknown) => {
-      if (!jsonObject(item) || !validName(item.name) || !validName(item.environment)) throw unavailable();
-      return { name: item.name, environment: item.environment };
-    });
+    const apps: TeamApp[] = [];
+    // fleet-control pages every list; a team rarely has more than one page, and 20 caps a looping backend.
+    for (let next = "", page = 0; page < 20; page++) {
+      const list = await call(`${API}/namespaces/${team}/apps${next && `?continue=${encodeURIComponent(next)}`}`);
+      if (!jsonObject(list) || !Array.isArray(list.items)) throw unavailable();
+      for (const item of list.items as unknown[]) {
+        if (!jsonObject(item) || !validName(item.name) || !validName(item.environment)) throw unavailable();
+        apps.push({ name: item.name, environment: item.environment });
+      }
+      if (list.metadata !== undefined && !jsonObject(list.metadata)) throw unavailable();
+      const more = list.metadata?.continue;
+      if (more !== undefined && typeof more !== "string") throw unavailable();
+      if (!more) return apps;
+      if (more === next) throw unavailable();
+      next = more;
+    }
+    throw unavailable();
   });
 }
 

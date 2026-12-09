@@ -58,6 +58,10 @@ func badIdempotencyKey(msg string) *statusError {
 		causes: []Cause{{Field: "idempotency-key", Reason: "FieldValueInvalid", Message: msg}}}
 }
 
+// idempotencyShape prefixes the stored key. Bump it when the answer's shape changes, so a stored answer in the
+// old shape (v1 held a NAVident in Actor.name, #3717) is never replayed.
+const idempotencyShape = "v2:"
+
 func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency, error) {
 	keys, present := r.Header[idempotencyHeader]
 	hashes, hashed := r.Header[requestHashHeader]
@@ -79,7 +83,7 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 	i := &serverIdempotency{
-		scope:      [5]string{request.environment, c.Oid, r.Method, r.URL.Path, keys[0]},
+		scope:      [5]string{request.environment, c.Oid, r.Method, r.URL.Path, idempotencyShape + keys[0]},
 		replayOnly: replayOnly,
 		response:   idempotencyResponse{status: status},
 	}

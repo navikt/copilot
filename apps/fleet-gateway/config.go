@@ -23,9 +23,6 @@ import (
 )
 
 const (
-	identitySourceLegacy        = "legacy"
-	identitySourceIntrospection = server.IdentitySourceIntrospection
-
 	defaultPort                             = "8080"
 	defaultSessionMaxAge                    = proxy.DefaultSessionMaxAge
 	defaultSessionAbsoluteMaxAge            = server.DefaultSessionAbsoluteMaxAge
@@ -87,14 +84,16 @@ type Config struct {
 	TeamTokenStrategy       string
 	TexasExchangeEndpoint   string
 	TexasIntrospectEndpoint string // validates the Entra access token at login for NAVident (#2594)
-	IdentitySource          string // legacy (default) or introspection; where login takes NAVident from (#2594)
-	// RoutesSource is git (default, routes set in code; tests only) or fleet-control (#2641).
-	RoutesSource string
-	// RoutesShadowSource fleet-control compares snapshots with the Git table without serving them (#2760).
-	RoutesShadowSource     string
-	FleetControlURL        string
-	FleetControlAudience   string
-	TexasTokenEndpoint     string // M2M token for fleet-control
+	FleetControlURL         string
+	FleetControlAudience    string
+	TexasTokenEndpoint      string // M2M token for fleet-control
+	// Agent ingress (#3768): all three set mounts /agent/v1/mcp, all empty is off.
+	AgentClientIDs   string // AGENT_INGRESS_CLIENT_IDS: azp of fleet-gateway-runtime's app
+	ActorJWTIssuer   string
+	ActorJWTAudience string
+	// AGENT_ASSERTION_KMS_KEYS (#3745): Cloud KMS key versions for Fleet-Agent-Assertion, the first signs.
+	// Unset: verified agent calls get 403 McpUnavailable and nothing goes upstream.
+	AgentAssertionKMSKeys  string
 	EntraScope             string
 	AzureClientID          string
 	AzureClientSecret      string
@@ -152,7 +151,16 @@ type Config struct {
 	Store                 SessionStore
 }
 
+// removedEnv were migration switches; a value left in a manifest would now
+// mean something the gateway no longer does, so start is refused (#3609).
+var removedEnv = []string{"ROUTES_SOURCE", "ROUTES_SHADOW_SOURCE", "IDENTITY_SOURCE"}
+
 func loadConfigFromEnv() (*Config, error) {
+	for _, name := range removedEnv {
+		if v, ok := os.LookupEnv(name); ok {
+			return nil, fmt.Errorf("%s=%q is no longer supported (#3609): routes always come from fleet-control and login always uses introspection; remove it from the manifest", name, v)
+		}
+	}
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BASE_URL")), "/")
 	clientIDs := config.CSVSet(os.Getenv("ALLOWED_CLIENT_IDS"))
 	redirectURIs := config.CSVSet(os.Getenv("ALLOWED_REDIRECT_URIS"))
@@ -208,13 +216,14 @@ func loadConfigFromEnv() (*Config, error) {
 		TeamTokenStrategy:       strategy,
 		TexasExchangeEndpoint:   strings.TrimSpace(os.Getenv("NAIS_TOKEN_EXCHANGE_ENDPOINT")),
 		TexasIntrospectEndpoint: strings.TrimSpace(os.Getenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT")),
-		IdentitySource:          strings.TrimSpace(os.Getenv("IDENTITY_SOURCE")),
-		RoutesSource:            strings.TrimSpace(os.Getenv("ROUTES_SOURCE")),
 		RiskEnforcement:         strings.ToLower(strings.TrimSpace(os.Getenv("RISK_ENFORCEMENT"))),
-		RoutesShadowSource:      strings.TrimSpace(os.Getenv("ROUTES_SHADOW_SOURCE")),
 		FleetControlURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("FLEET_CONTROL_URL")), "/"),
 		FleetControlAudience:    strings.TrimSpace(os.Getenv("FLEET_CONTROL_AUDIENCE")),
 		TexasTokenEndpoint:      strings.TrimSpace(os.Getenv("NAIS_TOKEN_ENDPOINT")),
+		AgentClientIDs:          strings.TrimSpace(os.Getenv("AGENT_INGRESS_CLIENT_IDS")),
+		ActorJWTIssuer:          strings.TrimSpace(os.Getenv("ACTOR_JWT_ISSUER")),
+		ActorJWTAudience:        strings.TrimSpace(os.Getenv("ACTOR_JWT_AUDIENCE")),
+		AgentAssertionKMSKeys:   strings.TrimSpace(os.Getenv("AGENT_ASSERTION_KMS_KEYS")),
 		EntraScope:              entraScope,
 		AzureClientID:           strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_ID")),
 		AzureClientSecret:       strings.TrimSpace(os.Getenv("AZURE_APP_CLIENT_SECRET")),
@@ -302,34 +311,17 @@ func validateConfig(cfg *Config) error {
 	default:
 		return fmt.Errorf("unsupported RISK_ENFORCEMENT %q (report or enforce)", cfg.RiskEnforcement)
 	}
-	switch cfg.RoutesSource {
-	case "", routesSourceGit:
-		cfg.RoutesSource = routesSourceGit
-	case routesSourceFleetControl:
-	default:
-		return fmt.Errorf("unsupported ROUTES_SOURCE %q (git or fleet-control)", cfg.RoutesSource)
+	if err := config.ValidateHTTPURL(cfg.FleetControlURL, false); err != nil {
+		return fmt.Errorf("invalid FLEET_CONTROL_URL: %w", err)
 	}
-	switch cfg.RoutesShadowSource {
-	case "":
-	case routesSourceFleetControl:
-		if cfg.RoutesSource != routesSourceGit {
-			return errors.New("ROUTES_SHADOW_SOURCE=fleet-control requires ROUTES_SOURCE=git")
-		}
-	default:
-		return fmt.Errorf("unsupported ROUTES_SHADOW_SOURCE %q (fleet-control or empty)", cfg.RoutesShadowSource)
+	if err := config.ValidateHTTPURL(cfg.TexasTokenEndpoint, false); err != nil {
+		return fmt.Errorf("invalid NAIS_TOKEN_ENDPOINT: %w", err)
 	}
-	if cfg.RoutesSource == routesSourceFleetControl || cfg.RoutesShadowSource == routesSourceFleetControl {
-		if err := config.ValidateHTTPURL(cfg.FleetControlURL, false); err != nil {
-			return fmt.Errorf("invalid FLEET_CONTROL_URL: %w", err)
-		}
-		if err := config.ValidateHTTPURL(cfg.TexasTokenEndpoint, false); err != nil {
-			return fmt.Errorf("invalid NAIS_TOKEN_ENDPOINT: %w", err)
-		}
-		if cfg.FleetControlAudience == "" {
-			return errors.New("FLEET_CONTROL_AUDIENCE is required when ROUTES_SOURCE or ROUTES_SHADOW_SOURCE is fleet-control")
-		}
+	if cfg.FleetControlAudience == "" {
+		return errors.New("FLEET_CONTROL_AUDIENCE is required")
 	}
-	if cfg.RoutesSource == routesSourceGit {
+	// Routes in Config are set only by tests; production routes come from fleet-control.
+	if len(cfg.Routes) > 0 {
 		validatedRoutes, err := routing.Validate(cfg.Routes)
 		if err != nil {
 			return err
@@ -365,15 +357,8 @@ func validateConfig(cfg *Config) error {
 		return fmt.Errorf("invalid TEAM_TOKEN_STRATEGY %q: expected obo or refresh", cfg.TeamTokenStrategy)
 	}
 
-	switch cfg.IdentitySource {
-	case "", identitySourceLegacy:
-		cfg.IdentitySource = identitySourceLegacy
-	case identitySourceIntrospection:
-		if err := config.ValidateHTTPURL(cfg.TexasIntrospectEndpoint, false); err != nil {
-			return fmt.Errorf("invalid NAIS_TOKEN_INTROSPECTION_ENDPOINT: %w", err)
-		}
-	default:
-		return fmt.Errorf("invalid IDENTITY_SOURCE %q: expected legacy or introspection", cfg.IdentitySource)
+	if err := config.ValidateHTTPURL(cfg.TexasIntrospectEndpoint, false); err != nil {
+		return fmt.Errorf("invalid NAIS_TOKEN_INTROSPECTION_ENDPOINT: %w", err)
 	}
 
 	if cfg.AzureClientID == "" {
@@ -387,6 +372,9 @@ func validateConfig(cfg *Config) error {
 	}
 	if err := config.ValidateHTTPURL(cfg.AzureIssuer, false); err != nil {
 		return fmt.Errorf("invalid AZURE_OPENID_CONFIG_ISSUER: %w", err)
+	}
+	if _, _, _, err := agentConfig(cfg); err != nil {
+		return err
 	}
 	if cfg.ProbeEnabled {
 		if err := config.ValidateHTTPURL(cfg.TexasIntrospectEndpoint, false); err != nil {
@@ -645,7 +633,7 @@ func validatePrimaryResource(cfg *Config) error {
 	if cfg.PrimaryResource == "" || !ok || routing.ValidateRoutePath(path) != nil {
 		return fmt.Errorf("PRIMARY_RESOURCE %q must be BASE_URL followed by /mcp/<namespace>/<name>", cfg.PrimaryResource)
 	}
-	if cfg.RoutesSource == routesSourceGit && !cfg.AllowedResources[cfg.PrimaryResource] {
+	if len(cfg.Routes) > 0 && !cfg.AllowedResources[cfg.PrimaryResource] {
 		return fmt.Errorf("PRIMARY_RESOURCE %q is not one of the configured routes", cfg.PrimaryResource)
 	}
 	return nil

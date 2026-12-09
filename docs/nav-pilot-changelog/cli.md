@@ -2,6 +2,15 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-08
+
+- Når nav-pilot avsluttes i en økt uten kontrollerende terminal, ber cplt sin direkte barneprosess stoppe. Hvis prosessen ikke stopper innen to sekunder, tvangsavslutter cplt den. Dette krever cplt `2026.12.08-081233` eller nyere ([cplt#1335](https://github.com/navikt/cplt/issues/1335)).
+- Med en eldre cplt starter nav-pilot som før, men uten denne beskyttelsen. Du får én advarsel som viser kommandoen som oppdaterer cplt. Oppstart i en terminal er uendret.
+- Når oppstart krever cplt, men nav-pilot bare finner vanlig `copilot` på `PATH`, får du installasjonsrådet for cplt uten at nav-pilot sjekker Copilot-versjonen. En symlenke fra `copilot` til cplt får samme beskyttelse mot foreldreløse prosesser som en direkte cplt-oppstart (#3785).
+- Nav-pilot starter igjen i containere der `/dev/tty` mangler eller ikke kan leses. Nav-pilot sender bare `--supervisor-fd` når åpning av `/dev/tty` gir `ENXIO`, som bekrefter at økten ikke har en kontrollerende terminal. Ved andre feil starter nav-pilot uten overvåkingsrøret og uten advarsel om cplt-versjonen.
+- `nav-pilot doctor` finner cplt via symlenken `copilot` → `cplt` og kjører ikke vanlig `copilot --version`. En symlenke fra `cplt` til en fil som heter `copilot` teller ikke som en cplt-installasjon.
+- Når nav-pilot ikke kan bekrefte cplt-versjonen i en økt uten kontrollerende terminal, advarer nav-pilot om at prosesser kan fortsette å kjøre etter at nav-pilot avsluttes. Bare en bekreftet eldre versjon får rådet om å oppdatere. En `cplt`-symlenke til Copilot installert med npm teller ikke som en cplt-installasjon.
+
 ## 2026-12-07
 
 - Standardmodellen i nav-pilot-agentpakka er nå GPT-6.2 Sol (`gpt-6.2-sol`, og `github-copilot/gpt-6.2-sol` for OpenCode og pi), ikke GPT-6.1 Sol. Vi bytter fordi GPT-6.1 Sol skal fases ut. GPT-6.2 Sol besto ikke kravet vi satte på forhånd i golden-målingen: den løste 16,7 prosentpoeng færre kodeoppgaver og 15 prosentpoeng færre review-oppgaver enn Opus 5.5 low, og gjorde det dårligere enn GPT-6.1 Sol på koding. Målingen ble kjørt med en eldre klient (#3540).

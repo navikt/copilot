@@ -142,7 +142,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
               </Heading>
               <Select
                 label="Team"
-                description="Teamet som eier MCP-serveren."
+                description="Teamet som har MCP-serveren."
                 value={s.team}
                 error={errors.team}
                 onChange={(e) => {
@@ -159,14 +159,14 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
               </Select>
               <TextField
                 label="Navn på MCP-serveren"
-                description="Små bokstaver, tall og bindestrek. Blir en del av ruten."
+                description="Små bokstaver, tall og bindestrek. Blir en del av URL-en."
                 value={s.name}
                 error={errors.name}
                 onChange={(e) => set({ name: e.target.value.trim() })}
                 autoComplete="off"
               />
               <BodyShort>
-                Ruten blir <code>{route}</code>
+                URL-en blir <code>{route}</code>
               </BodyShort>
             </>
           )}
@@ -174,7 +174,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
           {step === 2 && (
             <>
               <Heading level="2" size="medium">
-                Mål-app
+                Appen bak MCP-serveren
               </Heading>
               <AppField {...fields} apps={apps} />
               <Alert variant="info" size="small">
@@ -187,7 +187,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
           {step === 3 && (
             <>
               <Heading level="2" size="medium">
-                MCP-endpointet
+                Intern URL
               </Heading>
               <AddressField {...fields} discoveryEnabled={discoveryEnabled} onManual={next} />
             </>
@@ -221,9 +221,9 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                 <Table.Body>
                   {(
                     [
-                      ["Rute", <code key="r">{route}</code>],
-                      ["Mål-app", s.app],
-                      ["Intern adresse", <code key="u">{s.url}</code>],
+                      ["URL", <code key="r">{route}</code>],
+                      ["Appen bak MCP-serveren", s.app],
+                      ["Intern URL", <code key="u">{s.url}</code>],
                       [
                         "Verktøy",
                         allowed.map((t) => `${t.name} (${RISK_LABEL[effectiveRisk(t, s.defaultRisk)]})`).join(", "),

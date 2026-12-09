@@ -21,6 +21,8 @@ type AuditRow struct {
 	Action, ResourceKind, Namespace, Name     string
 	Version, Generation                       *int
 	Detail                                    any
+	// SessionUID, RunUID and TraceID tie a row to an agentøkt and kjøring (#3812, part 14.12).
+	SessionUID, RunUID, TraceID string
 }
 
 // InsertAudit and InsertAudits are the only writers of audit_events. The
@@ -51,6 +53,9 @@ func InsertAudit(ctx context.Context, tx pgx.Tx, r AuditRow) error {
 		{"actor_client_id", "", r.ActorClientID, r.ActorClientID != ""},
 		{"resource_kind", "", r.ResourceKind, r.ResourceKind != ""},
 		{"generation", "", r.Generation, r.Generation != nil},
+		{"session_uid", "::uuid", r.SessionUID, r.SessionUID != ""},
+		{"run_uid", "::uuid", r.RunUID, r.RunUID != ""},
+		{"trace_id", "", r.TraceID, r.TraceID != ""},
 	} {
 		if c.set {
 			args = append(args, c.v)
@@ -79,6 +84,9 @@ type auditWireRow struct {
 	ActorClientID string          `json:"actor_client_id,omitempty"`
 	ResourceKind  string          `json:"resource_kind,omitempty"`
 	Generation    *int            `json:"generation,omitempty"`
+	SessionUID    string          `json:"session_uid,omitempty"`
+	RunUID        string          `json:"run_uid,omitempty"`
+	TraceID       string          `json:"trace_id,omitempty"`
 }
 
 // InsertAudits inserts rows into audit_events in a single statement and queues
@@ -91,7 +99,7 @@ func InsertAudits(ctx context.Context, tx pgx.Tx, rows []AuditRow) error {
 		return InsertAudit(ctx, tx, rows[0])
 	}
 	wire := make([]auditWireRow, len(rows))
-	var hasKind, hasOid, hasClient, hasResKind, hasGen bool
+	var hasKind, hasOid, hasClient, hasResKind, hasGen, hasSession bool
 	for i, r := range rows {
 		var detail json.RawMessage
 		if r.Detail != nil {
@@ -113,12 +121,16 @@ func InsertAudits(ctx context.Context, tx pgx.Tx, rows []AuditRow) error {
 			ActorClientID: r.ActorClientID,
 			ResourceKind:  r.ResourceKind,
 			Generation:    r.Generation,
+			SessionUID:    r.SessionUID,
+			RunUID:        r.RunUID,
+			TraceID:       r.TraceID,
 		}
 		hasKind = hasKind || r.ActorKind != ""
 		hasOid = hasOid || r.ActorOid != ""
 		hasClient = hasClient || r.ActorClientID != ""
 		hasResKind = hasResKind || r.ResourceKind != ""
 		hasGen = hasGen || r.Generation != nil
+		hasSession = hasSession || r.SessionUID != "" || r.RunUID != "" || r.TraceID != ""
 	}
 	payload, err := json.Marshal(wire)
 	if err != nil {
@@ -135,6 +147,9 @@ func InsertAudits(ctx context.Context, tx pgx.Tx, rows []AuditRow) error {
 		{"actor_client_id", "text", hasClient},
 		{"resource_kind", "text", hasResKind},
 		{"generation", "int", hasGen},
+		{"session_uid", "uuid", hasSession},
+		{"run_uid", "uuid", hasSession},
+		{"trace_id", "text", hasSession},
 	} {
 		if c.set {
 			cols = append(cols, c.col)
@@ -255,13 +270,8 @@ func (t *AuditTracer) TraceQueryEnd(ctx context.Context, c *pgx.Conn, d pgx.Trac
 // them the archive cannot tell two lapsed grants on one generation apart.
 func logAudit(e loggedAudit) {
 	r := e.r
-	// The seed row leaves actor_kind NULL: Seed can run against a pre-005
-	// schema (TestRealPostgresMigration005), so its kind is set here.
 	kind := r.ActorKind
-	switch {
-	case kind == "" && r.Actor == "seed":
-		kind = "System"
-	case kind == "":
+	if kind == "" {
 		kind = "User"
 	}
 	gen := r.Generation

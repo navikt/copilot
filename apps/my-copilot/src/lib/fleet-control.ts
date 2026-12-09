@@ -8,6 +8,7 @@ import { exchangeTokenForAudience, isLocalDev } from "@/lib/backend-api";
 import { getUserToken } from "@/lib/auth";
 import { isName } from "@/lib/fleet-names";
 import { FLEET_TARGETS, isEnvironment } from "@/lib/fleet-v1/env";
+import { decodeAgentProfile, decodeList, decodeMCPServer, decodeWorkloadBinding } from "@/lib/fleet/decode";
 import { BodyTooLarge, readCapped } from "@/lib/read-capped";
 
 export type Me = { name: string; teams: string[] };
@@ -23,8 +24,8 @@ type Metadata = {
   annotations?: Record<string, string>;
 };
 export type Condition = { type: string; status: string; reason: string; message?: string; lastTransitionTime?: string };
-// name is the NAVident; displayName is the person's name, absent on older rows.
-type Actor = { kind?: string; name: string; displayName?: string };
+// A person has displayName (when known), team and self, never a NAVident; name is set only for an app or Fleet itself.
+type Actor = { kind: string; name?: string; displayName?: string; team?: string; clientID?: string; self?: boolean };
 export type ServerRef = { group: string; kind: string; namespace: string; name: string };
 
 export type MCPServerSpec = {
@@ -78,8 +79,7 @@ export type MCPServer = {
 export type Generation = { spec?: MCPServerSpec; submitted: boolean; approved: boolean; imported: boolean } | null;
 
 export type AgentProfileSpec = {
-  identity: { app: string; cluster: string };
-  mode: string;
+  principal: string;
   grants?: { serverRef: ServerRef; allowedTools: string[]; maxRisk: string }[];
   quota: { maxInFlight: number; requestsPerMinute: number; dailyCallsPerUser: number; dailyCalls: number };
   dpia?: { owner: string; reference: string };
@@ -91,7 +91,6 @@ export type AgentProfile = {
   status: {
     expiresAt?: string;
     // The pending draft has no person as submitter, so nobody can approve it.
-    needsResubmit?: boolean;
     // spec here is for the owner team only; status.grants describe this generation.
     // contentHash is the whole generation's hash that team approval sends back (#3583).
     pending?: { generation: number; spec?: AgentProfileSpec; contentHash?: string; submittedBy?: Actor };
@@ -104,9 +103,8 @@ export type AgentProfile = {
       // The hash «gi tilgang» sends back for this grant.
       contentHash?: string;
     }[];
-    // Another member of the profile's team who approved it (#3583); owner team only.
-    teamApprovedBy?: Actor;
-    teamApprovedAt?: string;
+    awaitingOperatorApproval?: boolean;
+    operatorApprovedBy?: Actor;
     conditions?: Condition[];
   };
 };
@@ -131,17 +129,21 @@ export type CatalogEntry = {
 
 export type AuditEvent = {
   at: string;
-  actor: Actor;
+  /** Absent on rows from before fleet-control recorded who acted. */
+  actor?: Actor;
   action: string;
   generation?: number;
   /** Per action: rolled_back has from and reason, revoked has reason. */
   detail?: { from?: number; reason?: string };
 };
 
-/** An active job kill switch. scope is "global" or "team:<name>"; no row means off. */
-export type KillSwitch = { scope: string; reason: string; setBy: string; setAt: string; setByOperator: boolean };
+/** One job kill switch: metadata.name "global", or "team" in the team's namespace. The list holds only engaged switches. */
+export type KillSwitch = {
+  metadata: { name: "global" | "team"; namespace?: string };
+  status: { engaged: boolean; reason?: string; setBy?: Actor; setAt?: string; setByOperator?: boolean };
+};
 
-const SCOPE = /^(global|team:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/;
+const TEAM_NS = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** Checks the list's shape: anything else is unavailable, never an empty list that reads as «off». */
 export function killSwitchList(data: unknown): List<KillSwitch> {
@@ -149,24 +151,58 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
   const ok =
     d?.kind === "KillSwitchList" &&
     Array.isArray(d.items) &&
-    d.items.every(
-      (i: Partial<KillSwitch> | null) =>
-        typeof i?.scope === "string" &&
-        SCOPE.test(i.scope) &&
-        typeof i.reason === "string" &&
-        typeof i.setBy === "string" &&
-        typeof i.setAt === "string" &&
-        typeof i.setByOperator === "boolean"
-    );
+    d.items.every((i: Partial<KillSwitch> | null) => {
+      const m = i?.metadata;
+      const st = i?.status;
+      return (
+        ((m?.name === "global" && m.namespace === undefined) ||
+          (m?.name === "team" && typeof m.namespace === "string" && TEAM_NS.test(m.namespace))) &&
+        st?.engaged === true &&
+        typeof st.reason === "string" &&
+        (st.setBy === undefined || (typeof st.setBy === "object" && typeof st.setBy?.kind === "string")) &&
+        typeof st.setAt === "string" &&
+        typeof st.setByOperator === "boolean"
+      );
+    });
   if (!ok) throw new FleetControlError(502);
-  return { items: d.items as KillSwitch[] };
+  const md = (d as { metadata?: unknown }).metadata;
+  if (md !== undefined && (md === null || typeof md !== "object" || Array.isArray(md)))
+    throw new FleetControlError(502);
+  const next = (md as { continue?: unknown } | undefined)?.continue;
+  if (next !== undefined && typeof next !== "string") throw new FleetControlError(502);
+  return { items: d.items as KillSwitch[], ...(typeof next === "string" && { metadata: { continue: next } }) };
 }
 
-/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). phase: proposed, approved or revoked. */
+/** Which teams' jobs a fleet-runtime client may claim (fleet-control runtimebinding.go, #3603). Conditions Approved, Revoked and Ready. */
 export type RuntimeBinding = {
   metadata: { name: string; generation: number; creationTimestamp?: string };
   spec: { clientID: string; teams: string[] };
-  status: { phase: string; proposedBy: Actor; decidedBy?: Actor; decidedAt?: string };
+  status: { proposedBy: Actor; decidedBy?: Actor; decidedAt?: string; conditions?: Condition[] };
+};
+
+/** One Nais workload; the client id is fleet-control's lookup, only in status. */
+export type WorkloadRef = { cluster: string; namespace: string; app: string };
+export type BoundWorkload = WorkloadRef & { clientID: string };
+export type WorkloadBindingSpec = { profileRef: { name: string }; workloads: WorkloadRef[] };
+
+/** App-tilgang (fleet-control workloadbinding.go, #3762): which Nais apps may order agent jobs with an agent profile. */
+export type WorkloadBinding = {
+  metadata: Metadata;
+  spec: WorkloadBindingSpec;
+  status: {
+    publishedGeneration?: number;
+    pending?: {
+      generation: number;
+      contentHash?: string;
+      submittedBy?: Actor;
+      expiresAt?: string;
+      spec?: WorkloadBindingSpec;
+    };
+    pendingWorkloads?: BoundWorkload[];
+    operatorApprovedBy?: Actor;
+    workloads?: BoundWorkload[];
+    conditions?: Condition[];
+  };
 };
 
 /** What a page shows instead of data: no access, or fleet-control is unavailable. */
@@ -186,78 +222,10 @@ export class FleetControlError extends Error {
   }
 }
 
-// Prod-only read-only diagnostic against dev fleet-control (#3321). Hardcoded so prod tokens never leave for dev.
-const DEV_PROBE = {
-  cluster: "prod-gcp",
-  url: FLEET_TARGETS["dev-gcp"].remoteUrl,
-  audience: FLEET_TARGETS["dev-gcp"].audience,
-  path: "/apis/fleet.nav.no/v1alpha1/whoami",
-} as const;
-const DEV_PROBE_MAX_BYTES = 16 * 1024;
-const DEV_PROBE_TIMEOUT_MS = 2000;
-const NAV_IDENT = /^[A-Z][0-9]{6}$/;
-
 export function fleetTarget(environment: string | undefined) {
   if (!isEnvironment(environment)) throw new FleetControlError(503);
   const { url, audience } = FLEET_TARGETS[environment];
   return { url, audience };
-}
-
-type DevWhoamiResult =
-  { state: "ok"; status: number; ident: string; teams: number } | { state: "unavailable"; status?: number };
-
-async function runFleetDevWhoami(signal: AbortSignal): Promise<DevWhoamiResult> {
-  let obo: string;
-  try {
-    const token = await getUserToken();
-    if (!token) return { state: "unavailable", status: 401 };
-    obo = await exchangeTokenForAudience(token, DEV_PROBE.audience);
-  } catch {
-    return { state: "unavailable" };
-  }
-  // A late exchange must not start the dev call after the deadline has passed.
-  if (signal.aborted) return { state: "unavailable" };
-  try {
-    const res = await fetch(`${DEV_PROBE.url}${DEV_PROBE.path}`, {
-      method: "GET",
-      headers: { Accept: "application/json", Authorization: `Bearer ${obo}` },
-      cache: "no-store",
-      redirect: "error",
-      signal,
-    });
-    if (!res.ok) {
-      void res.body?.cancel().catch(() => {});
-      return { state: "unavailable", status: res.status };
-    }
-    const data: unknown = JSON.parse(await readCapped(res, DEV_PROBE_MAX_BYTES));
-    if (!data || typeof data !== "object" || Array.isArray(data)) return { state: "unavailable" };
-    const { name, teams } = data as { name?: unknown; teams?: unknown };
-    if (typeof name !== "string" || !NAV_IDENT.test(name)) return { state: "unavailable" };
-    if (!Array.isArray(teams) || !teams.every((t) => typeof t === "string")) return { state: "unavailable" };
-    return { state: "ok", status: res.status, ident: name, teams: teams.length };
-  } catch {
-    return { state: "unavailable" };
-  }
-}
-
-export async function fleetDevWhoami(): Promise<DevWhoamiResult> {
-  if (process.env.NAIS_CLUSTER_NAME !== DEV_PROBE.cluster || process.env.FLEET_DEV_PROBE !== "true") {
-    return { state: "unavailable" };
-  }
-  // One deadline for the exchange, the call and the body.
-  const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(), DEV_PROBE_TIMEOUT_MS);
-  try {
-    return await Promise.race([
-      runFleetDevWhoami(deadline.signal),
-      new Promise<DevWhoamiResult>((resolve) => {
-        deadline.signal.addEventListener("abort", () => resolve({ state: "unavailable" }), { once: true });
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    deadline.abort();
-  }
 }
 
 /** The pages are 404 unless FLEET_CONTROL_URL is set. */
@@ -267,7 +235,12 @@ export function requireFleet(): string {
   return url;
 }
 
-export async function fleetGet<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function fleetGet<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  decode?: (value: unknown) => T | null
+): Promise<T> {
   let url = requireFleet();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -303,7 +276,10 @@ export async function fleetGet<T>(path: string, method = "GET", body?: unknown):
     clearTimeout(timeoutId);
   }
   if (!res.ok) throw fleetStatusError(res.status, data);
-  return data as T;
+  if (!decode) return data as T; // shortcut: resources without a decoder are trusted, add one in fleet/decode.ts when a page reads more
+  const decoded = decode(data);
+  if (decoded === null) throw new FleetControlError(502);
+  return decoded;
 }
 
 export function fleetStatusError(status: number, data: unknown): FleetControlError {
@@ -355,14 +331,14 @@ const seg = (s: string) => {
 export const API = "/apis/fleet.nav.no/v1alpha1";
 const ns = (namespace: string) => `${API}/namespaces/${seg(namespace)}`;
 
-// fleet-control pages MCP server lists (50 by default); follow metadata.continue so no page is silently dropped.
-async function fleetServerList(path: string): Promise<List<MCPServer>> {
-  const items: MCPServer[] = [];
+// fleet-control pages lists (50 by default); follow metadata.continue so no page is silently dropped.
+async function fleetPaged<T>(path: string, decode: (v: unknown) => List<T> | null): Promise<List<T>> {
+  const items: T[] = [];
   const seen = new Set<string>();
   let cursor = "";
   for (;;) {
-    const query = cursor ? `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : "";
-    const list = await fleetGet<List<MCPServer>>(`${path}${query}`);
+    const query = cursor ? `${path.includes("?") ? "&" : "?"}continue=${encodeURIComponent(cursor)}` : "";
+    const list = await fleetGet(`${path}${query}`, "GET", undefined, decode);
     items.push(...list.items);
     cursor = list.metadata?.continue ?? "";
     if (!cursor) return { items };
@@ -371,26 +347,53 @@ async function fleetServerList(path: string): Promise<List<MCPServer>> {
   }
 }
 
+const serverList = decodeList(decodeMCPServer);
+const fleetServerList = (path: string) => fleetPaged(path, serverList);
+const bindingList = decodeList(decodeWorkloadBinding);
+const wb = (namespace: string, name: string) => `${ns(namespace)}/workloadbindings/${seg(name)}`;
+const wbBody = (namespace: string, name: string, spec: WorkloadBindingSpec, resourceVersion?: string) => ({
+  apiVersion: "fleet.nav.no/v1alpha1",
+  kind: "WorkloadBinding",
+  metadata: { namespace: seg(namespace), name: seg(name), ...(resourceVersion && { resourceVersion }) },
+  spec,
+});
+const agentList = decodeList(decodeAgentProfile);
+// Lists with no item decoder yet: the envelope is checked, the items are taken as they are.
+const anyList = <T>() => decodeList<T>((v) => (v === null ? null : (v as T)));
+
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).
 export const fleetApi = {
   whoami: () => fleetGet<Me>(`${API}/whoami`),
-  apps: (namespace: string) => fleetGet<List<TeamApp>>(`${ns(namespace)}/apps`),
+  apps: (namespace: string) => fleetPaged(`${ns(namespace)}/apps`, anyList<TeamApp>()),
   // The caller's teams' servers; for the platform team also every namespace with a pending version (#3071).
   myServers: () => fleetServerList(`${API}/mcpservers`),
   // Platform team only: every namespace's servers, not just its own (#3289).
   allServers: () => fleetServerList(`${API}/mcpservers?all=true`),
   servers: (namespace: string) => fleetServerList(`${ns(namespace)}/mcpservers`),
-  server: (namespace: string, name: string) => fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}`),
+  server: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/mcpservers/${seg(name)}`, "GET", undefined, decodeMCPServer),
   serverGeneration: (namespace: string, name: string, n: number) =>
+    // No decoder: fleet-control has no golden for a generation snapshot yet.
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers/${seg(name)}/generations/${n}`),
-  catalog: () => fleetGet<List<CatalogEntry>>(`${API}/mcpservercatalogentries`),
+  catalog: () => fleetPaged(`${API}/mcpservercatalogentries`, anyList<CatalogEntry>()),
   catalogEntry: (namespace: string, name: string) =>
     fleetGet<CatalogEntry>(`${ns(namespace)}/mcpservercatalogentries/${seg(name)}`),
-  agents: (namespace: string) => fleetGet<List<AgentProfile>>(`${ns(namespace)}/agentprofiles`),
-  agent: (namespace: string, name: string) => fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}`),
-  pending: () => fleetGet<List<AgentProfile>>(`${API}/agentprofiles?awaitingApprovalBy=me`),
+  agents: (namespace: string) => fleetPaged(`${ns(namespace)}/agentprofiles`, agentList),
+  agent: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}`, "GET", undefined, decodeAgentProfile),
+  /** Team copilot's view; 403 outside the group, 404 unless the profile waits for team copilot. */
+  operatorProfile: (namespace: string, name: string) =>
+    fleetGet(`${ns(namespace)}/agentprofiles/${seg(name)}/operatorapproval`, "GET", undefined, decodeAgentProfile),
+  approveProfileAsOperator: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/operatorapproval`, "POST", {
+      generation,
+      contentHash,
+    }),
+  pending: () => fleetPaged(`${API}/agentprofiles?awaitingApprovalBy=me`, agentList),
+  // Team copilot only.
+  operatorQueue: () => fleetPaged(`${API}/agentprofiles?awaitingOperatorApproval=true`, agentList),
   history: (kind: "mcpservers" | "agentprofiles", namespace: string, name: string) =>
-    fleetGet<List<AuditEvent>>(`${ns(namespace)}/${kind}/${seg(name)}/history`),
+    fleetPaged(`${ns(namespace)}/${kind}/${seg(name)}/history`, anyList<AuditEvent>()),
   createServer: (namespace: string, name: string, spec: MCPServerSpec) =>
     fleetGet<MCPServer>(`${ns(namespace)}/mcpservers`, "POST", {
       apiVersion: "fleet.nav.no/v1alpha1",
@@ -430,12 +433,27 @@ export const fleetApi = {
       serverRef: { ...serverRef, namespace: seg(serverRef.namespace), name: seg(serverRef.name) },
       contentHash,
     }),
-  /** Team approval (#3583): no serverRef, the generation and hash the approver saw. */
-  approveProfile: (namespace: string, name: string, generation: number, contentHash: string) =>
-    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
+  bindings: (namespace: string) => fleetPaged(`${ns(namespace)}/workloadbindings`, bindingList),
+  binding: (namespace: string, name: string) => fleetGet(wb(namespace, name), "GET", undefined, decodeWorkloadBinding),
+  bindingHistory: (namespace: string, name: string) =>
+    fleetPaged(`${wb(namespace, name)}/history`, anyList<AuditEvent>()),
+  createBinding: (namespace: string, name: string, spec: WorkloadBindingSpec) =>
+    fleetGet<WorkloadBinding>(`${ns(namespace)}/workloadbindings`, "POST", wbBody(namespace, name, spec)),
+  /** resourceVersion: the one the form loaded; fleet-control answers 409 if it has changed. */
+  updateBinding: (namespace: string, name: string, resourceVersion: string, spec: WorkloadBindingSpec) =>
+    fleetGet<WorkloadBinding>(wb(namespace, name), "PUT", wbBody(namespace, name, spec, resourceVersion)),
+  revokeBinding: (namespace: string, name: string, reason: string) =>
+    fleetGet<WorkloadBinding>(`${wb(namespace, name)}/revocation`, "POST", { reason }),
+  /** Team copilot only: bindings waiting for it. */
+  bindingQueue: () => fleetPaged(`${API}/workloadbindings`, bindingList),
+  /** Team copilot's view; 403 outside the group, 404 unless it waits for team copilot. */
+  operatorBinding: (namespace: string, name: string) =>
+    fleetGet(`${wb(namespace, name)}/operatorapproval`, "GET", undefined, decodeWorkloadBinding),
+  approveBindingAsOperator: (namespace: string, name: string, generation: number, contentHash: string) =>
+    fleetGet<WorkloadBinding>(`${wb(namespace, name)}/operatorapproval`, "POST", { generation, contentHash }),
   /** The operator group only (groups claim in the token, no Console lookup). */
-  killSwitches: () => fleetGet<unknown>(`${API}/killswitches`).then(killSwitchList),
-  runtimeBindings: () => fleetGet<List<RuntimeBinding>>(`${API}/runtimebindings`),
+  killSwitches: () => fleetPaged(`${API}/killswitches`, killSwitchList),
+  runtimeBindings: () => fleetPaged(`${API}/runtimebindings`, anyList<RuntimeBinding>()),
   /** The client id is the name, as for the bindings fleet-control seeds from the manifest. */
   proposeRuntimeBinding: (clientID: string, teams: string[]) =>
     fleetGet<RuntimeBinding>(`${API}/runtimebindings`, "POST", {
@@ -451,7 +469,7 @@ export const fleetApi = {
     fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/revocation`, "POST", {}),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
   setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
-    fleetGet<List<KillSwitch>>(
+    fleetGet<KillSwitch>(
       `${team === null ? API : ns(team)}/killswitches/${team === null ? "global" : "team"}/${verb}`,
       "POST",
       {

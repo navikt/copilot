@@ -48,6 +48,7 @@ jobs:
       fleet-gateway: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway || 'false' }}
       fleet-gateway-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-gateway-runtime || 'false' }}
       fleet-runtime: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-runtime || 'false' }}
+      fleet-ci: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.fleet-ci || 'false' }}
       mcp-dolly: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-dolly || 'false' }}
       mcp-kodeverk: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-kodeverk || 'false' }}
       mcp-onboarding: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-onboarding || 'false' }}
@@ -55,6 +56,7 @@ jobs:
       mcp-registry: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-registry || 'false' }}
       mcp-team-catalog: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-team-catalog || 'false' }}
       mcp-compliance: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcp-compliance || 'false' }}
+      actorjwt: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.actorjwt || 'false' }}
       mcpkit: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.mcpkit || 'false' }}
       my-copilot: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.my-copilot || 'false' }}
       nav-pilot: ${{ steps.reuse.outputs.reuse != 'true' && steps.filter.outputs.nav-pilot || 'false' }}
@@ -140,13 +142,12 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-control:
               - 'apps/fleet-control/**'
-              # The seed tests read these files.
-              - 'apps/fleet-gateway/pilot-routes.*.yaml'
               - '.github/workflows/fleet-control.yaml'
               - '.github/workflows/mise-build-deploy-nais.yaml'
               - '.github/workflows/ci.yaml'
             fleet-gateway:
               - 'apps/fleet-gateway/**'
+              - 'lib/actorjwt/**'
               # TestProdRouteToolsExist reads these servers' tool lists (#2447).
               - 'apps/mcp-onboarding/**'
               - 'apps/mcp-kodeverk/**'
@@ -159,6 +160,11 @@ jobs:
               - '.github/workflows/ci.yaml'
             fleet-gateway-runtime:
               - 'apps/fleet-gateway-runtime/**'
+              - 'lib/actorjwt/**'
+              - '.github/workflows/ci.yaml'
+            fleet-ci:
+              - 'apps/fleet-ci/**'
+              - '.github/workflows/fleet-ci.yaml'
               - '.github/workflows/ci.yaml'
             fleet-runtime:
               - 'apps/fleet-runtime/**'
@@ -202,6 +208,9 @@ jobs:
               - '.github/workflows/ci.yaml'
             mcp-compliance:
               - 'cli/mcp-compliance/**'
+              - '.github/workflows/ci.yaml'
+            actorjwt:
+              - 'lib/actorjwt/**'
               - '.github/workflows/ci.yaml'
             mcpkit:
               - 'lib/mcpkit/**'
@@ -542,6 +551,32 @@ jobs:
       - run: mise run check
       - run: mise run test
 
+  fleet-ci:
+    name: fleet-ci
+    needs: changes
+    if: needs.changes.outputs.fleet-ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/fleet-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run lint
+      - run: mise run check
+
   fleet-runtime:
     name: fleet-runtime
     needs: changes
@@ -561,7 +596,7 @@ jobs:
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # ratchet:jdx/mise-action@v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
         with:
           experimental: true
       - run: mise run install
@@ -744,6 +779,32 @@ jobs:
     defaults:
       run:
         working-directory: cli/mcp-compliance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run lint
+      - run: mise run check
+
+  actorjwt:
+    name: actorjwt
+    needs: changes
+    if: needs.changes.outputs.actorjwt == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: lib/actorjwt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
@@ -1075,6 +1136,7 @@ jobs:
       - fleet-control
       - fleet-gateway
       - fleet-gateway-runtime
+      - fleet-ci
       - fleet-runtime
       - mcp-dolly
       - mcp-kodeverk
@@ -1082,6 +1144,7 @@ jobs:
       - mcp-registry
       - mcp-team-catalog
       - mcp-compliance
+      - actorjwt
       - mcpkit
       - my-copilot
       - nav-pilot

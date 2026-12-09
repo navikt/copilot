@@ -11,6 +11,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("NAV_PILOT_TEST_SUPERVISOR_BINARY") == "1" {
+		os.Exit(runSupervisorTestBinary())
+	}
 	// Release checks in the foreground: tests swap FetchLatestVersion.
 	artifacts.RefreshInBackground = false
 	// Golden launch vectors stay byte-exact whether or not a real cplt is on
@@ -20,7 +23,6 @@ func TestMain(m *testing.M) {
 	// Fake clients are shell scripts, and under parallel load exec alone
 	// has taken over 2 s (see cli.applyE2ESeams). No test relies on these
 	// deadlines firing.
-	IsCpltTimeout = 30 * time.Second
 	MCPPolicyTimeout = 30 * time.Second
 	// The developer's own opencode must not pick the major the tests run
 	// against: a v1 install turned v2 expectations red. Tests that need

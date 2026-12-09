@@ -62,8 +62,8 @@ func TestCachedVersionPersists(t *testing.T) {
 }
 
 // A probe stopped by a short deadline does not answer a caller that allows
-// more: IsCplt asks with 2s, and the launch gate, asking the same binary with
-// 30s, used to get IsCplt's timeout back as its own fatal error.
+// more: a 2s probe used to cause the launch gate to fail immediately, even
+// though the gate gives the same binary 30s.
 func TestCachedVersionRetriesATimeoutWithMoreTime(t *testing.T) {
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")

@@ -23,7 +23,6 @@ func TestPRMGolden(t *testing.T) {
 			setBaseValidEnv(t)
 			t.Setenv("BASE_URL", env.baseURL)
 			t.Setenv("PRIMARY_RESOURCE", env.primary)
-			t.Setenv("ROUTES_SOURCE", "fleet-control")
 			t.Setenv("FLEET_CONTROL_URL", "http://fleet-control")
 			t.Setenv("FLEET_CONTROL_AUDIENCE", "api://"+env.name+"-gcp.copilot.fleet-control/.default")
 			t.Setenv("NAIS_TOKEN_ENDPOINT", "http://127.0.0.1:3000/api/v1/token")

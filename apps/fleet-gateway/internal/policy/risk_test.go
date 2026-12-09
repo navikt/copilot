@@ -14,7 +14,7 @@ func TestParseRiskUnknownIsWrite(t *testing.T) {
 }
 
 func TestRiskAllowed(t *testing.T) {
-	agentRead := Caller{Agent: true, MaxRisk: RiskRead}
+	agentRead := Caller{Agent: true, MaxRisk: RiskRead, Profile: "p", Session: "j", Run: "1"}
 	if RiskAllowed(agentRead, RiskWrite) || RiskAllowed(agentRead, RiskPropose) {
 		t.Error("agent with max_risk=read must not call propose or write")
 	}
@@ -27,10 +27,13 @@ func TestRiskAllowed(t *testing.T) {
 }
 
 func TestCheckRisk(t *testing.T) {
-	agentRead := Caller{Agent: true, MaxRisk: RiskRead}
+	agentRead := Caller{Agent: true, MaxRisk: RiskRead, Profile: "p", Session: "j", Run: "1"}
 	risks := map[string]string{"get": "read", "put": "write"}
-	if _, d, refuse := CheckRisk(risks, "put", "", agentRead, false); refuse || d != "would_deny" {
-		t.Errorf("report mode: decision %q refuse %v, want would_deny without refusal", d, refuse)
+	if _, d, refuse := CheckRisk(risks, "put", "", agentRead, false); !refuse || d != "would_deny" {
+		t.Errorf("report mode agent: decision %q refuse %v, want would_deny with refusal (#3734)", d, refuse)
+	}
+	if _, d, refuse := CheckRisk(risks, "put", "Fortrolig", Caller{}, false); refuse || d != "would_deny" {
+		t.Errorf("report mode human: decision %q refuse %v, want would_deny without refusal", d, refuse)
 	}
 	if r, _, refuse := CheckRisk(risks, "put", "", agentRead, true); !refuse || r != RiskWrite {
 		t.Error("enforce must refuse an agent with max_risk=read calling write")

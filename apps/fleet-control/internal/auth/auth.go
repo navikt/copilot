@@ -26,6 +26,8 @@ const (
 	CallerRegistry = "mcp-registry"
 	// CallerRuntimeGateway is the Vertex proxy in fleet-gateway-runtime. Dev only, and only on the lease lookup (#3369).
 	CallerRuntimeGateway = "fleet-gateway-runtime"
+	// CallerFleetCI is the deploy adapter (#3598). Only POST applysets admits it, and only with a GitHub token.
+	CallerFleetCI = "fleet-ci"
 )
 
 // Authz is the M2M guard: a Texas-validated Entra app token whose azp maps
@@ -85,6 +87,9 @@ func newAuthz(endpoint, gatewayID, registryID, audience, issuer string) (*Authz,
 var (
 	// ErrUnauthorized means the token is missing, invalid or not accepted here.
 	ErrUnauthorized = errors.New("invalid token")
+	// ErrAppToken is a valid app (M2M) token where a person's is needed. It
+	// is ErrUnauthorized too, so callers that do not ask keep answering 401.
+	ErrAppToken = fmt.Errorf("%w: app token", ErrUnauthorized)
 	// ErrForbidden is a valid person token without the right group.
 	ErrForbidden = errors.New("not in the operator group")
 	errTexas     = errors.New("token validation unavailable")
@@ -150,6 +155,31 @@ func (a *Authz) WithRuntimeGateway(id, cluster string) error {
 	return nil
 }
 
+// WithFleetCI adds the deploy adapter as an M2M caller. An empty id adds nothing.
+func (a *Authz) WithFleetCI(id string) error {
+	if id == "" {
+		return nil
+	}
+	if !uuidRe.MatchString(id) {
+		return errors.New("fleet-ci client id must be a lowercase UUID")
+	}
+	if a.KnownClient(id) {
+		return errors.New("fleet-ci client id must differ from the other callers and admin clients")
+	}
+	a.callers[id] = CallerFleetCI
+	return nil
+}
+
+// IsFleetCI reports whether any of azps is fleet-ci's client id.
+func (a *Authz) IsFleetCI(azps []string) bool {
+	for _, azp := range azps {
+		if azp != "" && a.callers[azp] == CallerFleetCI {
+			return true
+		}
+	}
+	return false
+}
+
 // WithAdmins sets the admin clients before the guard starts serving requests.
 func (a *Authz) WithAdmins(ids ...string) error {
 	admins := make(map[string]struct{}, len(ids))
@@ -209,7 +239,7 @@ type TokenClaims struct {
 	Email string `json:"preferred_username"`
 	Tid   string `json:"tid"`
 	// Oid is the Entra object id of a person. The two-person rule in
-	// v1alpha1 compares it; /admin/v1 does not read it.
+	// v1alpha1 compares it.
 	Oid string `json:"oid"`
 	// acct is an optional Entra claim: 0 member, 1 guest. Nais does not
 	// document it, so it may be absent.
@@ -271,6 +301,9 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 	if err != nil {
 		return "", "", "", "", "", err
 	}
+	if claims.Idtyp == "app" {
+		return "", "", "", "", "", ErrAppToken
+	}
 	if !uuidRe.MatchString(claims.Oid) {
 		return "", "", "", "", "", ErrUnauthorized
 	}
@@ -286,21 +319,21 @@ func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, deleg
 // admin client obtained by OBO and whose groups claim holds groupID. No
 // Nais Console lookup: the kill switch must work while Console is down.
 // A missing claim, an empty groupID or a group not listed is ErrForbidden.
-func (a *Authz) Operator(ctx context.Context, header, adminClientID, groupID string) (ident, oid string, err error) {
+func (a *Authz) Operator(ctx context.Context, header, adminClientID, groupID string) (ident, oid, name string, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if !uuidRe.MatchString(claims.Oid) {
-		return "", "", ErrUnauthorized
+		return "", "", "", ErrUnauthorized
 	}
 	if ident, _, err = a.checkUser(claims, adminClientID, false); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if groupID == "" || !slices.Contains(claims.Groups, groupID) {
-		return "", "", ErrForbidden
+		return "", "", "", ErrForbidden
 	}
-	return ident, claims.Oid, nil
+	return ident, claims.Oid, strings.TrimSpace(claims.Name), nil
 }
 
 // Introspect validates the bearer token with Texas and returns its claims

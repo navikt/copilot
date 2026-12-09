@@ -21,6 +21,7 @@ import {
 import { PersonIcon } from "@navikt/aksel-icons";
 import { actorName, refKey } from "@/lib/fleet-names";
 import type { AgentProfile, MCPServer, ServerRef } from "@/lib/fleet-control";
+import { resubmitRequired } from "@/lib/fleet/conditions";
 import { APPROVER } from "@/lib/fleet-approval";
 import { ActionError, CardList, FleetTable, linkClass, useFleetPost } from "./fleet-ui";
 import { awaiting, waitingGrants } from "./fleet-status";
@@ -38,6 +39,9 @@ function submittedAgo(s: MCPServer): string | undefined {
   const n = Math.floor((Date.now() - Date.parse(at)) / DAY);
   return Number.isNaN(n) ? undefined : n < 1 ? "i dag" : `for ${days(n)} siden`;
 }
+
+/** True once the approval deadline has passed; no or unreadable expiresAt is not expired. */
+const isExpired = (expiresAt?: string) => Date.parse(expiresAt ?? "") <= Date.now();
 
 /** Days left before the pending version can no longer be approved (#2731). */
 function expiryText(expiresAt?: string): string | undefined {
@@ -60,7 +64,7 @@ function InboxApprove({ server }: { server: MCPServer }) {
       <VStack gap="space-8">
         <ActionError error={approve.error} />
         <Button loading={approve.busy} className="w-full md:w-auto">
-          Godkjenn
+          Godkjenn versjon {p.generation}
         </Button>
       </VStack>
     </form>
@@ -119,12 +123,14 @@ export function ServerInbox({
       <VStack as="ul" aria-label="MCP-servere til godkjenning">
         {waiting.map((s, i) => {
           const p = s.status.pending!;
-          const mine = !!me && p.submittedBy?.name === me;
+          const mine = !!me && !!p.submittedBy?.self;
           const href = `/fleet/mcp-servere/${refKey(s.metadata)}`;
           const ago = submittedAgo(s);
           const expiry = expiryText(p.expiresAt);
           // The UI only hides the button; fleet-control still decides. Team copilot may approve its own version.
-          const canApprove = !!approver && !!p.contentHash;
+          // fleet-control answers 410 on an expired version, so no «Godkjenn»; the team sends it in again.
+          const expired = isExpired(p.expiresAt);
+          const canApprove = !!approver && !!p.contentHash && !expired;
           return (
             <Box
               as="li"
@@ -143,7 +149,7 @@ export function ServerInbox({
                 <VStack gap="space-8" className="min-w-0">
                   <HStack gap="space-8" align="center">
                     <Tag size="small" variant="warning" className="whitespace-nowrap">
-                      Venter på godkjenning
+                      {expired ? "Utløpt" : "Venter på team copilot"}
                     </Tag>
                     {showTeam && (
                       <Tag size="small" variant="neutral" className="whitespace-nowrap">
@@ -166,8 +172,14 @@ export function ServerInbox({
                     </BodyShort>
                   </HStack>
                   <BodyShort size="small">
-                    <strong>{mine && !approver ? "Venter på:" : "Hvem kan godkjenne:"}</strong> {APPROVER}
-                    {expiry && <> · {expiry}</>}
+                    {expired ? (
+                      `Utløpt. ${s.metadata.namespace} må sende inn versjonen på nytt.`
+                    ) : (
+                      <>
+                        <strong>{mine && !approver ? "Venter på:" : "Hvem kan godkjenne:"}</strong> {APPROVER}
+                        {expiry && <> · {expiry}</>}
+                      </>
+                    )}
                   </BodyShort>
                 </VStack>
                 <Stack
@@ -231,7 +243,7 @@ export function GrantAccess({
   const grant = useFleetPost("grant");
   const hash = profile.status.grants?.find((g) => refKey(g.serverRef) === refKey(serverRef))?.contentHash;
   // A seeded draft has no person as submitter; fleet-control refuses every grant until a person submits it again.
-  if (!profile.status.pending || !hash || profile.status.needsResubmit) return null;
+  if (!profile.status.pending || !hash || resubmitRequired(profile)) return null;
   return (
     <form onSubmit={grant.onSubmit}>
       <VStack gap="space-8" align="start">
@@ -243,7 +255,9 @@ export function GrantAccess({
         <input type="hidden" name="contentHash" value={hash} />
         <ActionError error={grant.error} />
         <Button variant="secondary" loading={grant.busy}>
-          {withServerName ? `Gi tilgang til ${serverRef.name}` : "Gi tilgang"}
+          {withServerName
+            ? `Godkjenn tilgang for ${profile.metadata.name} til ${serverRef.name}`
+            : `Godkjenn tilgang for ${profile.metadata.name}`}
         </Button>
       </VStack>
     </form>
@@ -261,7 +275,7 @@ export function WaitingForAccess({ server, agents }: { server: MCPServer; agents
         Venter på tilgang
       </Heading>
       <BodyShort>
-        Disse agentprofilene vil bruke MCP-serveren. Når du gir tilgang, kan agentene bruke verktøyene.
+        Disse agentprofilene vil bruke MCP-serveren. Når du godkjenner tilgangen, kan agentene bruke verktøyene.
       </BodyShort>
       <Show below="md">
         <VStack as="ul" gap="space-16" aria-label="Agentprofiler som venter på tilgang">
@@ -322,7 +336,7 @@ export function PendingInbox({ agents, grantNamespace }: { agents: AgentProfile[
   return (
     <VStack gap="space-8">
       <Heading id="venter-pa-tilgang" level="2" size="medium">
-        Venter på at dere gir tilgang
+        Venter på at dere godkjenner tilgang
       </Heading>
       {agents.length === 0 ? (
         <BodyShort>Ingen agentprofiler venter på teamene dine.</BodyShort>

@@ -49,6 +49,8 @@ function controller(env: Environment) {
     servers: [makeServer(env), makeServer(env, "zzz")],
     apps: {
       items: [{ name: `${env}-app`, environment: env }] as unknown,
+      /** A second page, behind metadata.continue "p2". */
+      next: undefined as unknown[] | undefined,
       mode: undefined as Mode | "bad-json" | undefined,
     },
     idem: new Map<string, { hash: string | null; result: unknown; status: number }>(),
@@ -103,7 +105,12 @@ export function fakeFleetV1Backends(cluster: Environment) {
       const { env, servers, teams, apps } = backend;
       const appTeam = method === "GET" && /\/namespaces\/([^/]+)\/apps$/.exec(url.pathname)?.[1];
       const mode = (appTeam && apps.mode) || backend.mode;
-      const answer = appTeam ? { items: apps.items } : servers[0];
+      const secondPage = url.searchParams.get("continue") === "p2";
+      const answer = !appTeam
+        ? servers[0]
+        : secondPage
+          ? { items: apps.next }
+          : { items: apps.items, ...(apps.next && { metadata: { continue: "p2" } }) };
       if (url.pathname.endsWith("/whoami")) return Response.json({ name: "A123456", teams });
       const status = (reason: string, status: number, field?: string) =>
         Response.json(
@@ -194,7 +201,7 @@ export function fakeFleetV1Backends(cluster: Environment) {
         mode === "bad-env" ? { ...s, environment: env === "dev-gcp" ? "prod-gcp" : "dev-gcp" } : s;
       if (url.pathname.endsWith("/mcpservers")) {
         const limit = Number(url.searchParams.get("limit"));
-        const cursor = url.searchParams.get("cursor");
+        const cursor = url.searchParams.get("continue");
         const after = cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()).name : "";
         const remaining = servers.filter((s) => s.metadata.name > after);
         const items = remaining.slice(0, limit).map(item);

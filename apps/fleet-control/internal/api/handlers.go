@@ -39,6 +39,11 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
 		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
+		g.handle("POST /internal/v1/runtime/leases/budget", s.budget)
+	}
+	// The person's token for MCP: only fleet-gateway, only when configured (#3744).
+	if s.orderer != nil {
+		g.handle("GET /internal/v1/runtime/orderertokens", s.ordererToken)
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
 	if adminClientID != "" && s.operatorGroup != "" {
@@ -48,7 +53,8 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 			manifest = ra.allow
 		}
 		s.bindingRoutes(g, manifest)
-		s.appApprovalRoutes(g)
+		s.bindingOperatorRoutes(g)
+		s.profileOperatorRoutes(g)
 	}
 
 	if ra != nil {
@@ -57,17 +63,21 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 		g.handle("POST /runtime/v1/complete", s.runtimeRoute(finish(true)))
 		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
-	return metrics.Instrument(mux)
+	if s.ci != nil {
+		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(s.applySets))
+	}
+	return metrics.Instrument(ciGuard(a, s.ci != nil, dryRunGuard(mux, mux)))
 }
 
-// ready accepts an empty registry so Fleet can publish its first entry.
+// ready accepts empty snapshots so a fresh database can take its first route
+// and registry entry; the snapshot endpoints stay fail-closed.
 // A database outage does not pull pods that can serve both kinds from cache.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	for kind := range s.lastGood {
 		if s.lastGood[kind].Load() != nil {
 			continue
 		}
-		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
+		if _, err := s.resolve(r.Context(), kind); err != nil && !errors.Is(err, errEmptySnapshot) {
 			msg := kind + " snapshot unavailable"
 			if breakGlassFailed.Load() {
 				msg += "; break-glass role not ready"

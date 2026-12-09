@@ -1,0 +1,39 @@
+name: fleet-ci build-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/fleet-ci/**'
+      - '.github/workflows/fleet-ci.yaml'
+      - '.github/workflows/mise-build-deploy-nais.yaml'
+  # No pull_request trigger: the reusable workflow needs id-token: write, which
+  # only main-branch publish and deploy should hold. ci.yaml's fleet-ci job
+  # runs lint and tests on PRs.
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      # Read ci.yaml runs: deploy waits for a green ci-ok on this commit.
+      actions: read
+      id-token: write
+      packages: read
+    uses: ./.github/workflows/mise-build-deploy-nais.yaml
+    with:
+      working-directory: apps/fleet-ci
+      mise-setup-tasks: '["install"]'
+      mise-tasks: '["lint", "check"]'
+      deploys-to-nais: true
+      deploy-pr-to-dev: false
+      nais-team: copilot
+      # Dev only (contract §7). No public ingress in prod before «Klar for fleet-ci i prod» is green.
+      nais-clusters: '["dev-gcp"]'

@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
@@ -21,7 +23,7 @@ import (
 // API v1alpha1 (#2748, design: copilot-intern fleet/api-v1alpha1.md v0.6).
 // Kubernetes-shaped JSON over REST on Postgres. Writing a spec proposes it;
 // another person in the owner team approves the exact content by generation
-// and contentHash. /admin/v1 runs beside it until PR 4.
+// and contentHash.
 
 const (
 	apiGroup        = "fleet.nav.no"
@@ -35,23 +37,62 @@ type apisRequest struct {
 	environment, correlationID string
 }
 
-// Actor is who did something. Name is the NAVident for a User. The Entra
-// oid is stored but never part of an Actor.
+// Actor is who did something. A User is shown by displayName and team, never
+// by NAVident or oid (#3717); Name is set only for an Application or System.
 type Actor struct {
-	// Kind is empty only for rows written before 005 or by /admin/v1: the
-	// code never guesses it from the name.
-	Kind     string `json:"kind,omitempty"`
-	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
 	ClientID string `json:"clientID,omitempty"`
 	// DisplayName is the person's name from person_names, empty when unknown.
 	DisplayName string `json:"displayName,omitempty"`
+	// Team is the team the actor acted in, so a person without a known name
+	// still has something to show (#3717).
+	Team string `json:"team,omitempty"`
+	// Self is true when the actor is the caller, so the UI can spot its own submissions without the NAVident.
+	Self bool `json:"self,omitempty"`
+}
+
+// identInDetail finds a NAVident anywhere in a string, also after _ - or . (Kari_A123456), but not inside a
+// longer run of letters and digits such as a content hash.
+var identInDetail = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[A-Za-z][0-9]{6}(?:$|[^0-9])`)
+
+// identInText is identInDetail or a UUID; a stored name holding either is not shown.
+var identInText = regexp.MustCompile(identInDetail.String() + `|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-`)
+
+// actorCtx is what newActor needs from the request: the caller's oid, to set Self, and the operator team,
+// the team an operator approval was made in.
+type actorCtx struct{ oid, operatorTeam string }
+
+type actorCtxKey struct{}
+
+func operatorTeamOf(ctx context.Context) string {
+	a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
+	return a.operatorTeam
+}
+
+// newActor is the public Actor for a stored actor: kind, ident or app name, the oid (only to set Self), the name from person_names and
+// the team it acted in. An unknown kind (rows before 005) gives nil, so the Actor is left out, never guessed.
+func newActor(ctx context.Context, kind, name, oid, display, team string) *Actor {
+	switch kind {
+	case "User":
+		if identInText.MatchString(display) {
+			display = ""
+		}
+		a, _ := ctx.Value(actorCtxKey{}).(actorCtx)
+		return &Actor{Kind: kind, DisplayName: display, Team: team, Self: a.oid != "" && a.oid == oid}
+	case "Application", "CI":
+		return &Actor{Kind: "Application", Name: name, Team: team}
+	case "System":
+		return &Actor{Kind: kind, Name: name}
+	}
+	return nil
 }
 
 // ObjectMeta is the metadata every resource carries. On POST and PUT the
 // server ignores uid, generation and creationTimestamp from the client.
 type ObjectMeta struct {
 	Name              string            `json:"name"`
-	Namespace         string            `json:"namespace"`
+	Namespace         string            `json:"namespace,omitempty"`
 	UID               string            `json:"uid,omitempty"`
 	ResourceVersion   string            `json:"resourceVersion,omitempty"`
 	Generation        int64             `json:"generation,omitempty"`
@@ -180,12 +221,34 @@ type caller struct {
 	Ident string
 	Oid   string
 	Teams []string
-	// ClientID is the ordering app's azp for a delegated AgentJob request,
-	// "" for a person via my-copilot. Teams is empty when it is set.
+	// ClientID is the ordering app's azp for a delegated request,
+	// "" for a person via my-copilot.
 	ClientID string
 	// Azp is the authenticated token's azp on every route, recorded in the
 	// audit row's actor_client_id.
 	Azp string
+	// CI marks a CI submission (the fleet-deploy applyset path): its origin
+	// is CI even when a person's identity comes with it.
+	CI bool
+	// BindingUID and CIActorID identify a CI submission: the repository
+	// binding it came through and GitHub's numeric actor_id.
+	BindingUID string
+	CIActorID  int64
+	// CIAudit is added to every audit row a CI caller writes (sha, run_id, ...).
+	CIAudit map[string]any
+}
+
+// An MCPServer generation's origin: a person in /fleet, or CI. CI is never
+// self-approved (design part 9 B3).
+const originPerson, originCI = "person", "ci"
+
+// origin is person only for a person via my-copilot (kind User, no app
+// client, not marked CI); anything else is CI.
+func (c caller) origin() string {
+	if c.Kind == "" && c.ClientID == "" && c.Oid != "" && !c.CI {
+		return originPerson
+	}
+	return originCI
 }
 
 func (c caller) in(team string) bool { return slices.Contains(c.Teams, team) }
@@ -199,17 +262,13 @@ func (c caller) actor() Actor {
 
 type apisHandler func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error
 
-// apis guards a person route. Every step fails closed: a token without a
+// apisFor guards a person route. Every step fails closed: a token without a
 // person, an oid or the right azp is 401; Texas, the team lookup or the
 // database unavailable is 503. Membership is checked by the handler, before
-// any lookup.
-func (s *server) apis(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, h apisHandler) http.HandlerFunc {
-	return s.apisFor(a, adminClientID, teams, kind, false, h)
-}
-
-// apisFor is apis; delegated also lets a person's token from another app
-// through, with caller.ClientID set and no team lookup.
-func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated bool, h apisHandler) http.HandlerFunc {
+// any lookup. delegated also lets a person's token from another app
+// through, with caller.ClientID set. dryOK allows ?dryRun=All. Teams are looked up for both, so an
+// order through the app can require membership of the profile's team (F148).
+func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, kind string, delegated, dryOK bool, h apisHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Always server-made: a caller-supplied value could carry personal data into audit and logs.
 		var id [16]byte
@@ -223,6 +282,10 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		ident, email, oid, azp, displayName, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
+			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
+			return
+		}
 		if errors.Is(err, auth.ErrUnauthorized) {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "a person's token with NAVident and oid is required"))
 			return
@@ -244,7 +307,8 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		c := caller{Ident: ident, Oid: oid, Azp: azp}
 		if !a.IsAdmin(adminClientID, azp) {
 			c.ClientID = azp
-		} else if c.Teams, err = teams.Teams(ctx, email); err != nil {
+		}
+		if c.Teams, err = teams.Teams(ctx, email); err != nil {
 			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
 			return
 		}
@@ -256,8 +320,27 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			writeStatus(w, r, kind, errDBUnavailable)
 			return
 		}
+		ctx = context.WithValue(ctx, actorCtxKey{}, actorCtx{oid, s.operatorTeam})
+		dry, err := parseDryRun(r, dryOK)
+		if err != nil {
+			writeStatus(w, r, kind, err)
+			return
+		}
+		if dry {
+			writeStatus(w, r, kind, dryRun(ctx, w, r, db, func(ctx context.Context, w http.ResponseWriter, r *http.Request, tx *DB) error {
+				if displayName != "" {
+					// The same display name a real write stores, so the answer shows it too; rolled back with the rest.
+					// In a savepoint: a failure is logged and the write goes on, as without dryRun.
+					if err := pgx.BeginFunc(ctx, tx.pool, func(sp pgx.Tx) error { return (&DB{pool: sp}).rememberName(ctx, ident, displayName) }); err != nil {
+						slog.WarnContext(ctx, "store display name failed", "error", err)
+					}
+				}
+				return h(w, r.WithContext(ctx), c, tx)
+			}))
+			return
+		}
 		if r.Method != http.MethodGet && displayName != "" {
-			// A missing name only costs the UI a fallback to the ident; never block the write.
+			// A missing name only costs the UI a fallback to the team; never block the write.
 			if err := db.rememberName(ctx, ident, displayName); err != nil {
 				slog.WarnContext(ctx, "store display name failed", "error", err)
 			}
@@ -266,7 +349,7 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 	}
 }
 
-// apisRoutes mounts v1alpha1. Like /admin/v1 it needs the admin client.
+// apisRoutes mounts v1alpha1. It needs the admin client.
 func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID string, teams auth.TeamDirectory) {
 	if adminClientID == "" {
 		return
@@ -303,17 +386,44 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
 		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
+		{"GET " + ns + "workloadbindings", "workloadbindings", s.listBindingsNS},
+		{"POST " + ns + "workloadbindings", "workloadbindings", s.createWB},
+		{"GET " + ns + "workloadbindings/{name}", "workloadbindings", s.getBinding},
+		{"PUT " + ns + "workloadbindings/{name}", "workloadbindings", s.putBinding},
+		{"DELETE " + ns + "workloadbindings/{name}", "workloadbindings", methodNotAllowed},
+		{"POST " + ns + "workloadbindings/{name}/revocation", "workloadbindings", s.revokeBindingHTTP},
+		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", nil, s.teamReader)},
+		{"GET " + ns + "repositorybindings", "repositorybindings", listRepoBindings},
+		{"POST " + ns + "repositorybindings", "repositorybindings", s.createBinding},
+		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getRepoBinding},
+		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
+		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
+		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
+		{"GET " + ns + "repositorybindings/{name}/history", "repositorybindings", historyOf(bindingKind, nil, bindingGuard)},
 	}
 	for _, rt := range routes {
-		mux.HandleFunc(rt.pattern, s.apis(a, adminClientID, teams, rt.kind, rt.h))
+		// routeTable decides who may call: a route without a person row is never mounted.
+		row := routeTable[rt.pattern]
+		if len(row) != 1 || (row[0] != callerPerson && row[0] != callerPersonDelegated) {
+			panic(fmt.Sprintf("route %q has no person row in routeTable", rt.pattern))
+		}
+		h := s.apisFor(a, adminClientID, teams, rt.kind, row[0] == callerPersonDelegated, dryRunnable[rt.pattern], rt.h)
+		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
+			h = s.withProfileQueue(h)
+		}
+		mux.HandleFunc(rt.pattern, h)
 	}
-	for pattern, h := range map[string]apisHandler{
-		"GET " + ns + "agentjobs":                     listJobsV1,
-		"POST " + ns + "agentjobs":                    s.createJobV1,
-		"GET " + ns + "agentjobs/{name}":              getJobV1,
-		"POST " + ns + "agentjobs/{name}/termination": terminateJobV1,
-	} {
-		mux.HandleFunc(pattern, s.apisFor(a, adminClientID, teams, "agentjobs", true, h))
+}
+
+// withProfileQueue sends ?awaitingOperatorApproval to the operator group's queue, behind its own
+// group check. Without the operator group configured the team list answers, which refuses it with 400.
+func (s *server) withProfileQueue(team http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if q := s.profileQueue; q != nil && r.URL.Query().Has("awaitingOperatorApproval") {
+			q(w, r)
+			return
+		}
+		team(w, r)
 	}
 }
 
@@ -322,20 +432,85 @@ func methodNotAllowed(_ http.ResponseWriter, _ *http.Request, _ caller, _ *DB) e
 }
 
 func discovery(w http.ResponseWriter, _ *http.Request, _ caller, _ *DB) error {
-	res := func(name, kind string, verbs ...string) map[string]any {
-		return map[string]any{"name": name, "namespaced": true, "kind": kind, "verbs": verbs}
-	}
 	writeObject(w, http.StatusOK, map[string]any{
 		"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": apiGroupVersion,
-		"resources": []any{
-			res("mcpservers", "MCPServer", "get", "list", "create", "update"),
-			res("mcpservercatalogentries", "MCPServerCatalogEntry", "get", "list"),
-			res("agentprofiles", "AgentProfile", "get", "list", "create", "update"),
-			res("agentjobs", "AgentJob", "get", "list", "create"),
-		},
+		"resources": discoveryResources(),
 	})
 	return nil
 }
+
+// resourceKinds names the kind behind each resource in routeTable. A resource missing here fails
+// TestDiscoveryFromRouteTable, so discovery cannot fall behind the routes.
+var resourceKinds = map[string]string{
+	"mcpservers": "MCPServer", "mcpservercatalogentries": "MCPServerCatalogEntry", "agentprofiles": "AgentProfile",
+	"workloadbindings": "WorkloadBinding", "repositorybindings": "RepositoryBinding",
+	"runtimebindings": "RuntimeBinding", "killswitches": "KillSwitch", "apps": "TeamApp", "applysets": "ApplySet",
+}
+
+// discoveryResource is one entry in discovery. A subresource is "resource/sub", as in Kubernetes.
+type discoveryResource struct {
+	Name       string   `json:"name"`
+	Namespaced bool     `json:"namespaced"`
+	Kind       string   `json:"kind"`
+	Verbs      []string `json:"verbs"`
+}
+
+// notOffered are routes that only refuse (405), so discovery does not offer them.
+var notOffered = map[string]bool{"PUT " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}": true}
+
+// discoveryResources derives discovery from routeTable: a collection GET is list and POST create, an item
+// GET is get and PUT update, anything deeper a subresource. DELETE is never offered (resources are revoked).
+// A resource is namespaced when it has routes under namespaces/{namespace}, also if it has a cluster list.
+// It lists the whole surface: routes mounted only with the operator group or fleet-ci configured answer
+// 404 where they are not.
+var discoveryResources = sync.OnceValue(func() []discoveryResource {
+	byName := map[string]*discoveryResource{}
+	for pattern := range routeTable {
+		method, path, _ := strings.Cut(pattern, " ")
+		rest, ok := strings.CutPrefix(path, apisPrefix+"/")
+		if !ok || method == http.MethodDelete || notOffered[pattern] || rest == "{$}" || rest == "whoami" {
+			continue
+		}
+		rest, namespaced := strings.CutPrefix(rest, "namespaces/{namespace}/")
+		seg := strings.Split(rest, "/")
+		name, verb := seg[0], ""
+		switch {
+		case len(seg) == 1 && method == http.MethodGet:
+			verb = "list"
+		case len(seg) == 1 && method == http.MethodPost:
+			verb = "create"
+		case len(seg) == 2 && method == http.MethodGet:
+			verb = "get"
+		case len(seg) == 2 && method == http.MethodPut:
+			verb = "update"
+		case len(seg) == 2:
+			verb = "create"
+		default:
+			name, verb = seg[0]+"/"+seg[2], map[string]string{http.MethodGet: "get", http.MethodPost: "create"}[method]
+		}
+		r := byName[name]
+		if r == nil {
+			base, sub, _ := strings.Cut(name, "/")
+			r = &discoveryResource{Name: name, Kind: resourceKinds[base]}
+			if sub == "history" {
+				r.Kind = "AuditEvent"
+			}
+			byName[name] = r
+		}
+		r.Namespaced = r.Namespaced || namespaced
+		if !slices.Contains(r.Verbs, verb) {
+			r.Verbs = append(r.Verbs, verb)
+		}
+	}
+	order := []string{"get", "list", "create", "update"}
+	out := make([]discoveryResource, 0, len(byName))
+	for _, r := range byName {
+		slices.SortFunc(r.Verbs, func(a, b string) int { return slices.Index(order, a) - slices.Index(order, b) })
+		out = append(out, *r)
+	}
+	slices.SortFunc(out, func(a, b discoveryResource) int { return strings.Compare(a.Name, b.Name) })
+	return out
+})
 
 // whoami is the only answer that holds an oid: the caller's own.
 func whoami(w http.ResponseWriter, _ *http.Request, c caller, _ *DB) error {
@@ -380,6 +555,8 @@ func decodeResource[S any](w http.ResponseWriter, r *http.Request, kind, ns, nam
 	switch {
 	case in.APIVersion != apiGroupVersion || in.Kind != kind:
 		return in, stErr(http.StatusBadRequest, ReasonKindMismatch, "apiVersion must be %s and kind %s", apiGroupVersion, kind)
+	case in.Metadata.Namespace != ns && ns == "":
+		return in, stErr(http.StatusBadRequest, ReasonNamespaceMismatch, "%s is cluster-scoped; leave metadata.namespace out", kind)
 	case in.Metadata.Namespace != ns:
 		return in, stErr(http.StatusBadRequest, ReasonNamespaceMismatch, "metadata.namespace must be %s, as in the path", ns)
 	case name != "" && in.Metadata.Name != name:
@@ -461,14 +638,15 @@ func jsonText(v any) string {
 
 // AuditEvent is one history entry. The actor's oid is never shown.
 type AuditEvent struct {
+	id         int64
 	At         time.Time       `json:"at"`
-	Actor      Actor           `json:"actor"`
+	Actor      *Actor          `json:"actor,omitempty"`
 	Action     string          `json:"action"`
 	Generation *int            `json:"generation,omitempty"`
 	Detail     json.RawMessage `json:"detail,omitempty"`
 }
 
-var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_app_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
+var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
 
 // historyOf serves the audit trail to whoever may read the resource: for an
 // MCPServer also the platform team, which approves it.
@@ -478,22 +656,21 @@ func historyOf(kind string, legacyActions []string, reader func(caller, string) 
 		if err := reader(c, ns); err != nil {
 			return err
 		}
-		limit := 500
-		if l := r.URL.Query().Get("limit"); l != "" {
-			n, err := strconv.Atoi(l)
-			if err != nil || n < 1 || n > 500 {
-				return stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be 1 to 500")
-			}
-			limit = n
+		limit, after, err := parsePage(r)
+		if err != nil {
+			return err
 		}
-		items, found, err := db.history(r.Context(), kind, ns, name, legacyActions, limit)
+		if after.Name != "" {
+			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+		}
+		items, found, err := db.history(r.Context(), kind, ns, name, legacyActions, after.ID, limit+1)
 		if err != nil {
 			return err
 		}
 		if !found {
 			return errV1NotFound
 		}
-		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AuditEventList", "items": items})
+		writeList(w, "AuditEventList", items[:min(len(items), limit)], len(items) > limit, func(e AuditEvent) serverCursor { return serverCursor{ID: e.id} })
 		return nil
 	}
 }
@@ -514,7 +691,8 @@ func listTeamApps(teams auth.TeamDirectory) apisHandler {
 		if err != nil {
 			return fmt.Errorf("list apps: %w", err)
 		}
-		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "TeamAppList", "items": apps})
-		return nil
+		return writePage(w, r, "TeamAppList", apps, func(a auth.TeamApp) serverCursor {
+			return serverCursor{Namespace: a.Environment, Name: a.Name}
+		})
 	}
 }

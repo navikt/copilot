@@ -5,38 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/navikt/copilot/fleet-control/internal/canon"
 )
 
-// releaseExpiredClientIDs frees client ids of profiles whose approval has
-// expired, in the caller's transaction. shortcut: done lazily when a client
-// id is claimed, not by a job; a job is needed once expiry must stop
-// gateway traffic on time (it does not today: /internal/v1/agents filters).
-func releaseExpiredClientIDs(ctx context.Context, tx pgx.Tx, clientID string) error {
-	_, err := tx.Exec(ctx, `UPDATE agent_profile_resources r SET published_client_id = NULL
-		FROM agent_profile_generations g
-		WHERE g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
-		  AND r.published_client_id = $1::uuid AND g.expires_at <= now()`, clientID)
-	return err
+func (d *DB) submitProfile(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool) error {
+	return d.insertProfileGeneration(ctx, c, m, spec, create)
 }
 
-func (d *DB) submitProfile(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, verified, create bool) error {
-	return d.insertProfileGeneration(ctx, c, m, spec, verified, create)
-}
-
-// insertProfileGeneration stores spec.Identity.EntraClientID in its own
-// column, empty as NULL, and keeps it out of the stored spec and its hashes:
-// the id is fleet-control's lookup, not team content.
-func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, verified, create bool) error {
-	clientID := spec.Identity.EntraClientID
-	spec.Identity.EntraClientID = ""
+func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool) error {
 	hashes, err := canon.Hashes(spec)
 	if err != nil {
 		return err
@@ -85,19 +68,6 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if err := blockedProfileContent(ctx, tx, ns, name, hashes); err != nil {
 			return err
 		}
-		if clientID != "" {
-			if err := releaseExpiredClientIDs(ctx, tx, clientID); err != nil {
-				return err
-			}
-			var taken bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_resources WHERE published_client_id = $1::uuid AND NOT (namespace = $2 AND name = $3))`,
-				clientID, ns, name).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
-			}
-		}
 		gen := row.Latest + 1
 		specJSON, _ := json.Marshal(spec)
 		hashJSON, _ := json.Marshal(grantHashes)
@@ -105,14 +75,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if c.Oid != "" {
 			oid = &c.Oid
 		}
-		// Written as both entra_client_id and {issuer, subject} (#2896).
-		if entraIssuer == "" {
-			return stErr(http.StatusServiceUnavailable, ReasonIssuerNotConfigured, "the identity issuer is not configured")
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-			submitted_by_oid, identity_verified_at, grant_hashes, identity_issuer, identity_subject)
-			VALUES ($1, $2, $3, $4::jsonb, $5, NULLIF($6, '')::uuid, $7, $8, $9::uuid, CASE WHEN $10 THEN now() END, $11::jsonb, CASE WHEN $6 <> '' THEN $12 END, NULLIF($6, ''))`,
-			ns, name, gen, string(specJSON), hash, clientID, c.Ident, c.actor().Kind, oid, verified, string(hashJSON), entraIssuer); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind,
+			submitted_by_oid, grant_hashes) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8::uuid, $9::jsonb)`,
+			ns, name, gen, string(specJSON), hash, c.Ident, c.actor().Kind, oid, string(hashJSON)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET pending_generation = $3 WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
@@ -123,7 +88,32 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 				return err
 			}
 		}
-		return auditV1(ctx, tx, c, "agent_profile_submitted", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash, "grantHashes": grantHashes, "identityVerified": verified})
+		if err := auditV1(ctx, tx, c, "agent_profile_submitted", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash, "grantHashes": grantHashes}); err != nil {
+			return err
+		}
+		// A seeded draft, or any author that is not a person, waits for a person to submit it again.
+		if c.actor().Kind != "User" || c.Oid == "" {
+			return nil
+		}
+		// F180: access to the team's own MCP servers is given by submitting; another team's still needs its owner team.
+		for _, gr := range spec.Grants {
+			if gr.ServerRef.Namespace != ns {
+				continue
+			}
+			k := gr.ServerRef.key()
+			if _, err := tx.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_kind, granted_by_oid, granted_at)
+				VALUES ($1, $2, $3, $4, $5, $6, 'User', $7::uuid, clock_timestamp())`, ns, name, gen, k, grantHashes[k], c.Ident, c.Oid); err != nil {
+				return err
+			}
+			if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "AgentProfile", ns, name, &gen, map[string]any{"server": k, "contentHash": grantHashes[k], "role": "team-self"}); err != nil {
+				return err
+			}
+		}
+		g, gerr := loadProfileGen(ctx, tx, ns, name, gen)
+		if gerr != nil {
+			return gerr
+		}
+		return publishIfComplete(ctx, tx, c, ns, name, gen, g, "team-self")
 	})
 }
 
@@ -170,8 +160,7 @@ func grantVisible(ctx context.Context, tx pgx.Tx, c caller, row profileRow, ref 
 }
 
 // grantProfile gives one grant on the pending generation. The profile is
-// published once every grant in that generation is given and the team has
-// approved it (publishIfComplete).
+// published once every grant in that generation is given (publishIfComplete).
 func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen int, ref TypedRef, hash string) error {
 	expired := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
@@ -241,7 +230,13 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "AgentProfile", ns, name, &gen, map[string]any{"server": ref.key(), "contentHash": hash}); err != nil {
 			return err
 		}
-		return publishIfComplete(ctx, tx, c, ns, name, gen, g)
+		// The owner team sees its grant under its own server too: it cannot read the profile's history.
+		if ref.Namespace != ns {
+			if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "MCPServer", ref.Namespace, ref.Name, nil, map[string]any{"agentProfile": ns + "/" + name, "generation": gen}); err != nil {
+				return err
+			}
+		}
+		return publishIfComplete(ctx, tx, c, ns, name, gen, g, "grant")
 	})
 	if err == nil && expired {
 		return errPendingExpired(gen)
@@ -251,9 +246,7 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 
 // profileGenNotBlocked is blockedProfileContent over every hash of g.
 func profileGenNotBlocked(ctx context.Context, tx pgx.Tx, ns, name string, g profileGen) error {
-	content := g.Spec
-	content.Identity.EntraClientID = ""
-	hashes, err := canon.Hashes(content)
+	hashes, err := canon.Hashes(g.Spec)
 	if err != nil {
 		return err
 	}
@@ -263,156 +256,22 @@ func profileGenNotBlocked(ctx context.Context, tx pgx.Tx, ns, name string, g pro
 	return blockedProfileContent(ctx, tx, ns, name, hashes)
 }
 
-// teamApproveProfile is the approval by another member of the profile's own
-// team on the whole pending generation (#3583, design part 9 B3). The handler
-// checks that the caller is in ns; auth refuses a person token without oid.
-func (d *DB) teamApproveProfile(ctx context.Context, c caller, ns, name string, gen int, hash string) error {
-	expired := false
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
-		if err != nil {
-			return err
-		}
-		if row.Pending == nil || *row.Pending != gen {
-			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", gen)
-		}
-		g, err := loadProfileGen(ctx, tx, ns, name, gen)
-		if err != nil {
-			return err
-		}
-		if g.SubKind != "User" || g.SubOid == nil {
-			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
-		}
-		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
-			return err
-		}
-		now, err := txNow(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if !now.Before(g.pendingExpiresAt()) {
-			expired = true
-			if auditErr := auditLapsedGrants(ctx, tx, c, ns, name, gen); auditErr != nil {
-				return auditErr
-			}
-			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "team": ns, "contentHash": g.Hash, "expiresAt": g.pendingExpiresAt()})
-		}
-		switch {
-		case hash != g.Hash || !strings.HasPrefix(hash, canon.Prefix):
-			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
-		case *g.SubOid == c.Oid || g.SubName == c.Ident:
-			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
-		}
-		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
-			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return conflict("generation", ReasonAlreadyGranted, "the team has already approved generation %d", gen)
-		}
-		if err := auditV1(ctx, tx, c, "agent_profile_team_approved", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash}); err != nil {
-			return err
-		}
-		return publishIfComplete(ctx, tx, c, ns, name, gen, g)
-	})
-	if err == nil && expired {
-		return errPendingExpired(gen)
-	}
-	return err
-}
-
-// appApproveProfile is the operator group's approval of the first profile
-// for an app (#3674, design part 9 B3). The route admits only the operator
-// group; the approver is never the submitter.
-func (d *DB) appApproveProfile(ctx context.Context, c caller, ns, name string, gen int, hash string) error {
-	if c.Oid == "" {
-		return stErr(http.StatusForbidden, ReasonApproverNoOid, "your token has no oid; the four-eyes check needs one")
-	}
-	expired := false
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
-		if err != nil {
-			return err
-		}
-		if row.Pending == nil || *row.Pending != gen {
-			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", gen)
-		}
-		g, err := loadProfileGen(ctx, tx, ns, name, gen)
-		if err != nil {
-			return err
-		}
-		if g.SubKind != "User" || g.SubOid == nil {
-			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
-		}
-		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
-			return err
-		}
-		now, err := txNow(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if !now.Before(g.pendingExpiresAt()) {
-			expired = true
-			if auditErr := auditLapsedGrants(ctx, tx, c, ns, name, gen); auditErr != nil {
-				return auditErr
-			}
-			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "app": true, "contentHash": g.Hash, "expiresAt": g.pendingExpiresAt()})
-		}
-		switch {
-		case hash != g.Hash || !strings.HasPrefix(hash, canon.Prefix):
-			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
-		case *g.SubOid == c.Oid || g.SubName == c.Ident:
-			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
-		}
-		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
-			return err
-		}
-		if !g.appNew {
-			return conflict("spec.identity.app", ReasonAppAlreadyKnown, "app %s already has a published profile; submit the profile again, the team's approval is enough", g.Spec.Identity.App)
-		}
-		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_app_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
-			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return conflict("generation", ReasonAlreadyGranted, "the operator group has already approved generation %d", gen)
-		}
-		if err := auditV1(ctx, tx, c, "agent_profile_app_approved", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash,
-			"cluster": g.Spec.Identity.Cluster, "app": g.Spec.Identity.App}); err != nil {
-			return err
-		}
-		return publishIfComplete(ctx, tx, c, ns, name, gen, g)
-	})
-	if err == nil && expired {
-		return errPendingExpired(gen)
-	}
-	return err
-}
-
 // publishIfComplete publishes generation gen once every grant in it is given
-// and another member of the profile's team has approved it (#3583).
-func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, g profileGen) error {
+// and, for a first Autonomous generation, team copilot has approved it. role
+// is who completed it (team-self, grant or operator). Every publish queues
+// the team's notice: a profile has no narrowing classification.
+func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, g profileGen, role string) error {
 	var granted int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&granted); err != nil {
 		return err
 	}
-	var teamApproved bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_team_approvals WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, ns, name, gen, g.Hash).Scan(&teamApproved); err != nil {
+	// F154: the first Autonomous generation also needs team copilot.
+	var needsOp, opApproved bool
+	if err := tx.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_operator_approvals
+		WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, ns, name, gen, g.Hash).Scan(&needsOp, &opApproved); err != nil {
 		return err
 	}
-	// #3674: a new app also needs the operator group; agent_profile_app_known takes the app's lock.
-	var appOK bool
-	if err := tx.QueryRow(ctx, `SELECT agent_profile_app_known($1, $2, $3, $4, $5) OR EXISTS (SELECT 1 FROM agent_profile_app_approvals
-		WHERE namespace = $1 AND name = $4 AND generation = $5 AND content_hash = $6)`, ns, g.Spec.Identity.Cluster, g.Spec.Identity.App, name, gen, g.Hash).Scan(&appOK); err != nil {
-		return err
-	}
-	// #3583: every grant and another member of the profile's team, in either order.
-	if granted < len(g.Spec.Grants) || !teamApproved || !appOK {
+	if granted < len(g.Spec.Grants) || (needsOp && !opApproved) {
 		// Touch the resource so resourceVersion and the ETag move.
 		_, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name)
 		return err
@@ -436,32 +295,57 @@ func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 	if stale {
 		return conflict("serverRef", ReasonGrantRevokedSinceApproval, "a grant was revoked, or its server revoked, after it was given; submit the profile again")
 	}
-	verified := g.VerifiedAt != nil && g.ClientID != ""
-	if verified {
-		if err := releaseExpiredClientIDs(ctx, tx, g.ClientID); err != nil {
+	var before string
+	var widened bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT g.spec->>'principal' FROM agent_profile_resources r JOIN agent_profile_generations g
+		ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
+		WHERE r.namespace = $1 AND r.name = $2), ''), `+profileWidensSQL, ns, name, gen).Scan(&before, &widened); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = $3, pending_generation = NULL, revoked = false
+		WHERE namespace = $1 AND name = $2`, ns, name, gen); err != nil {
+		return err
+	}
+	if before != "" && before != g.Spec.Principal {
+		// The publish trigger stamps principal_changed_at: bindings approved before it no longer serve.
+		if err := killProfileRuns(ctx, tx, c, ns, name, "ProfileChanged"); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = $3, pending_generation = NULL, revoked = false,
-		published_client_id = CASE WHEN $5 THEN NULLIF($4, '')::uuid END WHERE namespace = $1 AND name = $2`, ns, name, gen, g.ClientID, verified); err != nil {
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
-			return conflict("spec.identity.app", ReasonClientIDInUse, "the app's client id is in another live profile")
-		}
-		return err
-	}
-	// The six months run from the oldest grant, not the last one (#2731).
-	if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET approved_at = now(), expires_at = (SELECT min(granted_at) FROM agent_profile_grants
-		WHERE namespace = $1 AND name = $2 AND generation = $3) + $4::interval
+	// The six months run from the oldest grant, not the last one (#2731); a profile without grants from now.
+	if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET approved_at = now(), expires_at = COALESCE((SELECT min(granted_at) FROM agent_profile_grants
+		WHERE namespace = $1 AND name = $2 AND generation = $3), now()) + $4::interval
 		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen, approvalValidity); err != nil {
 		return err
 	}
-	return auditV1(ctx, tx, c, "agent_profile_published", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": g.Hash})
+	if err := auditV1(ctx, tx, c, "agent_profile_published", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": g.Hash, "role": role}); err != nil {
+		return err
+	}
+	change := "published"
+	if widened {
+		change = "widened"
+	}
+	return queueNotice(ctx, tx, "AgentProfile", ns, name, gen, change, role)
 }
+
+// profileWidensSQL is true when generation $3 raises a quota limit or changes
+// an image against the published generation (design 5b): budget and image are
+// widening, so the notice says so.
+const profileWidensSQL = `COALESCE((SELECT
+		EXISTS (SELECT 1 FROM jsonb_each(n.spec->'quota') q WHERE q.value::numeric > COALESCE((p.spec->'quota'->>q.key)::numeric, 0))
+		OR n.spec->'sandbox'->'image' IS DISTINCT FROM p.spec->'sandbox'->'image'
+		OR n.spec->'harness'->'image' IS DISTINCT FROM p.spec->'harness'->'image'
+	FROM agent_profile_resources r
+	JOIN agent_profile_generations p ON p.namespace = r.namespace AND p.name = r.name AND p.generation = r.published_generation
+	JOIN agent_profile_generations n ON n.namespace = r.namespace AND n.name = r.name AND n.generation = $3
+	WHERE r.namespace = $1 AND r.name = $2), false)`
 
 // blockedProfileContent is 422 when any of hashes matches a blocked or revoked
 // generation on this profile. Every revoke of a profile blocks its content;
-// older rows without blocked=true, with a non-v1 hash (e.g. migrated v0:), or
-// with an empty/unparseable spec_hash fail closed.
+// older rows without blocked=true, with a hash outside the current canon
+// prefix, or with an empty/unparseable spec_hash fail closed.
+var canonHash = regexp.MustCompile(`^` + regexp.QuoteMeta(canon.Prefix) + `[0-9a-f]{64}$`)
+
 func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hashes []string) error {
 	errBlocked := invalid("spec", "this content is blocked and can never be published again").because(ReasonContentBlocked)
 	if len(hashes) == 0 || slices.Contains(hashes, "") {
@@ -483,29 +367,25 @@ func blockedProfileContent(ctx context.Context, tx pgx.Tx, ns, name string, hash
 		return err
 	}
 	for _, b := range list {
-		if b.Hash == "" || slices.Contains(hashes, b.Hash) {
+		if !canonHash.MatchString(b.Hash) || slices.Contains(hashes, b.Hash) {
 			return errBlocked
 		}
 		var spec AgentProfileSpec
 		if err = json.Unmarshal([]byte(b.Spec), &spec); err != nil {
 			return errBlocked
 		}
-		// Generations from before 00 del 9 S6 hashed the client id the team
-		// typed; new content is hashed without it, so compare that form too.
-		if !strings.HasPrefix(b.Hash, canon.Prefix) || spec.Identity.EntraClientID != "" {
-			spec.Identity.EntraClientID = ""
-			spec, err = validateProfileSpec(spec)
-			if err != nil {
+		// Generations from before #3756 hashed an identity, which the spec no
+		// longer has: compare the content as it reads today too.
+		if spec, err = validateProfileSpec(spec); err != nil {
+			return errBlocked
+		}
+		current, err := canon.Hashes(spec)
+		if err != nil || len(current) == 0 {
+			return errBlocked
+		}
+		for _, h := range current {
+			if slices.Contains(hashes, h) {
 				return errBlocked
-			}
-			legacyHashes, err := canon.Hashes(spec)
-			if err != nil || len(legacyHashes) == 0 {
-				return errBlocked
-			}
-			for _, lh := range legacyHashes {
-				if slices.Contains(hashes, lh) {
-					return errBlocked
-				}
 			}
 		}
 	}
@@ -565,15 +445,38 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = revoked WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 				return err
 			}
-			return auditV1(ctx, tx, c, "agent_profile_access_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "server": ref.key()})
+			if err := auditV1(ctx, tx, c, "agent_profile_access_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "server": ref.key()}); err != nil {
+				return err
+			}
+			role := revokeRole(by)
+			if role == "team-self" && ref.Namespace != ns {
+				role = "owner"
+			}
+			if err := queueNoticeTo(ctx, tx, ns, ref.key(), "AgentProfile", ns, name, *row.Published, "access-revoked", role); err != nil {
+				return err
+			}
+			if ref.Namespace == ns {
+				return nil
+			}
+			// The server's team cannot read the profile's history, so it gets its own event and notice.
+			if err := auditV1(ctx, tx, c, "agent_profile_access_revoked", "MCPServer", ref.Namespace, ref.Name, nil, map[string]any{"agentProfile": ns + "/" + name, "generation": *row.Published}); err != nil {
+				return err
+			}
+			return queueNoticeTo(ctx, tx, ref.Namespace, ref.key(), "AgentProfile", ns, name, *row.Published, "access-revoked", role)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true, pending_generation = NULL, published_client_id = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE agent_profile_resources SET revoked = true, pending_generation = NULL WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_generations SET revoked_at = clock_timestamp(), blocked = true WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, *row.Published); err != nil {
 			return err
 		}
-		return auditV1(ctx, tx, c, "agent_profile_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "blocked": true, "by": by})
+		if err := killProfileRuns(ctx, tx, c, ns, name, ReasonRunProfileRevoked); err != nil {
+			return err
+		}
+		if err := auditV1(ctx, tx, c, "agent_profile_revoked", "AgentProfile", ns, name, row.Published, map[string]any{"reason": reason, "blocked": true, "by": by}); err != nil {
+			return err
+		}
+		return queueNotice(ctx, tx, "AgentProfile", ns, name, *row.Published, "revoked", revokeRole(by))
 	})
 }
 
@@ -582,10 +485,9 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 // submits it again.
 func (d *DB) seedProfileV1(ctx context.Context, p AgentProfile) error {
 	spec := AgentProfileSpec{
-		Identity: AgentIdentityV1{App: p.Identity.App, Cluster: p.Identity.Cluster, EntraClientID: p.Identity.EntraClientID},
-		Mode:     "Delegated",
-		Quota:    AgentQuotaV1{MaxInFlight: p.Quota.MaxInFlight, RequestsPerMinute: p.Quota.RPM, DailyCallsPerUser: p.Quota.DailyCallsPerUser, DailyCalls: p.Quota.DailyCalls},
-		DPIA:     &AgentDPIAV1{Owner: p.DPIA.Owner, Reference: p.DPIA.Reference},
+		Principal: PrincipalDelegated,
+		Quota:     AgentQuotaV1{MaxInFlight: p.Quota.MaxInFlight, RequestsPerMinute: p.Quota.RPM, DailyCallsPerUser: p.Quota.DailyCallsPerUser, DailyCalls: p.Quota.DailyCalls},
+		DPIA:      &AgentDPIAV1{Owner: p.DPIA.Owner, Reference: p.DPIA.Reference},
 	}
 	for _, g := range p.Grants {
 		ns, name, _ := strings.Cut(g.Route, "/")
@@ -595,9 +497,81 @@ func (d *DB) seedProfileV1(ctx context.Context, p AgentProfile) error {
 	if err != nil {
 		return err
 	}
-	err = d.insertProfileGeneration(ctx, caller{Ident: "seed", Kind: "System"}, ObjectMeta{Namespace: p.Namespace, Name: p.Name}, spec, false, true)
+	err = d.insertProfileGeneration(ctx, caller{Ident: "seed", Kind: "System"}, ObjectMeta{Namespace: p.Namespace, Name: p.Name}, spec, true)
 	if se, ok := errors.AsType[*statusError](err); ok && se.reason == "AlreadyExists" {
 		return nil
+	}
+	return err
+}
+
+// operatorApproveProfile is team copilot's approval of the first Autonomous
+// generation of a profile (F154). The approver is neither the submitter nor
+// a grantor; the publish trigger checks the same.
+func (d *DB) operatorApproveProfile(ctx context.Context, c caller, ns, name string, gen int, hash string) error {
+	if c.Oid == "" {
+		return stErr(http.StatusForbidden, ReasonApproverNoOid, "your token has no oid; the four-eyes check needs one")
+	}
+	expired := false
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
+		if err != nil {
+			return err
+		}
+		if row.Pending == nil || *row.Pending != gen {
+			return conflict("generation", ReasonGenerationNotPending, "generation %d is not the one awaiting approval", gen)
+		}
+		g, err := loadProfileGen(ctx, tx, ns, name, gen)
+		if err != nil {
+			return err
+		}
+		if g.SubKind != "User" || g.SubOid == nil {
+			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
+		}
+		now, err := txNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err = approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
+			return err
+		}
+		if !now.Before(g.pendingExpiresAt()) {
+			expired = true
+			return auditV1(ctx, tx, c, "approval_expired", "AgentProfile", ns, name, &gen, map[string]any{"outcome": "expired", "role": "operator", "contentHash": g.Hash})
+		}
+		var needsOp, wasGrantor bool
+		if err = tx.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3),
+			EXISTS (SELECT 1 FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3 AND (granted_by_oid = $4::uuid OR granted_by = $5))`,
+			ns, name, gen, c.Oid, c.Ident).Scan(&needsOp, &wasGrantor); err != nil {
+			return err
+		}
+		switch {
+		case hash != g.Hash || !strings.HasPrefix(hash, canon.Prefix):
+			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
+		case *g.SubOid == c.Oid || g.SubName == c.Ident:
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "the submitter cannot approve their own profile")
+		case wasGrantor: // W2 (#3760): Autonomous has no grants today; defence in depth with the trigger.
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "you granted access in generation %d; team copilot needs another person", gen)
+		case !needsOp:
+			return conflict("spec.principal", ReasonOperatorApprovalNotNeeded, "generation %d does not make the profile Autonomous for the first time; team %s publishes it alone", gen, ns)
+		}
+		if err = profileGenNotBlocked(ctx, tx, ns, name, g); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_operator_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+			VALUES ($1, $2, $3, $4, $5, $6::uuid) ON CONFLICT DO NOTHING`, ns, name, gen, hash, c.Ident, c.Oid)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return conflict("generation", ReasonAlreadyGranted, "team copilot has already approved generation %d", gen)
+		}
+		if err := auditV1(ctx, tx, c, "agent_profile_operator_approved", "AgentProfile", ns, name, &gen, map[string]any{"contentHash": hash}); err != nil {
+			return err
+		}
+		return publishIfComplete(ctx, tx, c, ns, name, gen, g, "operator")
+	})
+	if err == nil && expired {
+		return errPendingExpired(gen)
 	}
 	return err
 }

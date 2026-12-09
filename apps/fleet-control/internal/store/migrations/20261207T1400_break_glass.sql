@@ -6,8 +6,8 @@
 -- the operator team, so only the operator group can release it in /fleet.
 -- SECURITY DEFINER runs it as the owner, so every table is schema-qualified
 -- and pg_temp comes last: a caller's temp table must never shadow one.
--- The role and its grant are made at every start (EnsureBreakGlass), not
--- here: the owner may lack CREATEROLE, and startup must not fail on that.
+-- The grant is made at every start (EnsureBreakGlass). The role is made once
+-- by hand (README, Break-glass role): the owner lacks CREATEROLE.
 CREATE FUNCTION public.fleet_break_glass_engage(p_scope TEXT, p_ident TEXT, p_reason TEXT) RETURNS INT
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE

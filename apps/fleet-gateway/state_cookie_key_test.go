@@ -32,7 +32,7 @@ func TestEntraStateCookie_ValidatesAcrossInstances(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loadConfigFromEnv: %v", err)
 		}
-		gw, err := newGateway(cfg, time.Now)
+		gw, err := newTestGateway(cfg, time.Now)
 		if err != nil {
 			t.Fatalf("newGateway: %v", err)
 		}

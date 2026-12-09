@@ -13,7 +13,7 @@ About 2,000 lines of non-test Go remain in `package main`:
 - `oauth_server.go`: builds an `internal/oauth/server` `Server` per request from
   the current `Config` and binds its handlers to the mux.
 - `team_token.go`: picks the `internal/teamtoken` strategy.
-- `routetable.go`, `routes_shadow.go`, `fleet_control.go`: route loading, the
+- `routetable.go`, `fleet_control.go`: route loading, the
   fleet-control source and the route table.
 - `session.go`: aliases over `internal/session`.
 - `config.go`: env parsing and validation.

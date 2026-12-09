@@ -25,7 +25,7 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 	if testing.Short() {
 		t.Skip("measurement")
 	}
-	const inFlight, maxIn, maxOut = 4, 4 << 20, 8 << 20
+	const inFlight, maxIn, maxOut = 4, 1 << 20, 8 << 20
 	fill := func(prefix, elem, suffix string) string {
 		n := (maxIn - len(prefix) - len(suffix)) / (len(elem) + 1)
 		return prefix + strings.TrimSuffix(strings.Repeat(elem+",", n), ",") + suffix
@@ -47,6 +47,7 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.cfg.MaxBodyBytes, e.cfg.MaxResponseBytes = maxIn, maxOut
+			e.authz.perRun, e.ver.perBearer = true, true // one kjøring per call, so MaxCallsPerRun does not refuse the four
 			pad := strings.Repeat("a", maxOut-len(okReply)-64)
 			big := `{"candidates":[{"content":{"parts":[{"text":"` + pad + `"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}`
 			e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, big) }
@@ -67,7 +68,10 @@ func TestPeakMemoryFourMaxCalls(t *testing.T) {
 					codes := make([]int, inFlight)
 					for i := range inFlight {
 						wg.Add(1)
-						go func() { defer wg.Done(); codes[i] = e.do(goodPath, tc.body, nil).Code }()
+						go func() {
+							defer wg.Done()
+							codes[i] = e.do(goodPath, tc.body, func(r *http.Request) { r.Header.Set("Authorization", fmt.Sprint("Bearer ", 70+i)) }).Code
+						}()
 					}
 					wg.Wait()
 					for i, c := range codes {

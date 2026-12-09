@@ -98,7 +98,7 @@ func runBudgetClient() {
 	if slices.Contains(os.Args[1:], "--version") {
 		switch name {
 		case "cplt":
-			fmt.Println("cplt 2026.10.22-172931-b37a8ab")
+			fmt.Println("cplt 2026.12.08-081233-8c7c175")
 		case "opencode":
 			fmt.Println("opencode v2.1.3")
 		default:

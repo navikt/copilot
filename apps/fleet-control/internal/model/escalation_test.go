@@ -84,7 +84,7 @@ func TestClassify(t *testing.T) {
 		if tc.prev != "" {
 			prev = json.RawMessage(tc.prev)
 		}
-		c := Classify(prev, json.RawMessage(tc.next))
+		c := Classify(prev, json.RawMessage(tc.next), false)
 		if c.Escalates != tc.escalates {
 			t.Errorf("%s: escalates = %v, want %v (reasons %v, changed %v)", tc.name, c.Escalates, tc.escalates, c.Reasons, c.Changed)
 		}
@@ -118,8 +118,27 @@ func TestClassifyIdentity(t *testing.T) {
 		if tc.prev != "" {
 			prev = json.RawMessage(tc.prev)
 		}
-		if got := Classify(prev, json.RawMessage(tc.next)).Identity; got != tc.want {
+		if got := Classify(prev, json.RawMessage(tc.next), false).Identity; got != tc.want {
 			t.Errorf("%s: Identity = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// F129: from CI, registry description and title escalate; from /fleet they do not.
+func TestClassifyCIText(t *testing.T) {
+	prev := json.RawMessage(`{"registry":{"name":"n","description":"d","title":"t","version":"1"}}`)
+	for _, tc := range []struct {
+		next string
+		ci   bool
+		want bool
+	}{
+		{`{"registry":{"name":"n","description":"x","title":"t","version":"1"}}`, true, true},
+		{`{"registry":{"name":"n","description":"d","title":"x","version":"1"}}`, true, true},
+		{`{"registry":{"name":"n","description":"d","title":"t","version":"2"}}`, true, false},
+		{`{"registry":{"name":"n","description":"x","title":"x","version":"1"}}`, false, false},
+	} {
+		if got := Classify(prev, json.RawMessage(tc.next), tc.ci).Escalates; got != tc.want {
+			t.Errorf("%s ci=%v: escalates = %v, want %v", tc.next, tc.ci, got, tc.want)
 		}
 	}
 }

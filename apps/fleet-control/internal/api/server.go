@@ -12,11 +12,13 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/navikt/copilot/fleet-control/internal/metrics"
 	"time"
+
+	"github.com/navikt/copilot/fleet-control/internal/metrics"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 	"github.com/navikt/copilot/fleet-control/internal/model"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 // Config is what main reads from the environment and hands to New.
@@ -27,7 +29,7 @@ type Config struct {
 	// Cluster is NAIS_CLUSTER_NAME.
 	Cluster string
 	// OperatorTeam is the platform team: it alone approves MCP servers, may
-	// revoke them in every namespace and sets the global job kill switch.
+	// revoke them in every namespace and sets the global kill switch.
 	// Empty: none of these.
 	OperatorTeam string
 	// OperatorGroupID is FLEET_CONTROL_OPERATOR_GROUP_ID, the Entra group
@@ -40,6 +42,11 @@ type Config struct {
 	ProdCallerRoutes string
 	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
 	ProdCallerSubs string
+	// GitHubOrgID is FLEET_GITHUB_ORG_ID, the navikt organisation's numeric
+	// id. Zero: no repository binding can be created.
+	GitHubOrgID int64
+	// FleetCI verifies the GitHub token fleet-ci forwards. Nil: POST applysets is not mounted.
+	FleetCI *auth.GitHubVerifier
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -60,15 +67,15 @@ func New(cfg Config) (*API, error) {
 	}
 	srv.leaseLookup = lookup == "on"
 	srv.cluster = cfg.Cluster
-	srv.devPublish = auth.DevCluster(cfg.Cluster)
 	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
 	subs, err := parseProdSubs(cfg.ProdCallerSubs)
 	if err != nil {
 		return nil, err
 	}
 	srv.prodSubs = subs
+	// Operator approvals are shown with this team; without it an Actor would have nothing to show (#3717).
 	if cfg.OperatorTeam == "" {
-		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
+		return nil, errors.New("FLEET_CONTROL_OPERATOR_TEAM is required")
 	}
 	srv.notifier = newSlackNotifier(cfg.SlackWebhookURL)
 	if _, ok := cfg.Teams.(auth.UnboundTeams); ok {
@@ -76,6 +83,10 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	srv.ci = cfg.FleetCI
+	if srv.githubOrgID = cfg.GitHubOrgID; srv.githubOrgID == 0 {
+		slog.Warn("FLEET_GITHUB_ORG_ID empty: repository bindings cannot be created")
+	}
 	if cfg.OperatorGroupID != "" && !uuidRegex.MatchString(cfg.OperatorGroupID) {
 		return nil, errors.New("FLEET_CONTROL_OPERATOR_GROUP_ID must be a lowercase UUID")
 	}
@@ -92,6 +103,12 @@ func New(cfg Config) (*API, error) {
 	if err != nil {
 		return nil, err
 	}
+	if srv.orderer, err = ordererTokensFromEnv(); err != nil {
+		return nil, err
+	}
+	if srv.orderer != nil && ra == nil {
+		return nil, errors.New("FLEET_ORDERER_TOKEN_KMS_KEY needs FLEET_RUNTIME_CLIENT_IDS, whose sweep deletes the tokens")
+	}
 	nodstopp, err := nodstoppFromEnv()
 	if err != nil {
 		return nil, err
@@ -106,9 +123,9 @@ func New(cfg Config) (*API, error) {
 func (a *API) Handler() http.Handler { return a.handler }
 
 // Connect retries the database until ctx ends, then serves from it and starts
-// the job sweep when the runtime API is enabled.
+// the lease sweep when the runtime API is enabled.
 func (a *API) Connect(ctx context.Context) {
-	db, err := connect(ctx, a.srv.cluster)
+	db, err := connect(ctx)
 	if err != nil {
 		slog.Error("database setup failed; snapshots stay unavailable", "error", err)
 		return
@@ -123,6 +140,9 @@ func (a *API) Connect(ctx context.Context) {
 	}
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
+	if a.srv.notifier != nil {
+		go noticeLoop(ctx, db, a.srv.notifier, 30*time.Second)
+	}
 	if a.ra != nil {
 		go sweepLoop(ctx, db, a.sweepEvery)
 	}
@@ -144,9 +164,9 @@ func newHTTPServer(port string, h http.Handler) *http.Server {
 
 // connect migrates and seeds as the owner role, then opens the runtime pool
 // (Nais READWRITE_ role when present). It retries until ctx ends.
-func connect(ctx context.Context, cluster string) (*DB, error) {
+func connect(ctx context.Context) (*DB, error) {
 	for delay := time.Second; ; delay = min(delay*2, 30*time.Second) {
-		db, err := setupDB(ctx, cluster)
+		db, err := setupDB(ctx)
 		if err == nil {
 			return db, nil
 		}
@@ -159,16 +179,13 @@ func connect(ctx context.Context, cluster string) (*DB, error) {
 	}
 }
 
-func setupDB(ctx context.Context, cluster string) (*DB, error) {
+func setupDB(ctx context.Context) (*DB, error) {
 	owner, err := OpenDB(ctx, os.Getenv("DB_URL"))
 	if err != nil {
 		return nil, err
 	}
 	defer owner.Close()
 	if err := owner.Migrate(ctx); err != nil {
-		return nil, err
-	}
-	if err := seedFromEnv(ctx, owner, cluster); err != nil {
 		return nil, err
 	}
 	// Every start: fills spec and spec_hash on published versions written
@@ -180,12 +197,7 @@ func setupDB(ctx context.Context, cluster string) (*DB, error) {
 	}
 	entraIssuer = strings.TrimSpace(os.Getenv("AZURE_OPENID_CONFIG_ISSUER"))
 	if entraIssuer == "" {
-		slog.Warn("AZURE_OPENID_CONFIG_ISSUER is not set; agent profiles and delegated jobs are refused")
-	}
-	if n, err := owner.BackfillIdentity(ctx, entraIssuer); err != nil {
-		return nil, fmt.Errorf("backfill identity: %w", err)
-	} else if n > 0 {
-		slog.Info("backfilled issuer and subject", "rows", n)
+		slog.Warn("AZURE_OPENID_CONFIG_ISSUER is not set; agent profiles and delegated agentøkter are refused")
 	}
 	if err := seedAgentsFromEnv(ctx, owner); err != nil {
 		return nil, err
@@ -237,35 +249,6 @@ func ownerFallbackAllowed(cluster string) error {
 	return nil
 }
 
-// seedFromEnv imports routes only into an empty database.
-func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
-	routesPath := os.Getenv("SEED_ROUTES_FILE")
-	if routesPath == "" {
-		return nil
-	}
-	populated, err := db.HasServers(ctx)
-	if err != nil {
-		return err
-	}
-	if populated {
-		return nil
-	}
-	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	seeded, err := db.Seed(ctx, servers, routesPath)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	slog.Info("seed", "imported", seeded, "servers", len(servers))
-	return nil
-}
-
 // storeBox lets atomic.Pointer hold an interface.
 type storeBox struct{ snapshotStore }
 
@@ -279,6 +262,8 @@ type snapshotStore interface {
 }
 
 type server struct {
+	// profileQueue is the operator group's AgentProfile queue; nil without the operator group.
+	profileQueue http.HandlerFunc
 	// prodCaller is what the prod my-copilot client may call here, by mux
 	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
 	prodCaller map[string][]string
@@ -289,15 +274,18 @@ type server struct {
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the
 	// gateway resolves service DNS in its own cluster.
 	cluster string
-	// devPublish: escalating submissions publish at once (dev-* only). Zero
-	// value keeps the approval step, so tests opt in.
-	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
+	// githubOrgID is Config.GitHubOrgID.
+	githubOrgID int64
 	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
 	operatorGroup string
 	leaseLookup   bool
-	store         atomic.Pointer[storeBox]
+	// ci is Config.FleetCI.
+	ci *auth.GitHubVerifier
+	// orderer stores the person's token for MCP per kjøring (#3744); nil is off.
+	orderer *ordererTokens
+	store   atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]
@@ -317,15 +305,25 @@ func newServer() *server {
 // breakGlassFailed is set when the break-glass role could not be set up; /ready says so.
 var breakGlassFailed atomic.Bool
 
+// breakGlassMissingWarned keeps the missing-role warning to one line per process.
+var breakGlassMissingWarned atomic.Bool
+
 // markBreakGlass records the outcome of EnsureBreakGlass. A failure keeps the
-// app up (the button still works) but is never silent: an ERROR log line, the
-// gauge at 0 and a line in /ready.
+// app up (the button still works) but is never silent: a log line, the gauge
+// at 0 and a line in /ready. A missing role is a known one-off operator step,
+// so it warns once instead of logging an error.
 func markBreakGlass(err error) {
 	breakGlassFailed.Store(err != nil)
-	if err != nil {
-		metrics.BreakGlassReady.Set(0)
-		slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
+	if err == nil {
+		metrics.BreakGlassReady.Set(1)
 		return
 	}
-	metrics.BreakGlassReady.Set(1)
+	metrics.BreakGlassReady.Set(0)
+	if errors.Is(err, store.ErrBreakGlassRoleMissing) {
+		if breakGlassMissingWarned.CompareAndSwap(false, true) {
+			slog.Warn("break-glass role missing: the kill switch works from /fleet only", "error", err)
+		}
+		return
+	}
+	slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
 }

@@ -48,17 +48,20 @@ export const ACTIONS: Record<string, string> = {
   rolled_back: "Rullet tilbake",
   auto_published: "Publisert uten godkjenning",
   agent_profile_submitted: "Utkast sendt inn",
-  agent_profile_access_granted: "Tilgang gitt",
+  agent_profile_access_granted: "Tilgang godkjent",
   agent_profile_published: "Profilen godkjent",
   agent_profile_revoked: "Avpublisert",
   agent_profile_access_revoked: "Tilgang fjernet",
   grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
-  // From before v1alpha1, still in the history of older profiles.
-  agent_profile_drafted: "Utkast opprettet",
-  agent_profile_route_approved: "Tilgang gitt",
-  agent_profile_approved: "Profilen godkjent",
-  agent_profile_expired: "Utløpt",
+  workload_binding_submitted: "Sendt inn",
+  workload_binding_withdrawn: "Erstattet av en ny innsending",
+  workload_binding_team_approved: "Godkjent av teamet",
+  workload_binding_operator_approved: "Godkjent av team copilot",
+  agent_profile_operator_approved: "Godkjent av team copilot",
+  workload_binding_published: "Tatt i bruk",
+  workload_binding_revoked: "Tilgang fjernet",
+  approval_expired: "Versjonen utløp",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (
@@ -68,19 +71,19 @@ export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) 
 );
 
 /** 403, 409 and 503 (and timeouts). 401 and 404 never get here: the page logs in again or shows «Fant ikke siden». */
-export function FleetProblemAlert({ problem }: { problem: FleetProblem }) {
+export function FleetProblemAlert({ problem, children }: { problem: FleetProblem; children?: ReactNode }) {
   const router = useRouter();
   if (problem === "forbidden") {
     return (
       <Alert variant="warning">
-        Du har ikke tilgang. Bare eierteamet til MCP-serveren eller agentprofilen kan se den. Er du på teamet, be en
-        eier legge deg til i <Link href="https://console.nav.cloud.nais.io/">Nais Console</Link> og last inn siden på
-        nytt.
+        Du har ikke tilgang. Bare teamet som har MCP-serveren eller agentprofilen, kan se den. Er du på teamet, be en
+        administrator på teamet legge deg til i <Link href="https://console.nav.cloud.nais.io/">Nais Console</Link> og
+        last inn siden på nytt.
       </Alert>
     );
   }
   if (problem === "conflict") {
-    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt.</Alert>;
+    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt. {children}</Alert>;
   }
   return (
     <Alert variant="error">
@@ -88,7 +91,9 @@ export function FleetProblemAlert({ problem }: { problem: FleetProblem }) {
         <Heading level="2" size="small">
           Vi får ikke kontakt med Fleet akkurat nå
         </Heading>
-        <BodyShort>MCP-serverne virker som før. Bare denne siden er nede. Prøv igjen om litt.</BodyShort>
+        <BodyShort>
+          {children ?? "MCP-serverne virker som før. Bare denne siden er nede. Prøv igjen om litt."}
+        </BodyShort>
         <Button variant="secondary" onClick={() => router.refresh()}>
           Prøv igjen
         </Button>
@@ -256,12 +261,10 @@ export function Stat({
 }
 
 /** The team's overview numbers. Calls and users per team are not in Fleet's API; Grafana has them per MCP server. */
-export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }) {
+export function TeamStats({ servers }: { servers: MCPServer[] }) {
   const published = servers.filter((s) => hasCondition(s, "Published") && !hasCondition(s, "Revoked"));
   const pending = servers.filter((s) => s.status.pending);
-  const forMe = pending.filter(
-    (s) => s.status.pending?.contentHash && s.status.pending.submittedBy?.name !== me
-  ).length;
+  const forMe = pending.filter((s) => s.status.pending?.contentHash && !s.status.pending.submittedBy?.self).length;
   return (
     <HGrid columns={{ xs: 2, md: 3, xl: 5 }} gap="space-16">
       {Object.values(SERVER_GROUPS).map(({ registryOnly, label }) => (
@@ -286,13 +289,13 @@ export const SERVER_GROUPS = {
   fleet: {
     registryOnly: false,
     label: "Kjører gjennom Fleet",
-    description: "Publiserte MCP-servere har rute, verktøyliste og datakategori, og plattformen godkjenner dem.",
+    description: "Publiserte MCP-servere har URL, verktøyliste og datakategori, og team copilot godkjenner dem.",
   },
   registry: {
     registryOnly: true,
     label: "Bare i registeret",
     description:
-      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken ruter eller kontrollerer dem.",
+      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken videresender eller kontrollerer dem.",
   },
 } as const;
 
@@ -469,7 +472,14 @@ export function CardList({
   );
 }
 
-export function Historikk({ events }: { events: AuditEvent[] }) {
+export function Historikk({
+  events,
+  name = actorName,
+}: {
+  events: AuditEvent[];
+  /** How a person is named; App-tilgang never shows a NAV ident. */
+  name?: (a: NonNullable<AuditEvent["actor"]>) => string;
+}) {
   return (
     <ExpansionCard aria-label="Historikk">
       <ExpansionCard.Header>
@@ -495,7 +505,7 @@ export function Historikk({ events }: { events: AuditEvent[] }) {
                 <Table.Row key={i}>
                   <Table.DataCell>{date(e.at)}</Table.DataCell>
                   <Table.DataCell>{ACTIONS[e.action] ?? e.action}</Table.DataCell>
-                  <Table.DataCell>{actorName(e.actor)}</Table.DataCell>
+                  <Table.DataCell>{e.actor ? name(e.actor) : "–"}</Table.DataCell>
                   <Table.DataCell>{e.generation ?? "–"}</Table.DataCell>
                 </Table.Row>
               ))}
@@ -545,12 +555,18 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
   const router = useRouter();
   const [error, setError] = useState<FleetError>();
   const [busy, setBusy] = useState(false);
+  // A ref, not busy: a second click before the re-render must not send a second request.
+  const inFlight = useRef(false);
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(undefined);
     const body: Record<string, unknown> = { action };
-    new FormData(e.currentTarget).forEach((v, k) => (body[k] = v));
+    const data = new FormData(e.currentTarget);
+    // A repeated name (a checkbox group) is sent as a list.
+    data.forEach((v, k) => (body[k] = data.getAll(k).length > 1 ? data.getAll(k) : v));
     if ("block" in body) body.block = true;
     try {
       const res = await fetch("/api/fleet", {
@@ -579,6 +595,7 @@ export function useFleetPost(action: string, stay = false, refreshOnError = fals
       setError({ message: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
       if (refreshOnError) router.refresh();
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

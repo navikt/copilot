@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/navikt/copilot/fleet-gateway-runtime/internal/vertexproxy"
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
 // Fixed for dev (#3369). Only the price and the app role come from the environment.
@@ -27,6 +28,8 @@ const (
 	fleetControlAPI = "api://dev-gcp.copilot.fleet-control/.default"
 	metadataToken   = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 	iamCredentials  = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/" + vertexSA + ":generateAccessToken"
+	// Project-level setting; a project-wide resource on the global host, per the v1 discovery doc. Reading it moves no prompt data.
+	cacheConfigURL = "https://aiplatform.googleapis.com/v1/projects/" + vertexproxy.DevProject + "/cacheConfig"
 	// proxyWriteSlack covers the rest of a call: token checks and lookups (10 s client timeouts), the body read
 	// (10 s), reservation and audit before the call; settle, audit and the reply after it.
 	proxyWriteSlack = 2 * time.Minute
@@ -37,42 +40,91 @@ var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 // seams lets tests point the outbound calls at fakes.
 type seams struct {
 	client                                *http.Client
+	issuerClient                          *http.Client // reaches the actor JWT issuer; nil is client
+	gatewayTLS                            *tls.Config  // the MCP proxy's TLS to fleet-gateway; nil is the system pool
 	fleetControl, metadata, iamCredential string
+	cacheConfig                           string
 }
 
 func defaultSeams() seams {
 	return seams{client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		fleetControl: fleetControlURL, metadata: metadataToken, iamCredential: iamCredentials}
+		fleetControl: fleetControlURL, metadata: metadataToken, iamCredential: iamCredentials, cacheConfig: cacheConfigURL}
 }
 
-// newVertexProxy builds the proxy for FLEET_VERTEX_PROXY=on. Dev cluster only; every missing setting refuses startup.
-func newVertexProxy(getenv func(string) string, s seams) (*vertexproxy.Handler, error) {
+// newVertexProxy builds the proxy for FLEET_VERTEX_PROXY=on. Dev cluster only; every missing setting refuses startup,
+// and so does an actor JWT issuer whose discovery document or key set cannot be read.
+func newVertexProxy(ctx context.Context, getenv func(string) string, s seams) (*vertexproxy.Handler, error) {
 	if c := getenv("NAIS_CLUSTER_NAME"); c != devCluster {
 		return nil, fmt.Errorf("%s=on is allowed in %s only", vertexproxy.EnvSwitch, devCluster)
 	}
 	// Missing or unparsable is 0, which vertexproxy.New refuses as a missing price.
 	in, _ := strconv.ParseInt(getenv("FLEET_VERTEX_PRICE_INPUT_MICRO_USD"), 10, 64)
 	out, _ := strconv.ParseInt(getenv("FLEET_VERTEX_PRICE_OUTPUT_MICRO_USD"), 10, 64)
-	introspect, tokenURL := getenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT"), getenv("NAIS_TOKEN_ENDPOINT")
-	for _, u := range []string{introspect, tokenURL} {
-		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
-			return nil, errors.New("NAIS_TOKEN_INTROSPECTION_ENDPOINT and NAIS_TOKEN_ENDPOINT must be http(s) URLs")
-		}
+	tokenURL := getenv("NAIS_TOKEN_ENDPOINT")
+	if p, err := url.Parse(tokenURL); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
+		return nil, errors.New("NAIS_TOKEN_ENDPOINT must be an http(s) URL")
 	}
 	cfg := vertexproxy.Config{
 		Enabled: true, Project: vertexproxy.DevProject,
 		Price:  vertexproxy.Price{InputPerMTok: in, OutputPerMTok: out},
-		Issuer: getenv("AZURE_OPENID_CONFIG_ISSUER"), Audience: getenv("AZURE_APP_CLIENT_ID"), Role: getenv("FLEET_VERTEX_ROLE"),
-		MaxBodyBytes: 4 << 20, MaxResponseBytes: 8 << 20, MaxOutputTokens: 32_768,
+		Issuer: getenv("ACTOR_JWT_ISSUER"), Audience: getenv("ACTOR_JWT_AUDIENCE"),
+		MaxBodyBytes: 1 << 20, MaxResponseBytes: 8 << 20, MaxOutputTokens: 32_768,
 		CallDeadline: vertexproxy.MaxCallDeadline, RevalidateEvery: 5 * time.Second,
 	}
+	if cfg.Issuer == "" || cfg.Audience == "" {
+		return nil, errors.New("ACTOR_JWT_ISSUER and ACTOR_JWT_AUDIENCE are required")
+	}
+	ic := s.issuerClient
+	if ic == nil {
+		ic = s.client
+	}
+	ver, err := actorjwt.New(ctx, cfg.Issuer, ic, nil)
+	if err != nil {
+		return nil, err
+	}
+	tokens := &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client}
+	if err := requireCacheDisabled(ctx, s.client, s.cacheConfig, tokens); err != nil {
+		return nil, err
+	}
+	authz := &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client}
 	return vertexproxy.New(cfg, vertexproxy.Deps{
-		Verifier: &texasVerifier{url: introspect, client: s.client},
-		Authz:    &leaseAuthz{base: s.fleetControl, texas: tokenURL, client: s.client},
-		Ledger:   vertexproxy.NewMemLedger(), // shortcut: one replica, memory only; the shared Postgres ledger comes before more replicas
+		Verifier: ver,
+		Authz:    authz,
+		Budget:   &fleetBudget{authz: authz, retryWait: time.Second},
+		Ledger:   vertexproxy.NewMemLedger(), // shortcut: team cap in memory, one replica; the run cap is in fleet-control (fleetBudget)
 		Audit:    &stdoutAudit{w: os.Stdout},
-		Tokens:   &saTokens{metadata: s.metadata, iam: s.iamCredential, client: s.client},
+		Tokens:   tokens,
 	})
+}
+
+// requireCacheDisabled refuses startup unless the project's cacheConfig says disableCache: true (zero data retention).
+func requireCacheDisabled(ctx context.Context, c *http.Client, u string, tokens vertexproxy.TokenSource) error {
+	tok, err := tokens.Token(ctx)
+	if err != nil {
+		return fmt.Errorf("cacheConfig: token: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("cacheConfig: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("cacheConfig: status %d", resp.StatusCode)
+	}
+	// A map, not a struct: struct decoding matches keys case-insensitively.
+	var cc map[string]any
+	if err := decodeLimited(resp.Body, &cc); err != nil {
+		return fmt.Errorf("cacheConfig: %w", err)
+	}
+	if cc["disableCache"] != true {
+		return fmt.Errorf("cacheConfig: implicit caching is not disabled in %s; zero data retention requires disableCache: true", vertexproxy.DevProject)
+	}
+	return nil
 }
 
 func postJSON(ctx context.Context, c *http.Client, u string, body any, header http.Header) (*http.Response, error) {
@@ -104,56 +156,7 @@ func decodeLimited(r io.Reader, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// texasVerifier asks Texas to validate the caller's Entra token. Texas checks the signature; the proxy checks the claims.
-type texasVerifier struct {
-	url    string
-	client *http.Client
-}
-
-type audience []string
-
-func (a *audience) UnmarshalJSON(b []byte) error {
-	var one string
-	if json.Unmarshal(b, &one) == nil {
-		*a = []string{one}
-		return nil
-	}
-	return json.Unmarshal(b, (*[]string)(a))
-}
-
-func (v *texasVerifier) Verify(ctx context.Context, bearer string) (vertexproxy.Claims, error) {
-	resp, err := postJSON(ctx, v.client, v.url, map[string]string{"identity_provider": "entra_id", "token": bearer}, nil)
-	if err != nil {
-		return vertexproxy.Claims{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return vertexproxy.Claims{}, fmt.Errorf("texas introspection: status %d", resp.StatusCode)
-	}
-	var c struct {
-		Active bool     `json:"active"`
-		Iss    string   `json:"iss"`
-		Aud    audience `json:"aud"`
-		Azp    string   `json:"azp"`
-		Idtyp  string   `json:"idtyp"`
-		Roles  []string `json:"roles"`
-		Nbf    int64    `json:"nbf"`
-		Exp    int64    `json:"exp"`
-	}
-	if err := decodeLimited(resp.Body, &c); err != nil {
-		return vertexproxy.Claims{}, fmt.Errorf("texas introspection: %w", err)
-	}
-	if !c.Active || c.Exp == 0 {
-		return vertexproxy.Claims{}, vertexproxy.ErrInvalidToken
-	}
-	cl := vertexproxy.Claims{Issuer: c.Iss, Audience: c.Aud, AuthorizedParty: c.Azp, IDType: c.Idtyp, Roles: c.Roles, Expires: time.Unix(c.Exp, 0)}
-	if c.Nbf != 0 {
-		cl.NotBefore = time.Unix(c.Nbf, 0)
-	}
-	return cl, nil
-}
-
-// leaseAuthz asks fleet-control for the job's active lease, with the runtime's own Entra app token.
+// leaseAuthz asks fleet-control for the kjøring's active lease, with the runtime's own Entra app token.
 type leaseAuthz struct {
 	base, texas string
 	client      *http.Client
@@ -168,12 +171,14 @@ func (a *leaseAuthz) clock() time.Time {
 	return a.now()
 }
 
-// errNoLease is fleet-control's own verdict that the job has no lease a model call may use.
+// errNoLease is fleet-control's own verdict that the kjøring has no lease a call may use.
 var errNoLease = fmt.Errorf("%w: no usable lease", vertexproxy.ErrNoAccess)
 
-func jobKey(azp, jobID string) string { return azp + "\x00" + jobID }
+// runKey is one key per kjøring. A kjøring has one lease; an answer with another lease ID is a new
+// generation, so calls admitted on the old lease ID end.
+func runKey(team, runUID string) string { return team + "\x00" + runUID }
 
-// effect is what one lookup answer does to the job's lease in Leases. See the table on lookup.
+// effect is what one lookup answer does to the kjøring's lease in Leases. See the table on lookup.
 type effect int
 
 const (
@@ -182,19 +187,15 @@ const (
 	endNow                  // the lease has ended for every call on it
 )
 
-// check runs one lookup and applies its effect; the caller holds the profile's lookup lock, so no older answer
-// for any job of the profile can land after a newer one.
-func (a *leaseAuthz) check(ctx context.Context, azp, jobID string) (*vertexproxy.Lease, activeLease, error) {
-	l, eff, err := a.lookup(ctx, azp, jobID)
+// check runs one lookup and applies its effect; the caller holds the kjøring's lookup lock, so no older answer
+// for it can land after a newer one.
+func (a *leaseAuthz) check(ctx context.Context, act vertexproxy.Actor) (*vertexproxy.Lease, activeLease, error) {
+	l, eff, err := a.lookup(ctx, act)
 	switch eff {
 	case endNow:
-		if errors.Is(err, vertexproxy.ErrUnknownProfile) {
-			a.leases.RevokePrefix(azp + "\x00")
-		} else {
-			a.leases.Revoke(jobKey(azp, jobID))
-		}
+		a.leases.Revoke(runKey(act.Team, act.RunUID))
 	case setEnd:
-		gen := a.leases.Publish(jobKey(azp, jobID), l.LeaseID, l.Team, l.validUntil)
+		gen := a.leases.Publish(runKey(act.Team, act.RunUID), l.LeaseID, l.Team, l.validUntil)
 		if !a.clock().Before(l.validUntil) { // published anyway, so every call on this lease stops too
 			return nil, activeLease{}, errors.New("lease lookup: answer arrived after the lease ended")
 		}
@@ -204,16 +205,22 @@ func (a *leaseAuthz) check(ctx context.Context, azp, jobID string) (*vertexproxy
 }
 
 type activeLease struct {
-	JobID      int64  `json:"job_id"`
+	RunUID     string `json:"run_uid"`
+	SessionUID string `json:"session_uid"`
 	Team       string `json:"team"`
 	LeaseID    string `json:"lease_id"`
 	TTLSeconds *int   `json:"lease_ttl_seconds"` // nil: missing, an outage; 0: the lease has ended
-	Command    string `json:"command"`
 	validUntil time.Time
 }
 
 func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
-	resp, err := postJSON(ctx, a.client, a.texas, map[string]string{"identity_provider": "entra_id", "target": fleetControlAPI}, nil)
+	return texasToken(ctx, a.client, a.texas, fleetControlAPI)
+}
+
+// texasToken gets the runtime's own Entra app token for one target. Each target has its own call, so a token
+// for one app is never sent to another.
+func texasToken(ctx context.Context, c *http.Client, texas, target string) (string, error) {
+	resp, err := postJSON(ctx, c, texas, map[string]string{"identity_provider": "entra_id", "target": target}, nil)
 	if err != nil {
 		return "", err
 	}
@@ -233,14 +240,10 @@ func (a *leaseAuthz) m2mToken(ctx context.Context) (string, error) {
 	return t.AccessToken, nil
 }
 
-// lookup asks fleet-control for the job's lease and returns the answer's effect, per the answer table on
-// vertexproxy.Leases (internal/vertexproxy/lease.go).
-func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease, effect, error) {
-	if !uuidRe.MatchString(azp) {
-		return activeLease{}, noPublish, vertexproxy.ErrUnknownProfile
-	}
-	id, err := strconv.ParseInt(jobID, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != jobID {
+// lookup asks fleet-control for the kjøring's lease by run_uid alone (the token names no lease) and returns the
+// answer's effect, per the answer table on vertexproxy.Leases (internal/vertexproxy/lease.go).
+func (a *leaseAuthz) lookup(ctx context.Context, act vertexproxy.Actor) (activeLease, effect, error) {
+	if !uuidRe.MatchString(act.RunUID) || act.Team == "" {
 		return activeLease{}, noPublish, vertexproxy.ErrNoAccess
 	}
 	// TTL counts from before the request leaves, so a slow answer cannot stretch the lease.
@@ -249,7 +252,7 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	if err != nil {
 		return activeLease{}, noPublish, err
 	}
-	q := url.Values{"job_id": {jobID}, "client_id": {azp}}
+	q := url.Values{"run_uid": {act.RunUID}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/internal/v1/runtime/leases?"+q.Encode(), nil)
 	if err != nil {
 		return activeLease{}, noPublish, err
@@ -263,8 +266,6 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	fromHandler := resp.Header.Get("Cache-Control") == "no-store"
 	switch {
 	case resp.StatusCode == http.StatusOK && fromHandler:
-	case resp.StatusCode == http.StatusUnauthorized && fromHandler:
-		return activeLease{}, endNow, vertexproxy.ErrUnknownProfile
 	case resp.StatusCode == http.StatusNotFound && fromHandler:
 		return activeLease{}, endNow, errNoLease
 	default:
@@ -274,33 +275,29 @@ func (a *leaseAuthz) lookup(ctx context.Context, azp, jobID string) (activeLease
 	if err := decodeLimited(resp.Body, &l); err != nil {
 		return activeLease{}, noPublish, fmt.Errorf("lease lookup: %w", err)
 	}
-	if l.JobID != id || l.Team == "" || l.LeaseID == "" || l.TTLSeconds == nil || *l.TTLSeconds < 0 || *l.TTLSeconds > 3600 ||
-		(l.Command != "continue" && l.Command != "cancel") {
+	// The run and team must be the token's own: fleet-control compares the run too, this is the second check.
+	if l.RunUID != act.RunUID || l.Team != act.Team || !uuidRe.MatchString(l.SessionUID) || !uuidRe.MatchString(l.LeaseID) ||
+		l.TTLSeconds == nil || *l.TTLSeconds < 0 || *l.TTLSeconds > 3600 {
 		return activeLease{}, noPublish, errors.New("lease lookup: malformed answer")
 	}
-	if *l.TTLSeconds == 0 || l.Command == "cancel" { // cancel: the worker keeps its lease to stop, but starts no model call
+	if *l.TTLSeconds == 0 {
 		return activeLease{}, endNow, errNoLease
 	}
 	l.validUntil = sent.Add(time.Duration(*l.TTLSeconds) * time.Second)
 	return l, setEnd, nil
 }
 
-func sameLease(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
-
-func (a *leaseAuthz) Authorize(ctx context.Context, azp, jobID, leaseID, _ string) (vertexproxy.Grant, error) {
-	unlock, err := a.leases.Lock(ctx, azp) // per profile: a 401 for one job ends them all, so order across jobs
+func (a *leaseAuthz) Authorize(ctx context.Context, act vertexproxy.Actor, _ string) (vertexproxy.Grant, error) {
+	unlock, err := a.leases.Lock(ctx, runKey(act.Team, act.RunUID))
 	if err != nil {
 		return vertexproxy.Grant{}, err
 	}
 	defer unlock()
-	gen, l, err := a.check(ctx, azp, jobID)
+	gen, l, err := a.check(ctx, act)
 	if err != nil {
 		return vertexproxy.Grant{}, err
 	}
-	if leaseID == "" || !sameLease(l.LeaseID, leaseID) {
-		return vertexproxy.Grant{}, vertexproxy.ErrNoAccess
-	}
-	return vertexproxy.Grant{Team: l.Team, JobID: jobID, LeaseID: l.LeaseID, Profile: azp, Lease: gen}, nil
+	return vertexproxy.Grant{Team: l.Team, RunUID: l.RunUID, SessionUID: l.SessionUID, LeaseID: l.LeaseID, Lease: gen}, nil
 }
 
 // Revalidate fails once the grant's lease generation has ended, and the lookup itself may not run past its end,
@@ -309,7 +306,8 @@ func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error 
 	if g.Lease == nil {
 		return vertexproxy.ErrNoAccess
 	}
-	unlock, err := a.leases.Lock(ctx, g.Profile)
+	act := vertexproxy.Actor{Team: g.Team, RunUID: g.RunUID}
+	unlock, err := a.leases.Lock(ctx, runKey(act.Team, act.RunUID))
 	if err != nil {
 		return err
 	}
@@ -320,7 +318,7 @@ func (a *leaseAuthz) Revalidate(ctx context.Context, g vertexproxy.Grant) error 
 	}
 	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
-	if _, _, err := a.check(ctx, g.Profile, g.JobID); err != nil {
+	if _, _, err := a.check(ctx, act); err != nil {
 		return err
 	}
 	if _, _, live := g.Lease.State(); !live { // another lease ID or team replaced this generation
@@ -404,7 +402,7 @@ func (a *stdoutAudit) Record(_ context.Context, r vertexproxy.AuditRecord) error
 	return err
 }
 
-// maxVertexInFlight bounds memory. Measured (TestPeakMemoryFourMaxCalls): 4 calls at the body, response and part
+// maxVertexInFlight bounds memory. Measured (TestPeakMemoryFourMaxCalls) with the earlier 4 MiB body cap: 4 calls at the body, response and part
 // limits peaked at 187-213 MiB RSS accepted and 82-87 MiB refused, test harness included, under the 256 MiB limit. An OOM would also wipe the in-memory ledger.
 const maxVertexInFlight = 4
 
@@ -422,4 +420,77 @@ func limitInFlight(h http.Handler, n int) http.Handler {
 			_, _ = io.WriteString(w, `{"error":"unavailable"}`)
 		}
 	})
+}
+
+// fleetBudget is the kjøring's ledger in fleet-control (POST /internal/v1/runtime/leases/budget, #3812),
+// called with the runtime's own Entra token over the same private route as the lease lookup.
+type fleetBudget struct {
+	authz     *leaseAuthz // for the base URL, Texas and the HTTP client
+	retryWait time.Duration
+}
+
+var errBudgetRefused = errors.New("run budget: refused")
+
+// call sends one operation. done is false only when a retry could still succeed (no answer, 5xx).
+func (b *fleetBudget) call(ctx context.Context, op, runUID, leaseID, reservationID string, amount int64) (done bool, err error) {
+	tok, err := b.authz.m2mToken(ctx)
+	if err != nil {
+		return false, err
+	}
+	resp, err := postJSON(ctx, b.authz.client, b.authz.base+"/internal/v1/runtime/leases/budget",
+		map[string]any{"op": op, "run_uid": runUID, "lease_id": leaseID, "reservation_id": reservationID, "amount_micro_usd": amount},
+		http.Header{"Authorization": {"Bearer " + tok}})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		return true, nil
+	case resp.StatusCode == http.StatusForbidden:
+		var e struct {
+			Code string `json:"code"`
+		}
+		if decodeLimited(resp.Body, &e) == nil && e.Code == "budget_exceeded" {
+			return true, vertexproxy.ErrCapExceeded
+		}
+		return true, errBudgetRefused
+	case resp.StatusCode >= 500:
+		return false, fmt.Errorf("run budget: status %d", resp.StatusCode)
+	}
+	return true, fmt.Errorf("%w: status %d", errBudgetRefused, resp.StatusCode)
+}
+
+// Reserve is tried once: anything but a 200 means no call.
+func (b *fleetBudget) Reserve(ctx context.Context, runUID, leaseID, reservationID string, amount int64) error {
+	_, err := b.call(ctx, "reserve", runUID, leaseID, reservationID, amount)
+	return err
+}
+
+// closeOp retries with the same reservation ID, which fleet-control counts once. If every try fails, the
+// open call counts at its hold when fleet-control settles the kjøring.
+func (b *fleetBudget) closeOp(ctx context.Context, op, runUID, leaseID, reservationID string, amount int64) error {
+	var err error
+	for try := range 3 {
+		if try > 0 {
+			select {
+			case <-time.After(b.retryWait):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		var done bool
+		if done, err = b.call(ctx, op, runUID, leaseID, reservationID, amount); done {
+			return err
+		}
+	}
+	return err
+}
+
+func (b *fleetBudget) Settle(ctx context.Context, runUID, leaseID, reservationID string, actual int64) error {
+	return b.closeOp(ctx, "settle", runUID, leaseID, reservationID, actual)
+}
+
+func (b *fleetBudget) Release(ctx context.Context, runUID, leaseID, reservationID string) error {
+	return b.closeOp(ctx, "release", runUID, leaseID, reservationID, 0)
 }

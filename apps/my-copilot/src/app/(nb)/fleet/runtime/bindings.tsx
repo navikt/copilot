@@ -2,17 +2,18 @@
 
 import { BodyShort, Box, Heading, HStack, TextField, VStack } from "@navikt/ds-react";
 import type { RuntimeBinding } from "@/lib/fleet-control";
+import { runtimeBindingPhase } from "@/lib/fleet/conditions";
 import { actorName, isName } from "@/lib/fleet-names";
 import { ActionError, ConfirmForm, StatusTag, useFleetPost, type FieldErrors } from "../fleet-ui";
 import { date, type TagVariant } from "../fleet-status";
 
 const PHASE: Record<string, { label: string; variant: TagVariant }> = {
-  proposed: { label: "Venter på godkjenning", variant: "warning" },
+  proposed: { label: "Venter på team copilot", variant: "warning" },
   approved: { label: "Aktiv", variant: "success" },
   revoked: { label: "Tilgang fjernet", variant: "neutral" },
 };
 
-const phase = (p: string) => PHASE[p] ?? { label: p, variant: "neutral" as TagVariant };
+const phase = (p: string) => PHASE[p] ?? { label: "Ukjent status", variant: "neutral" as TagVariant };
 
 const TEAMS_HELP = "Skriv 1 til 50 teamnavn med små bokstaver, tall og bindestrek.";
 
@@ -32,9 +33,9 @@ function Approve({ b }: { b: RuntimeBinding }) {
   return (
     <ConfirmForm
       onSubmit={post.onSubmit}
-      heading="Godkjenne tilgangen?"
+      heading="Godkjenne Runtime-tilgangen?"
       question={`Runtime-appen ${b.spec.clientID} kan da hente agentjobbene til ${b.spec.teams.join(", ")}.`}
-      confirm="Godkjenn"
+      confirm="Godkjenn Runtime-tilgang"
       variant="secondary"
       busy={post.busy}
     >
@@ -50,8 +51,8 @@ function Revoke({ b }: { b: RuntimeBinding }) {
   return (
     <ConfirmForm
       onSubmit={post.onSubmit}
-      heading="Fjerne tilgangen?"
-      question="Runtime-appen får ikke nye agentjobber fra disse teamene. Vil du gi tilgang igjen, må du foreslå den på nytt."
+      heading="Fjerne Runtime-tilgangen?"
+      question="Runtime-appen får ikke nye agentjobber fra disse teamene. Vil du gi Runtime-tilgang igjen, må du foreslå den på nytt."
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}
@@ -64,8 +65,9 @@ function Revoke({ b }: { b: RuntimeBinding }) {
 
 function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
   const s = b.status;
+  const state = runtimeBindingPhase(b);
   // Fail closed: without whoami we cannot tell the proposer apart, so no button.
-  const own = me === undefined || s.proposedBy.name === me;
+  const own = me === undefined || !!s.proposedBy.self;
   return (
     <Box as="li" padding="space-16" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
       <VStack gap="space-8">
@@ -73,30 +75,30 @@ function Binding({ b, me }: { b: RuntimeBinding; me?: string }) {
           <Heading level="3" size="xsmall" className="[overflow-wrap:anywhere]">
             {b.spec.clientID}
           </Heading>
-          <StatusTag s={phase(s.phase)} />
+          <StatusTag s={phase(state)} />
         </HStack>
         <BodyShort>Team: {b.spec.teams.join(", ")}</BodyShort>
         <BodyShort size="small">
           Foreslått av {actorName(s.proposedBy)}
           {b.metadata.creationTimestamp && ` ${date(b.metadata.creationTimestamp)}`}
         </BodyShort>
-        {s.decidedBy && (
+        {s.decidedBy && (state === "approved" || state === "revoked") && (
           <BodyShort size="small">
-            {s.phase === "revoked" ? "Tilgang fjernet" : "Godkjent"} av {actorName(s.decidedBy)}
+            {state === "revoked" ? "Tilgang fjernet" : "Godkjent"} av {actorName(s.decidedBy)}
             {s.decidedAt && ` ${date(s.decidedAt)}`}
           </BodyShort>
         )}
-        {s.phase === "proposed" &&
+        {state === "proposed" &&
           (own ? (
             <BodyShort size="small">
               {me === undefined
                 ? "Vi kunne ikke sjekke hvem du er. Last inn siden på nytt for å godkjenne."
-                : "Du foreslo denne. En annen i operatørgruppen må godkjenne den."}
+                : "Du foreslo denne. En annen på team copilot må godkjenne den."}
             </BodyShort>
           ) : (
             <Approve b={b} />
           ))}
-        {s.phase !== "revoked" && <Revoke b={b} />}
+        {state !== "revoked" && <Revoke b={b} />}
       </VStack>
     </Box>
   );
@@ -107,14 +109,14 @@ function Propose() {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        Foreslå tilgang
+        Foreslå Runtime-tilgang
       </Heading>
-      <BodyShort>En annen i operatørgruppen må godkjenne forslaget før det gjelder.</BodyShort>
+      <BodyShort>En annen på team copilot må godkjenne forslaget før det gjelder.</BodyShort>
       <ConfirmForm
         onSubmit={post.onSubmit}
-        heading="Foreslå tilgang"
-        question="Forslaget gjelder ikke før en annen i operatørgruppen har godkjent det."
-        confirm="Foreslå tilgang…"
+        heading="Foreslå Runtime-tilgang"
+        question="Forslaget gjelder ikke før en annen på team copilot har godkjent det."
+        confirm="Foreslå Runtime-tilgang…"
         confirmModal="Foreslå"
         variant="secondary"
         busy={post.busy}
@@ -123,7 +125,7 @@ function Propose() {
           <>
             <TextField
               label="Klient-ID"
-              description="Entra-klient-ID-en til runtime-appen. Den må stå i FLEET_RUNTIME_CLIENT_IDS."
+              description="Entra-klient-ID-en til runtime-appen. Fleet må kjenne den fra før."
               name="clientID"
               form={formId}
               autoComplete="off"
@@ -151,10 +153,10 @@ export function RuntimeBindings({ items, me }: { items: RuntimeBinding[]; me?: s
     <VStack gap="space-32">
       <VStack gap="space-12">
         <Heading level="2" size="medium">
-          Tilganger
+          Runtime-tilganger
         </Heading>
         {items.length === 0 ? (
-          <BodyShort>Ingen runtime-apper har tilgang ennå.</BodyShort>
+          <BodyShort>Ingen runtime-apper har Runtime-tilgang ennå.</BodyShort>
         ) : (
           <VStack as="ul" gap="space-12">
             {items.map((b) => (

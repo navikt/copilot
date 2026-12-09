@@ -36,7 +36,6 @@ const ros = "https://ros.example/1"
 // Rule 5: a registry-only server needs a ROS and the platform team, also in dev.
 func TestRealPostgresRegistryOnlyFirstRegistration(t *testing.T) {
 	e := newApisEnv(t)
-	e.srv.devPublish = true
 	base := nsBase + "team-a/mcpservers"
 	e.wantReason(422, ReasonRosRequired, "POST", base, person("A111111"), roJSON("svc", "no.nav.team-a/svc", ""))
 	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), roJSON("svc", "no.nav.team-a/svc", ros)))
@@ -51,7 +50,6 @@ func TestRealPostgresRegistryOnlyFirstRegistration(t *testing.T) {
 // Rule 6: name or remotes change escalates (no dev auto-publish) and needs a ROS; removing the ROS is refused.
 func TestRealPostgresRegistryOnlyIdentityChange(t *testing.T) {
 	e := newApisEnv(t)
-	e.srv.devPublish = true
 	base := nsBase + "team-a/mcpservers"
 	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), roJSON("svc", "no.nav.team-a/svc", ros, "https://a.example/mcp")))
 	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
@@ -126,7 +124,6 @@ func TestRealPostgresRegistryOnlyUnapprovedPublishedNeedsRos(t *testing.T) {
 func TestRealPostgresDropUpstreamNeedsRos(t *testing.T) {
 	e := newApisEnv(t)
 	e.publish("team-a", "svc", "A111111", "t1")
-	e.srv.devPublish = true
 	cur := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
 	e.wantReason(422, ReasonRosRequired, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), withRV(roJSON("svc", "no.nav.team-a/svc", ""), cur.Metadata.ResourceVersion))
 }

@@ -39,18 +39,15 @@ func TestGracePeriodCoversShutdownDrain(t *testing.T) {
 	}
 }
 
-// The never-synced guard only makes sense where routes come from fleet-control;
-// with the Git file the age gauge never appears. Template tags stay at column 0 (#2910).
-func TestNeverSyncedAlertOnlyWithFleetControlRoutes(t *testing.T) {
+func TestNeverSyncedAlert(t *testing.T) {
 	b, err := os.ReadFile(".nais/app.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(b)
 	i := strings.Index(s, "- alert: FleetGatewayRouteNeverSynced")
-	open := strings.LastIndex(s[:i], "\n{{#if routes_source}}\n")
-	if i < 0 || open < 0 || strings.Contains(s[open:i], "{{/if}}") {
-		t.Fatal("FleetGatewayRouteNeverSynced must sit inside a column-0 {{#if routes_source}} block")
+	if i < 0 {
+		t.Fatal("FleetGatewayRouteNeverSynced alert missing")
 	}
 	// The selector keeps the rule correct if deployed in prod or evaluated tenant-wide; today it runs per cluster (#2949).
 	if !strings.Contains(s[i:], `expr: fleet_gateway_routes_source_info{namespace="copilot", source="fleet-control"} unless`) {

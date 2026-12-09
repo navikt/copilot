@@ -82,7 +82,7 @@ var (
 	// Alerts select on this so they stay correct if deployed in prod or evaluated tenant-wide; today rules run per cluster (#2949).
 	routesSource = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_gateway_routes_source_info",
-		Help: "Always 1; the source label says where this pod reads routes from (git or fleet-control).",
+		Help: "Always 1; the source label says where this pod reads routes from (always fleet-control).",
 	}, []string{"source"})
 
 	RouteSyncFailures = promauto.NewCounter(prometheus.CounterOpts{
@@ -132,7 +132,7 @@ func ObserveRateLimited(endpoint string) {
 }
 
 // denyReasons is the closed set of reason values on decision="deny".
-var denyReasons = []string{policy.ReasonNotListed, policy.ReasonAmbiguous, policy.ReasonHeaderMismatch, policy.ReasonRisk, "user_cap", "user_sse_cap"}
+var denyReasons = []string{policy.ReasonNotListed, policy.ReasonAmbiguous, policy.ReasonHeaderMismatch, policy.ReasonRisk, policy.ReasonAgentMethod, "user_cap", "user_sse_cap"}
 
 // ObserveMCPRequest bounds both extra labels: reason only on deny and only from
 // denyReasons; tool only when on the route's explicit list, else "other"

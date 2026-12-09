@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -366,69 +367,30 @@ func TestRealPostgresMigration008RefusesCaseCollisions(t *testing.T) {
 	}
 }
 
-// An image from before 007 keeps inserting jobs, before and after 007.
-func TestMigration007OldImage(t *testing.T) {
+// AgentJob data is dropped, not migrated (F162): a database with jobs, leases and orderer tokens
+// migrates to the agentøkt schema, and the old tables are gone.
+func TestMigrationAgentSessionsDropsJobs(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
-	if err := db.migrateTo(ctx, "005_v1alpha1.sql"); err != nil {
+	if err := db.migrateTo(ctx, "20261209T1000_ci_submitter.sql"); err != nil {
 		t.Fatal(err)
 	}
-	oldInsert := `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by) VALUES ('team-a', 'k', '{}', 'requeue', 3, 'A111111') RETURNING id`
-	var before, after int64
-	if err := db.pool.QueryRow(ctx, oldInsert).Scan(&before); err != nil {
+	var job int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, created_by) VALUES ('team-a', 'k', 'A111111') RETURNING id`).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO runtime_leases (job_id, runtime, claim_token, expires_at) VALUES ($1, 'rt', 'tok-0000000000000', now())`, job); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.pool.QueryRow(ctx, oldInsert).Scan(&after); err != nil {
-		t.Fatalf("old-image insert after 007: %v", err)
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('runtime_jobs', 'runtime_leases', 'runtime_orderer_tokens', 'runtime_budget_reservations')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("old tables left: %d %v", left, err)
 	}
-}
-
-// Rows from an image before 012 get {issuer, subject} from BackfillIdentity,
-// and a person's job keeps NULL, not ” (#2896).
-func TestMigration012BackfillIdentity(t *testing.T) {
-	db := openTestDB(t)
-	ctx := context.Background()
-	if err := db.migrateTo(ctx, "011_drop_legacy.sql"); err != nil {
+	if _, err := db.pool.Exec(ctx, `SELECT session_uid, run_uid, trace_id FROM audit_events LIMIT 0`); err != nil {
 		t.Fatal(err)
-	}
-	// The old image's profile insert.
-	spec := `{"identity":{"app":"studio-api","cluster":"dev-gcp","entraClientID":"` + appClientID + `"},"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"Read"}],"quota":{}}`
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, published_generation, published_client_id) VALUES ('team-a', 'studio', 1, $1::uuid)`, appClientID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ('team-a', 'studio', 1, $1::jsonb, 'v1:x', $2::uuid, 'A111111', 'User', now(), now() + interval '1 day', now(), '{}')`,
-		spec, appClientID); err != nil {
-		t.Fatal(err)
-	}
-	oldJob := `INSERT INTO runtime_jobs (team, kind, created_by, orderer_client_id, orderer_subject) VALUES ('team-a', 'k', 'B444444', $1, $2)`
-	if _, err := db.pool.Exec(ctx, oldJob, appClientID, "66666666-6666-4666-8666-666666666666"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	// Old image after 012: still inserts, new columns stay empty.
-	if _, err := db.pool.Exec(ctx, oldJob, "", ""); err != nil {
-		t.Fatalf("old-image insert after 012: %v", err)
-	}
-	if n, err := db.BackfillIdentity(ctx, ""); err != nil || n != 0 {
-		t.Fatalf("backfill without issuer: %d %v", n, err)
-	}
-	if n, err := db.BackfillIdentity(ctx, testIssuer); err != nil || n != 2 {
-		t.Fatalf("backfill: %d %v", n, err)
-	}
-	var iss, sub string
-	if err := db.pool.QueryRow(ctx, `SELECT identity_issuer, identity_subject FROM agent_profile_generations`).Scan(&iss, &sub); err != nil || iss != testIssuer || sub != appClientID {
-		t.Fatalf("profile identity: %q %q %v", iss, sub, err)
-	}
-	var withOrderer, persons int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE orderer_issuer = $1 AND orderer_client = $2 AND orderer_sub <> ''),
-		count(*) FILTER (WHERE orderer_issuer IS NULL AND orderer_client IS NULL AND orderer_sub IS NULL) FROM runtime_jobs`, testIssuer, appClientID).Scan(&withOrderer, &persons); err != nil || withOrderer != 1 || persons != 1 {
-		t.Fatalf("jobs: delegated %d person %d %v", withOrderer, persons, err)
 	}
 }
 
@@ -542,5 +504,40 @@ func TestRealPostgresNoTxMigrationRebuildsInvalidIndex(t *testing.T) {
 	}
 	if !valid() {
 		t.Fatal("INVALID index not rebuilt")
+	}
+}
+
+// Guard: when the unlock fails, the session holding the break-glass lock is
+// closed instead of going back to the pool, so no later start waits on it.
+func TestEnsureBreakGlassClosesConnWhenUnlockFails(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	prev := breakGlassUnlockSQL
+	breakGlassUnlockSQL = "SELECT 1/0, $1::bigint"
+	t.Cleanup(func() { breakGlassUnlockSQL = prev })
+	if err := d.EnsureBreakGlass(ctx); err != nil && !errors.Is(err, ErrBreakGlassRoleMissing) {
+		t.Fatal(err)
+	}
+	other, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close(ctx) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var got bool
+		if err := other.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", breakGlassLockKey).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the break-glass lock is still held by a pooled session")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

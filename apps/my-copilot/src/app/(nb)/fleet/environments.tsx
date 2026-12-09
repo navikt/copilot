@@ -65,7 +65,8 @@ export async function EnvironmentSection({
     return (
       <Shell env={env} id={id}>
         <BodyShort>
-          Serveren finnes ikke i {label}, eller du har ikke tilgang til den. Bare eierteamet og team copilot ser den.
+          Serveren finnes ikke i {label}, eller du har ikke tilgang til den. Bare teamet som har den, og team copilot
+          ser den.
         </BodyShort>
       </Shell>
     );
@@ -78,7 +79,7 @@ export async function EnvironmentSection({
       <HGrid columns={{ xs: 1, sm: 3 }} gap="space-16">
         <Fact label="Publisert versjon">{publishedGeneration ? `Versjon ${publishedGeneration}` : "Ingen ennå"}</Fact>
         <Fact label="Utkast">{pending ? `Versjon ${pending.generation} venter` : "Ingen utkast"}</Fact>
-        <Fact label="Rute">{route?.path ?? "Ingen rute"}</Fact>
+        <Fact label="URL">{route?.path ?? "Ingen URL"}</Fact>
       </HGrid>
       {env === "dev-gcp" && <BodyShort size="small">Dev er ikke i Copilot-registeret.</BodyShort>}
     </Shell>
