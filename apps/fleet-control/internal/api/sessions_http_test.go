@@ -617,8 +617,8 @@ func (f flipTeams) Teams(ctx context.Context, id string) ([]string, error) {
 	return f.staticTeams.Teams(ctx, id)
 }
 
-// An open stream ends when the person leaves the team. Guard: the teamsNow lookup in streamStillReadable
-// (reverted to the request's teams, the stream runs to the 3 s cap).
+// An open stream of the team's Autonomous agentøkt ends when the person leaves the team. Guard: the teamsNow
+// lookup in streamStillReadable (reverted to the request's teams, the stream runs to the 3 s cap).
 func TestRealPostgresStreamEndsOnTeamRemoval(t *testing.T) {
 	e := sessEnv(t)
 	gone := &atomic.Bool{}
@@ -626,7 +626,7 @@ func TestRealPostgresStreamEndsOnTeamRemoval(t *testing.T) {
 	old := sseRecheck
 	sseRecheck = 100 * time.Millisecond
 	t.Cleanup(func() { sseRecheck = old })
-	e.create(delegated("A111111"), "m9", "studio")
+	autonomousViaApp(t, e, "m9")
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		gone.Store(true)

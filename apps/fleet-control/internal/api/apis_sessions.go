@@ -10,7 +10,12 @@ const (
 	sessionLifetime    = 30 * 24 * time.Hour
 	// mcp.until = token exp minus this.
 	tokenMargin = 2 * time.Minute
+	// minTokenLife is the least a person's token must have left to be stored on a kjøring (part 6.3).
+	minTokenLife = 10 * time.Minute
 )
+
+// causeTokenTooShort is mcp.reason for a kjøring whose person's token had under minTokenLife left.
+const causeTokenTooShort = "TokenTooShort"
 
 // AgentSessionSpec is locked after create: no PUT, no DELETE.
 type AgentSessionSpec struct {

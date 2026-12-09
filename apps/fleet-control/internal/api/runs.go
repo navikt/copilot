@@ -120,9 +120,11 @@ var (
 // finish, sweep and the budget ledger hold it shared.
 //
 // Lock order for every transaction that takes more than one: the kill-switch lock, then agent_runs
-// rows, then run_leases rows, then agent_sessions rows, then run_budget_reservations and run_budget_calls
-// rows. lockRun takes a run with its lease; budget code takes the session row (lockRunSession) before
-// any reservation or call row.
+// rows, then run_leases and agent_sessions rows, then run_budget_reservations and run_budget_calls rows.
+// lockRun takes a run's lease before its session; CloseCall's live overrun and Claim take the lease after
+// the session. Both orders are safe because each first holds the run's agent_runs row FOR UPDATE, which
+// serializes them per run. Budget code takes the session row (lockRunSession) before any reservation or
+// call row. A bulk update of agent_sessions locks its rows in uid order.
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
 // runSwitchOn is true when a kill switch covers session alias s.
@@ -234,6 +236,10 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 // killProfileRuns kills the live runs of every open agentøkt under profile ns/name and closes those
 // agentøkter: a revoked or changed profile ends them (part 2, ProfileRevoked/ProfileChanged).
 func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedReason string) error {
+	// The lock order starts here whatever the caller took: shared, so a caller holding it already is not blocked.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `SELECT r.uid::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
 		WHERE s.profile_namespace = $1 AND s.profile_name = $2 AND r.state IN ('Queued', 'Running') ORDER BY r.uid FOR UPDATE OF r`, ns, name)
 	if err != nil {
@@ -248,8 +254,9 @@ func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedR
 			return endErr
 		}
 	}
-	rows, err = tx.Query(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $3
-		WHERE profile_namespace = $1 AND profile_name = $2 AND closed_at IS NULL RETURNING uid::text`, ns, name, closedReason)
+	rows, err = tx.Query(ctx, `WITH open AS (SELECT uid FROM agent_sessions WHERE profile_namespace = $1 AND profile_name = $2 AND closed_at IS NULL
+			ORDER BY uid FOR UPDATE)
+		UPDATE agent_sessions s SET closed_at = now(), closed_reason = $3 FROM open WHERE s.uid = open.uid RETURNING s.uid::text`, ns, name, closedReason)
 	if err != nil {
 		return err
 	}

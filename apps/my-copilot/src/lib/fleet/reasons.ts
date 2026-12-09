@@ -100,6 +100,7 @@ export const REASONS = {
   },
   DeclarationMismatch: { v1: [403, "forbidden"] },
   DeclarationMissing: { v1: [403, "forbidden"] },
+  EventsExpired: {},
   ExistsOutsideGit: {},
   Forbidden: { v1: [403, "forbidden"] },
   FromGenerationMismatch: {
@@ -246,6 +247,7 @@ export const REASONS = {
       "En av appene har allerede App-tilgang med en annen agentprofil. Fjern den fra den andre App-tilgangen først.",
   },
   Unauthorized: { v1: [401, "invalid_credentials"] },
+  TokenTooShort: {},
   UnknownClient: {
     binding:
       "Fleet kjenner ikke denne klient-ID-en ennå. Be team copilot legge den til i konfigurasjonen til fleet-control.",
