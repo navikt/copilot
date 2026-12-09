@@ -439,6 +439,9 @@ type previewResultOut struct {
 	Name        string `json:"name"`
 	Result      string `json:"result"`
 	ContentHash string `json:"contentHash"`
+	// From DecideWrite after the write: today only Operator (team copilot) for an MCPServer.
+	RequiresApproval bool     `json:"requiresApproval"`
+	Approvals        []string `json:"approvals"`
 }
 
 type previewCause struct {
@@ -461,26 +464,34 @@ type previewOut struct {
 // previewTxHook runs first in the preview transaction; tests use it to look inside.
 var previewTxHook func(context.Context, pgx.Tx) error
 
-// previewApply is the dry run against a verified binding, in one READ ONLY, REPEATABLE READ transaction so it
-// can neither write nor lock and sees one snapshot: the binding re-checked (same uid, the token's repository
-// and owner, approved, verified, not revoked), then per object the expected-state guard and decideSubmit. An
-// object the apply would refuse is a cause with its reason only, never a live value.
+// previewApply is the dry run against a verified binding (#3818). It runs the apply's own write path,
+// submitServerTx, in a rollbackOnly transaction (the same one as ?dryRun=All) that is always rolled back, so
+// the verdict and DecideWrite's approval answer come from the real write. The binding is re-checked (same
+// uid, the token's repository and owner, approved, verified, not revoked), then per object, in a savepoint,
+// the expected-state guard and the submit. An object the apply would refuse is a cause with its reason only,
+// never a live value.
 func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, uid string, objs []applyObject) (previewOut, error) {
 	out := previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}}
 	results := []previewResultOut{}
-	out.Status.Results = &results
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		// dbConn only offers Begin; set the mode as the transaction's first statement.
-		if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"); err != nil {
+	ctx = context.WithValue(ctx, dryRunKey{}, true)
+	err := func() error {
+		t, err := d.pool.Begin(ctx)
+		if err != nil {
 			return err
 		}
-		results, out.Status.Causes = results[:0], out.Status.Causes[:0]
+		tx := rollbackOnly{t}
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+		if err = startApplyTx(ctx, tx); err != nil {
+			return err
+		}
 		if previewTxHook != nil {
-			if err := previewTxHook(ctx, tx); err != nil {
+			if err = previewTxHook(ctx, tx); err != nil {
 				return err
 			}
 		}
-		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid`, uid))
+		// FOR SHARE before the server rows, the apply's lock order: a revocation that commits while the
+		// preview waits is seen on the locked row.
+		b, err := scanBindingRow(tx.QueryRow(ctx, `SELECT `+repoBindingCols+` FROM repository_bindings WHERE uid = $1::uuid FOR SHARE`, uid))
 		if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
 			b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b) || b.Status.DeclarationVerifiedAt == nil) {
 			return stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
@@ -488,53 +499,94 @@ func (d *DB) previewApply(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		if err != nil {
 			return err
 		}
-		for _, o := range objs {
-			row, err := scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2`,
-				o.sv.Namespace, o.sv.Name))
-			created := errors.Is(err, errV1NotFound)
-			if created {
-				row, err = serverRow{NS: o.sv.Namespace, Name: o.sv.Name}, nil
-			}
+		// Every server row locked, sorted by name, before the first submit can take the routes lock, as in
+		// applyObjects; the rows are re-read in each savepoint.
+		created := make([]bool, len(objs))
+		for i, o := range objs {
+			tag, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', '{}', '{}') ON CONFLICT DO NOTHING`,
+				o.sv.Namespace, o.sv.Name)
 			if err != nil {
 				return err
 			}
-			if !created {
-				reason, gerr := expectedState(ctx, tx, uid, row, o.hash)
-				if gerr != nil {
-					return gerr
-				}
-				if reason != "" {
-					out.Status.Causes = append(out.Status.Causes, previewCause{Field: o.field(), Reason: reason})
-					continue
-				}
+			created[i] = tag.RowsAffected() == 1
+			if _, err = lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name); err != nil {
+				return err
 			}
-			dec, err := decideSubmit(ctx, tx, c, row, o.Spec, created)
+		}
+		for i, o := range objs {
+			sp, err := tx.Begin(ctx)
 			if err != nil {
-				code, reason := 0, ""
-				if se, ok := errors.AsType[*statusError](ciSafe(err)); ok {
-					code, reason = se.code, se.reason
-				} else if ae, ok := errors.AsType[*apiError](err); ok {
-					code, reason = ae.code, ae.reason
+				return err
+			}
+			r, reason, err := previewObject(ctx, sp, c, uid, o, created[i])
+			if err != nil || reason != "" {
+				if rerr := sp.Rollback(ctx); rerr != nil {
+					return errors.Join(err, rerr)
 				}
-				if code < 400 || code >= 500 {
+				if err != nil {
 					return err
 				}
 				out.Status.Causes = append(out.Status.Causes, previewCause{Field: o.field(), Reason: reason})
 				continue
 			}
-			result := outcomeAwaitingApproval
-			switch {
-			case dec.Match != 0 && !dec.MatchPending:
-				result = outcomeUnchanged
-			case dec.Match == 0 && dec.Publish:
-				result = outcomePublished
+			// Releases the savepoint only; the transaction itself is rolled back.
+			if err = sp.Commit(ctx); err != nil {
+				return err
 			}
-			results = append(results, previewResultOut{Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name,
-				Result: result, ContentHash: dec.Hash})
+			results = append(results, r)
 		}
 		return nil
-	})
-	return out, err
+	}()
+	if err != nil {
+		// Any lock timeout in the preview, the routes lock included, is 503: retry.
+		return out, busy(err)
+	}
+	out.Status.Results = &results
+	return out, nil
+}
+
+// previewObject is one object of the apply on tx, its row already locked: the expected-state guard,
+// submitServerTx, then DecideWrite on what it left. A refusal the apply would answer 4xx to is a reason.
+func previewObject(ctx context.Context, tx pgx.Tx, c caller, uid string, o applyObject, created bool) (previewResultOut, string, error) {
+	var res previewResultOut
+	row, err := lockServerRow(ctx, tx, o.sv.Namespace, o.sv.Name)
+	if err != nil {
+		return res, "", err
+	}
+	if !created {
+		reason, gerr := expectedState(ctx, tx, uid, row, o.hash)
+		if gerr != nil || reason != "" {
+			return res, reason, gerr
+		}
+	}
+	m := o.Metadata
+	m.Labels, m.Annotations = nil, nil
+	if err = errors.Join(json.Unmarshal([]byte(row.Labels), &m.Labels), json.Unmarshal([]byte(row.Annots), &m.Annotations)); err != nil {
+		return res, "", err
+	}
+	r, err := submitServerTx(ctx, tx, c, row, m, o.Spec, o.sv, created)
+	if err != nil {
+		code, reason := 0, ""
+		if se, ok := errors.AsType[*statusError](ciSafe(err)); ok {
+			code, reason = se.code, se.reason
+		} else if ae, ok := errors.AsType[*apiError](err); ok {
+			code, reason = ae.code, ae.reason
+		}
+		if code < 400 || code >= 500 {
+			return res, "", err
+		}
+		return res, reason, nil
+	}
+	dec, err := DecideWrite(ctx, tx, "mcpservers", o.sv.Namespace, o.sv.Name)
+	if err != nil {
+		return res, "", err
+	}
+	approvals := dec.Approvals
+	if approvals == nil {
+		approvals = []string{}
+	}
+	return previewResultOut{Kind: "MCPServer", Namespace: o.sv.Namespace, Name: o.sv.Name, Result: resultOf(r.Outcome), ContentHash: r.ContentHash,
+		RequiresApproval: dec.RequiresApproval, Approvals: approvals}, "", nil
 }
 
 // busy turns a lock timeout into 503: the caller retries with a fresh token.

@@ -44,7 +44,14 @@ func scanServerRow(row pgx.Row) (serverRow, error) {
 }
 
 func lockServerRow(ctx context.Context, tx pgx.Tx, ns, name string) (serverRow, error) {
-	return scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE`, ns, name))
+	s, err := scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE`, ns, name))
+	if err != nil {
+		return s, err
+	}
+	// Its own statement after the lock: the locking statement's snapshot predates the wait, so a version
+	// committed meanwhile would be missed.
+	err = tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM server_versions WHERE namespace = $1 AND name = $2`, ns, name).Scan(&s.Latest)
+	return s, err
 }
 
 type versionRow struct {

@@ -385,7 +385,8 @@ func TestPullRequestIgnoresDrift(t *testing.T) {
 	mustContain(t, out.summary, "Fleet: prøvekjøring")
 	mustNotContain(t, out.summary, "Sletteforslag")
 	mustContain(t, out.summary, "Ignorerte filer")
-	mustContain(t, out.summary, "Må godkjennes av en annen på <code>team-a</code> etter merge")
+	mustContain(t, out.summary, "Blir ikke publisert ennå")
+	mustNotContain(t, out.summary, "en annen på")
 	mustContain(t, out.log, "contract breach")
 }
 
@@ -690,8 +691,24 @@ func TestDryRunPreview(t *testing.T) {
 	if out.code != 0 {
 		t.Fatal(out.summary)
 	}
-	mustContain(t, out.summary, "Må godkjennes av en annen")
+	mustContain(t, out.summary, "Venter på godkjenning fra team copilot")
 	mustNotContain(t, out.summary, "sha256")
+	// #3818: approvals is not echoed, the text is fixed and the run stays green.
+	odd := strings.Replace(string(body), `"Operator"`, `"SENTINEL-9"`, 1)
+	if out = newFake(t, reply(200, odd)).run(t, ws, pr); out.code != 0 {
+		t.Fatal(out.summary)
+	}
+	mustContain(t, out.summary, "Venter på godkjenning fra team copilot")
+	mustNotContain(t, out.summary, "SENTINEL")
+	same := strings.Replace(string(body), `"result":"awaitingApproval"`, `"result":"unchanged"`, 1)
+	out = newFake(t, reply(200, same)).run(t, ws, pr)
+	mustContain(t, out.summary, "Ingen endring")
+	mustNotContain(t, out.summary, "team copilot")
+	plain := strings.Replace(string(body), `"requiresApproval":true`, `"requiresApproval":false`, 1)
+	out = newFake(t, reply(200, plain)).run(t, ws, pr)
+	// requiresApproval is the only source of an approval text on pull_request.
+	mustContain(t, out.summary, "Blir ikke publisert ennå")
+	mustNotContain(t, out.summary, "godkjenning")
 	refused := `{"status":{"results":[],"causes":[{"field":"spec.objects[0]","reason":"ContentBlocked"}]}}`
 	if out = newFake(t, reply(200, refused)).run(t, ws, pr); out.code == 0 {
 		t.Fatal("a refused object passed the dry run")
