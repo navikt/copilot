@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
 )
 
 func writeTeamSkill(t *testing.T, root, name string) {
@@ -19,29 +21,63 @@ func writeTeamSkill(t *testing.T, root, name string) {
 	}
 }
 
-func TestAgentsSkillShadowWarnsOnSameName(t *testing.T) {
+func shadowWarning(root string, state *StateFile, json bool) string {
+	var buf bytes.Buffer
+	warnAgentsSkillShadows(&buf, ScopeRepo(root), state, json)
+	return buf.String()
+}
+
+func TestAgentsSkillShadowNames(t *testing.T) {
 	root := t.TempDir()
-	writeTeamSkill(t, root, "aksel")
-	writeTeamSkill(t, root, "teamets-egen")
+	for _, n := range []string{"Aksel", "legacy", "ignored", "teamets-egen"} {
+		writeTeamSkill(t, root, n)
+	}
 	if err := os.MkdirAll(filepath.Join(root, ".agents", "skills", "uten-skill-md"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	state := &StateFile{Files: []InstalledFile{{Path: ".github/skills/aksel/"}, {Path: ".github/skills/nais/"}}}
-
-	var buf bytes.Buffer
-	warnAgentsSkillShadows(&buf, ScopeRepo(root), state)
-	out := buf.String()
-	if strings.Count(out, "\n") != 1 || !strings.Contains(out, ": aksel.") {
-		t.Errorf("want one line naming aksel only, got %q", out)
+	if err := os.MkdirAll(filepath.Join(root, ".agents", "skills", "mappe-som-skill-md", "SKILL.md"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if got := teamAgentsSkills(root); len(got) != 2 {
-		t.Errorf("teamAgentsSkills = %v, want the two dirs with SKILL.md", got)
+	state := &StateFile{Files: []InstalledFile{
+		{Path: ".github/skills/aksel/"},
+		{Path: ".github/skills/legacy/SKILL.md"},
+		{Path: ".github/skills/ignored/", Status: fileStatusIgnored},
+		{Path: ".github/skills/nais/"},
+	}}
+	got := strings.Join(agentsSkillShadows(ScopeRepo(root), state), ",")
+	if got != "Aksel,legacy" {
+		t.Errorf("shadows = %q, want Aksel,legacy (case-insensitive, per-file entry, ignored skipped)", got)
 	}
+	if got := teamAgentsSkills(root); len(got) != 4 {
+		t.Errorf("teamAgentsSkills = %v, want only dirs with a SKILL.md file", got)
+	}
+	if out := shadowWarning(root, state, false); strings.Count(out, "\n") != 1 || !strings.Contains(out, "Aksel, legacy") {
+		t.Errorf("want one line naming both, got %q", out)
+	}
+	if out := shadowWarning(root, state, true); out != "" {
+		t.Errorf("warned in JSON mode: %q", out)
+	}
+}
 
-	buf.Reset()
-	warnAgentsSkillShadows(&buf, ScopeRepo(root), &StateFile{Files: []InstalledFile{{Path: ".github/skills/nais/"}}})
-	if buf.Len() != 0 {
-		t.Errorf("warned without a shared name: %q", buf.String())
+// On a launch the warning is said once per set of names.
+func TestAgentsSkillShadowOncePerChangeOnLaunch(t *testing.T) {
+	isolatedConfig(t)
+	prev := artifacts.LaunchNotices
+	artifacts.LaunchNotices = true
+	t.Cleanup(func() { artifacts.LaunchNotices = prev })
+
+	root := t.TempDir()
+	writeTeamSkill(t, root, "aksel")
+	state := &StateFile{Files: []InstalledFile{{Path: ".github/skills/aksel/"}}}
+	if shadowWarning(root, state, false) == "" {
+		t.Fatal("first launch said nothing")
+	}
+	if out := shadowWarning(root, state, false); out != "" {
+		t.Errorf("second launch repeated it: %q", out)
+	}
+	artifacts.LaunchNotices = false
+	if shadowWarning(root, state, false) == "" {
+		t.Error("a command the user ran must say it every time")
 	}
 }
 

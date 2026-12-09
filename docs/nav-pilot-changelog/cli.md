@@ -5,8 +5,8 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 ## 2026-12-09
 
 - nav-pilot kjenner igjen skills teamet har lagt i `.agents/skills/`. `nav-pilot doctor` viser hvor mange det er. nav-pilot skriver, flytter og sletter aldri noe der, og installerer fortsatt i `.github/skills/`.
-- Har en skill i `.agents/skills/` samme navn som en skill nav-pilot har installert i `.github/skills/`, får du én advarsel ved `install`, `sync --apply`, `list --installed` og `doctor`. Gi teamets skill et annet navn.
-- OpenCode leser `.agents/skills/`, `.claude/skills/` og `.opencode/skills/` selv. nav-pilot kopierer ikke lenger en skill med samme navn til OpenCode-mappa di, så den lastes ikke to ganger. En uendret kopi fra før fjernes. En endret kopi blir liggende, og du får en advarsel.
+- Har en skill i `.agents/skills/` samme navn som en skill nav-pilot har installert i `.github/skills/`, får du en advarsel. Store og små bokstaver regnes som like. Ved oppstart kommer advarselen én gang per endring. `install`, `add`, `sync --apply`, `list --installed` og `doctor` viser den hver gang.
+- OpenCode leser `.agents/skills/`, `.claude/skills/` og `.opencode/skills/` selv. En skill du har lagt i `.github/skills/` i repoet, kopieres ikke lenger til OpenCode-mappa di når OpenCode allerede leser en skill med samme navn fra repoet. nav-pilot sletter ingen kopier som ligger der fra før. `nav-pilot sync` viser hvilke skills som ikke ble kopiert.
 
 ## 2026-12-08
 

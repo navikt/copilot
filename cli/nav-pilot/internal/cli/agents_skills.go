@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
 )
 
 // teamAgentsSkills lists the skills a team keeps in <root>/.agents/skills, the
@@ -16,7 +20,8 @@ import (
 // keeps every state entry under .github/ so no sync or uninstall can remove a
 // file here.
 func teamAgentsSkills(root string) []string {
-	entries, err := os.ReadDir(filepath.Join(root, ".agents", "skills"))
+	dir := filepath.Join(root, ".agents", "skills")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -25,7 +30,7 @@ func teamAgentsSkills(root string) []string {
 		if strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(root, ".agents", "skills", e.Name(), "SKILL.md")); err == nil {
+		if fi, err := os.Stat(filepath.Join(dir, e.Name(), "SKILL.md")); err == nil && fi.Mode().IsRegular() {
 			names = append(names, e.Name())
 		}
 	}
@@ -33,22 +38,28 @@ func teamAgentsSkills(root string) []string {
 }
 
 // agentsSkillShadows names the team skills in .agents/skills that share a name
-// with a skill nav-pilot tracks in .github/skills. Clients that read both
-// directories then load two skills with one name.
+// with a skill nav-pilot tracks in .github/skills. Copilot CLI and OpenCode
+// read both directories and then see two skills with one name. Names compare
+// case-insensitively: on macOS and Windows Foo and foo are one directory.
 func agentsSkillShadows(scope *InstallScope, state *StateFile) []string {
 	if scope == nil || scope.IsUser() || state == nil {
 		return nil
 	}
 	tracked := map[string]bool{}
 	for _, f := range state.Files {
-		p := filepath.ToSlash(f.Path)
-		if name, ok := strings.CutPrefix(p, ".github/skills/"); ok {
-			tracked[strings.TrimSuffix(name, "/")] = true
+		if f.Status == fileStatusIgnored {
+			continue
+		}
+		// Whole-directory entries (.github/skills/x/) and the per-file
+		// entries older versions wrote (.github/skills/x/SKILL.md).
+		rest, ok := strings.CutPrefix(filepath.ToSlash(f.Path), ".github/skills/")
+		if name, _, _ := strings.Cut(rest, "/"); ok && name != "" {
+			tracked[strings.ToLower(name)] = true
 		}
 	}
 	var out []string
 	for _, n := range teamAgentsSkills(scope.RootDir) {
-		if tracked[n] {
+		if tracked[strings.ToLower(n)] {
 			out = append(out, n)
 		}
 	}
@@ -57,12 +68,18 @@ func agentsSkillShadows(scope *InstallScope, state *StateFile) []string {
 }
 
 // warnAgentsSkillShadows prints one act-now line when a team skill in
-// .agents/skills has the name of a nav-pilot skill in .github/skills.
-func warnAgentsSkillShadows(w io.Writer, scope *InstallScope, state *StateFile) {
+// .agents/skills has the name of a nav-pilot skill in .github/skills. On a
+// launch it is said once per set of names; a command the user ran says it
+// every time. Nothing in JSON mode.
+func warnAgentsSkillShadows(w io.Writer, scope *InstallScope, state *StateFile, jsonOutput bool) {
 	names := agentsSkillShadows(scope, state)
-	if len(names) == 0 {
+	if jsonOutput || len(names) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "%s Samme skill-navn i .agents/skills/ og .github/skills/: %s. Gi teamets skill et annet navn, ellers kan klienten laste begge.\n",
+	sum := sha256.Sum256([]byte(scope.RootDir))
+	if artifacts.LaunchNotices && !artifacts.SeenChanged("agents-skill-shadow-"+hex.EncodeToString(sum[:8]), strings.Join(names, ",")) {
+		return
+	}
+	fmt.Fprintf(w, "%s Disse skillene finnes både i .agents/skills/ og .github/skills/: %s. Copilot CLI og OpenCode laster da to med samme navn. Gi skillen i .agents/skills/ et nytt navn.\n",
 		yellow("⚠"), strings.Join(names, ", "))
 }

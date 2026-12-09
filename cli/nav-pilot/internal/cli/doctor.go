@@ -311,7 +311,7 @@ func doctorChecks() bool {
 		if team := teamAgentsSkills(repoScope.RootDir); len(team) > 0 {
 			fmt.Printf("    • Team skills (.agents/skills): %d, owned by the team, never changed by nav-pilot\n", len(team))
 		}
-		warnAgentsSkillShadows(os.Stdout, repoScope, repoState)
+		warnAgentsSkillShadows(os.Stdout, repoScope, repoState, false)
 	}
 	if userState == nil && repoState == nil {
 		fmt.Printf("      %s Install with %s\n", yellow("Solution:"), bold(installCommandFor(nil, nil)))

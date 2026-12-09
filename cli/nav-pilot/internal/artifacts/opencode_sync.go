@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
@@ -118,23 +119,34 @@ func withScopeExtras(entries []source.Resolved, scopeDir string, kind *source.Ar
 	return entries
 }
 
-// openCodeProjectSkills names the skills OpenCode reads itself from the
-// working directory: .opencode/skills, .claude/skills and .agents/skills in
-// every directory up to the filesystem root (opencode.ai/docs/skills,
-// "Project skill directories"). Not .github/skills, which OpenCode does not
-// read, so nav-pilot's repo installs there are still materialized.
-func openCodeProjectSkills() map[string]bool {
+// openCodeProjectSkills names, lowercased, the skills OpenCode reads itself
+// for a session in the repo whose scope is scopeDir: .opencode/skills,
+// .claude/skills and .agents/skills from the repo root up to the filesystem
+// root (opencode.ai/docs/skills, "Project skill directories"; nav-pilot
+// supports only opencode 2, see opencode_policy.go). Not .github/skills, which
+// OpenCode does not read. $HOME/.opencode/skills is left out: OpenCode's global
+// directory is ~/.config/opencode/skills. Lowercased because macOS and Windows
+// file systems treat Foo and foo as one directory.
+func openCodeProjectSkills(scopeDir string) map[string]bool {
 	names := map[string]bool{}
-	dir, err := os.Getwd()
-	if err != nil {
+	if scopeDir == "" {
 		return names
 	}
+	home, _ := os.UserHomeDir()
+	dir := filepath.Dir(scopeDir)
 	for {
 		for _, sub := range []string{".opencode", ".claude", ".agents"} {
-			entries, _ := os.ReadDir(filepath.Join(dir, sub, "skills"))
+			if sub == ".opencode" && home != "" && dir == home {
+				continue
+			}
+			root := filepath.Join(dir, sub, "skills")
+			entries, _ := os.ReadDir(root)
 			for _, e := range entries {
-				if _, err := os.Stat(filepath.Join(dir, sub, "skills", e.Name(), "SKILL.md")); err == nil {
-					names[e.Name()] = true
+				if strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				if fi, err := os.Stat(filepath.Join(root, e.Name(), "SKILL.md")); err == nil && fi.Mode().IsRegular() {
+					names[strings.ToLower(e.Name())] = true
 				}
 			}
 		}
@@ -144,6 +156,18 @@ func openCodeProjectSkills() map[string]bool {
 		}
 		dir = parent
 	}
+}
+
+// priorEntry is the state entry an earlier sync recorded for path.
+func priorEntry(state *domain.StateFile, path string) (domain.InstalledFile, bool) {
+	if state != nil {
+		for _, f := range state.Files {
+			if f.Path == path {
+				return f, true
+			}
+		}
+	}
+	return domain.InstalledFile{}, false
 }
 
 // hookWarningSaid records the clients the skipped-hooks warning has been
@@ -183,6 +207,9 @@ func SyncOpenCodeArtifacts(client, sourceDir, scopeDir, outputDir, sourceVersion
 // do, to files a previous one wrote.
 type OpenCodeSyncReport struct {
 	Conflicts []string
+	// Skipped names repo skills not written because OpenCode reads a project
+	// copy with the same name itself.
+	Skipped []string
 	// Removed names files nav-pilot wrote that the new set no longer has, and
 	// that were still byte-for-byte nav-pilot's, so they went.
 	Removed []string
@@ -204,6 +231,21 @@ func SyncOpenCodeArtifactsReport(client, sourceDir, scopeDir, outputDir, sourceV
 }
 
 func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceSHA, sourceRepo string, dryRun bool, report *OpenCodeSyncReport) (skills, commands, agents, instructions int, conflicts []string, err error) {
+	// Two launches, or a launch and a sync, read, write and prune the same
+	// directory and state file; the lock orders them as withConsent does.
+	if !dryRun {
+		if err := os.MkdirAll(outputDir, 0o755); err != nil {
+			return 0, 0, 0, 0, nil, err
+		}
+	}
+	if lock, err := os.Open(outputDir); err == nil {
+		defer lock.Close() //nolint:errcheck
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			return 0, 0, 0, 0, nil, fmt.Errorf("locking %s: %w", outputDir, err)
+		}
+	} else if !dryRun {
+		return 0, 0, 0, 0, nil, fmt.Errorf("opening %s to lock it: %w", outputDir, err)
+	}
 	existingState, _ := ReadOpenCodeState(outputDir)
 	stateHashes := map[string]string{}
 	stillConflicted := map[string]bool{}
@@ -326,18 +368,24 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 		}
 	}
 
-	native := map[string]bool{}
+	var native map[string]bool
 	if client == "opencode" {
-		native = openCodeProjectSkills()
+		native = openCodeProjectSkills(scopeDir)
 	}
-	for _, skill := range withScopeExtras(resolver.List(source.KindSkill), scopeDir, source.KindSkill) {
-		if native[skill.Name] {
-			// OpenCode loads the project's own copy; a global one would be a
-			// second skill with the same name.
-			continue
-		}
+	sourceSkills := resolver.List(source.KindSkill)
+	for i, skill := range withScopeExtras(sourceSkills, scopeDir, source.KindSkill) {
 		relPath := "skills/" + skill.Name + "/"
 		dstDir := filepath.Join(outputDir, "skills", skill.Name)
+		if i >= len(sourceSkills) && native[strings.ToLower(skill.Name)] {
+			// A repo skill OpenCode also reads from the project is not written
+			// to the global config. A copy an earlier sync wrote stays, with its
+			// state entry: another repo's session may be using it.
+			report.Skipped = append(report.Skipped, relPath)
+			if prior, ok := priorEntry(existingState, relPath); ok {
+				files = append(files, prior)
+			}
+			continue
+		}
 		if conflict, currentHash := isConflict(relPath, dstDir, true); conflict {
 			files = append(files, domain.InstalledFile{Path: relPath, Hash: conflictHash(dstDir, true, currentHash), Status: domain.FileStatusConflict})
 			conflicts = append(conflicts, relPath)
@@ -504,10 +552,6 @@ func syncOpenCode(client, sourceDir, scopeDir, outputDir, sourceVersion, sourceS
 				files = append(files, f)
 				if present {
 					report.Kept = append(report.Kept, f.Path)
-				}
-				if name, ok := strings.CutPrefix(f.Path, "skills/"); ok && present && native[strings.TrimSuffix(name, "/")] {
-					fmt.Fprintf(os.Stderr, "%s OpenCode leser skillen %s fra prosjektet, men en endret kopi ligger fortsatt i %s. Slett kopien hvis du ikke trenger den.\n",
-						domain.Yellow("⚠"), strings.TrimSuffix(name, "/"), dst)
 				}
 				continue
 			}
