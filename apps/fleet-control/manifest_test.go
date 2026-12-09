@@ -457,3 +457,16 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 		t.Error(`dev manifest must set FLEET_SMOKE_ENABLED to exactly "true"`)
 	}
 }
+
+// The fleet-smoke Naisjob: the fixed name fleet-control admits, fleet-control's tenant and Texas target.
+func TestFleetSmokeJob(t *testing.T) {
+	job := string(readManifestFile(t, "smoke.yaml"))
+	for _, want := range []string{"kind: Naisjob", "  name: fleet-smoke\n", "      tenant: nav.no\n", "value: dev-gcp:copilot:fleet-control\n", "- application: fleet-control\n"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("smoke.yaml lacks %q", want)
+		}
+	}
+	if !strings.Contains(string(readManifestFile(t, "app.yaml")), "      tenant: nav.no\n") {
+		t.Error("app.yaml: fleet-control is no longer in tenant nav.no; move fleet-smoke with it")
+	}
+}

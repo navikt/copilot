@@ -22,7 +22,8 @@ func TestDevSmoke(t *testing.T) {
 		t.Skip("FLEET_SMOKE_DEV_URL not set")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
+	// Cleanup, not defer: devFlow's cleanup releases Pause with ctx, and cleanups run last in, first out.
+	t.Cleanup(cancel)
 	tok := texasToken(ctx, t, os.Getenv("NAIS_TOKEN_ENDPOINT"), os.Getenv("FLEET_SMOKE_TARGET"))
 	devFlow(client{t: t, ctx: ctx, base: strings.TrimSuffix(base, "/") + apis}, tok, runID(os.Getenv("FLEET_SMOKE_RUN")))
 }
@@ -74,7 +75,8 @@ func devFlow(c client, tok, run string) {
 	c.want(200, "GET", ns+"/agentprofiles", tok, "")
 	// Outside smoke-fleet and cluster-wide: refused.
 	c.want(403, "GET", "/namespaces/copilot/mcpservers", tok, "")
-	c.want(403, "POST", "/killswitches/global/engage", tok, `{"reason":"smoke"}`)
+	// Read-only: a regression must not let the hourly run pause every team in dev.
+	c.want(403, "GET", "/killswitches", tok, "")
 
 	// One server draft with a fixed name, reused every run: fleet-control cannot revoke or delete a server
 	// that was never published, so a name per run would leave a draft behind each hour.

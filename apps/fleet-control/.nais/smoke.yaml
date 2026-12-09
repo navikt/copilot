@@ -25,6 +25,8 @@ spec:
   azure:
     application:
       enabled: true
+      # fleet-control's tenant; dev defaults to trygdeetaten.no, which fleet-control would not pre-authorize.
+      tenant: nav.no
   accessPolicy:
     outbound:
       rules:

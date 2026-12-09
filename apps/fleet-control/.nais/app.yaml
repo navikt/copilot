@@ -303,7 +303,7 @@ spec:
         # Dev only: the hourly fleet-smoke Naisjob failed. Fires for about an hour after the failed run.
         - alert: FleetSmokeFailed
           expr: |
-            kube_job_status_failed{namespace="copilot", job_name=~"fleet-smoke-.*"} > 0
+            kube_job_failed{namespace="copilot", job_name=~"fleet-smoke-.*", condition="true"} == 1
             and on (namespace, job_name) (time() - kube_job_status_start_time{namespace="copilot", job_name=~"fleet-smoke-.*"} < 3900)
           labels:
             namespace: copilot
