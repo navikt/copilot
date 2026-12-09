@@ -420,3 +420,33 @@ func TestFleetCIIsDevOnly(t *testing.T) {
 		}
 	}
 }
+
+// The dev smoke's flag and inbound rule exist in dev only. Prod may not even name fleet_smoke, with any value.
+func TestFleetSmokeAbsentInProd(t *testing.T) {
+	source := string(readManifestFile(t, "app.yaml"))
+	dev, prod := readManifestVars(t, "dev-gcp.yaml"), readManifestVars(t, "prod-gcp.yaml")
+	if dev["fleet_smoke"] != true {
+		t.Fatal("dev-gcp.yaml must set fleet_smoke: true")
+	}
+	if _, ok := prod["fleet_smoke"]; ok {
+		t.Fatal("prod-gcp.yaml must not name fleet_smoke, with any value")
+	}
+	for k := range dev {
+		if _, ok := prod[k]; !ok {
+			prod[k] = nil
+		}
+	}
+	devOut, prodOut := renderManifest(t, source, dev), renderManifest(t, source, prod)
+	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke"} {
+		if !strings.Contains(devOut, s) {
+			t.Errorf("dev manifest lacks %q", s)
+		}
+		if strings.Contains(prodOut, s) {
+			t.Errorf("prod manifest has %q", s)
+		}
+	}
+	// The flag value fleet-control accepts is exactly "true".
+	if !strings.Contains(devOut, "- name: FLEET_SMOKE_ENABLED\n      value: \"true\"\n") {
+		t.Error(`dev manifest must set FLEET_SMOKE_ENABLED to exactly "true"`)
+	}
+}

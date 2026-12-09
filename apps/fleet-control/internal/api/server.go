@@ -44,6 +44,8 @@ type Config struct {
 	GitHubOrgID int64
 	// FleetCI verifies the GitHub token fleet-ci forwards. Nil: POST applysets is not mounted.
 	FleetCI *auth.GitHubVerifier
+	// SmokeClientID is fleet-smoke's client id (auth.SmokeClientIDFromEnv). Empty: no smoke caller.
+	SmokeClientID string
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -72,6 +74,10 @@ func New(cfg Config) (*API, error) {
 		return nil, err
 	}
 	srv.prodSubs = subs
+	if cfg.SmokeClientID != "" && (cfg.Cluster != "dev-gcp" || cfg.Authz.KnownClient(cfg.SmokeClientID) || cfg.SmokeClientID == cfg.AdminClientID) {
+		return nil, errors.New("the smoke client must be in dev-gcp and differ from every other caller and admin client")
+	}
+	srv.smokeClientID = cfg.SmokeClientID
 	// Operator approvals are shown with this team; without it an Actor would have nothing to show (#3717).
 	if cfg.OperatorTeam == "" {
 		return nil, errors.New("FLEET_CONTROL_OPERATOR_TEAM is required")
@@ -267,6 +273,8 @@ type server struct {
 	prodCaller map[string][]string
 	// prodSubs limits which persons the prod client may act for; zero is nobody.
 	prodSubs prodSubs
+	// smokeClientID is Config.SmokeClientID; empty admits no smoke.
+	smokeClientID string
 	// teamsUnbound: no Console service account yet; /ready says so but stays 200.
 	teamsUnbound bool
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the

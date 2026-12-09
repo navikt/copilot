@@ -287,6 +287,13 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		ident, email, oid, azp, displayName, tokExp, err := a.Orderer(ctx, r.Header.Get("Authorization"), adminClientID, delegated)
+		smoke := false
+		if errors.Is(err, auth.ErrAppToken) && s.smokeClientID != "" {
+			// Only an app token reaches here, so a person token never becomes the smoke.
+			if oid, err = a.Smoke(ctx, r.Header.Get("Authorization"), s.smokeClientID); err == nil {
+				smoke, ident, azp = true, smokeIdent, s.smokeClientID
+			}
+		}
 		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
 			return
@@ -310,13 +317,22 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 			return
 		}
 		c := caller{Ident: ident, Oid: oid, Azp: azp, TokenExp: tokExp}
-		if !a.IsAdmin(adminClientID, azp) {
-			c.ClientID = azp
-		}
-		c.teamsNow = func(ctx context.Context) ([]string, error) { return teams.Teams(ctx, email) }
-		if c.Teams, err = teams.Teams(ctx, email); err != nil {
-			writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
-			return
+		if smoke {
+			c.Kind, c.Teams = "Application", []string{smokeTeam}
+			c.teamsNow = func(context.Context) ([]string, error) { return []string{smokeTeam}, nil }
+			if err = s.checkSmoke(ctx, r, c); err != nil {
+				writeStatus(w, r, kind, err)
+				return
+			}
+		} else {
+			if !a.IsAdmin(adminClientID, azp) {
+				c.ClientID = azp
+			}
+			c.teamsNow = func(ctx context.Context) ([]string, error) { return teams.Teams(ctx, email) }
+			if c.Teams, err = teams.Teams(ctx, email); err != nil {
+				writeStatus(w, r, kind, fmt.Errorf("team lookup: %w", err))
+				return
+			}
 		}
 		var db *DB
 		if box := s.store.Load(); box != nil {

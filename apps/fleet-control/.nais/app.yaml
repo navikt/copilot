@@ -110,6 +110,12 @@ spec:
     - name: FLEET_CI_WORKFLOW_SHAS
       value: "{{ fleet_ci_workflow_shas }}"
 {{/if}}
+{{#if fleet_smoke}}
+    # Dev smoke (fleet-smoke): the app token of fleet-smoke acts in team smoke-fleet only.
+    # fleet-control refuses to start with it outside dev-gcp. Never set in prod.
+    - name: FLEET_SMOKE_ENABLED
+      value: "true"
+{{/if}}
     # Owner decision 2026-11-24: Loki keeps the audit archive, the DB deletes
     # audit_events older than 90 days.
     - name: FLEET_AUDIT_RETENTION_DELETE
@@ -143,6 +149,11 @@ spec:
         # fleet-ci (#3600). Also pre-authorizes it in Entra, which gives
         # fleet-control its client id. Dev only until prod is ready.
         - application: fleet-ci
+          namespace: copilot
+{{/if}}
+{{#if fleet_smoke}}
+        # Dev smoke (fleet-smoke). Nais puts its client id in AZURE_APP_PRE_AUTHORIZED_APPS. Never set in prod.
+        - application: fleet-smoke
           namespace: copilot
 {{/if}}
 {{#if my_copilot_inbound_cluster}}

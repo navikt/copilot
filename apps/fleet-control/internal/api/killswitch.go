@@ -41,7 +41,10 @@ func (s *server) operator(h func(http.ResponseWriter, *http.Request, caller, *DB
 func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Request, caller, *DB) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r.Context())
-		if c == nil || c.typ != callerOperatorGroup {
+		if c == nil || (c.typ != callerOperatorGroup && (c.typ != callerSmoke || !smokeAllowed(r))) {
+			if c != nil && c.typ == callerSmoke {
+				s.auditSmokeDenied(r.Context(), r, c.asCaller())
+			}
 			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonNotOperatorTeam, "this route is for the operator group"))
 			return
 		}
@@ -68,7 +71,7 @@ func (s *server) operatorKind(kind string, h func(http.ResponseWriter, *http.Req
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.oid, s.operatorTeam})), caller{Ident: c.ident, Oid: c.oid, Azp: c.azp}, db))
+		writeStatus(w, r, kind, h(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, actorCtx{c.oid, s.operatorTeam})), c.asCaller(), db))
 	}
 }
 

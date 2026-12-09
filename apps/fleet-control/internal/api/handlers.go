@@ -34,7 +34,7 @@ func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDire
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /ready", s.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
-	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra, operatorGroup: s.operatorGroup}
+	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra, operatorGroup: s.operatorGroup, smokeID: s.smokeClientID}
 	g.handle("GET /internal/v1/snapshots/routes", s.snapshotOf("routes"))
 	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
