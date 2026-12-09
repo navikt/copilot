@@ -213,7 +213,8 @@ func readManifestVars(t *testing.T, path string) map[string]any {
 	return vars
 }
 
-var manifestAction = regexp.MustCompile(`\{\{[^}\r\n]*\}\}`)
+// A leading backslash is Handlebars escaping: the action is emitted verbatim.
+var manifestAction = regexp.MustCompile(`\\?\{\{[^}\r\n]*\}\}`)
 
 func renderManifest(t *testing.T, source string, vars map[string]any) string {
 	t.Helper()
@@ -228,6 +229,9 @@ func renderManifest(t *testing.T, source string, vars map[string]any) string {
 		}
 		blockLine := false
 		rendered := manifestAction.ReplaceAllStringFunc(line, func(action string) string {
+			if strings.HasPrefix(action, `\`) {
+				return action[1:]
+			}
 			directive := strings.TrimSpace(action[2 : len(action)-2])
 			parts := strings.Fields(directive)
 			switch {

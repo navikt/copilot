@@ -232,6 +232,18 @@ spec:
             consequence: Gateways or the registry get the last good snapshot, so changes and revocations do not reach them.
             action: "Search the logs for `snapshot rebuild failed`. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetcontrolsnapshotstale
+        - alert: FleetControlAuditWriteFailing
+          expr: sum(increase(fleet_control_audit_write_failures_total{namespace="copilot"}[10m])) > 0
+          labels:
+            namespace: copilot
+            severity: critical
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: An audit_events insert failed in fleet-control
+            consequence: The change in the same transaction rolled back. A pause can fail for the same reason.
+            action: "Read the DB errors in the pod logs. If a pause fails, stop the runtime directly. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetcontrolauditwritefailing
 {{#if nodstopp}}
         - alert: FleetNodstoppSignal
           expr: max by (criterion, team) (fleet_nodstopp_signal{namespace="copilot"}) > 0
@@ -276,3 +288,42 @@ spec:
             action: "Search the logs for `nødstopp: read failed` and check that fleet-control runs. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetnodstoppcheckstale
 {{/if}}
+---
+# Sends fleet-control and fleet-ci custom alerts to #github-copilot-alerts, as
+# copilot-api-slack does. alert_type: custom keeps them off the Nais default
+# route; fleet-gateway alerts go through fleet-gateway-slack, so app is not
+# widened to fleet-.* (no double posts).
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: fleet-control-slack
+  namespace: copilot
+  labels:
+    alertmanagerConfig: fleet-control-slack
+spec:
+  receivers:
+    - name: fleet-control-slack
+      slackConfigs:
+        - apiURL:
+            name: slack-webhook
+            key: apiUrl
+          channel: "#github-copilot-alerts"
+          sendResolved: true
+          # The backslash keeps the deploy step's Handlebars from rendering them.
+          title: '\{{ template "slack.title" . }}'
+          text: '\{{ template "slack.text" . }}'
+          color: '\{{ template "slack.color" . }}'
+  route:
+    groupBy:
+      - alertname
+    matchers:
+      - name: namespace
+        matchType: "="
+        value: copilot
+      - name: alert_type
+        matchType: "="
+        value: custom
+      - name: app
+        matchType: "=~"
+        value: fleet-control|fleet-ci
+    receiver: fleet-control-slack
