@@ -48,6 +48,9 @@ type AgentProfileSpec struct {
 	// SessionVisibility is who reads an Autonomous agentøkt's content: Team (default) or ApproverOnly (F177).
 	// A Delegated agentøkt is for its person and app only, so the field is 400 there.
 	SessionVisibility string `json:"sessionVisibility,omitempty"`
+	// RunDeadline is each kjøring's deadline as a Go duration ("15m"), 5m to maxRunDeadline; empty is the
+	// platform default. Locked with the generation an agentøkt runs under (okter-design part 6.3).
+	RunDeadline string `json:"runDeadline,omitempty"`
 }
 
 // AgentSandbox is reserved (#3717 point 10): exactly one of preset, toolchain or image.

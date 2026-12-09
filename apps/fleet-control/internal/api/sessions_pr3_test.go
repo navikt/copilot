@@ -2,14 +2,18 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/navikt/copilot/fleet-control/internal/canon"
 )
 
 const otherAppID = "66666666-6666-4666-8666-666666666666"
@@ -82,8 +86,8 @@ func TestRealPostgresBudgetCloseEndsStream(t *testing.T) {
 	l := e.claimed(tok(1))
 	e.exec(`INSERT INTO run_budget_calls (id, run_uid, lease_id, reserved_micro_usd, charged_micro_usd, outcome, closed_at)
 		VALUES (gen_random_uuid(), $1, $2, 25000000, 25000000, 'settled', now())`, run, l.LeaseID)
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}')`, session, run, argsHash)
 	if code := e.finish("complete", run, l.LeaseID, "Completed"); code != http.StatusNoContent {
 		t.Fatalf("complete = %d", code)
 	}
@@ -198,8 +202,8 @@ func (e *runEnv) followUp(name, trigger, decision string) string {
 		e.exec(`INSERT INTO agent_session_events (session_uid, id, run_uid, type, source, data) VALUES ($1, 1, $2, 'message.completed', 'Harness', '{"role":"user","text":"fra sandkassen"}'),
 			($1, 2, $2, 'message.completed', 'Fleet', '{"role":"user","text":"neste"}')`, session, run)
 	case TriggerDecision:
-		id := e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decision, decision_reason, approved_for_run)
-			VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{"tittel":"x","tom":null}', 'Pending', $4, 'fordi', $5) RETURNING id::text`,
+		id := e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments, state, decision, decision_reason, approved_for_run)
+			VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{"tittel":"x","tom":null}', 'Pending', $4, 'fordi', $5) RETURNING id::text`,
 			session, first, argsHash, map[string]string{"Approve": "Approve", "Reject": "Reject"}[decision], run)
 		e.exec(`UPDATE agent_input_requests SET state = $2 WHERE id = $1`, id, map[string]string{"Approve": "Approved", "Reject": "Rejected"}[decision])
 		e.exec(`UPDATE agent_runs SET input_request = $2 WHERE uid = $1`, run, id)
@@ -209,11 +213,11 @@ func (e *runEnv) followUp(name, trigger, decision string) string {
 
 // The worker gets what a follow-up kjøring answers: the user's message (never a harness event), or the
 // decision with the stored call, exactly as approved, on Approve only (14.14). Guards: e.source = 'Fleet'
-// (the harness event comes first), toolCall outside jsonb_strip_nulls (the null in the arguments survives).
+// (the harness event comes first), the stored arguments sent as they are (the null in the arguments survives).
 func TestRealPostgresClaimFollowUpPayload(t *testing.T) {
 	for _, tc := range []struct{ trigger, decision, message, resume string }{
 		{TriggerMessage, "", `{"text":"neste"}`, ""},
-		{TriggerDecision, "Approve", "", `"toolCall":{"tool":"opprett","arguments":{"tom":null,"tittel":"x"}}`},
+		{TriggerDecision, "Approve", "", `"toolCall":{"server":"copilot/dolly","route":"https://dolly.example/mcp","tool":"opprett","arguments":{"tittel":"x","tom":null}}`},
 		{TriggerDecision, "Reject", "", `"decision":"Reject"`},
 	} {
 		t.Run(tc.trigger+tc.decision, func(t *testing.T) {
@@ -313,8 +317,8 @@ func TestRealPostgresLateChargeClosesSession(t *testing.T) {
 	if code := e.finish("complete", run, l.LeaseID, "Completed"); code != http.StatusNoContent {
 		t.Fatalf("complete = %d", code)
 	}
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}')`, session, run, argsHash)
 	if _, _, err := e.db.CloseCall(t.Context(), run, l.LeaseID, call, BudgetSettle, 25_000_000); err != nil {
 		t.Fatal(err)
 	}
@@ -340,23 +344,174 @@ func TestRealPostgresNoSelfApprovalAutonomous(t *testing.T) {
 	}
 }
 
-// Policy until the owner decides: only the app that started an Autonomous agentøkt reads it or carries a
-// decision; another bound app of the team gets 404. Guard: viaStartingApp (reverted, 200).
-func TestRealPostgresOnlyStartingAppReadsAutonomous(t *testing.T) {
+// Team default (owner 8.12, F177): any of the team's apps shows an Autonomous agentøkt's content to a member,
+// who may also decide there. Guards: dropping the starting-app check (restored, other app gets 404) and
+// c.in(s.NS) in contentFor/metadataFor (reverted, a non-member through the team's app reads it).
+func TestRealPostgresTeamAppsReadAutonomous(t *testing.T) {
 	e := sessEnv(t)
 	autonomousViaApp(t, e, "egen")
 	id := e.pendingRequest("egen", "ProfileTeam")
-	other := "user:" + otherAppID + ":A222222"
+	other, outsider := "user:"+otherAppID+":A222222", "user:"+otherAppID+":C333333"
+	reads, _ := strconv.Atoi(e.contentReads())
 	for _, path := range []string{"", "/events", "/inputrequests", "/inputrequests/" + id, "/runs"} {
-		if rec := do(t, e.h, http.MethodGet, sessBase+"/egen"+path, other, ""); rec.Code != http.StatusNotFound {
-			t.Errorf("other app GET %q = %d %s, want 404", path, rec.Code, rec.Body)
+		if rec := do(t, e.h, http.MethodGet, sessBase+"/egen"+path, other, ""); rec.Code != http.StatusOK {
+			t.Errorf("team app GET %q = %d %s, want 200", path, rec.Code, rec.Body)
+		}
+		if rec := do(t, e.h, http.MethodGet, sessBase+"/egen"+path, outsider, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("non-member through the team's app GET %q = %d %s, want 404", path, rec.Code, rec.Body)
 		}
 	}
-	if rec := decide(e, other, "egen", id, argsHash); rec.Code != http.StatusNotFound {
-		t.Errorf("other app decides = %d %s, want 404", rec.Code, rec.Body)
+	if n, _ := strconv.Atoi(e.contentReads()); n < reads+4 {
+		t.Error("content reads through the team's app were not audited")
 	}
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/egen", delegated("A222222"), ""); rec.Code != http.StatusOK {
-		t.Errorf("starting app GET = %d %s, want 200", rec.Code, rec.Body)
+	if rec := do(t, e.h, http.MethodGet, sessBase, other, ""); !strings.Contains(rec.Body.String(), `"egen"`) {
+		t.Errorf("team app list = %d %s, want the Autonomous agentøkt", rec.Code, rec.Body)
+	}
+	if rec := decide(e, outsider, "egen", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("non-member decides = %d %s, want 404", rec.Code, rec.Body)
+	}
+	if rec := decide(e, other, "egen", id, argsHash); rec.Code != http.StatusOK {
+		t.Errorf("member through another team app decides = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+// A row an older version wrote without visibility shows metadata only, never content (fail closed).
+// Guard: COALESCE(s.visibility, ”) with the == Team check (reverted to 'Team', the member reads content).
+func TestRealPostgresAutonomousWithoutVisibilityFailsClosed(t *testing.T) {
+	e := sessEnv(t)
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), "gammel", "lag")
+	e.exec(`UPDATE agent_sessions SET visibility = NULL WHERE name = 'gammel'`)
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/gammel", userTok("A222222"), ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "hemmelig") {
+		t.Errorf("member = %d %s, want metadata only", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/gammel/events", userTok("A222222"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("events = %d, want 404", rec.Code)
+	}
+}
+
+// Nor is a request in such a row decided. Guard: the stored-visibility check in mayDecide (reverted, 200).
+func TestRealPostgresDecisionWithoutVisibilityFailsClosed(t *testing.T) {
+	e := sessEnv(t)
+	autonomousViaApp(t, e, "gml")
+	e.exec(`UPDATE agent_sessions SET visibility = NULL WHERE name = 'gml'`)
+	id := e.pendingRequest("gml", "ProfileTeam")
+	if rec := decide(e, delegated("A222222"), "gml", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("decision = %d %s, want 404", rec.Code, rec.Body)
+	}
+	// Via /fleet too: 404, not the /fleet 403, so the answer says nothing about the request on a metadata-only row.
+	// Guard: the visibility check before the ClientID check in mayDecide (moved after it, 403).
+	if rec := decide(e, userTok("A222222"), "gml", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("decision via /fleet = %d %s, want 404", rec.Code, rec.Body)
+	}
+}
+
+// An app's list filters hidden Autonomous agentøkter in SQL, before LIMIT: a non-member still pages to their own.
+// Guard: the membership parameter in listSessions (reverted, the first page is empty with no continue).
+func TestRealPostgresAppListPagesPastHiddenAutonomous(t *testing.T) {
+	e := sessEnv(t)
+	autonomousViaApp(t, e, "aaa")
+	e.create(userTok("A111111"), "aab", "lag")
+	e.create(delegated("C333333"), "zzz", "studio")
+	if rec := do(t, e.h, http.MethodGet, sessBase+"?limit=1", delegated("C333333"), ""); !strings.Contains(rec.Body.String(), `"zzz"`) {
+		t.Errorf("non-member list = %d %s, want their own agentøkt", rec.Code, rec.Body)
+	}
+}
+
+// Profile revocation takes the kill-switch lock before the profile row, the order session starts use; else a
+// queued engage deadlocks a revoke against a start. Guard: lockSwitchShared at the top of revokeProfileV1
+// (reverted, the revoke holds the profile row while it waits).
+func TestRealPostgresRevokeTakesSwitchLockBeforeProfile(t *testing.T) {
+	e := newRunEnv(t)
+	tx, err := e.db.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(t.Context(), `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- e.db.revokeProfileV1(context.Background(), caller{Ident: "A111111", Oid: testOid("A111111"), Teams: []string{"team-a"}}, "A111111", "team-a", "studio", "test", nil)
+	}()
+	waitForLockWait(t, e.db)
+	if _, err = tx.Exec(t.Context(), `SELECT 1 FROM agent_profile_resources WHERE namespace = 'team-a' AND name = 'studio' FOR UPDATE NOWAIT`); err != nil {
+		t.Errorf("the revoke holds the profile row while it waits for the kill-switch lock: %v", err)
+	}
+	_ = tx.Rollback(t.Context())
+	<-done
+}
+
+// The OBO exception (part 6.1, 14.13): the app decides who its users are, so a person outside the team starts
+// a Delegated agentøkt through it, and reads only their own. Guard: no membership check in sessionScope
+// (restored, 403).
+func TestRealPostgresDelegatedAppNeedsNoMembership(t *testing.T) {
+	e := sessEnv(t)
+	if rec := do(t, e.h, http.MethodPost, sessBase, delegated("C333333"), sessionJSON("ute", "studio", "")); rec.Code != http.StatusCreated {
+		t.Fatalf("non-member through the app = %d %s, want 201", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/ute/events", delegated("A111111"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("another person through the app = %d, want 404", rec.Code)
+	}
+	// The outsider sees nothing else of the team: not a member's Delegated agentøkt, not an Autonomous one.
+	// Guard: c.in(s.NS) in metadataFor and the membership parameter in listSessions.
+	e.create(delegated("A111111"), "inne", "studio")
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), "lagokt", "lag")
+	for _, name := range []string{"inne", "lagokt"} {
+		if rec := do(t, e.h, http.MethodGet, sessBase+"/"+name, delegated("C333333"), ""); rec.Code != http.StatusNotFound {
+			t.Errorf("outsider GET %s = %d, want 404", name, rec.Code)
+		}
+	}
+	rec := do(t, e.h, http.MethodGet, sessBase, delegated("C333333"), "")
+	if body := rec.Body.String(); !strings.Contains(body, `"ute"`) || strings.Contains(body, `"inne"`) || strings.Contains(body, `"lagokt"`) {
+		t.Errorf("outsider list = %d %s, want only their own", rec.Code, body)
+	}
+}
+
+// 14.18: fleet-radar is team copilot as operator, which may interrupt and terminate an agentøkt in another
+// team's namespace. Guard: the operatorTeam branch in metadataFor (reverted, 404).
+func TestRealPostgresOperatorStopsOtherTeamsSession(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "radar", "studio")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/radar/interruption", userTok("B111111"), `{}`); rec.Code != http.StatusOK {
+		t.Errorf("operator interrupts = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/radar/termination", userTok("B111111"), `{"mode":"Kill","reason":"radar"}`); rec.Code != http.StatusOK {
+		t.Errorf("operator terminates = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE name = 'radar'`); got != "Killed" {
+		t.Errorf("closed_reason = %s, want Killed", got)
+	}
+}
+
+// spec.runDeadline sets each kjøring's deadline, read from the generation the agentøkt is locked to; without it
+// the platform default. Guard: runDeadline/sessionRunDeadline (reverted to maxRuntimeOrDefault, both are 1 h).
+func TestRealPostgresRunDeadlineFromProfile(t *testing.T) {
+	e := sessEnv(t)
+	runFor := func(name string) time.Duration {
+		t.Helper()
+		v := e.scalar(`SELECT extract(epoch FROM r.deadline - r.created_at)::bigint::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
+			WHERE s.name = $1 ORDER BY r.n DESC LIMIT 1`, name)
+		n, _ := strconv.Atoi(v)
+		return time.Duration(n) * time.Second
+	}
+	e.create(delegated("A111111"), "std", "studio")
+	if d := runFor("std"); d < 59*time.Minute || d > 61*time.Minute {
+		t.Errorf("default deadline = %s, want the platform default 1h", d)
+	}
+	e.exec(`UPDATE agent_profile_generations SET spec = spec || '{"runDeadline":"15m"}' WHERE namespace = 'team-a' AND name = 'studio'`)
+	e.create(delegated("A111111"), "kort", "studio")
+	if d := runFor("kort"); d < 14*time.Minute || d > 16*time.Minute {
+		t.Errorf("create deadline = %s, want 15m", d)
+	}
+	e.endLiveRun("kort")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/kort/messages", delegated("A111111"), `{"text":"igjen"}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("message = %d %s", rec.Code, rec.Body)
+	}
+	if d := runFor("kort"); d < 14*time.Minute || d > 16*time.Minute {
+		t.Errorf("message deadline = %s, want 15m", d)
 	}
 }
 
@@ -478,7 +633,7 @@ func TestRealPostgresBudgetLocksSessionBeforeReservation(t *testing.T) {
 				}
 				_, _, _ = e.db.CloseCall(context.Background(), run, lease, call, BudgetSettle, 1_000_000)
 			}()
-			time.Sleep(300 * time.Millisecond)
+			waitForLockWait(t, e.db)
 			if _, err = tx.Exec(t.Context(), `SAVEPOINT p`); err != nil {
 				t.Fatal(err)
 			}
@@ -491,13 +646,181 @@ func TestRealPostgresBudgetLocksSessionBeforeReservation(t *testing.T) {
 	}
 }
 
-// Fail closed on empty identities. Guards: CreatedByAzp != "" in viaStartingApp, c.Oid == "" in mayDecide.
+// Fail closed on empty identities. Guards: CreatedByAzp != "" in contentFor, c.Oid == "" in mayDecide.
 func TestEmptyIdentitiesFailClosed(t *testing.T) {
-	if (sessionRow{}).viaStartingApp(caller{ClientID: appClientID}) {
-		t.Error("an app with no azp reads an agentøkt with no stored azp")
+	person := testOid("A111111")
+	if (sessionRow{PersonOid: &person}).contentFor(caller{Oid: person}) {
+		t.Error("a caller with no azp reads a Delegated agentøkt with no stored azp")
 	}
-	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
+	sess := sessionRow{NS: "team-a", Visibility: VisibilityTeam, CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
 	if err := mayDecide(sess, "ProfileTeam", caller{Teams: []string{"team-a"}, ClientID: appClientID, Azp: appClientID}); err == nil {
 		t.Error("a caller without oid may decide")
+	}
+}
+
+// waitForLockWait returns once another backend waits on a lock in pg_locks.
+func waitForLockWait(t *testing.T, db *DB) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		var waiting bool
+		if err := db.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+	}
+	t.Fatal("no backend waited on a lock within 10 s")
+}
+
+// Part 6.3: a person's token with under 10 minutes left. Decision refuses with 401 TokenTooShort and leaves
+// the request pending; create runs without MCP with mcp.reason TokenTooShort. Guard: the minTokenLife check
+// in prepare (reverted, the decision is accepted and create stores the token).
+func TestRealPostgresTokenTooShort(t *testing.T) {
+	e := sessEnv(t)
+	e.srv.orderer.obo = &fakeOBO{exp: time.Now().Add(9 * time.Minute)}
+	e.create(delegated("A111111"), "kort", "studio")
+	if got := e.scalar(`SELECT COALESCE(mcp_reason, '') FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'kort'`); got != causeTokenTooShort {
+		t.Errorf("create mcp_reason = %q, want %s", got, causeTokenTooShort)
+	}
+	e.endLiveRun("kort")
+	id := e.pendingRequest("kort", "SessionPrincipal")
+	if rec := decide(e, delegated("A111111"), "kort", id, argsHash); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), ReasonTokenTooShort) {
+		t.Errorf("decision = %d %s, want 401 TokenTooShort", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE id = $1`, id); got != "Pending" {
+		t.Errorf("request = %s, want Pending", got)
+	}
+}
+
+// Part 3: asking for an event id that is not stored gives 410 EventsExpired; a stored id still works.
+// Guard: the existence check in sessionEvents (reverted, 200 with an empty page).
+func TestRealPostgresEventsExpired(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "utl", "studio")
+	last := e.scalar(`SELECT max(id)::text FROM agent_session_events v JOIN agent_sessions s ON s.uid = v.session_uid WHERE s.name = 'utl'`)
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/utl/events?after="+last, delegated("A111111"), ""); rec.Code != http.StatusOK {
+		t.Errorf("stored id = %d %s, want 200", rec.Code, rec.Body)
+	}
+	e.exec(`DELETE FROM agent_session_events WHERE id = $1::bigint`, last)
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/utl/events?after="+last, delegated("A111111"), ""); rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), ReasonEventsExpired) {
+		t.Errorf("deleted id = %d %s, want 410 EventsExpired", rec.Code, rec.Body)
+	}
+}
+
+// killProfileRuns takes the kill-switch lock itself, so an engage in progress orders before it whatever the
+// caller took. Guard: the shared lock at the top of killProfileRuns (reverted, it never waits).
+func TestRealPostgresKillProfileRunsTakesSwitchLock(t *testing.T) {
+	e := newRunEnv(t)
+	e.queueRun("team-a", "s1", time.Hour)
+	tx, err := e.db.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(t.Context(), `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- pgx.BeginFunc(context.Background(), e.db.pool, func(tx pgx.Tx) error {
+			return killProfileRuns(context.Background(), tx, runSystem, "team-a", "studio", "ProfileChanged")
+		})
+	}()
+	waitForLockWait(t, e.db)
+	_ = tx.Rollback(t.Context())
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 14.2: resume sends exactly the bytes the hash was computed on. The arguments arrive with keys out of order
+// and the number 1.0; their JCS form is stored and hashed, and the worker gets those bytes. Guard: resume
+// built in Go from the stored text (reverted to jsonb, which puts shorter keys first, "c" moves before "antall"; or HTML escaping in writeJSON).
+func TestRealPostgresResumeSendsHashedBytes(t *testing.T) {
+	canonical, err := canon.JCS(json.RawMessage(`{"tittel":"<x>","antall":1.0,"c":{"z":1,"bb":[2.50]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(canonical)
+	e := newRunEnv(t)
+	run := e.followUp("b", TriggerDecision, "Approve")
+	e.exec(`UPDATE agent_input_requests SET arguments = $2, arguments_hash = $3 WHERE approved_for_run = $1`, run, string(canonical), hex.EncodeToString(sum[:]))
+	l := e.claimed(tok(1))
+	var r struct {
+		ToolCall struct {
+			Arguments json.RawMessage `json:"arguments"`
+		} `json:"toolCall"`
+	}
+	if err = json.Unmarshal(l.Resume, &r); err != nil {
+		t.Fatal(err)
+	}
+	if got := sha256.Sum256(r.ToolCall.Arguments); string(r.ToolCall.Arguments) != string(canonical) || got != sum {
+		t.Errorf("resume arguments = %s, want the hashed bytes %s", r.ToolCall.Arguments, canonical)
+	}
+}
+
+// A JSON page whose continue cursor names a deleted event is 410 even when after names a later, kept one.
+// Guard: eventKept on cur.ID in sessionEvents (reverted to checking max(after, cur.ID) only, 200).
+func TestRealPostgresEventsExpiredContinue(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "fort", "studio")
+	for _, text := range []string{"to", "tre"} {
+		e.endLiveRun("fort")
+		if rec := do(t, e.h, http.MethodPost, sessBase+"/fort/messages", delegated("A111111"), `{"text":"`+text+`"}`); rec.Code != http.StatusAccepted {
+			t.Fatalf("message = %d %s", rec.Code, rec.Body)
+		}
+	}
+	rec := do(t, e.h, http.MethodGet, sessBase+"/fort/events?limit=2", delegated("A111111"), "")
+	var page struct {
+		Metadata struct {
+			Continue string `json:"continue"`
+		} `json:"metadata"`
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Items) != 2 || page.Metadata.Continue == "" {
+		t.Fatalf("page = %d %s", rec.Code, rec.Body)
+	}
+	e.exec(`DELETE FROM agent_session_events WHERE session_uid = $1 AND id = $2::bigint`, e.sessionUID("fort"), page.Items[1].ID)
+	// after names a later, kept event: max(after, cursor) alone would hide the deleted cursor.
+	last := e.scalar(`SELECT max(id)::text FROM agent_session_events WHERE session_uid = $1`, e.sessionUID("fort"))
+	rec = do(t, e.h, http.MethodGet, sessBase+"/fort/events?limit=2&after="+last+"&continue="+page.Metadata.Continue, delegated("A111111"), "")
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), ReasonEventsExpired) {
+		t.Errorf("deleted continue = %d %s, want 410 EventsExpired", rec.Code, rec.Body)
+	}
+}
+
+// A decision's kjøring gets the runDeadline of the generation the agentøkt is locked to; a newer, unpublished
+// generation is ignored. Guards: sessionRunDeadline in decideInput (reverted to the default, 1 h) and its
+// generation filter (reverted to the newest generation, 30m).
+func TestRealPostgresDecisionRunDeadlineFromLockedGeneration(t *testing.T) {
+	e := sessEnv(t)
+	e.exec(`UPDATE agent_profile_generations SET spec = spec || '{"runDeadline":"15m"}' WHERE namespace = 'team-a' AND name = 'studio'`)
+	e.create(delegated("A111111"), "frist", "studio")
+	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid, grant_hashes)
+		SELECT namespace, name, 2, spec || '{"runDeadline":"30m"}', 'v1:ny', submitted_by, submitted_by_kind, submitted_by_oid, grant_hashes
+		FROM agent_profile_generations WHERE namespace = 'team-a' AND name = 'studio' AND generation = 1`)
+	e.endLiveRun("frist")
+	id := e.pendingRequest("frist", "SessionPrincipal")
+	if rec := decide(e, delegated("A111111"), "frist", id, argsHash); rec.Code != http.StatusOK {
+		t.Fatalf("decision = %d %s", rec.Code, rec.Body)
+	}
+	v := e.scalar(`SELECT extract(epoch FROM r.deadline - r.created_at)::bigint::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
+		WHERE s.name = 'frist' AND r.trigger = 'Decision'`)
+	if n, _ := strconv.Atoi(v); n < 14*60 || n > 16*60 {
+		t.Errorf("decision deadline = %ss, want 15m", v)
+	}
+}
+
+// runDeadline falls back to the platform default for a stored value outside 5m to 24h, not only for one that
+// does not parse. Guard: the bounds in runDeadline (reverted to v > 0, 1m and 48h are used).
+func TestRunDeadlineBoundsStoredValue(t *testing.T) {
+	d := &DB{}
+	for v, want := range map[string]time.Duration{"": defaultMaxRuntime, "15m": 15 * time.Minute, "1m": defaultMaxRuntime, "48h": defaultMaxRuntime, "x": defaultMaxRuntime} {
+		if got := d.runDeadline(AgentProfileSpec{RunDeadline: v}); got != want {
+			t.Errorf("runDeadline(%q) = %s, want %s", v, got, want)
+		}
 	}
 }

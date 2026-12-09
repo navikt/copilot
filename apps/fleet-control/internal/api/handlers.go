@@ -192,5 +192,8 @@ var errDBUnavailable = errors.New("database unavailable")
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(v)
+	enc := json.NewEncoder(w)
+	// Stored bytes go out as stored: a claim's resume carries the exact hashed arguments (part 14.2).
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }

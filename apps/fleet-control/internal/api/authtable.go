@@ -28,7 +28,7 @@ const (
 	callerOperatorGroup callerType = "operator-group"
 	// callerPerson is a person's token from my-copilot (apisFor); the handler checks team membership.
 	callerPerson callerType = "person"
-	// callerPersonDelegated is callerPerson, or a person's token through the team's own app (F148).
+	// callerPersonDelegated is callerPerson, or a person's token through the team's own app.
 	callerPersonDelegated callerType = "person-delegated"
 )
 
@@ -89,7 +89,7 @@ var routeTable = map[string][]callerType{
 	"DELETE " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}":          {callerPerson},
 	"GET " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/history":     {callerPerson},
 	"POST " + apisPrefix + "/namespaces/{namespace}/repositorybindings/{name}/revocation": {callerPerson},
-	// Agentøkter: a person via /fleet or through the team's app (F148); visibility is checked in each handler.
+	// Agentøkter: a person via /fleet or through the team's app; membership and visibility are checked in each handler.
 	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions":                                     {callerPersonDelegated},
 	"POST " + apisPrefix + "/namespaces/{namespace}/agentsessions":                                    {callerPersonDelegated},
 	"GET " + apisPrefix + "/namespaces/{namespace}/agentsessions/{name}":                              {callerPersonDelegated},

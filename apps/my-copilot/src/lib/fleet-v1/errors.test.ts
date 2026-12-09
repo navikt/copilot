@@ -15,6 +15,7 @@ const outOfScope = [
   "ChangedOutsideGit",
   "ClientIDChanged",
   "Conflict",
+  "EventsExpired",
   "ExistsOutsideGit",
   "KillSwitchOn",
   "LeaseEnded",
@@ -27,6 +28,7 @@ const outOfScope = [
   "PrincipalMismatch",
   "ProfilePrincipalChanged",
   "StaleRun",
+  "TokenTooShort",
   "WorkloadInUse",
 ];
 

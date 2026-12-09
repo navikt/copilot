@@ -33,6 +33,11 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 	}
 	ns, name := m.Namespace, m.Name
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// Kill-switch lock before the profile row: a publish or revoke may end runs (killProfileRuns), and
+		// session starts take this lock before the profile (the lock order in runs.go).
+		if err := lockSwitchShared(ctx, tx); err != nil {
+			return err
+		}
 		if create {
 			tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, labels, annotations) VALUES ($1, $2, $3::jsonb, $4::jsonb) ON CONFLICT DO NOTHING`,
 				ns, name, jsonText(m.Labels), jsonText(m.Annotations))
@@ -164,6 +169,11 @@ func grantVisible(ctx context.Context, tx pgx.Tx, c caller, row profileRow, ref 
 func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen int, ref TypedRef, hash string) error {
 	expired := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// Kill-switch lock before the profile row: a publish or revoke may end runs (killProfileRuns), and
+		// session starts take this lock before the profile (the lock order in runs.go).
+		if err := lockSwitchShared(ctx, tx); err != nil {
+			return err
+		}
 		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
 		if err != nil {
 			return err
@@ -420,6 +430,11 @@ func approvableProfileAfterRevoke(ctx context.Context, tx pgx.Tx, row profileRow
 // generation: a restart is a new submission with different content.
 func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason string, ref *TypedRef) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// Kill-switch lock before the profile row: a publish or revoke may end runs (killProfileRuns), and
+		// session starts take this lock before the profile (the lock order in runs.go).
+		if err := lockSwitchShared(ctx, tx); err != nil {
+			return err
+		}
 		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
 		if err != nil {
 			return err
@@ -513,6 +528,11 @@ func (d *DB) operatorApproveProfile(ctx context.Context, c caller, ns, name stri
 	}
 	expired := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		// Kill-switch lock before the profile row: a publish or revoke may end runs (killProfileRuns), and
+		// session starts take this lock before the profile (the lock order in runs.go).
+		if err := lockSwitchShared(ctx, tx); err != nil {
+			return err
+		}
 		row, err := scanProfileRow(tx.QueryRow(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r WHERE r.namespace = $1 AND r.name = $2 FOR UPDATE`, ns, name))
 		if err != nil {
 			return err
