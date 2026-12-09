@@ -43,10 +43,8 @@ type serverIdempotency struct {
 	// replay that caller's own earlier answer.
 	requestHash string
 	replayOnly  bool
-	// conflictOnMismatch answers a reused key with another body with 409 (R6); MCPServer keeps its 400 for now.
-	conflictOnMismatch bool
-	response           idempotencyResponse
-	replayed           bool
+	response    idempotencyResponse
+	replayed    bool
 }
 
 type idempotencyResponse struct {
@@ -149,11 +147,9 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 		// A row from before request_hash cannot be matched without the decoded body.
 		return false, nil
 	case !i.matches(hash, stored):
-		if i.conflictOnMismatch {
-			return false, &statusError{code: http.StatusConflict, reason: ReasonConflict, msg: idempotencyMismatch,
-				causes: []Cause{{Field: "idempotency-key", Reason: ReasonConflict, Message: idempotencyMismatch}}}
-		}
-		return false, badIdempotencyKey(idempotencyMismatch)
+		// 409 for MCPServer and AgentSession alike (R6, 9.12).
+		return false, &statusError{code: http.StatusConflict, reason: ReasonConflict, msg: idempotencyMismatch,
+			causes: []Cause{{Field: "idempotency-key", Reason: ReasonConflict, Message: idempotencyMismatch}}}
 	}
 	if locked {
 		i.response = response
@@ -289,7 +285,7 @@ func readWriteIdempotency(r *http.Request, c caller, status int, in any) (*serve
 		return nil, err
 	}
 	hash := sha256.Sum256(body)
-	i.bodyHash, i.conflictOnMismatch = hex.EncodeToString(hash[:]), true
+	i.bodyHash = hex.EncodeToString(hash[:])
 	return i, nil
 }
 

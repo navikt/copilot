@@ -295,6 +295,15 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
       expect(writes()).toHaveLength(0);
     });
 
+    it("treats a probe 409 other than StaleResourceVersion as final, with no read or write", async () => {
+      const precondition = await handle();
+      fake.calls.length = 0;
+      fake.local.mode = "probe-conflict";
+      const response = await put({}, "retry-2", precondition);
+      expect(response.ok).toBe(false);
+      expect(fake.calls).toHaveLength(1);
+    });
+
     it("treats reordered spec properties as the same request", async () => {
       const precondition = await handle();
       await put({}, "retry-1", precondition);
@@ -561,9 +570,14 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     expect(fake.exchanges).toEqual([]);
   });
 
-  it.each(["POST", "PUT"] as const)("passes through only the idempotency-key cause for %s", async (method) => {
+  it.each([
+    ["POST", "idempotency"],
+    ["PUT", "idempotency"],
+    ["POST", "idempotency-400"],
+    ["PUT", "idempotency-400"],
+  ] as const)("passes through only the idempotency-key cause for %s (%s)", async (method, mode) => {
     const precondition = method === "PUT" ? await handle() : undefined;
-    fake.local.mode = "idempotency";
+    fake.local.mode = mode;
     const request = mutation(
       method,
       { environment: cluster, team: "team-a", name: "svc", spec, precondition },

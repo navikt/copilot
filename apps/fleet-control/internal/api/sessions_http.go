@@ -1207,24 +1207,26 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 	}
 }
 
-// InputRequest is one input request as a content reader or an approver sees it (part 14.1, 14.11).
+// InputRequest is one input request (part 14.1). Arguments and the target (server, route) are content:
+// a metadata reader gets neither, only the rest with argumentsHash (part 14.9, 14.11).
 type InputRequest struct {
 	ID                string          `json:"id"`
 	State             string          `json:"state"`
 	Run               string          `json:"run"`
-	Server            string          `json:"server"`
-	Route             string          `json:"route"`
+	Server            string          `json:"server,omitempty"`
+	Route             string          `json:"route,omitempty"`
 	Tool              string          `json:"tool"`
-	Arguments         json.RawMessage `json:"arguments"`
+	Arguments         json.RawMessage `json:"arguments,omitempty"`
 	ArgumentsHash     string          `json:"argumentsHash"`
 	ApproverPolicy    string          `json:"approverPolicy"`
 	ProfileGeneration int64           `json:"profileGeneration"`
 	CreatedAt         time.Time       `json:"createdAt"`
 }
 
-// listInputRequests serves list and, with {id}, get (part 14.1): content readers see every request;
-// under ApproverOnly a team member who may approve sees the pending ones with arguments and nothing else
-// of the agentøkt (part 14.11). A request the caller may not see is 404, like one that does not exist.
+// listInputRequests serves list and, with {id}, get (part 14.1). Content readers see every request in full;
+// under ApproverOnly a team member who may approve sees the pending ones in full (part 14.11). Every other
+// metadata reader, and /fleet on a Delegated agentøkt, gets metadata and argumentsHash (part 14.9).
+// Content reads are audited; a caller who may not see the agentøkt gets 404.
 func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ctx, id, state := r.Context(), r.PathValue("id"), r.URL.Query().Get("state")
 	if id != "" && !uuidRegex.MatchString(id) {
@@ -1237,22 +1239,25 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	if err != nil {
 		return err
 	}
-	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.in(sess.NS) && sess.notStarter(c)
 	// /fleet never shows the arguments of a Delegated agentøkt (part 14.11), even to its person.
-	if (!sess.contentFor(c) && !approverOnly) || (sess.delegated() && c.ClientID == "") {
-		return errV1NotFound
-	}
+	content := sess.contentFor(c) && (!sess.delegated() || c.ClientID != "")
+	approverOnly := !content && !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.in(sess.NS) && sess.notStarter(c)
 	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, server, route, tool, arguments, arguments_hash, approver_policy, profile_generation, created_at
-		FROM agent_input_requests WHERE session_uid = $1 AND ($2 = false OR (state = 'Pending' AND approver_policy = 'ProfileTeam'))
-		AND ($3 = '' OR id = NULLIF($3, '')::uuid) AND ($4 = '' OR state = $4) ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c), id, state)
+		FROM agent_input_requests WHERE session_uid = $1
+		AND ($2 = '' OR id = NULLIF($2, '')::uuid) AND ($3 = '' OR state = $3) ORDER BY created_at, id`, sess.UID, id, state)
 	if err != nil {
 		return err
 	}
+	shown := false
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (InputRequest, error) {
 		var i InputRequest
 		var args string
 		scanErr := row.Scan(&i.ID, &i.State, &i.Run, &i.Server, &i.Route, &i.Tool, &args, &i.ArgumentsHash, &i.ApproverPolicy, &i.ProfileGeneration, &i.CreatedAt)
-		i.Arguments = json.RawMessage(args)
+		if content || (approverOnly && i.State == "Pending" && i.ApproverPolicy == "ProfileTeam") {
+			i.Arguments, shown = json.RawMessage(args), true
+		} else {
+			i.Server, i.Route = "", ""
+		}
 		return i, scanErr
 	})
 	if err != nil {
@@ -1261,8 +1266,10 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	if id != "" && len(items) == 0 {
 		return errV1NotFound
 	}
-	if err = db.auditContentRead(ctx, c, sess, cmp.Or(map[bool]string{true: "inputrequest " + id}[id != ""], "inputrequests")); err != nil {
-		return err
+	if shown {
+		if err = db.auditContentRead(ctx, c, sess, cmp.Or(map[bool]string{true: "inputrequest " + id}[id != ""], "inputrequests")); err != nil {
+			return err
+		}
 	}
 	if id != "" {
 		writeObject(w, http.StatusOK, items[0])

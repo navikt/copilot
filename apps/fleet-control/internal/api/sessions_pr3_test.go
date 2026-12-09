@@ -153,10 +153,33 @@ func TestRealPostgresGetInputRequest(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.ID != second {
 		t.Errorf("GET second = %d %s", rec.Code, rec.Body)
 	}
+	if len(got.Arguments) == 0 || got.Server == "" {
+		t.Errorf("content reader got no arguments or target: %s", rec.Body)
+	}
+	// Metadata readers via /fleet get the request without arguments or target (part 14.9, 14.11).
 	for who, tok := range map[string]string{"/fleet person": userTok("A111111"), "team member": userTok("A222222")} {
-		if rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+second, tok, ""); rec.Code != http.StatusNotFound {
-			t.Errorf("%s = %d, want 404", who, rec.Code)
+		rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+second, tok, "")
+		var m map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &m) != nil || m["id"] != second || m["argumentsHash"] == "" || m["argumentsHash"] == nil {
+			t.Errorf("%s = %d %s, want metadata", who, rec.Code, rec.Body)
 		}
+		for _, k := range []string{"arguments", "server", "route"} {
+			if _, ok := m[k]; ok {
+				t.Errorf("%s sees %s: %s", who, k, rec.Body)
+			}
+		}
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+second, userTok("C333333"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("outsider = %d, want 404", rec.Code)
+	}
+	// A Delegated agentøkt started via /fleet: its person is a content reader there, yet /fleet never shows
+	// arguments (part 14.11). Guard: the /fleet clause in content (reverted, the arguments show).
+	e.create(userTok("A111111"), "g2", "studio")
+	e.endLiveRun("g2")
+	e.pendingRequest("g2", "SessionPrincipal")
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/g2/inputrequests", userTok("A111111"), ""); rec.Code != http.StatusOK ||
+		strings.Contains(rec.Body.String(), `"arguments"`) || !strings.Contains(rec.Body.String(), `"argumentsHash"`) {
+		t.Errorf("/fleet starter = %d %s, want metadata", rec.Code, rec.Body)
 	}
 	for _, id := range []string{otherUUID, "not-a-uuid"} {
 		if rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+id, delegated("A111111"), ""); rec.Code != http.StatusNotFound {
@@ -470,18 +493,18 @@ func TestRealPostgresDelegatedAppNeedsNoMembership(t *testing.T) {
 	}
 }
 
-// 14.18: fleet-radar is team copilot as operator, which may interrupt and terminate an agentøkt in another
+// 14.18: fleet-innsikt is team copilot as operator, which may interrupt and terminate an agentøkt in another
 // team's namespace. Guard: the operatorTeam branch in metadataFor (reverted, 404).
 func TestRealPostgresOperatorStopsOtherTeamsSession(t *testing.T) {
 	e := sessEnv(t)
-	e.create(delegated("A111111"), "radar", "studio")
-	if rec := do(t, e.h, http.MethodPost, sessBase+"/radar/interruption", userTok("B111111"), `{}`); rec.Code != http.StatusOK {
+	e.create(delegated("A111111"), "innsikt", "studio")
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/innsikt/interruption", userTok("B111111"), `{}`); rec.Code != http.StatusOK {
 		t.Errorf("operator interrupts = %d %s, want 200", rec.Code, rec.Body)
 	}
-	if rec := do(t, e.h, http.MethodPost, sessBase+"/radar/termination", userTok("B111111"), `{"mode":"Kill","reason":"radar"}`); rec.Code != http.StatusOK {
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/innsikt/termination", userTok("B111111"), `{"mode":"Kill","reason":"innsikt"}`); rec.Code != http.StatusOK {
 		t.Errorf("operator terminates = %d %s, want 200", rec.Code, rec.Body)
 	}
-	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE name = 'radar'`); got != "Killed" {
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE name = 'innsikt'`); got != "Killed" {
 		t.Errorf("closed_reason = %s, want Killed", got)
 	}
 }
