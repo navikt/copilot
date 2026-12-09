@@ -588,8 +588,8 @@ func TestRealPostgresPauseEngageClosesOverBudget(t *testing.T) {
 		VALUES (gen_random_uuid(), $1, $2, $3, $3, 'settled', now())`, run, lease, limit)
 	e.exec(`INSERT INTO run_budget_calls (id, run_uid, lease_id, reserved_micro_usd, charged_micro_usd, outcome, closed_at)
 		VALUES (gen_random_uuid(), $1, $2, $3, $3, 'settled', now())`, run2, l2.LeaseID, limit-1)
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}')`, session, run, argsHash)
 	e.pauseLogin(pauseWriter)
 	if _, err := e.pauseAs(pauseWriter, "team:team-a", "A123456", "drill"); err != nil {
 		t.Fatal(err)
