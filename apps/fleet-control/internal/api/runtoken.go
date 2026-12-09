@@ -329,7 +329,7 @@ func (s *server) ordererToken(w http.ResponseWriter, r *http.Request) {
 const liveLeaseFrom = `FROM run_leases l JOIN agent_runs ru ON ru.uid = l.run_uid JOIN agent_sessions s ON s.uid = ru.session_uid
 	WHERE ru.uid = $1::uuid AND l.lease_id = $2::uuid
 	  AND l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND ru.deadline > clock_timestamp()
-	  AND ru.state = 'Running' AND s.closed_at IS NULL
+	  AND ru.state = 'Running' AND s.closed_at IS NULL AND NOT ` + sessionExpiredSQL + `
 	  AND NOT ` + runSwitchOn + ` AND ` + runProfileLive + `
 	  AND EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND s.namespace = ANY(b.teams))`
 

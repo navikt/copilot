@@ -608,7 +608,7 @@ func cancelBindingJobs(ctx context.Context, tx pgx.Tx, c caller, ns, name string
 		return err
 	}
 	for _, uid := range closed {
-		if err = closeSessionExtras(ctx, tx, uid, "Killed"); err != nil {
+		if err = closeSessionExtras(ctx, tx, c, uid, "Killed"); err != nil {
 			return err
 		}
 	}

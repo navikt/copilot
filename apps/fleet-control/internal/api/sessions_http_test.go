@@ -448,6 +448,42 @@ func TestRealPostgresBindingRevokeStopsSessions(t *testing.T) {
 	if got := e.scalar(`SELECT r.state FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'b2'`); got != RunQueued {
 		t.Errorf("/fleet agentøkt after revoke = %s, want untouched", got)
 	}
+	if got := e.scalar(`SELECT actor || '/' || (detail->>'reason') FROM audit_events WHERE action = 'session_closed' AND name = 'b1'`); got != "A111111/Killed" {
+		t.Errorf("session_closed audit = %s", got)
+	}
+}
+
+// F175: no new kjøring once the agentøkt is past its idle or total lifetime. Guard: the expiry check in actableSession.
+func TestRealPostgresMessageAfterExpiry(t *testing.T) {
+	for _, col := range []string{"idle_expires_at", "expires_at"} {
+		t.Run(col, func(t *testing.T) {
+			e := sessEnv(t)
+			e.create(delegated("A111111"), "x1", "studio")
+			e.endLiveRun("x1")
+			e.exec(`UPDATE agent_sessions SET `+col+` = clock_timestamp() - interval '1 second' WHERE name = 'x1'`)
+			if rec := do(t, e.h, http.MethodPost, sessBase+"/x1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ReasonSessionExpired) {
+				t.Errorf("message after expiry = %d %s, want 409 SessionExpired", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+// F177: a team member continues an Autonomous agentøkt only when it stored Team. Guard: the Visibility
+// check in postMessage (reverted, ApproverOnly and an older row without visibility take a message).
+func TestRealPostgresAutonomousMessageNeedsTeamVisibility(t *testing.T) {
+	e := sessEnv(t)
+	autonomousProfile(t, e, "lag", "")
+	autonomousProfile(t, e, "lukket", VisibilityApproverOnly)
+	e.create(userTok("A111111"), "team", "lag")
+	e.create(userTok("A111111"), "godkj", "lukket")
+	e.create(userTok("A111111"), "gammel", "lag")
+	e.exec(`UPDATE agent_sessions SET visibility = NULL WHERE name = 'gammel'`)
+	for name, want := range map[string]int{"team": http.StatusAccepted, "godkj": http.StatusNotFound, "gammel": http.StatusNotFound} {
+		e.endLiveRun(name)
+		if rec := do(t, e.h, http.MethodPost, sessBase+"/"+name+"/messages", userTok("A222222"), `{"text":"hei"}`); rec.Code != want {
+			t.Errorf("%s: member message = %d %s, want %d", name, rec.Code, rec.Body, want)
+		}
+	}
 }
 
 // The list is metadata: no title or message, an app sees only its own, paged with limit and continue.
