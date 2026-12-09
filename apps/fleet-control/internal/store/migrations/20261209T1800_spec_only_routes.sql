@@ -5,11 +5,12 @@
 
 -- spec has no enabled flag: a generation disabled only through the legacy
 -- column would come back callable, now or after a rollback. It serves nothing
--- today, so it is revoked and blocked here. A published server on such a
+-- today, so it is blocked here. A published server on such a
 -- generation is revoked, as revokeServer does, whatever the generation's own
--- state. An older generation gets revoked_at = created_at, as in 005, so the
--- live-grant check (revoked_at >= granted_at) does not touch grants on the
--- newer published generation, and its audit action moves no status time.
+-- state. Any other generation is only blocked: blocked already stops approval,
+-- rollback and re-submission of it, and revoked_at stays NULL so the
+-- live-grant check (revoked_at >= granted_at) never ends grants given on
+-- another generation. Its audit action moves no status time.
 -- Re-running changes nothing and writes no audit row.
 WITH cur AS (
     UPDATE server_versions v SET revoked_at = COALESCE(v.revoked_at, clock_timestamp()), blocked = true
@@ -18,8 +19,8 @@ WITH cur AS (
       AND s.status = 'published' AND NOT v.enabled
     RETURNING v.namespace, v.name, v.version
 ), old AS (
-    UPDATE server_versions v SET revoked_at = v.created_at, blocked = true
-    WHERE NOT v.enabled AND v.revoked_at IS NULL AND NOT v.blocked
+    UPDATE server_versions v SET blocked = true
+    WHERE NOT v.enabled AND NOT v.blocked
       AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.namespace = v.namespace AND s.name = v.name
                       AND s.published_version = v.version AND s.status = 'published')
     RETURNING v.namespace, v.name, v.version

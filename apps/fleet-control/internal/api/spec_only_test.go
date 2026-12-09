@@ -111,8 +111,8 @@ func TestRealPostgresSpecOnlyMigrationKeepsNewerGeneration(t *testing.T) {
 		WHERE s.namespace = 'copilot' AND s.name = 'dolly' AND s.status = 'published' AND v.revoked_at IS NULL AND NOT v.blocked`); n != 1 {
 		t.Fatal("the newer published generation must stay published")
 	}
-	if n := e.intOf(`SELECT count(*) FROM server_versions WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1 AND revoked_at IS NOT NULL AND blocked`); n != 1 {
-		t.Fatal("the old disabled generation must be revoked and blocked")
+	if n := e.intOf(`SELECT count(*) FROM server_versions WHERE namespace = 'copilot' AND name = 'dolly' AND version = 1 AND revoked_at IS NULL AND blocked`); n != 1 {
+		t.Fatal("the old disabled generation must be blocked, not revoked")
 	}
 	if n := e.intOf(`SELECT count(*) FROM server_versions v JOIN agent_profile_grants a ON a.server = v.namespace || '/' || v.name
 		WHERE v.namespace = 'copilot' AND v.name = 'dolly' AND v.revoked_at >= a.granted_at`); n != 0 {
@@ -149,5 +149,27 @@ func TestRealPostgresHistoryIgnoresUnkindedRows(t *testing.T) {
 func TestLockRoutesNeedsCluster(t *testing.T) {
 	if _, err := lockRoutes(context.Background(), nil, ""); err == nil || !strings.Contains(err.Error(), "NAIS_CLUSTER_NAME") {
 		t.Fatalf("want refusal without a cluster, got %v", err)
+	}
+}
+
+func TestRealPostgresSpecOnlyMigrationKeepsGrantBeforeLaterDisabled(t *testing.T) {
+	e := newApisEnv(t)
+	liveProfile(t, e.db, "aksel-studio", "assistant", "", "read")
+	// A disabled draft written after the grant on the published generation 1.
+	e.exec(`INSERT INTO server_versions (namespace, name, version, spec, submitted_by, enabled, created_at)
+		VALUES ('copilot', 'dolly', 2, '{"upstream":{"app":"dolly","url":"http://dolly.copilot"},"allowedTools":["hent"]}', 'seed', false, now() + interval '1 minute')`)
+	legacyAudits := `SELECT count(*) FROM audit_events WHERE namespace = 'copilot' AND name = 'dolly' AND action = 'legacy_disabled_revoked'`
+	for range 2 { // the second run must change nothing
+		specOnlyMigration(t, e)
+	}
+	if n := e.intOf(`SELECT count(*) FROM server_versions v JOIN agent_profile_grants a ON a.server = v.namespace || '/' || v.name
+		WHERE v.namespace = 'copilot' AND v.name = 'dolly' AND v.revoked_at >= a.granted_at`); n != 0 {
+		t.Fatal("a grant given before a later disabled generation must stay live")
+	}
+	if n := e.intOf(`SELECT count(*) FROM server_versions WHERE namespace = 'copilot' AND name = 'dolly' AND version = 2 AND blocked`); n != 1 {
+		t.Fatal("the later disabled generation must be blocked")
+	}
+	if n := e.intOf(legacyAudits); n != 1 {
+		t.Fatalf("want one audit row after two runs, got %d", n)
 	}
 }
