@@ -92,6 +92,9 @@ run_one() {
   local skill="$1" kind="$2" lang="$3" nr="$4" prompt="$5" run="$6"
   local ws="$OUT/ws" out="$OUT/t/$skill-$kind-$nr-run$run.txt" sid cursor=0 credits=unknown rc fired bytes
   rm -rf "$ws"; mkdir -p "$ws/.github/skills" "$OUT/t"
+  # Eget git-repo: ellers finner git i agenten et repo over --out (f.eks. i
+  # HOME) og leser eller endrer det.
+  git -C "$ws" init -q || { echo "git init feilet i $ws" >&2; exit 2; }
   local s installed="$SKILLS"
   $ALL && installed="$(ls "$REPO_ROOT/skills")"
   for s in $installed; do cp -R "$REPO_ROOT/skills/$s" "$ws/.github/skills/$s"; done

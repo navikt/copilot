@@ -16,6 +16,7 @@ prompt="$2"
 [[ "$HOME" == "$EXPECT_HOME"/* && "$COPILOT_HOME" == "$HOME/.copilot" && "$NAV_PILOT_CONFIG" == "$HOME"/* \
   && "$XDG_CONFIG_HOME" == "$HOME"/* && "$XDG_DATA_HOME" == "$HOME"/* && "$XDG_STATE_HOME" == "$HOME"/* \
   && "$XDG_CACHE_HOME" == "$HOME"/* ]] || exit 1
+[[ "$(git rev-parse --show-toplevel)" == "$(pwd -P)" ]] || exit 1
 printf 'transkript %.0s' $(seq 1 30); echo
 fire="${STUB_FIRE:-}"
 [[ "$prompt" == *Playwright* && -z "${STUB_NEVER:-}" ]] && fire="$fire,playwright-testing"
