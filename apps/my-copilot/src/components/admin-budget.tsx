@@ -337,10 +337,13 @@ function FreeTextExport({
     const a = document.createElement("a");
     a.href = url;
     a.download = `fritekst-${month}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setProgress(undefined);
-    setFailed(result.failed);
+    try {
+      a.click();
+      setFailed(result.failed);
+    } finally {
+      URL.revokeObjectURL(url);
+      setProgress(undefined);
+    }
   }
 
   if (raises.length === 0) return null;

@@ -12,7 +12,7 @@ export interface FreeTextSource {
 
 // Quote every field; prefix a quote mark so a spreadsheet never runs a cell as a formula.
 export function csvField(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const safe = /^(?:[ \n]*[=+\-@]|[\t\r])/.test(value) ? `'${value}` : value;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 

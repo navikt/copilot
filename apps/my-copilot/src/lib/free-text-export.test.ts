@@ -21,7 +21,8 @@ describe("free-text export", () => {
 
   it("quotes separators, quotes and newlines and defuses formulas", () => {
     expect(csvField('a;b "c"\nd')).toBe('"a;b ""c""\nd"');
-    for (const f of ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1"]) expect(csvField(f)).toBe(`"'${f}"`);
+    for (const f of ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1", " =1+1", "\n=1+1", "  \n-1"])
+      expect(csvField(f)).toBe(`"'${f}"`);
     expect(csvField("vanlig")).toBe('"vanlig"');
   });
 
