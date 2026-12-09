@@ -5,16 +5,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
 
 // The runtime contract fixtures are shared with fleet-runtime: its jobchannel test checks that the
-// worker sends exactly the request fixtures and decodes the response fixtures strictly. This test
-// drives the real handlers and Postgres with the request fixtures and checks the real responses
-// against the response fixtures, so a field renamed on either side fails one of the two.
+// worker sends exactly the request fixtures and decodes the response fixtures strictly into the
+// values it expects. This test drives the real handlers and Postgres with the request fixtures and
+// compares the real responses with the response fixtures, value by value, so a field renamed or
+// retyped on either side fails one of the two.
 const runtimeContractDir = "../../testdata/runtime-contract"
 
 // Placeholder ids in the request fixtures, swapped for the ids the real claim returned.
@@ -22,6 +24,8 @@ const (
 	contractRun   = "11111111-1111-4111-8111-111111111111"
 	contractLease = "22222222-2222-4222-8222-222222222222"
 )
+
+var hex32 = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func contractFixture(t *testing.T, name string) string {
 	t.Helper()
@@ -32,32 +36,61 @@ func contractFixture(t *testing.T, name string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// jsonPaths lists every key path in a JSON object, nested objects included.
-func jsonPaths(t *testing.T, body string) []string {
+func decodeObject(t *testing.T, body string) map[string]any {
 	t.Helper()
 	var v map[string]any
 	if err := json.Unmarshal([]byte(body), &v); err != nil {
 		t.Fatalf("%v: %s", err, body)
 	}
-	var out []string
-	var walk func(prefix string, m map[string]any)
-	walk = func(prefix string, m map[string]any) {
-		for k, x := range m {
-			out = append(out, prefix+k)
-			if sub, ok := x.(map[string]any); ok {
-				walk(prefix+k+".", sub)
-			}
-		}
-	}
-	walk("", v)
-	slices.Sort(out)
-	return out
+	return v
 }
 
-func sameShape(t *testing.T, name, got string) {
+// generated checks a value that differs per call (id, clock, ttl, session name) by kind; ids and
+// names must also be the ones the test queued when want is set.
+type generated struct{ kind, want string }
+
+// sameAsFixture checks every generated path by kind and sets it to the fixture's value, then
+// requires the whole response to equal the fixture: every key, value and JSON type.
+func sameAsFixture(t *testing.T, name, body string, gen map[string]generated) {
 	t.Helper()
-	if g, w := jsonPaths(t, got), jsonPaths(t, contractFixture(t, name)); !slices.Equal(g, w) {
-		t.Errorf("%s: real response has keys %v, fixture %v", name, g, w)
+	got, want := decodeObject(t, body), decodeObject(t, contractFixture(t, name))
+	for path, g := range gen {
+		gm, wm, key := got, want, path
+		if i := strings.LastIndex(path, "."); i >= 0 {
+			gm, _ = got[path[:i]].(map[string]any)
+			wm, _ = want[path[:i]].(map[string]any)
+			key = path[i+1:]
+		}
+		if gm == nil || wm == nil {
+			t.Errorf("%s: %s missing", name, path)
+			continue
+		}
+		v := gm[key]
+		ok := false
+		switch g.kind {
+		case "uuid":
+			s, _ := v.(string)
+			ok = uuidRegex.MatchString(s) && (g.want == "" || s == g.want)
+		case "name":
+			ok = v == g.want
+		case "hex32":
+			s, _ := v.(string)
+			ok = hex32.MatchString(s)
+		case "time":
+			s, _ := v.(string)
+			_, err := time.Parse(time.RFC3339, s)
+			ok = err == nil
+		case "ttl":
+			n, isNum := v.(float64)
+			ok = isNum && n == float64(int(n)) && n > 0 && n <= defaultLeaseTTL.Seconds()
+		}
+		if !ok {
+			t.Errorf("%s: %s = %#v, want a %s %s", name, path, v, g.kind, g.want)
+		}
+		gm[key] = wm[key]
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: real response\n%s\ndiffers from the fixture\n%s", name, body, contractFixture(t, name))
 	}
 }
 
@@ -67,47 +100,68 @@ func withIDs(body string, l Lease) string {
 
 func TestRealPostgresRuntimeContractFixtures(t *testing.T) {
 	e := newRunEnv(t)
-	claim := func(token string) Lease {
+	n := 0
+	claim := func(fixture, name, session, run string) Lease {
 		t.Helper()
-		body := contractFixture(t, "claim.request.json")
-		if token != "" {
-			body = strings.Replace(body, "contract-claim-token-0001", token, 1)
-		}
+		n++
+		body := strings.Replace(contractFixture(t, "claim.request.json"), "contract-claim-token-0001", tok(n), 1)
 		rec := do(t, e.h, http.MethodPost, "/runtime/v1/claim", runtimeID, body)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("claim = %d %s", rec.Code, rec.Body)
 		}
-		sameShape(t, "claim.response.json", rec.Body.String())
+		gen := map[string]generated{
+			"session": {"name", name}, "lease_id": {"uuid", ""}, "run_uid": {"uuid", run}, "session_uid": {"uuid", session},
+			"lease_ttl_seconds": {"ttl", ""}, "lease_expires_at": {"time", ""}, "deadline": {"time", ""}, "trace_id": {"hex32", ""},
+		}
+		if strings.Contains(fixture, "approve") || strings.Contains(fixture, "reject") {
+			gen["resume.inputRequest"] = generated{"uuid", ""}
+		}
+		sameAsFixture(t, fixture, rec.Body.String(), gen)
 		var l Lease
 		if err := json.Unmarshal(rec.Body.Bytes(), &l); err != nil {
 			t.Fatal(err)
 		}
 		return l
 	}
+	post := func(op, fixture string, l Lease, code int) string {
+		t.Helper()
+		rec := do(t, e.h, http.MethodPost, "/runtime/v1/"+op, runtimeID, withIDs(contractFixture(t, fixture), l))
+		if rec.Code != code {
+			t.Fatalf("%s = %d %s", op, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	stored := func(run string) string {
+		return e.scalar(`SELECT state || '/' || COALESCE(reason, '') || '/' || COALESCE(message, '') FROM agent_runs WHERE uid = $1`, run)
+	}
 
-	_, run := e.queueRun("team-a", "contract", time.Hour)
-	l := claim("")
-	if l.RunUID != run {
-		t.Fatalf("claimed %s, want %s", l.RunUID, run)
-	}
-	rec := do(t, e.h, http.MethodPost, "/runtime/v1/heartbeat", runtimeID, withIDs(contractFixture(t, "heartbeat.request.json"), l))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("heartbeat = %d %s", rec.Code, rec.Body)
-	}
-	sameShape(t, "heartbeat.response.json", rec.Body.String())
-	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/complete", runtimeID, withIDs(contractFixture(t, "complete.request.json"), l)); rec.Code != http.StatusNoContent {
-		t.Fatalf("complete = %d %s", rec.Code, rec.Body)
-	}
-	if got := e.runState(run); got != "Succeeded/Completed" {
+	session, run := e.queueRun("team-a", "contract", time.Hour)
+	l := claim("claim.response.json", "contract", session, run)
+	sameAsFixture(t, "heartbeat.response.json", post("heartbeat", "heartbeat.request.json", l, http.StatusOK),
+		map[string]generated{"lease_ttl_seconds": {"ttl", ""}, "lease_expires_at": {"time", ""}})
+	post("complete", "complete.request.json", l, http.StatusNoContent)
+	if got := stored(run); got != "Succeeded/Completed/" {
 		t.Errorf("after complete: %s", got)
 	}
 
-	_, run = e.queueRun("team-a", "contract-fail", time.Hour)
-	l = claim("contract-claim-token-0002")
-	if rec := do(t, e.h, http.MethodPost, "/runtime/v1/fail", runtimeID, withIDs(contractFixture(t, "fail.request.json"), l)); rec.Code != http.StatusNoContent {
-		t.Fatalf("fail = %d %s", rec.Code, rec.Body)
+	// The worker's own failure reasons are stored as sent. HarnessError is also the server's fallback
+	// for an unknown reason, so Interrupted proves the catalogue entry, not the fallback.
+	for fixture, want := range map[string]string{
+		"fail.request.json":             "Failed/HarnessError/",
+		"fail-interrupted.request.json": "Failed/Interrupted/stopped by shutdown",
+	} {
+		name := "contract-" + strings.TrimSuffix(fixture, ".request.json")
+		session, run := e.queueRun("team-a", name, time.Hour)
+		post("fail", fixture, claim("claim.response.json", name, session, run), http.StatusNoContent)
+		if got := stored(run); got != want {
+			t.Errorf("%s: stored %s, want %s", fixture, got, want)
+		}
 	}
-	if got := e.runState(run); got != "Failed/HarnessError" {
-		t.Errorf("after fail: %s", got)
+
+	for _, decision := range []string{"Approve", "Reject"} {
+		name := "contract-" + strings.ToLower(decision)
+		run := e.followUp(name, TriggerDecision, decision)
+		session := e.scalar(`SELECT session_uid::text FROM agent_runs WHERE uid = $1`, run)
+		claim("claim-"+strings.ToLower(decision)+".response.json", name, session, run)
 	}
 }

@@ -216,7 +216,7 @@ func TestFinishGoneAndOtherStatus(t *testing.T) {
 		t.Errorf("410: %v", err)
 	}
 	c, _ = server(t, status(503))
-	if se, ok := errors.AsType[*StatusError](c.Fail(t.Context(), ref, "Completed", "")); !ok || se.Code != 503 {
+	if se, ok := errors.AsType[*StatusError](c.Fail(t.Context(), ref, "HarnessError", "")); !ok || se.Code != 503 {
 		t.Error("503 not a StatusError")
 	}
 }
