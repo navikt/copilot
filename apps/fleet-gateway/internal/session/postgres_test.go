@@ -180,7 +180,7 @@ func TestPostgresStore_ReadsRowsFromOlderVersion(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO items (kind, key, value, expires_at, created_at) VALUES
 		($1, 'legacy', '\x6f6c64', $3, $2),
 		($4, 'gone', '\x6f6c64', $2, $2)`,
-		KindPendingEntraLegacy, now, now.Add(time.Hour), KindSession); err != nil {
+		"pending_entra", now, now.Add(time.Hour), KindSession); err != nil {
 		t.Fatalf("seed items: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO revoked (jti, expires_at) VALUES ('old-jti', $1)`, now.Add(time.Hour)); err != nil {
@@ -194,7 +194,7 @@ func TestPostgresStore_ReadsRowsFromOlderVersion(t *testing.T) {
 	if revoked, err := s.IsRevoked(ctx, "old-jti"); err != nil || !revoked {
 		t.Fatalf("old revocation = %v, %v; want true", revoked, err)
 	}
-	if v, ok, err := s.Get(ctx, KindPendingEntraLegacy, "legacy"); err != nil || !ok || string(v) != "old" {
+	if v, ok, err := s.Get(ctx, "pending_entra", "legacy"); err != nil || !ok || string(v) != "old" {
 		t.Fatalf("legacy item = %q, %v, %v", v, ok, err)
 	}
 	if _, ok, err := s.Pop(ctx, KindSession, "gone"); err != nil || ok {

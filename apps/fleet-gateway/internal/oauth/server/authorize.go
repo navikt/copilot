@@ -424,11 +424,6 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, ok, err := g.PopPending(r.Context(), session.KindPendingEntra, queryState)
-	legacy := false
-	if err == nil && !ok {
-		p, ok, err = g.PopPending(r.Context(), session.KindPendingEntraLegacy, queryState)
-		legacy = ok
-	}
 	if err != nil {
 		slog.Warn("pop pending entra state failed", "error", err)
 		http.Error(w, "session store unavailable", http.StatusServiceUnavailable)
@@ -490,9 +485,8 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// introspection mode always requires an id_token (#2594); legacy only when a nonce was sent.
-	introspect := g.cfg.IdentitySource == IdentitySourceIntrospection
-	if idt == "" && (introspect || p.EntraNonce != "") {
+	// An id_token is always required (#2594).
+	if idt == "" {
 		audit.Log(slog.LevelWarn, "audit login", "missing_id_token", "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{
 			"error":             {"server_error"},
@@ -529,21 +523,9 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	navIdent := ""
-	var introErr error
-	if introspect {
-		// The token response is hostile: NAVident comes only from Texas
-		// introspection of the access token, never from an unverified decode (#2594).
-		navIdent, introErr = g.introspectNAVident(r.Context(), at)
-	} else {
-		// legacy: unchanged main behaviour; removed in the follow-up to #2594.
-		extractIdentityFromClaims(idClaims, &navIdent)
-		if at != "" {
-			if atClaims, atErr := entra.ParseJWTClaims(at); atErr == nil {
-				extractIdentityFromClaims(atClaims, &navIdent)
-			}
-		}
-	}
+	// The token response is hostile: NAVident comes only from Texas
+	// introspection of the access token, never from an unverified decode (#2594).
+	navIdent, introErr := g.introspectNAVident(r.Context(), at)
 	if introErr != nil {
 		metrics.IDPErrors.WithLabelValues("introspection").Inc()
 		audit.Log(slog.LevelWarn, "audit login", "introspection_failed", "reason", introErr.Error(), "client_id", p.ClientID, "resource", p.Resource)
@@ -602,7 +584,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("consent lookup failed", "error", err)
 	}
-	if remembered && p.Prompt != "consent" && !legacy {
+	if remembered && p.Prompt != "consent" {
 		g.issueCode(w, r, p, gwCode, issued)
 		return
 	}
@@ -793,17 +775,6 @@ func hasScope(scopes, target string) bool {
 		}
 	}
 	return false
-}
-
-func extractIdentityFromClaims(claims map[string]any, navIdent *string) {
-	if claims == nil {
-		return
-	}
-	if *navIdent == "" {
-		if v, ok := claims["NAVident"].(string); ok {
-			*navIdent = strings.TrimSpace(v)
-		}
-	}
 }
 
 // introspectNAVident validates the Entra access token at Texas and returns

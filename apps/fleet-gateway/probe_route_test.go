@@ -36,7 +36,7 @@ func TestProbeOffByDefault(t *testing.T) {
 	if err := validateConfig(&cfg); err != nil {
 		t.Fatalf("validateConfig: %v", err)
 	}
-	gw, err := newGateway(&cfg, te.gw.now)
+	gw, err := newTestGateway(&cfg, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestProbeRateLimitedPerIPBeforeAuth(t *testing.T) {
 	te := newTestEnv(t)
 	cfg := *te.gw.cfg
 	cfg.ProbeEnabled, cfg.ProbeAllowedAzp, cfg.ProbeTokenPath, cfg.ProbeCluster = true, "azp", "/x", "dev-gcp"
-	gw, err := newGateway(&cfg, te.gw.now)
+	gw, err := newTestGateway(&cfg, te.gw.now)
 	if err != nil {
 		t.Fatal(err)
 	}

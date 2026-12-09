@@ -46,7 +46,7 @@ func TestRouteDispatchGolden(t *testing.T) {
 	for i := range cfg.Routes {
 		cfg.Routes[i].ParsedURL = upstream
 	}
-	gw, err := newGateway(&cfg, te.gw.now)
+	gw, err := newTestGateway(&cfg, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway: %v", err)
 	}

@@ -111,11 +111,8 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 		}
 		return nil, err
 	}
-	table := routing.NewTable(cfg.Routes)
-	if cfg.RoutesSource == routesSourceFleetControl {
-		// Fail closed (#2797): no Git routes, ever. The file only pins the primary resource.
-		table = &routing.Table{PrimaryResource: table.PrimaryResource}
-	}
+	// Fail closed (#2797): no Git routes, ever. The file only pins the primary resource.
+	table := &routing.Table{PrimaryResource: routing.NewTable(cfg.Routes).PrimaryResource}
 	teamTokens, err := newTeamTokenSource(cfg, store, now)
 	if err != nil {
 		if ownedStore {
@@ -209,15 +206,14 @@ func buildSessionStore(cfg *Config, now func() time.Time, rtKeys *keyRing) (Sess
 	}
 
 	caps := map[string]int{
-		kindPendingConsent:     cfg.PendingCap,
-		kindPendingEntra:       cfg.PendingCap,
-		kindPendingEntraLegacy: cfg.PendingCap,
-		kindCode:               cfg.CodeCap,
-		kindSession:            cfg.SessionCap,
-		kindConsent:            cfg.SessionCap,
-		kindMCPSession:         cfg.SessionCap,
-		kindMCPSessionUser:     cfg.SessionCap,
-		kindDCRClient:          cfg.DCRClientCap,
+		kindPendingConsent: cfg.PendingCap,
+		kindPendingEntra:   cfg.PendingCap,
+		kindCode:           cfg.CodeCap,
+		kindSession:        cfg.SessionCap,
+		kindConsent:        cfg.SessionCap,
+		kindMCPSession:     cfg.SessionCap,
+		kindMCPSessionUser: cfg.SessionCap,
+		kindDCRClient:      cfg.DCRClientCap,
 	}
 
 	var store SessionStore
@@ -326,7 +322,7 @@ func (g *Gateway) routeDispatch(w http.ResponseWriter, r *http.Request) {
 	stripAgentHeaders(r.Header)
 	table := g.table() // one load: a swap between lookup and check must not turn 503 into 404
 	route, ok := table.RoutesByPath["/mcp/"+r.PathValue("ns")+"/"+r.PathValue("name")]
-	if !ok && g.cfg.RoutesSource == routesSourceFleetControl && len(table.Routes) == 0 {
+	if !ok && len(table.Routes) == 0 {
 		httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable", "error_description": "Route table not loaded yet. Try again shortly."})
 		return
 	}
@@ -487,7 +483,7 @@ func (g *Gateway) initMetrics() {
 	metrics.RoutesLoaded.Set(float64(len(rt.Routes)))
 	metrics.SetRouteStatus(rt, nil, g.cfg.DisabledRoutes)
 	metrics.Init(rt.Routes)
-	metrics.SetRoutesSource(g.cfg.RoutesSource)
+	metrics.SetRoutesSource(routesSourceFleetControl)
 }
 
 func sanitizeLogValue(s string) string { return audit.Sanitize(s) }
@@ -592,7 +588,6 @@ func main() {
 	gw.startSweeper(ctx, defaultSweepInterval)
 	gw.initMetrics()
 	gw.startRouteSync(ctx, fleetControlSyncInterval)
-	gw.startShadowSync(ctx, fleetControlSyncInterval)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -613,8 +608,6 @@ func main() {
 		"pilot_routes", len(gw.table().Routes),
 		"team_token_strategy", cfg.TeamTokenStrategy,
 		"rt_storage", cfg.RTStorage,
-		"identity_source", cfg.IdentitySource,
-		"routes_source", cfg.RoutesSource,
 	)
 
 	metrics := metrics.Server(":" + config.Get("METRICS_PORT", "9090"))

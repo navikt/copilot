@@ -22,15 +22,17 @@ func setBaseValidEnv(t *testing.T) {
 	t.Setenv("NAIS_CLUSTER_NAME", "")
 	t.Setenv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://127.0.0.1:3000/api/v1/token/exchange")
 	t.Setenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://127.0.0.1:3000/api/v1/introspect")
-	t.Setenv("IDENTITY_SOURCE", "")
 	t.Setenv("TEAM_TOKEN_STRATEGY", "")
 	t.Setenv("PILOT_ROUTES_FILE", "pilot-routes.dev.yaml")
 	t.Setenv("SESSION_STORE", "")
 	t.Setenv("RT_STORAGE", "")
-	t.Setenv("ROUTES_SOURCE", "")
-	t.Setenv("FLEET_CONTROL_URL", "")
-	t.Setenv("FLEET_CONTROL_AUDIENCE", "")
-	t.Setenv("NAIS_TOKEN_ENDPOINT", "")
+	t.Setenv("FLEET_CONTROL_URL", "http://fleet-control")
+	t.Setenv("FLEET_CONTROL_AUDIENCE", "api://x/.default")
+	t.Setenv("NAIS_TOKEN_ENDPOINT", "http://127.0.0.1:3000/api/v1/token") //nolint:gosec // env name, not a credential
+	for _, name := range removedEnv {
+		t.Setenv(name, "") // registers restore at cleanup
+		_ = os.Unsetenv(name)
+	}
 }
 
 func TestLoadConfig_FailClosed(t *testing.T) {
@@ -50,44 +52,39 @@ func TestLoadConfig_FailClosed(t *testing.T) {
 			wantError: "PILOT_ROUTES_FILE is required",
 		},
 		{
-			name:      "unknown routes source fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleetcontrol"},
-			wantError: "unsupported ROUTES_SOURCE",
-		},
-		{
-			name:      "fleet-control source without URL fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": "api://x/.default"}, //nolint:gosec // env names, not credentials
+			name:      "fleet-control without URL fails closed",
+			override:  map[string]string{"FLEET_CONTROL_URL": ""},
 			wantError: "invalid FLEET_CONTROL_URL",
 		},
 		{
-			name:      "fleet-control source without Texas fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "FLEET_CONTROL_AUDIENCE": "api://x/.default"},
+			name:      "fleet-control without Texas fails closed",
+			override:  map[string]string{"NAIS_TOKEN_ENDPOINT": ""},
 			wantError: "invalid NAIS_TOKEN_ENDPOINT",
 		},
 		{
-			name:      "fleet-control source without audience fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token"}, //nolint:gosec // env names, not credentials
+			name:      "fleet-control without audience fails closed",
+			override:  map[string]string{"FLEET_CONTROL_AUDIENCE": ""},
 			wantError: "FLEET_CONTROL_AUDIENCE is required",
 		},
 		{
-			name:      "fleet-control source with full config succeeds",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": "api://x/.default"}, //nolint:gosec // env names, not credentials
-			wantError: "",
+			name:      "removed ROUTES_SOURCE=git refuses start",
+			override:  map[string]string{"ROUTES_SOURCE": "git"},
+			wantError: "ROUTES_SOURCE=\"git\" is no longer supported",
 		},
 		{
-			name:      "shadow source with fleet-control serving fails closed",
-			override:  map[string]string{"ROUTES_SOURCE": "fleet-control", "ROUTES_SHADOW_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token", "FLEET_CONTROL_AUDIENCE": "api://x/.default"}, //nolint:gosec // env names, not credentials
-			wantError: "requires ROUTES_SOURCE=git",
+			name:      "ROUTES_SOURCE set to the old default still refuses start",
+			override:  map[string]string{"ROUTES_SOURCE": "fleet-control"},
+			wantError: "ROUTES_SOURCE=\"fleet-control\" is no longer supported",
 		},
 		{
-			name:      "unknown shadow source fails closed",
-			override:  map[string]string{"ROUTES_SHADOW_SOURCE": "git"},
-			wantError: "unsupported ROUTES_SHADOW_SOURCE",
+			name:      "empty ROUTES_SHADOW_SOURCE refuses start",
+			override:  map[string]string{"ROUTES_SHADOW_SOURCE": ""},
+			wantError: "ROUTES_SHADOW_SOURCE",
 		},
 		{
-			name:      "shadow source without audience fails closed",
-			override:  map[string]string{"ROUTES_SHADOW_SOURCE": "fleet-control", "FLEET_CONTROL_URL": "http://fleet-control", "NAIS_TOKEN_ENDPOINT": "http://127.0.0.1:3000/api/v1/token"}, //nolint:gosec // env names, not credentials
-			wantError: "FLEET_CONTROL_AUDIENCE is required",
+			name:      "removed IDENTITY_SOURCE=legacy refuses start",
+			override:  map[string]string{"IDENTITY_SOURCE": "legacy"},
+			wantError: "IDENTITY_SOURCE=\"legacy\" is no longer supported",
 		},
 		{
 			name:      "empty client allowlist fails closed",
@@ -163,29 +160,9 @@ func TestLoadConfig_FailClosed(t *testing.T) {
 			wantError: "invalid TEAM_TOKEN_STRATEGY",
 		},
 		{
-			name:      "legacy identity source does not require introspection endpoint",
+			name:      "missing introspection endpoint fails closed",
 			override:  map[string]string{"NAIS_TOKEN_INTROSPECTION_ENDPOINT": ""},
-			wantError: "",
-		},
-		{
-			name:      "explicit legacy identity source succeeds",
-			override:  map[string]string{"IDENTITY_SOURCE": "legacy"},
-			wantError: "",
-		},
-		{
-			name:      "introspection identity source succeeds with endpoint",
-			override:  map[string]string{"IDENTITY_SOURCE": "introspection"},
-			wantError: "",
-		},
-		{
-			name:      "introspection without endpoint fails closed",
-			override:  map[string]string{"IDENTITY_SOURCE": "introspection", "NAIS_TOKEN_INTROSPECTION_ENDPOINT": ""},
 			wantError: "invalid NAIS_TOKEN_INTROSPECTION_ENDPOINT",
-		},
-		{
-			name:      "unknown identity source fails startup",
-			override:  map[string]string{"IDENTITY_SOURCE": "Introspection"},
-			wantError: "invalid IDENTITY_SOURCE",
 		},
 		{
 			name: "refresh strategy does not require texas endpoint",

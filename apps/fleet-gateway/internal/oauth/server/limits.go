@@ -8,9 +8,8 @@ import (
 
 // Values main's config also uses; main aliases them.
 const (
-	IdentitySourceIntrospection = "introspection"
-	RTStorageClientEncrypted    = "client-encrypted"
-	StrategyRefresh             = "refresh"
+	RTStorageClientEncrypted = "client-encrypted"
+	StrategyRefresh          = "refresh"
 
 	DefaultSessionAbsoluteMaxAge = 7 * 24 * time.Hour
 	DefaultCIMDTTL               = 5 * time.Minute
