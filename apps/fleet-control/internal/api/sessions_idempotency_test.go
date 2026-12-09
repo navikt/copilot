@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func doKey(t *testing.T, h http.Handler, method, path, tok, body, key string) *httptest.ResponseRecorder {
@@ -108,6 +109,8 @@ func TestRealPostgresSessionDecisionReplay(t *testing.T) {
 	if first.Code != http.StatusOK {
 		t.Fatalf("decision = %d %s", first.Code, first.Body)
 	}
+	// Guard: idem.early before the token exchange. Revert and a retry with a short token is 401.
+	e.srv.orderer.obo = &fakeOBO{exp: time.Now().Add(9 * time.Minute)}
 	if again := doKey(t, e.h, http.MethodPost, path, delegated("A111111"), body, "dec-1"); again.Code != http.StatusOK || again.Body.String() != first.Body.String() {
 		t.Errorf("retry = %d %s, want the stored 200", again.Code, again.Body)
 	}

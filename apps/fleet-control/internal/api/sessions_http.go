@@ -538,6 +538,9 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		return stErr(http.StatusServiceUnavailable, ReasonServiceUnavailable, "the token's oid or azp is unknown")
 	}
 	runUID := newUUID()
+	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
+		return earlyErr
+	}
 	deadline := time.Now().Add(db.runDeadline(prof))
 	tok := s.runToken(ctx, r, sess, c, runUID, deadline)
 	actor, _ := json.Marshal(sessionActor(c, ns))
@@ -706,6 +709,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	if (!peek.contentFor(c) && (peek.delegated() || !c.in(ns))) || (!peek.delegated() && c.ClientID != "") {
 		return errV1NotFound
 	}
+	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
+		return earlyErr
+	}
 	runUID := newUUID()
 	runFor, err := db.sessionRunDeadline(ctx, peek)
 	if err != nil {
@@ -797,6 +803,9 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	if policy == "ProfileTeam" {
 		// mayDecide has required the team's app: it authorizes the member, and the kjøring runs without it.
 		b.authOnly = true
+	}
+	if done, earlyErr := idem.early(ctx, db, w); done || earlyErr != nil {
+		return earlyErr
 	}
 	runUID := newUUID()
 	runFor, err := db.sessionRunDeadline(ctx, peek)

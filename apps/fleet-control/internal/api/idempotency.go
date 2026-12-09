@@ -88,7 +88,7 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 	i := &serverIdempotency{
-		scope:      [6]string{request.environment, c.Oid, c.Azp, r.Method, r.URL.Path, idempotencyShape + keys[0]},
+		scope:      [6]string{request.environment, c.Oid, "", r.Method, r.URL.Path, idempotencyShape + keys[0]},
 		replayOnly: replayOnly,
 		response:   idempotencyResponse{status: status},
 	}
@@ -99,8 +99,12 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 }
 
 func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
-	// PostgreSQL text cannot contain NUL separators.
-	scope := hex.EncodeToString([]byte(strings.Join(i.scope[:], "\x00")))
+	// PostgreSQL text cannot contain NUL separators. Without an azp the lock is the one older versions take.
+	parts := i.scope[:]
+	if parts[2] == "" {
+		parts = append([]string{parts[0], parts[1]}, parts[3:]...)
+	}
+	scope := hex.EncodeToString([]byte(strings.Join(parts, "\x00")))
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, scope); err != nil {
 		return errIdempotencyDB
 	}
@@ -134,7 +138,7 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 		return false, errIdempotencyDB
 	case !live:
 		if locked {
-			if _, err := db.Exec(ctx, `DELETE FROM idempotency_keys WHERE `+idempotencyScope, args...); err != nil {
+			if _, err := db.Exec(ctx, `DELETE FROM idempotency_keys WHERE `+idempotencyScope+` AND expires_at <= clock_timestamp()`, args...); err != nil {
 				return false, errIdempotencyDB
 			}
 		}
@@ -276,6 +280,8 @@ func readWriteIdempotency(r *http.Request, c caller, status int, in any) (*serve
 		// The key is scoped per person; without an oid there is no scope to keep it in (fail closed).
 		return nil, badIdempotencyKey("Idempotency-Key needs a person token")
 	}
+	// MCPServer keys keep azp '' so rows and locks match older replicas during a rolling deploy.
+	i.scope[2] = c.Azp
 	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
@@ -296,6 +302,20 @@ func (i *serverIdempotency) replay(ctx context.Context, tx pgx.Tx) (bool, error)
 	}
 	found, err := i.lookup(ctx, tx, true)
 	i.replayed = found
+	return found, err
+}
+
+// early answers a retry from a stored answer before the handler's side effects (token exchange); the
+// locked replay in the write's transaction still decides a miss.
+func (i *serverIdempotency) early(ctx context.Context, db *DB, w http.ResponseWriter) (bool, error) {
+	if i == nil {
+		return false, nil
+	}
+	found, err := i.lookup(ctx, db.pool, true)
+	if found && err == nil {
+		i.replayed = true
+		i.write(w, 0, nil)
+	}
 	return found, err
 }
 
