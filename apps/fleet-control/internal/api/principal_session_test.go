@@ -19,13 +19,12 @@ func TestRealPostgresAutonomousViaPersonTokenRefused(t *testing.T) {
 	}
 }
 
-
 // Klarkriterium 21, guard: only a Delegated workload binding lets an app order with a person's token.
 // Red when liveBindingSQL drops `w.principal = 'Delegated'`.
 func TestRealPostgresAutonomousBindingNotUsedForPersonToken(t *testing.T) {
 	e := sessEnv(t)
 	e.exec(`UPDATE workload_binding_workloads SET principal = 'Autonomous'`)
-	if rec := do(t, e.h, http.MethodPost, sessBase, delegated("A111111"), sessionJSON("b1", "studio", "")); rec.Code == http.StatusCreated {
-		t.Errorf("create through an Autonomous binding = 201, want refused")
+	if rec := do(t, e.h, http.MethodPost, sessBase, delegated("A111111"), sessionJSON("b1", "studio", "")); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), ReasonUnknownClient) {
+		t.Errorf("create through an Autonomous binding = %d %s, want 401 %s", rec.Code, rec.Body, ReasonUnknownClient)
 	}
 }

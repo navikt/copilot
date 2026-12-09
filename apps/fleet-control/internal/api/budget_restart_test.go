@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// restart drops the server and its pool and starts both again against the same database, as a
+// restartBudget drops the server and its pool (budgetEnv wiring) and starts both again against the same database, as a
 // rollout or a crashed replica would.
-func (e *runEnv) restart() {
+func (e *runEnv) restartBudget() {
 	e.t.Helper()
 	e.db.Close()
 	db, err := OpenDB(context.Background(), os.Getenv("TEST_DATABASE_URL"))
@@ -40,7 +40,7 @@ func TestRealPostgresBudgetSurvivesRestart(t *testing.T) {
 	if code, _ := e.budgetOp(BudgetReserve, run, l.LeaseID, callID(1), 4_000_000); code != http.StatusOK {
 		t.Fatalf("first call = %d", code)
 	}
-	e.restart()
+	e.restartBudget()
 	if code, r := e.budgetOp(BudgetReserve, run, l.LeaseID, callID(1), 4_000_000); code != http.StatusOK || r.Used != 4_000_000 || r.Cap != 5_000_000 {
 		t.Fatalf("retried call after restart = %d %+v, want used 4000000 of 5000000", code, r)
 	}
@@ -57,7 +57,7 @@ func TestRealPostgresBudgetSessionCapSurvivesRestart(t *testing.T) {
 	e := budgetEnv(t)
 	session, run := e.queueRun("team-a", "s1", time.Hour)
 	e.spendPrior(session, 2, 22_000_000)
-	e.restart()
+	e.restartBudget()
 	e.claimed(tok(1))
 	if got := e.reservation(run); got != "3000000/open" {
 		t.Fatalf("hold after restart = %s, want the 3 USD the session has left", got)
@@ -73,7 +73,9 @@ func TestRealPostgresBudgetSettleOverHoldKills(t *testing.T) {
 	if code, _ := e.budgetOp(BudgetReserve, run, l.LeaseID, callID(1), 4_000_000); code != http.StatusOK {
 		t.Fatalf("reserve = %d", code)
 	}
-	e.budgetOp(BudgetSettle, run, l.LeaseID, callID(1), 5_500_000)
+	if code, r := e.budgetOp(BudgetSettle, run, l.LeaseID, callID(1), 5_500_000); code != http.StatusOK || r.Used != 5_500_000 {
+		t.Fatalf("settle = %d %+v", code, r)
+	}
 	if got := e.runState(run); got != "Killed/BudgetExceeded" {
 		t.Errorf("run after settling past 5 USD = %s, want Killed/BudgetExceeded", got)
 	}
