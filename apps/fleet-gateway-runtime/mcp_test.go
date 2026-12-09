@@ -16,8 +16,17 @@ import (
 	"time"
 )
 
+const devMCPAud = "https://fleet-gateway-runtime.intern.dev.nav.no"
+
+// pinMCP points this cluster's pin at a test gateway and audience for the test's duration.
+func pinMCP(t *testing.T, gateway, audience string) {
+	old := mcpPins
+	t.Cleanup(func() { mcpPins = old })
+	mcpPins = map[string]mcpPin{devCluster: {gateway: gateway, audience: audience}}
+}
+
 func mcpEnv(f *fakeNais, extra map[string]string) func(string) string {
-	m := map[string]string{"FLEET_GATEWAY_URL": "https://fleet-gateway.example", "ACTOR_JWT_MCP_AUDIENCE": "gw-aud", "ACTOR_JWT_AUDIENCE": "aud"}
+	m := map[string]string{"FLEET_GATEWAY_URL": "http://fleet-gateway", "ACTOR_JWT_MCP_AUDIENCE": devMCPAud, "ACTOR_JWT_AUDIENCE": "aud"}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -35,9 +44,13 @@ func TestNewMCPProxyFailsClosed(t *testing.T) {
 		"other dev":             {"NAIS_CLUSTER_NAME": "dev-fss"},
 		"no mcp audience":       {"ACTOR_JWT_MCP_AUDIENCE": ""},
 		"blank mcp audience":    {"ACTOR_JWT_MCP_AUDIENCE": "  "},
-		"padded mcp audience":   {"ACTOR_JWT_MCP_AUDIENCE": " gw-aud"},
-		"same as vertex":        {"ACTOR_JWT_MCP_AUDIENCE": "aud"},
-		"same as padded vertex": {"ACTOR_JWT_MCP_AUDIENCE": "aud2", "ACTOR_JWT_AUDIENCE": " aud2 "},
+		"padded mcp audience":   {"ACTOR_JWT_MCP_AUDIENCE": " " + devMCPAud},
+		"wrong mcp audience":    {"ACTOR_JWT_MCP_AUDIENCE": "https://fleet-gateway-runtime.intern.nav.no"},
+		"same as vertex":        {"ACTOR_JWT_AUDIENCE": devMCPAud},
+		"same as padded vertex": {"ACTOR_JWT_AUDIENCE": " " + devMCPAud + " "},
+		"wrong origin":          {"FLEET_GATEWAY_URL": "http://fleet-control"},
+		"https elsewhere":       {"FLEET_GATEWAY_URL": "https://fleet-gateway.example"},
+		"https pinned host":     {"FLEET_GATEWAY_URL": "https://fleet-gateway"},
 		"no issuer":             {"ACTOR_JWT_ISSUER": ""},
 		"no gateway":            {"FLEET_GATEWAY_URL": ""},
 		"http other host":       {"FLEET_GATEWAY_URL": "http://fleet-gateway.example"}, "http gateway with port": {"FLEET_GATEWAY_URL": "http://fleet-gateway:80"},
@@ -54,6 +67,17 @@ func TestNewMCPProxyFailsClosed(t *testing.T) {
 	f.issDown.Store(true)
 	if _, err := newMCPProxy(t.Context(), mcpEnv(f, nil), f.seams()); err == nil {
 		t.Error("issuer discovery down: proxy built")
+	}
+}
+
+// The pin table is the allowlist: a cluster that passes every other check still refuses without an entry.
+func TestNewMCPProxyNeedsPin(t *testing.T) {
+	f := newFakeNais(t)
+	old := mcpPins
+	t.Cleanup(func() { mcpPins = old })
+	mcpPins = map[string]mcpPin{}
+	if _, err := newMCPProxy(t.Context(), mcpEnv(f, nil), f.seams()); err == nil || !strings.Contains(err.Error(), "no approved") {
+		t.Errorf("cluster without pin: %v", err)
 	}
 }
 
@@ -111,7 +135,8 @@ func TestMCPTokenTarget(t *testing.T) {
 	pool.AddCert(gw.Certificate())
 	s := f.seams()
 	s.gatewayTLS = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-	h, err := newMCPProxy(t.Context(), mcpEnv(f, map[string]string{"FLEET_GATEWAY_URL": gw.URL}), s)
+	pinMCP(t, gw.URL, "gw-aud")
+	h, err := newMCPProxy(t.Context(), mcpEnv(f, map[string]string{"FLEET_GATEWAY_URL": gw.URL, "ACTOR_JWT_MCP_AUDIENCE": "gw-aud"}), s)
 	if err != nil {
 		t.Fatal(err)
 	}
