@@ -418,3 +418,71 @@ func TestRealPostgresConsumerAccessOwnerRevokeSticks(t *testing.T) {
 		t.Fatalf("an identical resubmission after an owner revoke must not make a new generation: %+v", q.Status)
 	}
 }
+
+// The deferred grant after a widening checks blocked content, as grantProfile
+// does: a pending generation whose content is blocked gets no Level grant.
+func TestRealPostgresConsumerAccessDeferredGrantSkipsBlocked(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", readRisk, "lookup")
+	submitStudio(e, "blocked", "team-b/kodeverk=lookup")
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE agent_profile_generations SET blocked = true WHERE namespace = 'aksel-studio' AND name = 'blocked'`); err != nil {
+		t.Fatal(err)
+	}
+	w := e.putAccess("kodeverk", withAccess(accessOpen, readRisk), "lookup")
+	e.want(200, "POST", nsBase+"team-b/mcpservers/kodeverk/approval", person("P999999"), approval(2, w.Status.Pending.ContentHash))
+	if _, g := e.grantOf("blocked"); g.Granted || g.Basis != "" {
+		t.Fatalf("blocked content must get no Level grant: %+v", g)
+	}
+}
+
+// Lock order (README «Consumer access»): kill switch, profile, then server.
+// The deferred grant after a widening must hold the profile row while it waits
+// on a server row a publish holds; taking the server first would invert the
+// order of profile submission and could deadlock.
+func TestRealPostgresConsumerAccessDeferredGrantLockOrder(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", readRisk, "lookup")
+	p := submitStudio(e, "late", "team-b/kodeverk=lookup")
+	ctx := context.Background()
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET spec = spec || '{"consumerAccess":"Open"}' WHERE namespace = 'team-b' AND name = 'kodeverk'`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = 'team-b' AND name = 'kodeverk' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.db.grantPendingByLevel(ctx, caller{Ident: "P999999", Kind: "User"}, []pendingRef{{NS: "aksel-studio", Name: "late", Gen: p.Status.Pending.Generation}})
+	}()
+	waitForLockWait(t, e.db)
+	if _, err = tx.Exec(ctx, `SAVEPOINT p`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM agent_profile_resources WHERE namespace = 'aksel-studio' AND name = 'late' FOR UPDATE NOWAIT`); err == nil {
+		t.Error("the deferred grant waited on the server without holding the profile row: lock order inverted")
+	}
+	_ = tx.Rollback(ctx)
+	<-done
+	if _, g := e.grantOf("late"); !g.Granted || g.Basis != "Level" {
+		t.Fatalf("after the publish, the deferred grant is given: %+v", g)
+	}
+}
+
+// A blocked published server version gives no level: no Level grant.
+func TestRealPostgresConsumerAccessBlockedServerVersionNoLevel(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", withAccess(accessOpen, readRisk), "lookup")
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET blocked = true WHERE namespace = 'team-b' AND name = 'kodeverk'`); err != nil {
+		t.Fatal(err)
+	}
+	submitStudio(e, "b", "team-b/kodeverk=lookup")
+	if _, g := e.grantOf("b"); g.Granted {
+		t.Fatalf("a blocked server version must give no Level grant: %+v", g)
+	}
+}
