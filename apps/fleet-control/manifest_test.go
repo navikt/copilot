@@ -396,3 +396,27 @@ func TestOperatorGroupRendersInDevAndProd(t *testing.T) {
 		}
 	}
 }
+
+// fleet-ci stays dev-only until «Klar for fleet-ci i prod» (M4 in the whole-path review).
+func TestFleetCIIsDevOnly(t *testing.T) {
+	for key := range readManifestVars(t, "prod-gcp.yaml") {
+		if strings.HasPrefix(strings.ToLower(key), "fleet_ci_") {
+			t.Errorf("prod-gcp.yaml sets %s", key)
+		}
+	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	rendered := renderManifest(t, string(readManifestFile(t, "app.yaml")), prodVars)
+	if strings.Contains(rendered, "FLEET_CI_") {
+		t.Error("prod manifest renders a FLEET_CI_* variable")
+	}
+	for i, rule := range decodeManifestApplication(t, rendered).Spec.AccessPolicy.Inbound.Rules {
+		if rule["application"] == "fleet-ci" {
+			t.Errorf("prod inbound rule %d admits fleet-ci", i)
+		}
+	}
+}

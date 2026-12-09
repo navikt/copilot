@@ -138,6 +138,19 @@ describe("POST /api/fleet", () => {
     );
   });
 
+  it("engages and releases the Git deploy switch, and refuses any other scope before any call", async () => {
+    expect((await post({ action: "engage", namespace: "", scope: "global", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: "", scope: "", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: "team-a", scope: "ci", reason: "x" })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    await post({ action: "engage", namespace: "", scope: "ci", reason: "x" });
+    await post({ action: "release", namespace: "", scope: "ci", reason: "x" });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://fc/apis/fleet.nav.no/v1alpha1/killswitches/ci/engage",
+      "http://fc/apis/fleet.nav.no/v1alpha1/killswitches/ci/release",
+    ]);
+  });
+
   it("says only the operator group may use the kill switch on 403", async () => {
     fetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ kind: "Status", reason: "NotOperatorTeam" }), { status: 403 })
