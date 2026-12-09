@@ -81,7 +81,7 @@ const FLEET: { name: string; status: string; variant: "success" | "info" | "neut
     name: "fleet-control",
     status: "I dev",
     variant: "info",
-    text: "Servere, ruter, verktøy og agentprofiler. Agentprofiler og agentøkter i dev og prod.",
+    text: "Servere, ruter, verktøy, agentprofiler og agentøkter, i dev og prod.",
   },
   {
     name: "fleet-runtime",
