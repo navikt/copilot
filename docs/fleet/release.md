@@ -4,7 +4,7 @@ For release-admins i team copilot. Teamene bruker `@v1` og gjør ingenting selv.
 
 ## Release-admins
 
-Bare disse skal flytte taggen `v1`. `v1` skal beskyttes av en tag-ruleset (update, deletion, non_fast_forward) med bypass for disse; den opprettes av en admin.
+Bare disse flytter taggen `v1`. Ruleset 29127036 «fleet-deploy release tag v1» beskytter `refs/tags/v1` (update, deletion, non_fast_forward). Å flytte `v1` krever admin-bypass.
 
 - (fylles inn ved første release)
 
