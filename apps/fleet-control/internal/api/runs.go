@@ -362,8 +362,9 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 		s.profile_namespace, s.profile_name, s.profile_generation, (CASE r.trigger WHEN 'Create' THEN s.message
 			WHEN 'Message' THEN (SELECT jsonb_build_object('text', e.data->>'text') FROM agent_session_events e
 				WHERE e.session_uid = s.uid AND e.run_uid = r.uid AND e.type = 'message.completed' AND e.source = 'Fleet' AND e.data->>'role' = 'user' ORDER BY e.id LIMIT 1) END)::text,
-		(SELECT jsonb_strip_nulls(jsonb_build_object('inputRequest', i.id, 'decision', i.decision, 'reason', i.decision_reason,
-			'toolCall', CASE WHEN i.decision = 'Approve' THEN jsonb_build_object('tool', i.tool, 'arguments', i.arguments) END))
+		(SELECT jsonb_strip_nulls(jsonb_build_object('inputRequest', i.id, 'decision', i.decision, 'reason', i.decision_reason))
+			-- toolCall outside jsonb_strip_nulls, which is recursive: the arguments go out exactly as approved.
+			|| CASE WHEN i.decision = 'Approve' THEN jsonb_build_object('toolCall', jsonb_build_object('tool', i.tool, 'arguments', i.arguments)) ELSE '{}' END
 			FROM agent_input_requests i WHERE r.trigger = 'Decision' AND i.id = r.input_request AND i.approved_for_run = r.uid)::text
 		FROM run_leases l JOIN agent_runs r ON r.uid = l.run_uid JOIN agent_sessions s ON s.uid = r.session_uid
 		WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).

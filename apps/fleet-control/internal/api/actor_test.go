@@ -112,7 +112,7 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		apisPrefix + "/namespaces/{namespace}/apps": true,
 	}
 	query := map[string][]string{apisPrefix + "/agentprofiles": {"?awaitingOperatorApproval=true", "?awaitingApprovalBy=me"}}
-	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}, "{id}": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, "{run}": {"svc-1"}}
+	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}, "{id}": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, "{run}": {"svc-r1"}}
 	toks := []string{person("A111111"), person("A555555"), appOpTok}
 	if out := e.want(200, "GET", wbBase+"/b1/history", person("A111111"), ""); !strings.Contains(out, `"action":"metadata_updated","detail":{"annotations":{},"list":[]}`) || strings.Contains(out, `"actor":{"kind":""`) {
 		t.Errorf("unknown kind or nested ident: %s", out)

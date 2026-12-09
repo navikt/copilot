@@ -154,16 +154,16 @@ func TestRealPostgresSessionRuns(t *testing.T) {
 	e.create(delegated("A111111"), "r1", "studio")
 	e.exec(`UPDATE agent_runs SET state = 'Failed', reason = 'HarnessError', message = 'hemmelig feil', finished_at = now() WHERE session_uid = $1`, e.sessionUID("r1"))
 	rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs", userTok("A222222"), "")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"r1-1"`) || !strings.Contains(rec.Body.String(), `"outcome":"Failed"`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"r1-r1"`) || !strings.Contains(rec.Body.String(), `"outcome":"HarnessError"`) {
 		t.Fatalf("runs = %d %s", rec.Code, rec.Body)
 	}
 	if strings.Contains(rec.Body.String(), "hemmelig") {
 		t.Error("the run list carries the worker's message")
 	}
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/r1-1", delegated("A111111"), ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"trigger":"Create"`) {
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/r1-r1", delegated("A111111"), ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"trigger":"Create"`) {
 		t.Errorf("run get = %d %s", rec.Code, rec.Body)
 	}
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/r1-2", delegated("A111111"), ""); rec.Code != http.StatusNotFound {
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/r1-r2", delegated("A111111"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown run = %d, want 404", rec.Code)
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
@@ -179,11 +179,11 @@ func (e *runEnv) followUp(name, trigger, decision string) string {
 	run := e.scalar(`INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline) VALUES ($1, 2, $2, 1, now() + interval '1 hour') RETURNING uid::text`, session, trigger)
 	switch trigger {
 	case TriggerMessage:
-		e.exec(`INSERT INTO agent_session_events (session_uid, id, run_uid, type, source, data) VALUES ($1, 1, $2, 'message.completed', 'Fleet', '{"role":"user","text":"neste"}'),
-			($1, 2, $2, 'message.completed', 'Harness', '{"role":"user","text":"fra sandkassen"}')`, session, run)
+		e.exec(`INSERT INTO agent_session_events (session_uid, id, run_uid, type, source, data) VALUES ($1, 1, $2, 'message.completed', 'Harness', '{"role":"user","text":"fra sandkassen"}'),
+			($1, 2, $2, 'message.completed', 'Fleet', '{"role":"user","text":"neste"}')`, session, run)
 	case TriggerDecision:
 		id := e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decision, decision_reason, approved_for_run)
-			VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{"tittel":"x"}', 'Pending', $4, 'fordi', $5) RETURNING id::text`,
+			VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{"tittel":"x","tom":null}', 'Pending', $4, 'fordi', $5) RETURNING id::text`,
 			session, first, argsHash, map[string]string{"Approve": "Approve", "Reject": "Reject"}[decision], run)
 		e.exec(`UPDATE agent_input_requests SET state = $2 WHERE id = $1`, id, map[string]string{"Approve": "Approved", "Reject": "Rejected"}[decision])
 		e.exec(`UPDATE agent_runs SET input_request = $2 WHERE uid = $1`, run, id)
@@ -192,11 +192,12 @@ func (e *runEnv) followUp(name, trigger, decision string) string {
 }
 
 // The worker gets what a follow-up kjøring answers: the user's message (never a harness event), or the
-// decision with the stored call on Approve only (14.14). Guards: the Message and Resume columns of the claim.
+// decision with the stored call, exactly as approved, on Approve only (14.14). Guards: e.source = 'Fleet'
+// (the harness event comes first), toolCall outside jsonb_strip_nulls (the null in the arguments survives).
 func TestRealPostgresClaimFollowUpPayload(t *testing.T) {
 	for _, tc := range []struct{ trigger, decision, message, resume string }{
 		{TriggerMessage, "", `{"text":"neste"}`, ""},
-		{TriggerDecision, "Approve", "", `"toolCall":{"tool":"opprett","arguments":{"tittel":"x"}}`},
+		{TriggerDecision, "Approve", "", `"toolCall":{"tool":"opprett","arguments":{"tom":null,"tittel":"x"}}`},
 		{TriggerDecision, "Reject", "", `"decision":"Reject"`},
 	} {
 		t.Run(tc.trigger+tc.decision, func(t *testing.T) {
@@ -211,6 +212,9 @@ func TestRealPostgresClaimFollowUpPayload(t *testing.T) {
 			}
 			if tc.resume != "" && (!strings.Contains(string(l.Resume), tc.resume) || !strings.Contains(string(l.Resume), `"reason":"fordi"`)) {
 				t.Errorf("resume = %s, want %s", l.Resume, tc.resume)
+			}
+			if tc.trigger == TriggerDecision && string(l.Message) != "null" && l.Message != nil {
+				t.Errorf("Decision run carries a message: %s", l.Message)
 			}
 			if tc.decision == "Reject" && strings.Contains(string(l.Resume), "toolCall") {
 				t.Errorf("Reject carries a toolCall: %s", l.Resume)
@@ -245,5 +249,65 @@ func TestRealPostgresLeaseLookupApprovalCapability(t *testing.T) {
 	cur := lookup("tracing=v2, approval=v1")
 	if cur.PolicyVersion != 1 || len(cur.Grants) != 1 || cur.Grants[0].Approval != ApprovalRequired || cur.Grants[0].Route != "copilot/dolly" {
 		t.Errorf("with the capability = %+v, want the write grant as Required", cur.Grants)
+	}
+}
+
+// An app reads the team's Autonomous agentøkt and carries decisions, but neither continues nor stops it.
+// Guards: the app check in postMessage and in stopSession (reverted, 403 or 200).
+func TestRealPostgresAppNeverContinuesAutonomous(t *testing.T) {
+	e := sessEnv(t)
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), "aut", "lag")
+	e.endLiveRun("aut")
+	for path, body := range map[string]string{"messages": `{"text":"hei"}`, "interruption": `{}`, "termination": `{"mode":"Kill"}`} {
+		if rec := do(t, e.h, http.MethodPost, sessBase+"/aut/"+path, delegated("A222222"), body); rec.Code != http.StatusNotFound {
+			t.Errorf("app %s = %d %s, want 404", path, rec.Code, rec.Body)
+		}
+	}
+	if got := e.scalar(`SELECT (closed_at IS NULL)::text FROM agent_sessions WHERE name = 'aut'`); got != "true" {
+		t.Error("an app closed the team's agentøkt")
+	}
+}
+
+// ?state filters the request list for content readers too (14.1). Guard: the state predicate.
+func TestRealPostgresInputRequestStateFilter(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "sf", "studio")
+	e.endLiveRun("sf")
+	first := e.pendingRequest("sf", "SessionPrincipal")
+	e.exec(`UPDATE agent_input_requests SET state = 'Rejected' WHERE id = $1`, first)
+	pending := e.pendingRequestOnNewRun("sf", "SessionPrincipal")
+	rec := do(t, e.h, http.MethodGet, sessBase+"/sf/inputrequests?state=Pending", delegated("A111111"), "")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), first) || !strings.Contains(rec.Body.String(), pending) {
+		t.Errorf("state=Pending = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/sf/inputrequests?state=Nope", delegated("A111111"), ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown state = %d, want 400", rec.Code)
+	}
+}
+
+// A charge closed after the kjøring ended can take the agentøkt to its cap: it closes like settleRun's.
+// Guard: the closeOverBudget call for an ended run in CloseCall (reverted, the agentøkt stays open).
+func TestRealPostgresLateChargeClosesSession(t *testing.T) {
+	e := newRunEnv(t)
+	session, run := e.queueRun("team-a", "sen", time.Hour)
+	l := e.claimed(tok(1))
+	call := newUUID()
+	if _, _, err := e.db.Reserve(t.Context(), run, l.LeaseID, call, 1_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.finish("complete", run, l.LeaseID, "Completed"); code != http.StatusNoContent {
+		t.Fatalf("complete = %d", code)
+	}
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	if _, _, err := e.db.CloseCall(t.Context(), run, l.LeaseID, call, BudgetSettle, 25_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE uid = $1`, session); got != "BudgetExceeded" {
+		t.Errorf("after a late charge over the cap = %s, want BudgetExceeded", got)
+	}
+	if got := e.scalar(`SELECT state FROM agent_input_requests WHERE session_uid = $1`, session); got != "Expired" {
+		t.Errorf("request = %s, want Expired", got)
 	}
 }

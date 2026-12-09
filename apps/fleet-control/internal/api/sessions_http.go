@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -650,8 +651,9 @@ func (s *server) postMessage(w http.ResponseWriter, r *http.Request, c caller, d
 	if err != nil {
 		return err
 	}
-	// Delegated: the person, through the app that started it. Autonomous: a member of the team.
-	if !peek.contentFor(c) && (peek.delegated() || c.ClientID != "" || !c.in(ns)) {
+	// Delegated: the person, through the app that started it. Autonomous: a member of the team via /fleet;
+	// an app reads it and carries decisions, but never continues it.
+	if (!peek.contentFor(c) && (peek.delegated() || !c.in(ns))) || (!peek.delegated() && c.ClientID != "") {
 		return errV1NotFound
 	}
 	runUID := newUUID()
@@ -838,6 +840,10 @@ func (s *server) stopSession(terminate bool) apisHandler {
 		sess, err := s.readableSession(ctx, db, c, ns, name, false)
 		if err != nil {
 			return err
+		}
+		// An app stops only what the person started through it; the team's Autonomous agentøkter it may read.
+		if c.ClientID != "" && !sess.delegated() {
+			return errV1NotFound
 		}
 		by := mustJSON(sessionActor(c, ns))
 		err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
@@ -1042,7 +1048,9 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		if len(events) == 0 {
 			// Caught up on a closed agentøkt (also one reconnecting after session.closed): nothing more comes.
 			now, nowErr := db.sessionByName(ctx, ns, name, false)
-			if nowErr != nil || now.UID != sess.UID || now.ClosedAt != nil {
+			// Closed, and every event up to session.closed read: a close that commits after the empty read
+			// above still gets its session.closed delivered on the next pass.
+			if nowErr != nil || now.UID != sess.UID || (now.ClosedAt != nil && after >= now.LastEventID) {
 				return nil
 			}
 		}
@@ -1082,9 +1090,12 @@ type InputRequest struct {
 // under ApproverOnly a team member who may approve sees the pending ones with arguments and nothing else
 // of the agentøkt (part 14.11). A request the caller may not see is 404, like one that does not exist.
 func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
-	ctx, id := r.Context(), r.PathValue("id")
+	ctx, id, state := r.Context(), r.PathValue("id"), r.URL.Query().Get("state")
 	if id != "" && !uuidRegex.MatchString(id) {
 		return errV1NotFound
+	}
+	if !slices.Contains([]string{"", "Pending", "Approved", "Rejected", "Used", "Expired"}, state) {
+		return invalid("state", "must be Pending, Approved, Rejected, Used or Expired")
 	}
 	sess, err := s.readableSession(ctx, db, c, r.PathValue("namespace"), r.PathValue("name"), false)
 	if err != nil {
@@ -1097,7 +1108,7 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	}
 	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, tool, arguments::text, arguments_hash, approver_policy, profile_generation, created_at
 		FROM agent_input_requests WHERE session_uid = $1 AND ($2 = false OR (state = 'Pending' AND approver_policy = 'ProfileTeam'))
-		AND ($3 = '' OR id = NULLIF($3, '')::uuid) ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c), id)
+		AND ($3 = '' OR id = NULLIF($3, '')::uuid) AND ($4 = '' OR state = $4) ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c), id, state)
 	if err != nil {
 		return err
 	}
@@ -1125,8 +1136,8 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	return nil
 }
 
-// runName is a kjøring's name in the API: <agentøkt>-<n>, as the answer to messages and decision gives it.
-func runName(session string, n int) string { return fmt.Sprintf("%s-%d", session, n) }
+// runName is a kjøring's name in the API: <agentøkt>-r<n> (part 1), as the answer to messages and decision gives it.
+func runName(session string, n int) string { return fmt.Sprintf("%s-r%d", session, n) }
 
 // sessionRuns serves runs list and, with {run}, get: metadata of each kjøring, for every metadata reader
 // of the agentøkt (part 1). Reading only; runs are created by fleet-control, never by a client.
@@ -1138,7 +1149,8 @@ func (s *server) sessionRuns(w http.ResponseWriter, r *http.Request, c caller, d
 	}
 	rows, err := db.pool.Query(ctx, `SELECT uid::text, n, trigger, COALESCE(input_request::text, ''), profile_generation, deadline, state, COALESCE(reason, ''),
 		started_at, finished_at, budget_used_micro_usd, stopped_by::text, mcp_until, COALESCE(mcp_reason, ''), created_at
-		FROM agent_runs WHERE session_uid = $1 ORDER BY n`, sess.UID)
+		FROM agent_runs WHERE session_uid = $1 AND ($2 = '' OR $2 = $3 || '-r' || n::text) ORDER BY n`, sess.UID, one, sess.Name)
+	// shortcut: the list has no limit/continue (an agentøkt has few kjøringer); page it when runs per agentøkt grow.
 	if err != nil {
 		return err
 	}
@@ -1166,7 +1178,8 @@ func (s *server) sessionRuns(w http.ResponseWriter, r *http.Request, c caller, d
 		}
 		a.Status.Conditions = []Condition{{Type: state, Status: "True", Reason: cmp.Or(reason, state), ObservedGeneration: 1, LastTransitionTime: at}}
 		if a.Status.FinishedAt != nil {
-			a.Status.Outcome = state
+			// The outcome is the reason it ended (Completed, AwaitingInput, HarnessError ...), the condition its state.
+			a.Status.Outcome = cmp.Or(reason, state)
 		}
 		if stoppedBy != nil {
 			a.Status.StoppedBy = storedActor(ctx, *stoppedBy)
@@ -1180,11 +1193,9 @@ func (s *server) sessionRuns(w http.ResponseWriter, r *http.Request, c caller, d
 		writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentRunList", "items": emptyIfNil(items)})
 		return nil
 	}
-	for _, a := range items {
-		if a.Metadata.Name == one {
-			writeObject(w, http.StatusOK, a)
-			return nil
-		}
+	if len(items) == 0 {
+		return errV1NotFound
 	}
-	return errV1NotFound
+	writeObject(w, http.StatusOK, items[0])
+	return nil
 }

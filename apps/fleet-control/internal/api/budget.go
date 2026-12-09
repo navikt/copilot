@@ -235,7 +235,16 @@ func (d *DB) CloseCall(ctx context.Context, runUID, leaseID, callID, op string, 
 		if live && used > hold {
 			_, err = endRun(ctx, tx, runSystem, runUID, RunKilled, ReasonRunBudgetExceeded, "", map[string]any{"used_micro_usd": used, "call": callID})
 		}
-		return err
+		if err != nil || live {
+			return err
+		}
+		// A late charge on an ended run can still take the agentøkt to its cap: close it like settleRun would.
+		var session, purpose string
+		if err = tx.QueryRow(ctx, `SELECT s.uid::text, s.purpose FROM run_budget_reservations b JOIN agent_sessions s ON s.uid = b.session_uid WHERE b.run_uid = $1`,
+			runUID).Scan(&session, &purpose); err != nil {
+			return err
+		}
+		return closeOverBudget(ctx, tx, session, purposeLimits[purpose].Session)
 	})
 	return used, hold, err
 }
