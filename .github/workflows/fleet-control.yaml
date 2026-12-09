@@ -13,6 +13,12 @@ on:
       - 'apps/fleet-control/**'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
+      # The smoke job runs my-copilot /fleet against fleet-control.
+      - 'apps/my-copilot/src/app/(nb)/fleet/**'
+      - 'apps/my-copilot/src/lib/fleet-*'
+      - 'apps/my-copilot/src/lib/fleet-v1/**'
+      - 'apps/my-copilot/e2e/fleet.smoke.ts'
+      - 'apps/my-copilot/playwright.fleet.config.ts'
   workflow_dispatch:
 
 concurrency:
@@ -84,3 +90,46 @@ jobs:
           working_directory: apps/fleet-control
       # -p 1: the api and store packages share one database and its roles.
       - run: go test -count=1 -p 1 -v ./...
+
+  # fleet-control with Postgres and mock-oauth2-server in Docker, real JWTs on
+  # /apis/fleet.nav.no/v1alpha1, then Playwright on my-copilot /fleet against it
+  # (apps/fleet-control/smoke). Random ports; containers are removed on exit.
+  smoke:
+    name: Fleet smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/my-copilot/pnpm-lock.yaml') }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+        with:
+          experimental: true
+      - name: Configure GitHub Packages auth
+        run: |
+          umask 077
+          printf '%s\n' "//npm.pkg.github.com/:_authToken=\${GITHUB_PACKAGES_TOKEN}" > "$RUNNER_TEMP/github-packages.npmrc"
+          printf 'NPM_CONFIG_USERCONFIG=%s\n' "$RUNNER_TEMP/github-packages.npmrc" >> "$GITHUB_ENV"
+      - working-directory: apps/my-copilot
+        timeout-minutes: 4
+        run: mise run install
+      - working-directory: apps/my-copilot
+        timeout-minutes: 3
+        run: pnpm exec playwright install chromium
+      - working-directory: apps/fleet-control
+        run: mise install
+      - working-directory: apps/fleet-control
+        run: mise run smoke:ui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fleet-smoke-traces
+          path: apps/my-copilot/test-results
+          retention-days: 7
