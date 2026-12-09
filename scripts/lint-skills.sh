@@ -13,8 +13,9 @@ set -euo pipefail
 SKILLS_DIR="skills"
 MAX_LINES=500
 TOKEN_WARN=4500   # "standard" — approaching diminishing returns
-TOKEN_ERROR=5000  # "comprehensive" — hurts performance ~2.9pp
+TOKEN_ERROR=5000  # "comprehensive" — agentskills.io recommends < 5000 tokens
 MAX_REF_DEPTH=1   # max directory depth for file references from SKILL.md
+TOC_MIN_LINES=300 # reference files longer than this need a table of contents
 
 QUIET=false
 errors=0
@@ -111,6 +112,16 @@ lint_skill() {
     ok "frontmatter description (${#fm_desc} chars)"
   fi
 
+  # description says when to use the skill (docs/skill-authoring.md)
+  if [[ -n "$fm_desc" ]] && ! grep -qiE '(^|[^[:alpha:]])(når|when)([^[:alpha:]]|$)' <<< "$fm_desc"; then
+    warn "[$name] description has no \"when\" sentence — add \"Bruk når …\" so agents know when to load it."
+  fi
+
+  # one description: metadata.json must match the frontmatter the agent reads
+  if [[ -n "${desc:-}" && -n "$fm_desc" && "$desc" != "$fm_desc" ]]; then
+    fail "[$name] metadata.json description differs from SKILL.md frontmatter — copy the frontmatter description into metadata.json."
+  fi
+
   # license: recommended
   if [[ -z "$fm_license" ]]; then
     warn "[$name] SKILL.md frontmatter missing \"license\" field (recommended for gh skill)"
@@ -148,7 +159,7 @@ lint_skill() {
 
   # ── token budget ───────────────────────────────────────────────────────
   if (( tokens >= TOKEN_ERROR )); then
-    fail "[$name] ~$tokens tokens — \"comprehensive\" skills hurt performance by ~2.9pp. Split into focused skills."
+    fail "[$name] ~$tokens tokens — over the < 5000 tokens agentskills.io recommends. Split into focused skills or move detail to references/."
   elif (( tokens >= TOKEN_WARN )); then
     warn "[$name] ~$tokens tokens — approaching range where gains diminish."
   else
@@ -218,6 +229,15 @@ lint_skill() {
       fi
     done <<< "$refs"
   fi
+
+  # ── table of contents in long reference files ───────────────────────
+  local ref_file
+  while IFS= read -r ref_file; do
+    [[ -z "$ref_file" ]] && continue
+    if (( $(wc -l < "$ref_file") > TOC_MIN_LINES )) && ! grep -qiE '^#+ .*(contents|innhold)' "$ref_file"; then
+      warn "[$name] ${ref_file#"$dir"/} is over $TOC_MIN_LINES lines without a table of contents — add a \"## Contents\" section at the top."
+    fi
+  done < <(find "$dir" -path '*/references/*' -name '*.md' 2>/dev/null | sort)
 
   # ── 3-way drift detection (metadata ↔ filesystem ↔ SKILL.md links) ──
   local refs_dir="$dir/references"

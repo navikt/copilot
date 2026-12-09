@@ -67,6 +67,8 @@ After editing an app, run `mise check` in that app's directory. Run `mise all` w
   (following `apps/my-copilot/ORDBOK.md`) or English, and do not mix languages
   within the same issue.
 
+- Writing or changing a skill: follow [`docs/skill-authoring.md`](docs/skill-authoring.md).
+
 - Artifact language: body text in instructions and skills is English; metadata
   in the YAML frontmatter stays Norwegian (#179). The rule governs every
   artifact in this repo and was only recorded in a changelog entry, which is not
