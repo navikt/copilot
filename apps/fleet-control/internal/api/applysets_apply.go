@@ -149,8 +149,7 @@ func (s *server) validateApplyObject(b bindingRow, o *applyObject) error {
 	return nil
 }
 
-// ciKillSwitch refuses while the global switch is on. shortcut: scope ci comes with #3601; until then only
-// global stops CI. A failed read is an error, never "off".
+// ciKillSwitch refuses while the global or the ci switch is on. A failed read is an error, never "off".
 func (d *DB) ciKillSwitch(ctx context.Context) error { return ciKillSwitchIn(ctx, d.pool) }
 
 func ciKillSwitchIn(ctx context.Context, q interface {

@@ -180,8 +180,9 @@ func endRun(ctx context.Context, tx pgx.Tx, by caller, runUID, state, reason, me
 // scope is claimed and a heartbeat or finish on one is 410.
 func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool, reason string) error {
 	team, isTeam := strings.CutPrefix(scope, "team:")
-	if scope != "global" && (!isTeam || team == "") {
-		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global or team:<name>")
+	// ci stops applysets only: the run query below matches global and team scopes, so it kills no kjøring.
+	if scope != "global" && scope != "ci" && (!isTeam || team == "") {
+		return refuse(http.StatusBadRequest, ReasonBadRequest, "scope must be global, ci or team:<name>")
 	}
 	by.Kind = by.actor().Kind
 	by.ClientID = cmp.Or(by.ClientID, by.Azp)

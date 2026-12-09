@@ -346,3 +346,29 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 		t.Errorf("audit oid %q kind %q client %q", oid, kind, client)
 	}
 }
+
+// Scope ci (#3601) stops applysets, never kjøringer: a queued run is still claimed, the switch shows as ci,
+// the engage is audited, and an unknown scope is refused at the API and in the database.
+func TestRealPostgresCIKillSwitch(t *testing.T) {
+	e := newOperatorEnv(t)
+	op := groupTok(adminID, "C111111", "11111111-1111-4111-8111-111111111111", operatorGroupID)
+	e.queueRun("team-a", "s1", time.Hour)
+	if rec := do(t, e.h, http.MethodPost, apisPrefix+"/killswitches/ci/engage", op, `{"reason":"drill"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"metadata":{"name":"ci"},"status":{"engaged":true,"reason":"drill"`) || !strings.Contains(rec.Body.String(), `"team":"team-b"`) {
+		t.Fatalf("ci engage: %d %s", rec.Code, rec.Body)
+	}
+	if c, _ := e.claim(tok(1)); c != 200 {
+		t.Errorf("ci switch stopped a claim: %d", c)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'kill_switch' AND name = 'ci' AND detail->>'on' = 'true'`); n != 1 {
+		t.Errorf("ci audit rows: %d", n)
+	}
+	if err := e.db.SetKillSwitch(context.Background(), caller{Ident: "C111111"}, "cix", true, "x"); err == nil {
+		t.Error("unknown scope accepted")
+	}
+	if _, err := e.db.pool.Exec(context.Background(), `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('bogus', 'x', 'op')`); err == nil {
+		t.Error("database accepted an unknown scope")
+	}
+	if rec := do(t, e.h, http.MethodPost, apisPrefix+"/killswitches/ci/release", op, `{"reason":"done"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"metadata":{"name":"ci"},"status":{"engaged":false}`) {
+		t.Fatalf("ci release: %d %s", rec.Code, rec.Body)
+	}
+}
