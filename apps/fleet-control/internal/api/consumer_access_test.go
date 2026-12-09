@@ -414,8 +414,11 @@ func TestRealPostgresConsumerAccessOwnerRevokeSticks(t *testing.T) {
 		t.Fatalf("an owner revoke is Consent and shown as revoked: %+v", g)
 	}
 	q := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/user", person("A111111"), profileJSON("aksel-studio", "user", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
-	if q.Status.Pending != nil {
+	if q.Status.Pending != nil || q.Status.PublishedGeneration != 1 {
 		t.Fatalf("an identical resubmission after an owner revoke must not make a new generation: %+v", q.Status)
+	}
+	if _, g := e.grantOf("user"); g.Granted {
+		t.Fatalf("the level must not give back an owner-revoked grant: %+v", g)
 	}
 }
 
@@ -484,5 +487,28 @@ func TestRealPostgresConsumerAccessBlockedServerVersionNoLevel(t *testing.T) {
 	submitStudio(e, "b", "team-b/kodeverk=lookup")
 	if _, g := e.grantOf("b"); g.Granted {
 		t.Fatalf("a blocked server version must give no Level grant: %+v", g)
+	}
+}
+
+// A pending generation whose grant hash is not canonical (legacy v0:) gets no
+// Level grant, as grantProfile refuses it with ContentHashMismatch.
+func TestRealPostgresConsumerAccessLegacyGrantHashNoLevel(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", readRisk, "lookup")
+	p := submitStudio(e, "legacy", "team-b/kodeverk=lookup")
+	ctx := context.Background()
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET grant_hashes = '{"team-b/kodeverk":"v0:legacy"}' WHERE namespace = 'aksel-studio' AND name = 'legacy'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET spec = spec || '{"consumerAccess":"Open"}' WHERE namespace = 'team-b' AND name = 'kodeverk'`); err != nil {
+		t.Fatal(err)
+	}
+	e.db.grantPendingByLevel(ctx, caller{Ident: "P999999", Kind: "User"}, []pendingRef{{NS: "aksel-studio", Name: "legacy", Gen: p.Status.Pending.Generation}})
+	var n int
+	if err := e.db.pool.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = 'aksel-studio' AND name = 'legacy'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("a legacy grant hash must get no Level grant, got %d rows", n)
 	}
 }
