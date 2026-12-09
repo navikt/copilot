@@ -52,6 +52,13 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if err != nil {
 			return err
 		}
+		// F183: servers before any grant row (auditLapsedGrants), in serverRef order, as a narrowing
+		// publish locks its server before the grant rows it revokes.
+		for _, gr := range spec.Grants {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = $1 AND name = $2 FOR SHARE`, gr.ServerRef.Namespace, gr.ServerRef.Name); err != nil {
+				return err
+			}
+		}
 		if !create {
 			if err := requireResourceVersion(m.ResourceVersion, row.RV); err != nil {
 				return err
@@ -62,7 +69,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			}
 			var same bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_generations WHERE namespace = $1 AND name = $2
-				AND spec_hash = $5 AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
+				AND spec_hash = $5 AND ((generation = $4 AND NOT EXISTS (SELECT 1 FROM agent_profile_grants a
+					WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $4 AND a.basis = 'Level' AND a.revoked_at IS NOT NULL))
+				OR (generation = $3 AND created_at > now() - $6::interval)))`,
 				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
 				return err
 			}
@@ -113,6 +122,10 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			if err := auditV1(ctx, tx, c, "agent_profile_access_granted", "AgentProfile", ns, name, &gen, map[string]any{"server": k, "contentHash": grantHashes[k], "role": "team-self"}); err != nil {
 				return err
 			}
+		}
+		// F183: another team's server whose level covers every tool asked for is granted now too.
+		if err := levelGrantsTx(ctx, tx, c, ns, name, gen, spec, grantHashes); err != nil {
+			return err
 		}
 		g, gerr := loadProfileGen(ctx, tx, ns, name, gen)
 		if gerr != nil {
@@ -230,7 +243,10 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return err
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_kind, granted_by_oid, granted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, 'User', $7::uuid, clock_timestamp()) ON CONFLICT DO NOTHING`, ns, name, gen, ref.key(), hash, c.Ident, c.Oid)
+			VALUES ($1, $2, $3, $4, $5, $6, 'User', $7::uuid, clock_timestamp())
+			ON CONFLICT (namespace, name, generation, server) DO UPDATE SET granted_by = EXCLUDED.granted_by, granted_by_kind = 'User', granted_by_oid = EXCLUDED.granted_by_oid,
+				granted_at = EXCLUDED.granted_at, content_hash = EXCLUDED.content_hash, revoked_at = NULL, lapsed_at = NULL, basis = 'Consent'
+			WHERE agent_profile_grants.basis = 'Level' AND agent_profile_grants.revoked_at IS NOT NULL`, ns, name, gen, ref.key(), hash, c.Ident, c.Oid)
 		if err != nil {
 			return err
 		}
@@ -272,7 +288,8 @@ func profileGenNotBlocked(ctx context.Context, tx pgx.Tx, ns, name string, g pro
 // the team's notice: a profile has no narrowing classification.
 func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, g profileGen, role string) error {
 	var granted int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&granted); err != nil {
+	// A Level grant revoked by a narrowing (F183) is pending again.
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3 AND revoked_at IS NULL`, ns, name, gen).Scan(&granted); err != nil {
 		return err
 	}
 	// F154: the first Autonomous generation also needs team copilot.
@@ -448,7 +465,8 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			return conflict("", ReasonNotPublished, "profile is not published")
 		}
 		if ref != nil {
-			tag, err := tx.Exec(ctx, `UPDATE agent_profile_grants SET revoked_at = clock_timestamp() WHERE namespace = $1 AND name = $2 AND generation = $3 AND server = $4 AND revoked_at IS NULL`,
+			// basis Consent: the owner team's decision, so a level never gives it back on resubmission (F183).
+			tag, err := tx.Exec(ctx, `UPDATE agent_profile_grants SET revoked_at = clock_timestamp(), basis = 'Consent' WHERE namespace = $1 AND name = $2 AND generation = $3 AND server = $4 AND revoked_at IS NULL`,
 				ns, name, *row.Published, ref.key())
 			if err != nil {
 				return err

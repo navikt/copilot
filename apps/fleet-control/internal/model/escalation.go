@@ -112,6 +112,14 @@ func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 					}
 				}
 			}
+		case "consumerAccess":
+			// F183: a looser level is a widening; a stricter one publishes at once.
+			var a, b string
+			_ = json.Unmarshal(p[k], &a)
+			bad := !absent(n[k]) && json.Unmarshal(n[k], &b) != nil // not a string: escalate
+			if bad || AccessLevelRank(b) > AccessLevelRank(a) || AccessLevelRank(b) < 0 {
+				esc("consumer access changed from %q to %q", a, b)
+			}
 		case "registry":
 			for _, r := range registryEscalations(p[k], n[k], ci) {
 				esc("%s", r)
@@ -124,6 +132,19 @@ func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 		}
 	}
 	return c
+}
+
+// AccessLevelRank orders consumer access: unset or ApproveAll 0, ApproveWrites 1, Open 2, unknown -1.
+func AccessLevelRank(level string) int {
+	switch level {
+	case "", "ApproveAll":
+		return 0
+	case "ApproveWrites":
+		return 1
+	case "Open":
+		return 2
+	}
+	return -1
 }
 
 // toolRisks resolves allowedTools with toolRisk and defaultRisk; a tool

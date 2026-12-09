@@ -169,7 +169,7 @@ func DecideWrite(ctx context.Context, q dbConn, kind, ns, name string) (Decision
 				WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.content_hash = g.spec_hash),
 			ARRAY(SELECT k FROM agent_profile_generations g, jsonb_object_keys(g.grant_hashes) k
 				WHERE g.namespace = $1 AND g.name = $2 AND g.generation = $3
-				AND NOT EXISTS (SELECT 1 FROM agent_profile_grants a WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.server = k) ORDER BY k)`,
+				AND NOT EXISTS (SELECT 1 FROM agent_profile_grants a WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $3 AND a.server = k AND a.revoked_at IS NULL) ORDER BY k)`,
 			ns, name, *gen).Scan(&op, &grants); err != nil {
 			return d, err
 		}

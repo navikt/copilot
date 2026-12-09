@@ -27,6 +27,10 @@ type MCPServerSpec struct {
 	// RosRef points to the risk assessment (ROS). Required in prod when any
 	// allowed tool is Write.
 	RosRef string `json:"rosRef,omitempty"`
+	// ConsumerAccess is how freely other teams' agent profiles get access
+	// (F183): Open, ApproveWrites or ApproveAll. Unset is ApproveAll, and an
+	// explicit ApproveAll is stored unset, so both give the same contentHash.
+	ConsumerAccess string `json:"consumerAccess,omitempty"`
 }
 
 // ToolDoc documents one tool of an MCP server.
