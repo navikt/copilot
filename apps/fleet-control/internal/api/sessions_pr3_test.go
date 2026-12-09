@@ -281,8 +281,8 @@ func TestRealPostgresInputRequestStateFilter(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), first) || !strings.Contains(rec.Body.String(), pending) {
 		t.Errorf("state=Pending = %d %s", rec.Code, rec.Body)
 	}
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/sf/inputrequests?state=Nope", delegated("A111111"), ""); rec.Code != http.StatusBadRequest {
-		t.Errorf("unknown state = %d, want 400", rec.Code)
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/sf/inputrequests?state=Nope", delegated("A111111"), ""); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("unknown state = %d, want 422", rec.Code)
 	}
 }
 
