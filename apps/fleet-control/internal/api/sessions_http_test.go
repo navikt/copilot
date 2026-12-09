@@ -210,9 +210,16 @@ func TestRealPostgresSessionAutonomousVisibility(t *testing.T) {
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) || !strings.Contains(rec.Body.String(), `"server":"copilot/dolly"`) {
 		t.Errorf("ApproverOnly: approver's requests = %d %s", rec.Code, rec.Body)
 	}
-	// F181: the starter cannot approve, so under ApproverOnly does not read the arguments either.
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A111111"), ""); rec.Code != http.StatusNotFound {
-		t.Errorf("ApproverOnly: starter's requests = %d, want 404", rec.Code)
+	// F181: the starter cannot approve, so under ApproverOnly gets metadata and the hash (part 14.9), unaudited.
+	// Guard: the content/approverOnly check before arguments are set (reverted, the arguments show).
+	reads := e.contentReads()
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A111111"), ""); rec.Code != 200 || strings.Contains(rec.Body.String(), "tittel") ||
+		strings.Contains(rec.Body.String(), `"arguments"`) || strings.Contains(rec.Body.String(), `"server"`) || !strings.Contains(rec.Body.String(), `"argumentsHash":"`+argsHash+`"`) {
+		t.Errorf("ApproverOnly: starter's requests = %d %s, want metadata with argumentsHash", rec.Code, rec.Body)
+	}
+	// Guard: if shown (reverted, a metadata read is audited as a content read).
+	if got := e.contentReads(); got != reads {
+		t.Errorf("content reads = %s, want %s after a metadata read", got, reads)
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("other team requests = %d, want 404", rec.Code)

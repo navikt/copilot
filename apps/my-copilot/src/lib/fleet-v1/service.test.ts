@@ -561,9 +561,14 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     expect(fake.exchanges).toEqual([]);
   });
 
-  it.each(["POST", "PUT"] as const)("passes through only the idempotency-key cause for %s", async (method) => {
+  it.each([
+    ["POST", "idempotency"],
+    ["PUT", "idempotency"],
+    ["POST", "idempotency-400"],
+    ["PUT", "idempotency-400"],
+  ] as const)("passes through only the idempotency-key cause for %s (%s)", async (method, mode) => {
     const precondition = method === "PUT" ? await handle() : undefined;
-    fake.local.mode = "idempotency";
+    fake.local.mode = mode;
     const request = mutation(
       method,
       { environment: cluster, team: "team-a", name: "svc", spec, precondition },

@@ -98,14 +98,6 @@ async function dispatch<T>(
               signal,
             });
             ok = response.ok;
-            if (
-              mutation?.replayOnly &&
-              response.status === 409 &&
-              response.headers.get("Idempotency-Replayed") !== "true"
-            ) {
-              void response.body?.cancel().catch(() => {});
-              throw new ReplayMiss();
-            }
             if (!mutation && (response.status === 403 || response.status === 404)) {
               void response.body?.cancel().catch(() => {});
               throw response.status === 404 ? notFound() : unavailable();
@@ -117,7 +109,19 @@ async function dispatch<T>(
             } catch (error) {
               if (response.ok) throw error;
             }
-            if (!response.ok) throw fleetStatusError(response.status, data);
+            if (!response.ok) {
+              const failure = fleetStatusError(response.status, data);
+              // A probe's 409 is a miss, unless it is the key mismatch (cause idempotency-key), which is final.
+              if (
+                mutation?.replayOnly &&
+                response.status === 409 &&
+                response.headers.get("Idempotency-Replayed") !== "true" &&
+                !failure.fields.includes("idempotency-key")
+              ) {
+                throw new ReplayMiss();
+              }
+              throw failure;
+            }
             return data;
           } catch (error) {
             if (error instanceof ReplayMiss) throw error;
@@ -318,7 +322,7 @@ async function write(request: Request, ctx: Context, resource?: { team: string; 
   return dispatch(ctx, env, true, async (call) => {
     if (requestHash) {
       // A stored answer for this exact key comes before any state-dependent work, with a live handle too.
-      // A miss continues; a stored answer, a stored failure (409 included) or a 400 key mismatch is final.
+      // A miss continues; a stored answer, a stored failure (409 included) or a key mismatch is final.
       try {
         return finish(
           server(

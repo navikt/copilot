@@ -153,10 +153,24 @@ func TestRealPostgresGetInputRequest(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.ID != second {
 		t.Errorf("GET second = %d %s", rec.Code, rec.Body)
 	}
+	if len(got.Arguments) == 0 || got.Server == "" {
+		t.Errorf("content reader got no arguments or target: %s", rec.Body)
+	}
+	// Metadata readers via /fleet get the request without arguments or target (part 14.9, 14.11).
 	for who, tok := range map[string]string{"/fleet person": userTok("A111111"), "team member": userTok("A222222")} {
-		if rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+second, tok, ""); rec.Code != http.StatusNotFound {
-			t.Errorf("%s = %d, want 404", who, rec.Code)
+		rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+second, tok, "")
+		var m map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &m) != nil || m["id"] != second || m["argumentsHash"] == "" || m["argumentsHash"] == nil {
+			t.Errorf("%s = %d %s, want metadata", who, rec.Code, rec.Body)
 		}
+		for _, k := range []string{"arguments", "server", "route"} {
+			if _, ok := m[k]; ok {
+				t.Errorf("%s sees %s: %s", who, k, rec.Body)
+			}
+		}
+	}
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+second, userTok("C333333"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("outsider = %d, want 404", rec.Code)
 	}
 	for _, id := range []string{otherUUID, "not-a-uuid"} {
 		if rec := do(t, e.h, http.MethodGet, sessBase+"/g1/inputrequests/"+id, delegated("A111111"), ""); rec.Code != http.StatusNotFound {

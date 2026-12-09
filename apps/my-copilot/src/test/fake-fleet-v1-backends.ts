@@ -19,6 +19,7 @@ type Mode =
   | "unknown"
   | "lost-write"
   | "idempotency"
+  | "idempotency-400"
   | "idempotency-unmapped"
   | "replay-miss"
   | "bad-metadata"
@@ -165,10 +166,11 @@ export function fakeFleetV1Backends(cluster: Environment) {
         const stored = idemKey ? backend.idem.get(idemKey) : undefined;
         if (sent.get("Idempotency-Replay-Only")) {
           if (!stored || mode === "replay-miss") return status("StaleResourceVersion", 409);
-          if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("BadRequest", 400, "idempotency-key");
+          if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("Conflict", 409, "idempotency-key");
           return Response.json(stored.result, { status: stored.status, headers: { "Idempotency-Replayed": "true" } });
         }
-        if (mode === "idempotency") return status("BadRequest", 400, "idempotency-key");
+        if (mode === "idempotency") return status("Conflict", 409, "idempotency-key");
+        if (mode === "idempotency-400") return status("BadRequest", 400, "idempotency-key");
         if (mode === "idempotency-unmapped") return status("FutureReason", 400, "idempotency-key");
         const { metadata, spec } = JSON.parse(String(init?.body));
         const result = { ...makeServer(env, metadata.name), metadata, spec };

@@ -42,7 +42,7 @@ func TestRealPostgresSessionMessageReplay(t *testing.T) {
 	if got := e.runsOf("i1"); got != "2" {
 		t.Errorf("runs = %s, want 2", got)
 	}
-	// Guard: conflictOnMismatch. Revert and this is 400.
+	// Reused key, other body: 409 (R6).
 	other := doKey(t, e.h, http.MethodPost, sessBase+"/i1/messages", delegated("A111111"), `{"text":"noe annet"}`, "msg-1")
 	if other.Code != http.StatusConflict || !strings.Contains(other.Body.String(), "idempotency-key") {
 		t.Errorf("other body = %d %s, want 409 on idempotency-key", other.Code, other.Body)

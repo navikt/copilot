@@ -17,7 +17,9 @@ export class FleetV1Error extends Error {
 export const unavailable = () => new FleetV1Error(503, "dependency_unavailable");
 
 export function mapControllerError({ status, reason, fields }: { status: number; reason?: string; fields: string[] }) {
-  if (status === 400 && reason === "BadRequest" && fields.includes("idempotency-key")) {
+  // A reused key with another body: 409 Conflict since R6, 400 BadRequest from older controllers.
+  const keyProblem = (status === 409 && reason === "Conflict") || (status === 400 && reason === "BadRequest");
+  if (keyProblem && fields.includes("idempotency-key")) {
     return new FleetV1Error(400, "invalid_request", [{ field: "idempotency-key", code: "invalid_request" }]);
   }
   const entry = reasonEntry(reason);
