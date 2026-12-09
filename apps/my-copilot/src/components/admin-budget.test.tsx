@@ -360,6 +360,27 @@ describe("AdminBudget", () => {
     render(<Budget />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Vi fikk ikke hentet påfyll.");
     expect(screen.queryByText("testbruker")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Last ned fritekst/ })).toBeNull();
+  });
+
+  it("asks before the free-text export and fetches nothing until confirmed", async () => {
+    const fetchMock = mockApi({
+      "/api/admin/budget/raises/": [200, { freeText: "=fritekst" }],
+      "/api/admin/budget/raises": [200, raises([raise, { ...raise, id: "none", hasFreeText: false }])],
+    });
+    const blobs: Blob[] = [];
+    Object.assign(URL, { createObjectURL: (b: Blob) => (blobs.push(b), "blob:x"), revokeObjectURL: () => {} });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<Budget />);
+    fireEvent.click(await screen.findByRole("button", { name: "Last ned fritekst for desember 2026 som CSV" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/logget som en egen lesing/)).toBeVisible();
+    expect(dialog.getByText(/personopplysninger.*slett den/)).toBeVisible();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("free-text"))).toBe(false);
+    fireEvent.click(dialog.getByRole("button", { name: "Last ned" }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("free-text"))).toHaveLength(1);
+    expect(await blobs[0].text()).toContain(`"'=fritekst"`);
   });
 
   it("names each button by login and date and shows only one free text at a time", async () => {
