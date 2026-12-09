@@ -1,0 +1,55 @@
+#!/usr/bin/env bats
+#
+# Kontrollene i skill-utlosning-eval.sh. En falsk copilot fyrer skills etter
+# STUB_FIRE (kommaliste) eller, når prompten nevner Playwright, playwright-testing.
+# Testene feiler hvis kontrollskill-sjekken, positivkontrollen eller
+# per-skill-ugyldigheten fjernes.
+
+SCRIPT="${BATS_TEST_DIRNAME}/skill-utlosning-eval.sh"
+
+setup() {
+  SHIM="$(mktemp -d)"
+  cat >"$SHIM/copilot" <<'STUB'
+#!/usr/bin/env bash
+prompt="$2"
+printf 'transkript %.0s' $(seq 1 30); echo
+fire="${STUB_FIRE:-}"
+[[ "$prompt" == *Playwright* && -z "${STUB_NEVER:-}" ]] && fire="$fire,playwright-testing"
+for s in ${fire//,/ }; do echo "● skill($s)"; done
+STUB
+  chmod +x "$SHIM/copilot"
+  OUTDIR="$(mktemp -d)"
+}
+
+teardown() { rm -rf "$SHIM" "$OUTDIR"; }
+
+eval_run() {
+  run env COPILOT_GITHUB_TOKEN=dummy PATH="$SHIM:$PATH" \
+    bash "$SCRIPT" --skills playwright-testing --model stub --repeat 1 --max-credits 0 --out "$OUTDIR/out"
+}
+
+@test "gyldig kjøring teller treff og falske per skill" {
+  eval_run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"playwright-testing   positiv  treff"* ]]
+  [[ "$output" == *"fyrte 0 ganger, harnesset er gyldig"* ]]
+}
+
+@test "kontrollskillen som fyrer gjør harnesset ugyldig" {
+  STUB_FIRE=tidevann eval_run
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"UGYLDIG: kontrollskillen tidevann"* ]]
+}
+
+@test "ingen fyrende positiv er ugyldig, ikke 0 falske" {
+  STUB_NEVER=1 eval_run
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"nesten   falsk 0/4 (4 prompter) UGYLDIG: ingen positiv fyrte"* ]]
+}
+
+@test "taket stopper når forbruket ikke kan måles" {
+  run env COPILOT_GITHUB_TOKEN=dummy PATH="$SHIM:$PATH" \
+    bash "$SCRIPT" --skills playwright-testing --model stub --repeat 1 --max-credits 10 --out "$OUTDIR/out"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"forbruket kan ikke måles"* ]]
+}
