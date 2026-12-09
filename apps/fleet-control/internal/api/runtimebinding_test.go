@@ -228,3 +228,23 @@ func condAt(conds []Condition, typ string) time.Time {
 	}
 	return time.Time{}
 }
+
+// A revocation ends the runs the client holds a lease on, with an audit row,
+// so approving the client again cannot revive those leases.
+func TestRealPostgresRevocationEndsLeases(t *testing.T) {
+	e := newOperatorEnv(t)
+	_, run := e.queueRun("team-a", "s1", time.Hour)
+	l := e.claimed(tok(1))
+	if c := e.decide("C111111", runtimeID, "revocation", `{}`); c != http.StatusOK {
+		t.Fatalf("revocation: %d", c)
+	}
+	if got := e.scalar(`SELECT (ended_at IS NOT NULL)::text FROM run_leases WHERE lease_id = $1`, l.LeaseID); got != "true" {
+		t.Errorf("lease still open after revocation")
+	}
+	if got := e.runState(run); got != RunFailed+"/"+ReasonRunInterrupted {
+		t.Errorf("run state %s", got)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM audit_events WHERE action = 'run_ended' AND run_uid = $1 AND detail->>'runtimeBinding' = $2`, run, runtimeID); got != "1" {
+		t.Errorf("run_ended audit rows: %s", got)
+	}
+}

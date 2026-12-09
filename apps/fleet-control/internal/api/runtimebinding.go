@@ -299,6 +299,11 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 		name := r.PathValue("name")
 		var out runtimeBinding
 		err := pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
+			if !approve { // revocation ends runs below; the kill-switch lock comes first (runs.go)
+				if err := lockSwitchShared(r.Context(), tx); err != nil {
+					return err
+				}
+			}
 			var state, proposer, proposerOid, client string
 			var gen int64
 			err := tx.QueryRow(r.Context(), `SELECT state, generation, proposed_by, proposed_by_oid, client_id FROM runtime_bindings WHERE name = $1 FOR UPDATE`, name).Scan(&state, &gen, &proposer, &proposerOid, &client)
@@ -332,6 +337,11 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 			if err = bindingAudit(r.Context(), tx, c, action, name, gen, map[string]any{"before": state, "after": next}); err != nil {
 				return err
 			}
+			if !approve {
+				if err = endRuntimeRuns(r.Context(), tx, c, name, client); err != nil {
+					return err
+				}
+			}
 			out, err = scanBinding(r.Context(), tx.QueryRow(r.Context(), `SELECT `+bindingCols+` FROM runtime_bindings WHERE name = $1`, name))
 			return err
 		})
@@ -341,4 +351,25 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 		writeObject(w, http.StatusOK, out)
 		return nil
 	}
+}
+
+// endRuntimeRuns ends the live runs client holds a lease on, so a later approval for the same client
+// cannot revive their leases. SKIP LOCKED: a heartbeat holding a run waits on this binding row, then
+// finds it revoked; that lease expires and the sweeper ends the run.
+func endRuntimeRuns(ctx context.Context, tx pgx.Tx, c caller, binding, client string) error {
+	rows, err := tx.Query(ctx, `SELECT r.uid::text FROM agent_runs r JOIN run_leases l ON l.run_uid = r.uid
+		WHERE l.runtime = $1 AND l.ended_at IS NULL AND r.state IN ('Queued', 'Running') ORDER BY r.uid FOR UPDATE OF r SKIP LOCKED`, client)
+	if err != nil {
+		return err
+	}
+	uids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, uid := range uids {
+		if _, err := endRun(ctx, tx, c, uid, RunFailed, ReasonRunInterrupted, "", map[string]any{"runtimeBinding": binding, "runtime": client}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

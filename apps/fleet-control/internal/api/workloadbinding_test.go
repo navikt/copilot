@@ -484,3 +484,28 @@ func TestWB_ApproverWithoutOidRefused(t *testing.T) {
 		t.Fatalf("approveWB without oid = %v, want %s", err, ReasonApproverNoOid)
 	}
 }
+
+// An Autonomous profile has no grants to check, so its binding is Ready.
+func TestWB_AutonomousProfile_Ready(t *testing.T) {
+	e := newWBEnv(t)
+	e.exec(`UPDATE agent_profile_generations SET spec = jsonb_set(spec - 'grants', '{principal}', '"Autonomous"'), grant_hashes = '{}'::jsonb
+		WHERE namespace = 'aksel-studio' AND name = 'assistant'`)
+	b := e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "True" {
+		t.Fatalf("Autonomous profile without grants is not Ready: %+v", c)
+	}
+}
+
+// A Delegated profile with a revoked grant is not Ready.
+func TestWB_RevokedGrant_NotReady(t *testing.T) {
+	e := newWBEnv(t)
+	b := e.publishBinding("c", "dev-gcp:aksel-studio:twin-api")
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "True" {
+		t.Fatalf("published binding: %+v", c)
+	}
+	e.exec(`UPDATE agent_profile_grants SET revoked_at = now() WHERE namespace = 'aksel-studio' AND name = 'assistant'`)
+	b = decodeWB(t, e.want(200, "GET", wbBase+"/c", person("A111111"), ""))
+	if c := condOfV1(b.Status.Conditions, "Ready"); c.Status != "False" {
+		t.Fatalf("Ready with the grant revoked: %+v", c)
+	}
+}

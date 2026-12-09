@@ -145,8 +145,8 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 	}
 	if err != nil {
 		slog.Error("snapshot rebuild failed", "kind", kind, "error", err)
-		// The stored snapshot is still the newest, so it counts as checked.
-		// Only without the database does lastGood serve, and its checked_at ages.
+		// A failed rebuild confirms nothing, so checked_at never moves here and
+		// ages until a rebuild succeeds; the gateway then refuses it as stale.
 		fbCtx, fbCancel := context.WithTimeout(ctx, 2*time.Second)
 		defer fbCancel()
 		stored, lerr := box.LatestSnapshot(fbCtx, kind)
@@ -159,7 +159,10 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 			}
 			return storeIfNewer(last, snap), nil
 		}
-		snap = stored
+		if cur := last.Load(); cur != nil && cur.Generation == stored.Generation {
+			stored = cur // keeps the checked_at of its last successful rebuild
+		}
+		return storeIfNewer(last, stored), nil
 	}
 	checked := *snap // never mutate a snapshot another request may hold
 	checked.CheckedAt = time.Now()
