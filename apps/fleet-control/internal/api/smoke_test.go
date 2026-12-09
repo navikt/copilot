@@ -248,3 +248,23 @@ func TestRealPostgresSmokeNeverGrants(t *testing.T) {
 		t.Fatalf("smoke grant: %v, want 403", err)
 	}
 }
+
+func TestRealPostgresSmokeProfileResubmitByPerson(t *testing.T) {
+	e := newApisEnv(t)
+	e.srv.smokeClientID = apiSmokeID
+	e.publish("team-b", "kodeverk", "B444444", "lookup")
+	base := nsBase + smokeTeam + "/agentprofiles"
+	spec := func(rv string) string { return profileJSON(smokeTeam, "p", rv, "team-b/kodeverk=lookup") }
+	p := decodeProfile(t, e.want(201, "POST", base, smokeTok(apiSmokeID, apiSmokeOid), spec("")))
+	if p.Status.Pending == nil || p.Status.Pending.Generation != 1 {
+		t.Fatalf("smoke draft: pending %+v, want generation 1", p.Status.Pending)
+	}
+
+	// A person in the team resubmitting the same spec gets a generation of their own.
+	apisTeams[smokeTeam] = []string{"B555555"}
+	t.Cleanup(func() { delete(apisTeams, smokeTeam) })
+	re := decodeProfile(t, e.want(200, "PUT", base+"/p", person("B555555"), spec(p.Metadata.ResourceVersion)))
+	if re.Status.Pending == nil || re.Status.Pending.Generation != 2 || re.Status.Pending.SubmittedBy == nil || re.Status.Pending.SubmittedBy.Kind != "User" {
+		t.Fatalf("person resubmit: pending %+v, want a User generation 2", re.Status.Pending)
+	}
+}

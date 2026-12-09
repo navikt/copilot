@@ -432,9 +432,9 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 	if _, ok := prod["fleet_smoke"]; ok {
 		t.Fatal("prod-gcp.yaml must not name fleet_smoke, with any value")
 	}
-	// Part A ships the flag off: fleet-control refuses to start until the fleet-smoke Naisjob exists.
-	if v, ok := dev["fleet_smoke"]; !ok || v != false {
-		t.Errorf("dev-gcp.yaml fleet_smoke = %v, want false until the fleet-smoke Naisjob exists", v)
+	// On in dev: the fleet-smoke Naisjob (.nais/smoke.yaml) exists.
+	if v, ok := dev["fleet_smoke"]; !ok || v != true {
+		t.Errorf("dev-gcp.yaml fleet_smoke = %v, want true", v)
 	}
 	for k := range dev {
 		if _, ok := prod[k]; !ok {
@@ -444,7 +444,7 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 	on := maps.Clone(dev)
 	on["fleet_smoke"] = true
 	devOut, prodOut := renderManifest(t, source, on), renderManifest(t, source, prod)
-	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke"} {
+	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke", "alert: FleetSmokeFailed"} {
 		if !strings.Contains(devOut, s) {
 			t.Errorf("dev manifest lacks %q", s)
 		}
@@ -455,5 +455,18 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 	// The flag value fleet-control accepts is exactly "true".
 	if !strings.Contains(devOut, "- name: FLEET_SMOKE_ENABLED\n      value: \"true\"\n") {
 		t.Error(`dev manifest must set FLEET_SMOKE_ENABLED to exactly "true"`)
+	}
+}
+
+// The fleet-smoke Naisjob: the fixed name fleet-control admits, fleet-control's tenant and Texas target.
+func TestFleetSmokeJob(t *testing.T) {
+	job := string(readManifestFile(t, "smoke.yaml"))
+	for _, want := range []string{"kind: Naisjob", "  name: fleet-smoke\n", "      tenant: nav.no\n", "value: dev-gcp:copilot:fleet-control\n", "- application: fleet-control\n"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("smoke.yaml lacks %q", want)
+		}
+	}
+	if !strings.Contains(string(readManifestFile(t, "app.yaml")), "      tenant: nav.no\n") {
+		t.Error("app.yaml: fleet-control is no longer in tenant nav.no; move fleet-smoke with it")
 	}
 }

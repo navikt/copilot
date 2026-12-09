@@ -362,7 +362,8 @@ Dev only. With `FLEET_SMOKE_ENABLED` exactly `true`, the app token of the Naisjo
 - The token must have `idtyp` `app`, an `azp` that matches the id exactly and a UUID `oid`. A person token from the same client never becomes the smoke.
 - The smoke may call only the routes in `smokeRoutes` (`internal/api/smoke.go`): `whoami`, discovery, the team's MCP servers and agent profiles, and the `team` kill switch, all in namespace `smoke-fleet`. Every other route answers 403, a route added later included, and the 403 is written to `audit_events` as `smoke_forbidden`. It never gets the global or `ci` switch, and it cannot approve MCP servers.
 - Audit rows use `actor_kind` `Application`, actor `smoke:fleet-smoke`, the token's real `oid` and its client id.
-- The template variable `fleet_smoke: true` adds the flag and the inbound rule. `dev-gcp.yaml` keeps it `false` until the `fleet-smoke` Naisjob exists. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
+- The template variable `fleet_smoke: true` adds the flag, the inbound rule and the `FleetSmokeFailed` alert. It is on in `dev-gcp.yaml`. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
+- The Naisjob `fleet-smoke` (`.nais/smoke.yaml`, image from `smoke/Dockerfile`) runs every hour in dev-gcp. It takes a token from Texas for `dev-gcp:copilot:fleet-control` and runs `TestDevSmoke` (`smoke/dev_test.go`) against `http://fleet-control`: reads, the MCP server draft `smoke-server` (created once, resubmitted each run, since a server that was never published cannot be revoked or deleted), and the `team` switch on and off. `TestSmoke` runs the same flow in CI. The workflow deploys the job to dev-gcp before fleet-control and never to prod; a failed job deploy does not stop fleet-control's deploy.
 
 ## The person's token for MCP (#3744)
 
@@ -471,6 +472,10 @@ Severity warning. Nødstopp reads failed in 10 minutes, held for 5 minutes (`fle
 ### FleetNodstoppCheckStale
 
 Severity critical. A criterion has had no successful check on any replica for 3 sweeps (105 s with the default 15 s interval, including scrape slack; raise the threshold with the interval), or no replica reports it at all. The detector is blind or not running, so a met criterion would not alert. Check that fleet-control runs with `FLEET_NODSTOPP=on`, then search the logs for `nødstopp: read failed`. Pause by hand if the pilot runs while it is blind.
+
+### FleetSmokeFailed
+
+Severity warning, dev only. The hourly `fleet-smoke` run failed; the alert clears about an hour after the run. Read the log with `kubectl -n copilot logs job/<job name>` in dev-gcp: the failing step and the status fleet-control answered are in the `--- FAIL` lines. A 401 on every call usually means fleet-control started without the smoke client (check `AZURE_APP_PRE_AUTHORIZED_APPS` and `FLEET_SMOKE_ENABLED`). A 403 means a route the smoke uses is no longer in `smokeRoutes`. Run it again with `kubectl -n copilot create job --from=cronjob/fleet-smoke fleet-smoke-manual`.
 
 ### Legacy agent profiles (no alert)
 
