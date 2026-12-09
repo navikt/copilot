@@ -326,7 +326,7 @@ func TestNoServerProseRendered(t *testing.T) {
 	for _, s := range []string{"SECRET-1", "SECRET-2", "SECRET-3", "spec\\.live"} {
 		mustNotContain(t, out.summary+out.log, s)
 	}
-	mustContain(t, out.summary, "et felt: <code>X</code>")
+	mustContain(t, out.summary, "et felt: ugyldig verdi")
 	mustContain(t, out.summary, "<code>spec\\.objects\\[0\\]\\.metadata\\.name</code>")
 
 	g := newFake(t, reply(201, `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"x","result":"published","generation":1,"contentHash":"SECRET-4","extra":"SECRET-5"}],"drift":[{"kind":"MCPServer","namespace":"team-a","name":"q","type":"Changed","liveGeneration":4,"liveContentHash":"SECRET-6"}]}}`))
@@ -890,4 +890,9 @@ func TestUnmappedReasonNotEchoed(t *testing.T) {
 	mustNotContain(t, out.summary+out.log, "SECRET")
 	mustContain(t, out.summary, "Avvist.")
 	mustContain(t, out.log, "ukjent årsak")
+
+	body = strings.Replace(statusBody(422, "Invalid"), `"message"`, `"details":{"causes":[{"field":"spec.objects[0]","reason":"SECRET-K"}]},"message"`, 1)
+	out = newFake(t, reply(422, body)).run(t, ws, nil)
+	mustNotContain(t, out.summary+out.log, "SECRET")
+	mustContain(t, out.summary, "ugyldig verdi")
 }

@@ -72,6 +72,23 @@ func knownCode(httpCode int, reason string) string {
 	return "ukjent årsak"
 }
 
+// k8sCauses are the Kubernetes StatusCause types (metav1.CauseType) plus the short field-error forms.
+var k8sCauses = map[string]bool{
+	"FieldValueNotFound": true, "FieldValueRequired": true, "FieldValueDuplicate": true, "FieldValueInvalid": true,
+	"FieldValueNotSupported": true, "FieldValueForbidden": true, "FieldValueTooLong": true, "FieldValueTooMany": true,
+	"FieldValueTypeInvalid": true, "InternalError": true, "UnexpectedServerResponse": true, "FieldManagerConflict": true,
+	"ResourceVersionTooLarge": true, "Required": true, "Invalid": true, "NotSupported": true, "Duplicate": true,
+	"Forbidden": true, "TooLong": true, "TooMany": true, "NotFound": true,
+}
+
+// k8sCause shows a known cause type; anything else is a server value and gets a generic text.
+func k8sCause(reason string) string {
+	if k8sCauses[reason] {
+		return code(reason)
+	}
+	return "ugyldig verdi"
+}
+
 // reasonFor picks the fixed text. An unmapped 403 or 409 reason gets the generic text, never a guess.
 func reasonFor(code int, reason string) reasonText {
 	if m, ok := byReason[code]; ok {
@@ -297,7 +314,7 @@ func renderResult(v view, r result, submitted []object) summary {
 			} else if resp.code == 409 {
 				extra = append(extra, "- "+fieldLabel(c.Field)+": "+causeText(c.Reason))
 			} else {
-				extra = append(extra, "- "+fieldLabel(c.Field)+": "+code(c.Reason))
+				extra = append(extra, "- "+fieldLabel(c.Field)+": "+k8sCause(c.Reason))
 			}
 		}
 	}
