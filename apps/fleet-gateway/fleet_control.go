@@ -24,10 +24,9 @@ import (
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
-// Routes come only from fleet-control (#2641). The gateway serves no routes
-// from the file: MCP routes answer 503 and /ready fails until the first valid snapshot (#2797),
-// live or stored (#2892).
-// The file only pins the primary resource.
+// Routes come only from fleet-control (#2641). Until the first valid snapshot,
+// live or stored (#2892), MCP routes answer 503 and /ready fails (#2797).
+// PRIMARY_RESOURCE pins the resource every snapshot must keep.
 const (
 	routesSourceFleetControl = "fleet-control"
 

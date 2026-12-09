@@ -111,8 +111,8 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 		}
 		return nil, err
 	}
-	// Fail closed (#2797): no Git routes, ever. The file only pins the primary resource.
-	table := &routing.Table{PrimaryResource: routing.NewTable(cfg.Routes).PrimaryResource}
+	// Fail closed (#2797): no routes until the first valid snapshot.
+	table := &routing.Table{PrimaryResource: cfg.PrimaryResource}
 	teamTokens, err := newTeamTokenSource(cfg, store, now)
 	if err != nil {
 		if ownedStore {

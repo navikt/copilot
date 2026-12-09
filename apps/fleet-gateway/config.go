@@ -165,24 +165,6 @@ func loadConfigFromEnv() (*Config, error) {
 	clientIDs := config.CSVSet(os.Getenv("ALLOWED_CLIENT_IDS"))
 	redirectURIs := config.CSVSet(os.Getenv("ALLOWED_REDIRECT_URIS"))
 
-	routes, err := routing.Load(os.Getenv("PILOT_ROUTES_FILE"))
-	if err != nil {
-		return nil, err
-	}
-
-	resources := make(map[string]bool, len(routes))
-	routesByPath := make(map[string]routing.Route, len(routes))
-	primaryResource := ""
-	for i := range routes {
-		fullURL := baseURL + routes[i].Route
-		routes[i].FullRouteID = fullURL
-		resources[fullURL] = true
-		routesByPath[routes[i].Route] = routes[i]
-		if primaryResource == "" {
-			primaryResource = fullURL
-		}
-	}
-
 	cookieKeys, err := loadCookieSecret(os.Getenv("COOKIE_SIGNING_SECRET"), os.Getenv("RT_KEYS"), os.Getenv("NAIS_CLUSTER_NAME") != "")
 	if err != nil {
 		return nil, err
@@ -227,10 +209,7 @@ func loadConfigFromEnv() (*Config, error) {
 		BaseURL:                 baseURL,
 		AllowedClientIDs:        clientIDs,
 		AllowedRedirectURIs:     redirectURIs,
-		AllowedResources:        resources,
-		PrimaryResource:         primaryResource,
-		Routes:                  routes,
-		RoutesByPath:            routesByPath,
+		PrimaryResource:         strings.TrimSpace(os.Getenv("PRIMARY_RESOURCE")),
 		GatewayDisabled:         gatewayDisabled,
 		DisabledRoutes:          disabledRoutes,
 		MalformedDisabledRoutes: malformedDisabledRoutes,
@@ -325,11 +304,6 @@ func validateConfig(cfg *Config) error {
 			return fmt.Errorf("invalid ALLOWED_REDIRECT_URIS entry %q: %w", redirectURI, err)
 		}
 	}
-	validatedRoutes, err := routing.Validate(cfg.Routes)
-	if err != nil {
-		return err
-	}
-	cfg.Routes = validatedRoutes
 	switch cfg.RiskEnforcement {
 	case "":
 		cfg.RiskEnforcement = "report"
@@ -346,16 +320,24 @@ func validateConfig(cfg *Config) error {
 	if cfg.FleetControlAudience == "" {
 		return errors.New("FLEET_CONTROL_AUDIENCE is required")
 	}
-	cfg.RoutesByPath = make(map[string]routing.Route, len(validatedRoutes))
-	cfg.AllowedResources = make(map[string]bool, len(validatedRoutes))
+	// Routes in Config are set only by tests; production routes come from fleet-control.
+	if len(cfg.Routes) > 0 {
+		validatedRoutes, err := routing.Validate(cfg.Routes)
+		if err != nil {
+			return err
+		}
+		cfg.Routes = validatedRoutes
+	}
+	cfg.RoutesByPath = make(map[string]routing.Route, len(cfg.Routes))
+	cfg.AllowedResources = make(map[string]bool, len(cfg.Routes))
 	for i := range cfg.Routes {
 		fullURL := cfg.BaseURL + cfg.Routes[i].Route
 		cfg.Routes[i].FullRouteID = fullURL
 		cfg.RoutesByPath[cfg.Routes[i].Route] = cfg.Routes[i]
 		cfg.AllowedResources[fullURL] = true
 	}
-	if cfg.PrimaryResource == "" || !cfg.AllowedResources[cfg.PrimaryResource] {
-		cfg.PrimaryResource = cfg.Routes[0].FullRouteID
+	if err := validatePrimaryResource(cfg); err != nil {
+		return err
 	}
 
 	switch strings.ToLower(strings.TrimSpace(cfg.TeamTokenStrategy)) {
@@ -642,4 +624,17 @@ func parseDisabledRoutes(raw string) (map[string]bool, []string) {
 	}
 	slices.Sort(malformed)
 	return out, malformed
+}
+
+// validatePrimaryResource checks PRIMARY_RESOURCE, the resource bare PRM
+// advertises and every fleet-control snapshot must keep.
+func validatePrimaryResource(cfg *Config) error {
+	path, ok := strings.CutPrefix(cfg.PrimaryResource, cfg.BaseURL)
+	if cfg.PrimaryResource == "" || !ok || routing.ValidateRoutePath(path) != nil {
+		return fmt.Errorf("PRIMARY_RESOURCE %q must be BASE_URL followed by /mcp/<namespace>/<name>", cfg.PrimaryResource)
+	}
+	if len(cfg.Routes) > 0 && !cfg.AllowedResources[cfg.PrimaryResource] {
+		return fmt.Errorf("PRIMARY_RESOURCE %q is not one of the configured routes", cfg.PrimaryResource)
+	}
+	return nil
 }

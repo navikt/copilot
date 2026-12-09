@@ -35,7 +35,7 @@ func TestRouteDispatchGolden(t *testing.T) {
 	cfg.RTKeys = "k1:" + testKeyBase64(t, false)
 	cfg.RTStorage = rtStorageClientEncrypted
 	cfg.EntraScope = "openid offline_access api://azure-client-id/.default"
-	cfg.AllowedResources, cfg.RoutesByPath, cfg.PrimaryResource = nil, nil, ""
+	cfg.AllowedResources, cfg.RoutesByPath = nil, nil
 	if err := validateConfig(&cfg); err != nil {
 		t.Fatalf("validateConfig: %v", err)
 	}
