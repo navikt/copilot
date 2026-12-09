@@ -27,11 +27,23 @@ De fem navngitte skillene med flest lastinger siste 30 dager i `nav_pilot_sessio
 
 | Arm | Modell | Installert | n per prompt | Tak (credits) |
 |---|---|---|---|---|
-| A | gpt-6.2-sol, low | de fem + kontroll | 3 | 700 |
-| B | gpt-6.2-sol, low | alle 41 skills + kontroll | 1 | 300 |
-| C | gemini-4-neon, low | de fem + kontroll | 1 | 400 |
+| A | gpt-6.2-sol, low | de fem + kontroll | 3 | 500 |
+| B | gpt-6.2-sol, low | alle 41 skills + kontroll | 1 | 200 |
+| C | gemini-4-neon, low | de fem + kontroll | 3 | 600 |
 
-Kuttet for budsjettet: B og C kjører med n = 1, ikke 3. Pilot (6 kjøringer per modell på security-review) brukte 62,6 credits, med snitt 3,6 credits per kjøring på gpt-6.2-sol og 6,8 på gemini-4-neon. Pilotkjøringene teller ikke i resultatet. Samlet tak med pilot: 1463 av 1500 credits.
+Kuttet for budsjettet: arm B kjører med n = 1, ikke 3.
+
+Hver kjøring stoppes fem sekunder etter første `● skill(...)`-linje. Uten det gjorde skillen hele jobben, og en positiv prompt kostet 7–16 credits i stedet for rundt 3.
+
+Brukt før baseline og ikke med i resultatet: 116,4 credits (rådata i [`pilot/`](pilot/)).
+
+- 62,6 credits: pilot med 6 kjøringer per modell på security-review.
+- 31,3 credits: tre kjøringer som budsjettsperren stoppet for tidlig. Den anslo totalen fra én kjøring; nå anslår den tidligst etter 10.
+- 22,5 credits: kontroll av tidlig stopp på klarsprak.
+
+Samlet tak med dette: 1416 av 1500 credits.
+
+Endret etter første forhåndsregistrering, men før baseline-data: tidlig stopp, sperre tidligst etter 10 kjøringer, og arm C fra n = 1 til n = 3, som budsjettet nå gir rom for. Se git-historikken for fila.
 
 Shell og skriving er nektet (`--deny-tool shell --deny-tool write`). Arbeidsmappa er et tomt git-repo, og `GIT_CEILING_DIRECTORIES` hindrer git i å finne repoer over den. HOME, COPILOT_HOME, XDG_* og NAV_PILOT_CONFIG peker til scratch.
 

@@ -22,7 +22,8 @@
 #
 # FORBRUK: credits fra session-store.db i den isolerte COPILOT_HOME, via
 # scripts/copilot-usage.py (som nav-pilot-golden.sh). Kjøringen stopper (exit 4)
-# når brukt + snitt per kjøring * gjenstående passerer --max-credits. Uten
+# når brukt passerer --max-credits, eller etter 10 kjøringer når brukt + snitt
+# per kjøring * gjenstående gjør det (ett tidlig dyrt treff er ikke et anslag). Uten
 # målbart forbruk stopper den også, med mindre --max-credits 0.
 #
 # Kjøres for hånd. Live modellkall, koster credits, ikke i CI.
@@ -105,9 +106,15 @@ run_one() {
   local args=(-p "$prompt" --model "$MODEL" --deny-tool shell --deny-tool write --no-color --log-level none --session-id "$sid")
   [[ -n "$EFFORT" ]] && args+=(--reasoning-effort "$EFFORT")
   echo "  $skill/$kind/$nr run $run" >&2
-  (cd "$ws" && env "${ISO[@]}" timeout 180 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
-  local pid=$!; wait "$pid"; rc=$?
-  kill "$pid" 2>/dev/null
+  (cd "$ws" && exec env "${ISO[@]}" timeout 180 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
+  local pid=$!
+  # Evalen trenger bare skill-lastingen. Fem sekunder etter første skill-linje
+  # stoppes kjøringen, så skillen ikke gjør hele jobben på vår regning.
+  while kill -0 "$pid" 2>/dev/null; do
+    if grep -q '● skill(' "$out" 2>/dev/null; then sleep 5; kill "$pid" 2>/dev/null; break; fi
+    sleep 1
+  done
+  wait "$pid"; rc=$?
   bytes="$(wc -c <"$out" | tr -d ' ')"
   fired="$(grep -oE '● skill\([^)]+\)' "$out" | sed -E 's/● skill\((.*)\)/\1/' | sort -u | paste -sd, -)"
   [[ -z "$fired" && "$bytes" -lt 200 ]] && fired="dead"   # tomt transkript uten skill beviser ingenting
@@ -120,7 +127,7 @@ run_one() {
   [[ "$MAX_CREDITS" == 0 ]] && return 0
   [[ "$credits" == unknown ]] && { echo "forbruket kan ikke måles ($DB mangler); stopper. --max-credits 0 slår av taket." >&2; exit 4; }
   SPENT="$(awk -v a="$SPENT" -v b="$credits" 'BEGIN{print a+b}')"
-  if awk -v s="$SPENT" -v d="$DONE" -v t="$TOTAL" -v m="$MAX_CREDITS" 'BEGIN{exit !(s + s/d*(t-d) > m)}'; then
+  if awk -v s="$SPENT" -v d="$DONE" -v t="$TOTAL" -v m="$MAX_CREDITS" 'BEGIN{exit !(s >= m || (d >= 10 && s + s/d*(t-d) > m))}'; then
     echo "anslått forbruk $(awk -v s="$SPENT" -v d="$DONE" -v t="$TOTAL" 'BEGIN{printf "%.0f", s/d*t}') credits passerer taket $MAX_CREDITS etter $DONE/$TOTAL kjøringer; stopper." >&2
     exit 4
   fi
