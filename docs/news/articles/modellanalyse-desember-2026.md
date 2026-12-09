@@ -1,6 +1,6 @@
 ---
 title: "Modellanalyse desember 2026: hvilken KI-modell til hvilken oppgave"
-date: 2026-12-07
+date: 2026-12-09
 author: starefossen
 category: nav
 excerpt: "Status for alt vi har målt av KI-modeller siden september, hva de offentlige målingene sier, og hvilken modell du bør velge til hvilken oppgave. Gemini 4 Neon viste ingen målbar forskjell fra Claude Opus 5.5 hos oss, og GPT-6.2 Sol er ny standard i nav-pilot."
@@ -15,6 +15,7 @@ tags:
 - **Velg modell etter oppgaven.** GPT-6.2 Sol holder til daglig koding. Til planlegging, sikkerhet og kodegjennomgang bør du bruke en sterkere modell, som Claude Opus 5.5 eller Gemini 4 Neon.
 - **På våre seks testsett fant vi ingen målbar forskjell i resultatene til Gemini 4 Neon og Claude Opus 5.5.** Neon brukte 36 % færre credits enn Opus, men tok 1,6 til 2,8 ganger så lang tid.
 - **GPT-6.2 Sol er ny standard i nav-pilot** fordi GPT-6.1 Sol fases ut. Den er billigst, men besto færre sjekker i koding og kodegjennomgang enn Opus.
+- **GitHub Copilot fjerner Gemini 4 Argon 14. desember 2026.** nav-pilot flytter Argon-brukere til `gemini-4-carbon`.
 - **Leverandørenes egne tall ligger ofte over de uavhengige.** Google oppgir 65,2 % for Neon på Terminal-Bench 4.1. Den uavhengige listen viser 61,2 %.
 - **Toppmodellene ligger tett på Terminal-Bench.** Samme modell kan få ulike resultater med ulike agentverktøy. Derfor tester vi modellene med verktøyene vi bruker i Nav.
 
