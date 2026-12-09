@@ -294,7 +294,7 @@ func hasResource(rs []struct{ Name, Kind string }, name, kind string) bool {
 // container starts image with a random host port for port and returns host:port.
 func container(ctx context.Context, t *testing.T, port string, args ...string) string {
 	t.Helper()
-	runArgs := append([]string{"run", "-d", "--rm", "--label", "fleet-control-smoke", "-p", "127.0.0.1::" + port}, args...)
+	runArgs := append([]string{"run", "-d", "--label", "fleet-control-smoke", "-p", "127.0.0.1::" + port}, args...)
 	out, err := exec.CommandContext(ctx, "docker", runArgs...).CombinedOutput() //nolint:gosec // docker with test-owned arguments
 	if err != nil {
 		t.Fatalf("docker run: %v: %s", err, out)
@@ -303,8 +303,8 @@ func container(ctx context.Context, t *testing.T, port string, args ...string) s
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", id).Run() })  //nolint:gosec // docker with test-owned arguments
 	out, err = exec.CommandContext(ctx, "docker", "port", id, port).Output() //nolint:gosec // docker with test-owned arguments
 	if err != nil {
-		// --rm: a container that exited is gone, logs included.
-		t.Fatalf("docker port %s: %v (did the container exit?)", args[len(args)-1], err)
+		logs, _ := exec.Command("docker", "logs", "--tail", "30", id).CombinedOutput() //nolint:gosec // docker with test-owned arguments
+		t.Fatalf("docker port %s: %v; container log:\n%s", args[len(args)-1], err, logs)
 	}
 	return strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 }
