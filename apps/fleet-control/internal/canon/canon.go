@@ -40,6 +40,9 @@ func Hashes(v any) ([]string, error) {
 	return []string{h}, err
 }
 
+// JCS is v in RFC 8785 canonical form: the bytes a hash over v covers.
+func JCS(v any) ([]byte, error) { return jcs(v) }
+
 // jcs serialises v per RFC 8785: object keys sorted by UTF-16 code units,
 // ECMAScript number form, minimal string escapes.
 func jcs(v any) ([]byte, error) {

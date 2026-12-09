@@ -78,8 +78,8 @@ const argsHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 func (e *runEnv) pendingRequest(name, policy string) string {
 	e.t.Helper()
 	uid := e.sessionUID(name)
-	return e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		SELECT $1, (SELECT uid FROM agent_runs WHERE session_uid = $1 ORDER BY n DESC LIMIT 1), 1, $2, $3, 'opprett', '{"tittel":"x"}' RETURNING id::text`, uid, argsHash, policy)
+	return e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		SELECT $1, (SELECT uid FROM agent_runs WHERE session_uid = $1 ORDER BY n DESC LIMIT 1), 1, $2, $3, 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{"tittel":"x"}' RETURNING id::text`, uid, argsHash, policy)
 }
 
 func decide(e *runEnv, tok, name, id, hash string) *httptest.ResponseRecorder {
@@ -207,8 +207,12 @@ func TestRealPostgresSessionAutonomousVisibility(t *testing.T) {
 	}
 	e.endLiveRun("godkj")
 	e.pendingRequest("godkj", "ProfileTeam")
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) {
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) || !strings.Contains(rec.Body.String(), `"server":"copilot/dolly"`) {
 		t.Errorf("ApproverOnly: approver's requests = %d %s", rec.Code, rec.Body)
+	}
+	// F181: the starter cannot approve, so under ApproverOnly does not read the arguments either.
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A111111"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("ApproverOnly: starter's requests = %d, want 404", rec.Code)
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("other team requests = %d, want 404", rec.Code)
@@ -383,8 +387,8 @@ func TestRealPostgresSessionEventStream(t *testing.T) {
 func TestRealPostgresSessionTermination(t *testing.T) {
 	e := sessEnv(t)
 	e.create(delegated("A111111"), "k1", "studio")
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		SELECT session_uid, uid, 1, repeat('a', 64), 'SessionPrincipal', 'x', '{}' FROM agent_runs WHERE session_uid = $1`, e.sessionUID("k1"))
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		SELECT session_uid, uid, 1, repeat('a', 64), 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}' FROM agent_runs WHERE session_uid = $1`, e.sessionUID("k1"))
 	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("C333333"), `{"mode":"Cancel"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
@@ -444,7 +448,7 @@ func TestRealPostgresSessionList(t *testing.T) {
 // mayDecide needs membership of the team now for ProfileTeam, also when the route's own scope check is
 // bypassed. Guard: the c.in check in mayDecide.
 func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
-	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
+	sess := sessionRow{NS: "team-a", Visibility: VisibilityTeam, CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
 	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("C333333")}); err == nil {
 		t.Error("a non-member may decide")
 	}
@@ -470,6 +474,14 @@ func TestSessionVisibilityValidation(t *testing.T) {
 			t.Errorf("Autonomous %q: err = %v", v, err)
 		}
 	}
+	// spec.runDeadline: empty is the default; 5m to 24h; anything else 400. Guard: the bounds in validateProfileSpec.
+	for v, ok := range map[string]bool{"": true, "15m": true, "5m": true, "24h": true, "4m59s": false, "25h": false, "kort": false} {
+		spec := base
+		spec.RunDeadline = v
+		if _, err := validateProfileSpec(spec); (err == nil) != ok {
+			t.Errorf("runDeadline %q: err = %v", v, err)
+		}
+	}
 	spec := base
 	spec.Principal, spec.SessionVisibility = PrincipalDelegated, VisibilityTeam
 	spec.Grants = []AgentGrantV1{{ServerRef: TypedRef{Group: apiGroup, Kind: "MCPServer", Namespace: "copilot", Name: "dolly"}, AllowedTools: []string{"hent"}, MaxRisk: "Read"}}
@@ -484,8 +496,8 @@ func (e *runEnv) pendingRequestOnNewRun(name, policy string) string {
 	uid := e.sessionUID(name)
 	return e.scalar(`WITH r AS (INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state)
 			SELECT $1, (SELECT max(n) + 100 FROM agent_runs WHERE session_uid = $1), 'Message', 1, now(), 'Succeeded' RETURNING uid)
-		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		SELECT $1, r.uid, 1, $2, $3, 'opprett', '{}' FROM r RETURNING id::text`, uid, argsHash, policy)
+		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		SELECT $1, r.uid, 1, $2, $3, 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}' FROM r RETURNING id::text`, uid, argsHash, policy)
 }
 
 // prepare seals only a token whose oid is the agentøkt's person. Guard: the tokOid != oid check in prepare.
@@ -617,8 +629,8 @@ func (f flipTeams) Teams(ctx context.Context, id string) ([]string, error) {
 	return f.staticTeams.Teams(ctx, id)
 }
 
-// An open stream ends when the person leaves the team. Guard: the teamsNow lookup in streamStillReadable
-// (reverted to the request's teams, the stream runs to the 3 s cap).
+// An open stream of the team's Autonomous agentøkt ends when the person leaves the team. Guard: the teamsNow
+// lookup in streamStillReadable (reverted to the request's teams, the stream runs to the 3 s cap).
 func TestRealPostgresStreamEndsOnTeamRemoval(t *testing.T) {
 	e := sessEnv(t)
 	gone := &atomic.Bool{}
@@ -626,7 +638,7 @@ func TestRealPostgresStreamEndsOnTeamRemoval(t *testing.T) {
 	old := sseRecheck
 	sseRecheck = 100 * time.Millisecond
 	t.Cleanup(func() { sseRecheck = old })
-	e.create(delegated("A111111"), "m9", "studio")
+	autonomousViaApp(t, e, "m9")
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		gone.Store(true)

@@ -228,6 +228,8 @@ mise run check    # Run fmt, vet, staticcheck, lint, test
 mise run build    # Build binary to bin/fleet-gateway
 ```
 
+A field the gateway will require from fleet-control ships in fleet-control first, in a separate, earlier release (expand, then contract). The gateway starts requiring it only after that release is out. In #3848 the gateway was ready first: without `policyVersion` from fleet-control (0), every agent call would have been 403 (`agent_ingress.go`).
+
 ## References
 
 - [MCP gateway plan](https://github.com/navikt/copilot/issues/2351)

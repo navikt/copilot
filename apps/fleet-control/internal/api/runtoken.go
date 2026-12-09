@@ -160,6 +160,10 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization, runUID, oid 
 	if oid == "" || tokOid != oid {
 		return sealedToken{cause: "oid_mismatch"}
 	}
+	// Under minTokenLife left: create and messages run without MCP, decision refuses (part 6.3).
+	if exp.Before(time.Now().Add(minTokenLife)) {
+		return sealedToken{cause: causeTokenTooShort}
+	}
 	// Never longer than the kjøring may run; whole seconds, because expires_at is in the AAD.
 	expiresAt := deadline
 	if exp.Before(expiresAt) {

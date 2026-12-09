@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/canon"
 	"github.com/navikt/copilot/fleet-control/internal/model"
@@ -42,6 +43,12 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility: only an Autonomous profile has it; a Delegated agentøkt is for its person and app only")
 	case spec.SessionVisibility != "" && spec.SessionVisibility != VisibilityTeam && spec.SessionVisibility != VisibilityApproverOnly:
 		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility must be Team or ApproverOnly")
+	}
+	if spec.RunDeadline != "" {
+		d, err := time.ParseDuration(spec.RunDeadline)
+		if err != nil || d < minRunDeadline || d > maxRunDeadline {
+			return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.runDeadline must be a duration from 5m to 24h, such as 15m")
+		}
 	}
 	grants := make([]AgentGrantV1, 0, len(spec.Grants))
 	seen := map[string]bool{}

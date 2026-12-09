@@ -32,11 +32,11 @@ Before the lease is written, fleet-control reserves the run's budget (see [Budge
   "deadline": "2026-12-04T11:00:00Z",
   "profile": {"namespace": "team-a", "name": "studio", "generation": 1},
   "message": {"text": "..."},
-  "resume": {"inputRequest": "<uuid>", "decision": "Approve", "reason": "...", "toolCall": {"tool": "...", "arguments": {}}}
+  "resume": {"inputRequest": "<uuid>", "decision": "Approve", "reason": "...", "toolCall": {"server": "<namespace>/<name>", "route": "<upstream URL>", "tool": "...", "arguments": {}}}
 }
 ```
 
-`message` is the agentøkt's first message for a `Create` run and the user's message (`{text}`) for a `Message` run; `null` for a `Decision` run and once retention has removed it. `resume` is on `Decision` runs only: the decision, its reason and, on `Approve` only, `toolCall` with the stored call, which the adapter sends first, before the model. On `Reject` the adapter tells the model the person said no. If the outcome of a claim is unknown, send the same `claim_token` again: the same runtime gets the same lease with its remaining TTL. Once that lease is gone the token gets `410`.
+`message` is the agentøkt's first message for a `Create` run and the user's message (`{text}`) for a `Message` run; `null` for a `Decision` run and once retention has removed it. `resume` is on `Decision` runs only: the decision, its reason and, on `Approve` only, `toolCall` with the stored call (server, route, tool and arguments), which the adapter sends first, before the model. `arguments` are the exact canonical JSON (RFC 8785) bytes the approval's hash covers: send them unchanged, never re-serialized. On `Reject` the adapter tells the model the person said no. If the outcome of a claim is unknown, send the same `claim_token` again: the same runtime gets the same lease with its remaining TTL. Once that lease is gone the token gets `410`.
 
 ## Lease and heartbeat
 

@@ -57,6 +57,8 @@ const (
 	ReasonNotPublished              = "NotPublished"
 	ReasonNotServerOwnerTeam        = "NotServerOwnerTeam"
 	ReasonNotTeamMember             = "NotTeamMember"
+	ReasonTokenTooShort             = "TokenTooShort"
+	ReasonEventsExpired             = "EventsExpired"
 	ReasonOverSnapshotBudget        = "OverSnapshotBudget"
 	ReasonOverTeamBudget            = "OverTeamBudget"
 	ReasonPersonTokenRequired       = "PersonTokenRequired"
