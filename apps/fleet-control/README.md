@@ -148,7 +148,7 @@ For `push` and `workflow_dispatch`, one transaction locks the binding (`lock_tim
 
 The declaration is not read from GitHub: it is only as trustworthy as the pinned workflow that sends it.
 
-The global switch and the `ci` switch (#3601) both stop Git deploys: `POST applysets`, the `pull_request` preview included, answers 503 `KillSwitchOn`. The switch is read before the body, again in the rate-limit transaction and again in the apply transaction under the shared kill-switch lock, so an apply either commits before an engage or is refused. A read error is refused, never read as off. A team switch does not stop Git deploys.
+The global switch and the `ci` switch (#3601) both stop Git deploys: `POST applysets`, the `pull_request` preview included, answers 503 `KillSwitchOn`. The switch is read before the body, again in the rate-limit transaction and again in the apply transaction under the shared kill-switch lock, so an apply either commits before an engage or is refused. A read error is refused, never read as off. A team switch does not stop Git deploys. Pods from before #3601 already refuse applysets on a `ci` row, but list it as `global` until the rollout is done.
 
 ## Audit identities and retention (#2763, #2762)
 
