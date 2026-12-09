@@ -170,7 +170,7 @@ export function PilotServerCards({ compact, tools = {} }: { compact?: boolean; t
                       </li>
                       {"inboundPrUrl" in server && (
                         <li>
-                          Eksempel på PR til eierteamet for å be om tilgang i{" "}
+                          Eksempel på PR til teamet som eier serveren, for å be om tilgang i{" "}
                           <code className={code}>accessPolicy.inbound</code>:{" "}
                           <a href={server.inboundPrUrl} className={linkClass}>
                             {server.inboundPrLabel}

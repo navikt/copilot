@@ -52,7 +52,7 @@ const SECURITY: { title: string; text: string }[] = [
   },
   {
     title: "Godkjente verktøy",
-    text: "Bare verktøy eierteamet har godkjent, slipper gjennom. Andre kall stoppes i gatewayen.",
+    text: "Bare verktøy teamet som eier serveren har godkjent, slipper gjennom. Andre kall stoppes i gatewayen.",
   },
   {
     title: "Ratelimit",
