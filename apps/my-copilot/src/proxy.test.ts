@@ -237,3 +237,29 @@ describe("PUBLIC_API_PATHS", () => {
     }
   });
 });
+
+describe("malformed Server Action IDs", () => {
+  const post = (path: string, headers: Record<string, string> = {}) =>
+    new NextRequest(`https://ki-utvikling.nav.no${path}`, { method: "POST", headers });
+
+  it("matcher sees a Next-Action request on a public page", () => {
+    expect(unstable_doesMiddlewareMatch({ config, url: "/", headers: { "next-action": "x" } })).toBe(true);
+    expect(matchesProxy("/")).toBe(false);
+  });
+
+  it("rejects a malformed id with 400 before Next handles it", async () => {
+    const res = await proxy(post("/", { "next-action": "x" }));
+    expect(res.status).toBe(400);
+    expect(res.headers.get("x-middleware-next")).toBeNull();
+  });
+
+  it("lets a valid-format id through", async () => {
+    const res = await proxy(post("/", { "next-action": "a".repeat(42) }));
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("lets a POST without Next-Action through", async () => {
+    const res = await proxy(post("/"));
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+});

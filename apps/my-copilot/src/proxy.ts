@@ -11,7 +11,17 @@ import {
 
 export { PRIVATE_PAGE_PATHS, PRIVATE_API_PATHS, PUBLIC_API_PATHS, isPrivatePath };
 
+// Next 16.4 expects a 42-character Server Action ID (mightBeServerReferenceId in
+// next/dist/shared/lib/server-reference-info.js) and logs anything else at error
+// itself, which set off MyCopilotErrorLogs when probes sent "x".
+const SERVER_ACTION_ID_LENGTH = 42;
+
 export async function proxy(request: NextRequest) {
+  const actionId = request.headers.get("next-action");
+  if (request.method === "POST" && actionId !== null && actionId.length !== SERVER_ACTION_ID_LENGTH) {
+    return new NextResponse(null, { status: 400 });
+  }
+
   // Next routes /%61pi/usage to the /api/usage handler, but nextUrl.pathname
   // keeps the escape. Match on the decoded path, as the router does.
   let pathname = request.nextUrl.pathname;
@@ -82,5 +92,6 @@ export const config = {
     // /api/feedback handles its own optional auth and 1 KiB body cap; excluding
     // it here avoids Next cloning and buffering the POST body (up to 10 MiB).
     "/api/:path((?!feedback/?$).*)?",
+    { source: "/:path*", has: [{ type: "header", key: "next-action" }] },
   ],
 };
