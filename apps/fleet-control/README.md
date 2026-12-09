@@ -371,7 +371,7 @@ A rollback to an image from before migration `011` is no longer possible. That i
 
 To undo `011`, restore the database from a backup taken before it (see "Backup and restore") together with the older image. Do not recreate the tables by hand.
 
-`011` and `20261209T2000` are the approved exceptions to "a migration only adds" (owner decision 2026-11-24, #2895; legacy sweep PR 3). The rule above applies again to every migration after them. Undo `20261209T2000` the same way: backup plus older image.
+`011` and `20261209T2300` are the approved exceptions to "a migration only adds" (owner decision 2026-11-24, #2895; legacy sweep PR 3). The rule above applies again to every migration after them. Undo `20261209T2300` the same way: backup plus older image.
 
 ## Audit retention
 

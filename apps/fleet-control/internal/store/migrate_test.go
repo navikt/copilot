@@ -567,7 +567,30 @@ func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
 			t.Fatalf("spec %s: want the migration to stop, got %v", spec, err)
 		}
 	}
-	if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = NULL WHERE name = 'old'`); err != nil {
+	// Each legacy column alone also needs spec.upstream.app: 1800 dropped the CHECK that tied them.
+	for _, col := range []string{"target = 'dev-gcp:t:old'", "upstream_url = 'http://old.t'", "tools = ARRAY['a']"} {
+		for _, q := range []string{
+			`UPDATE server_versions SET spec = '{"registry":{}}', route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`,
+			`UPDATE server_versions SET ` + col + ` WHERE name = 'old'`,
+		} {
+			if _, err := db.pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("%s: want the migration to stop, got %v", col, err)
+		}
+	}
+	// A registry-only row (no legacy columns) without a spec object stops it on its own.
+	for _, spec := range []string{`NULL`, `'null'`} {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+`, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("registry-only spec %s: want the migration to stop, got %v", spec, err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = NULL, route_path = '/mcp/t/old', target = 'dev-gcp:t:old', upstream_url = 'http://old.t', tools = ARRAY['a'] WHERE name = 'old'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {

@@ -6,17 +6,20 @@ DO $$
 DECLARE n bigint;
 BEGIN
     -- JSON null counts as missing, and a legacy route needs spec.upstream.app.
-    -- Rerunnable: route_path is gone once this migration has run.
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = current_schema() AND table_name = 'server_versions' AND column_name = 'route_path') THEN
+    -- Rerunnable: the legacy columns are gone once this migration has run.
+    -- pg_attribute on the regclass resolves the same table as the statements below.
+    IF EXISTS (SELECT 1 FROM pg_attribute
+               WHERE attrelid = 'server_versions'::regclass AND attname = 'route_path' AND NOT attisdropped) THEN
+        -- 1800 dropped the CHECK that tied the legacy columns together, so check each one.
         EXECUTE $q$SELECT count(*) FROM server_versions
             WHERE spec IS NULL OR jsonb_typeof(spec) <> 'object'
-               OR (route_path IS NOT NULL AND COALESCE(spec->'upstream'->>'app', '') = '')$q$ INTO n;
+               OR ((route_path IS NOT NULL OR target IS NOT NULL OR upstream_url IS NOT NULL OR tools IS NOT NULL)
+                   AND COALESCE(spec->'upstream'->>'app', '') = '')$q$ INTO n;
     ELSE
         SELECT count(*) INTO n FROM server_versions WHERE spec IS NULL OR jsonb_typeof(spec) <> 'object';
     END IF;
     IF n > 0 THEN
-        RAISE EXCEPTION 'server_versions: % row(s) have no spec object, or a legacy route without spec.upstream.app; the route would be lost. Fill spec (and spec_hash) from the legacy columns before this migration; do not delete rows a server points to', n;
+        RAISE EXCEPTION 'server_versions: % row(s) have no spec object, or a legacy route column without spec.upstream.app; the route would be lost. Fill spec (and spec_hash) from the legacy columns before this migration; do not delete rows a server points to', n;
     END IF;
 END $$;
 
