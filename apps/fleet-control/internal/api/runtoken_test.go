@@ -307,6 +307,7 @@ func (e *runEnv) pauseLogin(role string, revoke ...string) {
 	e.exec(`DO $$ BEGIN CREATE ROLE ` + role + `; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
 	e.exec(`GRANT USAGE ON SCHEMA public TO ` + role)
 	e.exec(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ` + role)
+	e.exec(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ` + role)
 	for _, r := range revoke {
 		e.exec(`REVOKE ` + r + ` FROM ` + role)
 	}
@@ -398,6 +399,8 @@ func TestRealPostgresPauseEngageNeedsEveryRight(t *testing.T) {
 		"INSERT ON public.audit_events",
 		"SELECT ON public.agent_runs", "UPDATE ON public.agent_runs",
 		"SELECT ON public.agent_sessions", "UPDATE ON public.agent_sessions",
+		"SELECT ON public.runtime_kill_switches", "SELECT ON public.run_leases", "SELECT ON public.run_tokens", "SELECT ON public.agent_input_requests",
+		"USAGE ON SEQUENCE public.audit_events_id_seq",
 		"UPDATE ON public.run_leases", "DELETE ON public.run_tokens",
 		"SELECT ON public.run_budget_reservations", "UPDATE ON public.run_budget_reservations",
 		"SELECT ON public.run_budget_calls",
@@ -411,8 +414,26 @@ func TestRealPostgresPauseEngageNeedsEveryRight(t *testing.T) {
 	e.exec(`DO $$ BEGIN CREATE ROLE fleet_pause_reader_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`)
 	e.exec(`GRANT USAGE ON SCHEMA public TO fleet_pause_reader_test`)
 	e.exec(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO fleet_pause_reader_test`)
-	if _, err := e.pauseAs("fleet_pause_reader_test", "global", "A123456", "drill"); err == nil {
+	// A read-only login with a pg_temp has_table_privilege that says yes is still refused: function lookup
+	// never uses pg_temp.
+	err := e.asLogin("fleet_pause_reader_test", func(conn *pgxpool.Conn) error {
+		ctx := context.Background()
+		if _, err := conn.Exec(ctx, `CREATE FUNCTION pg_temp.has_table_privilege(name, regclass, text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$`); err != nil {
+			return err
+		}
+		_, err := conn.Exec(ctx, `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`)
+		return err
+	})
+	if err == nil {
 		t.Error("a read-only login engaged the switch")
+	}
+	e.pauseLogin(pauseWriter)
+	err = e.asLogin(pauseWriter, func(conn *pgxpool.Conn) error {
+		_, execErr := conn.Exec(context.Background(), `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT public.fleet_pause_engage('global', 'A123456', 'drill'); COMMIT`)
+		return execErr
+	})
+	if err == nil || !strings.Contains(err.Error(), "read committed") {
+		t.Errorf("repeatable read: err %v, want refused", err)
 	}
 	if _, err := e.db.pool.Exec(t.Context(), `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`); err == nil || !strings.Contains(err.Error(), "not as the owner") {
 		t.Errorf("owner: err %v, want refused", err)
@@ -532,7 +553,8 @@ func TestRealPostgresPauseEngageLockTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = holder.Rollback(ctx) }()
-	if _, err = holder.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+	// The shared lock claim and the ledger take: only an exclusive request waits on it.
+	if _, err = holder.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()

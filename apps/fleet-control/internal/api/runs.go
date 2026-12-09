@@ -248,8 +248,9 @@ func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedR
 			return endErr
 		}
 	}
-	rows, err = tx.Query(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = $3
-		WHERE profile_namespace = $1 AND profile_name = $2 AND closed_at IS NULL RETURNING uid::text`, ns, name, closedReason)
+	// uid order, as in cancelBindingJobs: a profile and a binding revocation over the same agentøkter cannot deadlock.
+	rows, err = tx.Query(ctx, `WITH l AS (SELECT uid FROM agent_sessions WHERE profile_namespace = $1 AND profile_name = $2 AND closed_at IS NULL ORDER BY uid FOR UPDATE)
+		UPDATE agent_sessions s SET closed_at = now(), closed_reason = $3 FROM l WHERE s.uid = l.uid RETURNING s.uid::text`, ns, name, closedReason)
 	if err != nil {
 		return err
 	}

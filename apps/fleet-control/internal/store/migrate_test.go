@@ -547,4 +547,31 @@ func TestMigrationPauseEngage(t *testing.T) {
 	if cfg != "search_path=pg_catalog, pg_temp" {
 		t.Errorf("audit_events_track_status proconfig = %q", cfg)
 	}
+	// An older release's grant on the old function, and one made on from it, are gone after the migration.
+	for _, q := range []string{
+		`DO $$ BEGIN CREATE ROLE fleet_old_bg_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
+		`DO $$ BEGIN CREATE ROLE fleet_old_bg2_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
+		`GRANT USAGE ON SCHEMA public TO fleet_old_bg_test`,
+		`GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO PUBLIC`,
+		`GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_old_bg_test WITH GRANT OPTION`,
+		`BEGIN; SET LOCAL ROLE fleet_old_bg_test; GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_old_bg2_test; COMMIT`,
+		string(sql),
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, role := range []string{"public", "fleet_old_bg_test", "fleet_old_bg2_test"} {
+		if err := db.pool.QueryRow(ctx, `SELECT has_function_privilege($1, 'public.fleet_break_glass_engage(text, text, text)', 'EXECUTE')`, role).Scan(&may); err != nil || may {
+			t.Errorf("%s keeps EXECUTE on the old function (%v)", role, err)
+		}
+	}
+	// The status trigger acts only for audit_events.
+	if _, err := db.pool.Exec(ctx, `CREATE TABLE fake_audit (LIKE audit_events);
+		CREATE TRIGGER s AFTER INSERT ON fake_audit FOR EACH ROW EXECUTE FUNCTION audit_events_track_status()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO fake_audit (id, actor, action, namespace, name, at) VALUES (1, 'x', 'revoked', 'ns', 'n', now())`); err == nil {
+		t.Error("the status trigger ran for another table")
+	}
 }

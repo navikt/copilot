@@ -21,19 +21,22 @@ BEGIN
     END IF;
     -- One privilege per check: has_table_privilege with a list is true when any one of them is held.
     FOR v_priv IN SELECT * FROM (VALUES
-        ('public.runtime_kill_switches', 'INSERT'), ('public.runtime_kill_switches', 'UPDATE'),
+        ('public.runtime_kill_switches', 'SELECT'), ('public.runtime_kill_switches', 'INSERT'), ('public.runtime_kill_switches', 'UPDATE'),
         ('public.audit_events', 'INSERT'),
         ('public.agent_runs', 'SELECT'), ('public.agent_runs', 'UPDATE'),
         ('public.agent_sessions', 'SELECT'), ('public.agent_sessions', 'UPDATE'),
-        ('public.run_leases', 'UPDATE'), ('public.run_tokens', 'DELETE'),
+        ('public.run_leases', 'SELECT'), ('public.run_leases', 'UPDATE'), ('public.run_tokens', 'SELECT'), ('public.run_tokens', 'DELETE'),
         ('public.run_budget_reservations', 'SELECT'), ('public.run_budget_reservations', 'UPDATE'),
         ('public.run_budget_calls', 'SELECT'),
-        ('public.agent_input_requests', 'UPDATE'), ('public.agent_session_events', 'INSERT')) AS p (tbl, priv)
+        ('public.agent_input_requests', 'SELECT'), ('public.agent_input_requests', 'UPDATE'), ('public.agent_session_events', 'INSERT')) AS p (tbl, priv)
     LOOP
         IF NOT has_table_privilege(session_user, v_priv.tbl::regclass, v_priv.priv) THEN
             RAISE EXCEPTION 'login % lacks % on %: break-glass needs Nais --access-level write', session_user, v_priv.priv, v_priv.tbl;
         END IF;
     END LOOP;
+    IF NOT has_sequence_privilege(session_user, 'public.audit_events_id_seq'::regclass, 'USAGE') THEN
+        RAISE EXCEPTION 'login % lacks USAGE on public.audit_events_id_seq: break-glass needs Nais --access-level write', session_user;
+    END IF;
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'run in autocommit at read committed, not in a % transaction', current_setting('transaction_isolation');
     END IF;
@@ -104,13 +107,32 @@ BEGIN
     END LOOP;
     RETURN v_killed;
 END $$;
--- CREATE OR REPLACE keeps the ACL, so this is a no-op on a rerun.
+-- CREATE OR REPLACE keeps the ACL, so this is a no-op on a rerun. Lookup of functions and operators
+-- never uses pg_temp, so the unqualified built-ins above resolve in pg_catalog (tested).
 GRANT EXECUTE ON FUNCTION public.fleet_pause_engage(text, text, text) TO PUBLIC;
 
--- The status trigger is a definer too: no public on its path, the table named in full.
+-- The old function is the owner's only: a grant an older release made to fleet_break_glass (and on from
+-- there) goes, so no path skips the gate above. An old replica restarting during rollout may grant it again
+-- to a NOLOGIN fleet_break_glass; the next start of this release does not, and the role has no members by default.
+REVOKE ALL ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM PUBLIC;
+DO $$
+DECLARE r RECORD;
+BEGIN
+    FOR r IN SELECT DISTINCT a.grantee FROM pg_proc p, aclexplode(p.proacl) a
+             WHERE p.oid = 'public.fleet_break_glass_engage(text, text, text)'::regprocedure AND a.grantee <> 0 AND a.grantee <> p.proowner
+    LOOP
+        EXECUTE format('REVOKE ALL ON FUNCTION public.fleet_break_glass_engage(text, text, text) FROM %I CASCADE', pg_get_userbyid(r.grantee));
+    END LOOP;
+END $$;
+
+-- The status trigger is a definer too: no public on its path, the table named in full, and it acts only for
+-- audit_events, so a trigger on a caller's own table cannot write resource_status.
 CREATE OR REPLACE FUNCTION public.audit_events_track_status() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+    IF TG_RELID <> 'public.audit_events'::regclass THEN
+        RAISE EXCEPTION 'audit_events_track_status runs only on public.audit_events';
+    END IF;
     INSERT INTO public.resource_status (namespace, name, kind, action, at, by_role)
     -- now(), not NEW.at: a future at from an insert must not pin the row.
     VALUES (NEW.namespace, NEW.name, COALESCE(NEW.resource_kind, ''), NEW.action, now(), COALESCE(NEW.detail->>'by', ''))
