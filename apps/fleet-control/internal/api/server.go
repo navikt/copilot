@@ -57,6 +57,8 @@ type API struct {
 	nodstopp   bool
 	// idemEvery is the idempotency sweep interval; zero means a minute.
 	idemEvery time.Duration
+	// retentionEvery is the agentøkt retention sweep interval.
+	retentionEvery time.Duration
 }
 
 // New builds the handler. Until Connect succeeds, snapshot and write routes answer 503.
@@ -113,6 +115,10 @@ func New(cfg Config) (*API, error) {
 	if err != nil {
 		return nil, err
 	}
+	retentionEvery, err := retentionIntervalFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	if srv.orderer, err = ordererTokensFromEnv(); err != nil {
 		return nil, err
 	}
@@ -126,7 +132,7 @@ func New(cfg Config) (*API, error) {
 	if nodstopp && ra == nil {
 		return nil, errors.New("FLEET_NODSTOPP=on needs FLEET_RUNTIME_CLIENT_IDS")
 	}
-	return &API{srv: srv, handler: srv.routes(cfg.Authz, cfg.AdminClientID, cfg.Teams, ra), ra: ra, sweepEvery: sweepEvery, nodstopp: nodstopp}, nil
+	return &API{srv: srv, handler: srv.routes(cfg.Authz, cfg.AdminClientID, cfg.Teams, ra), ra: ra, sweepEvery: sweepEvery, retentionEvery: retentionEvery, nodstopp: nodstopp}, nil
 }
 
 // Handler is the root handler for the HTTP server.
@@ -157,6 +163,7 @@ func (a *API) serve(ctx context.Context, db *DB) {
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	go idempotencySweepLoop(ctx, db, cmp.Or(a.idemEvery, time.Minute))
+	go retentionLoop(ctx, db, cmp.Or(a.retentionEvery, time.Hour))
 	if a.srv.notifier != nil {
 		go noticeLoop(ctx, db, a.srv.notifier, 30*time.Second)
 	}
