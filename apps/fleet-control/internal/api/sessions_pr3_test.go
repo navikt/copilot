@@ -399,6 +399,11 @@ func TestRealPostgresDecisionWithoutVisibilityFailsClosed(t *testing.T) {
 	if rec := decide(e, delegated("A222222"), "gml", id, argsHash); rec.Code != http.StatusNotFound {
 		t.Errorf("decision = %d %s, want 404", rec.Code, rec.Body)
 	}
+	// Via /fleet too: 404, not the /fleet 403, so the answer says nothing about the request on a metadata-only row.
+	// Guard: the visibility check before the ClientID check in mayDecide (moved after it, 403).
+	if rec := decide(e, userTok("A222222"), "gml", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("decision via /fleet = %d %s, want 404", rec.Code, rec.Body)
+	}
 }
 
 // An app's list filters hidden Autonomous agentøkter in SQL, before LIMIT: a non-member still pages to their own.
@@ -752,5 +757,70 @@ func TestRealPostgresResumeSendsHashedBytes(t *testing.T) {
 	}
 	if got := sha256.Sum256(r.ToolCall.Arguments); string(r.ToolCall.Arguments) != string(canonical) || got != sum {
 		t.Errorf("resume arguments = %s, want the hashed bytes %s", r.ToolCall.Arguments, canonical)
+	}
+}
+
+// A JSON page whose continue cursor names a deleted event is 410 even when after names a later, kept one.
+// Guard: eventKept on cur.ID in sessionEvents (reverted to checking max(after, cur.ID) only, 200).
+func TestRealPostgresEventsExpiredContinue(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "fort", "studio")
+	for _, text := range []string{"to", "tre"} {
+		e.endLiveRun("fort")
+		if rec := do(t, e.h, http.MethodPost, sessBase+"/fort/messages", delegated("A111111"), `{"text":"`+text+`"}`); rec.Code != http.StatusAccepted {
+			t.Fatalf("message = %d %s", rec.Code, rec.Body)
+		}
+	}
+	rec := do(t, e.h, http.MethodGet, sessBase+"/fort/events?limit=2", delegated("A111111"), "")
+	var page struct {
+		Metadata struct {
+			Continue string `json:"continue"`
+		} `json:"metadata"`
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Items) != 2 || page.Metadata.Continue == "" {
+		t.Fatalf("page = %d %s", rec.Code, rec.Body)
+	}
+	e.exec(`DELETE FROM agent_session_events WHERE session_uid = $1 AND id = $2::bigint`, e.sessionUID("fort"), page.Items[1].ID)
+	// after names a later, kept event: max(after, cursor) alone would hide the deleted cursor.
+	last := e.scalar(`SELECT max(id)::text FROM agent_session_events WHERE session_uid = $1`, e.sessionUID("fort"))
+	rec = do(t, e.h, http.MethodGet, sessBase+"/fort/events?limit=2&after="+last+"&continue="+page.Metadata.Continue, delegated("A111111"), "")
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), ReasonEventsExpired) {
+		t.Errorf("deleted continue = %d %s, want 410 EventsExpired", rec.Code, rec.Body)
+	}
+}
+
+// A decision's kjøring gets the runDeadline of the generation the agentøkt is locked to; a newer, unpublished
+// generation is ignored. Guards: sessionRunDeadline in decideInput (reverted to the default, 1 h) and its
+// generation filter (reverted to the newest generation, 30m).
+func TestRealPostgresDecisionRunDeadlineFromLockedGeneration(t *testing.T) {
+	e := sessEnv(t)
+	e.exec(`UPDATE agent_profile_generations SET spec = spec || '{"runDeadline":"15m"}' WHERE namespace = 'team-a' AND name = 'studio'`)
+	e.create(delegated("A111111"), "frist", "studio")
+	e.exec(`INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid, grant_hashes)
+		SELECT namespace, name, 2, spec || '{"runDeadline":"30m"}', 'v1:ny', submitted_by, submitted_by_kind, submitted_by_oid, grant_hashes
+		FROM agent_profile_generations WHERE namespace = 'team-a' AND name = 'studio' AND generation = 1`)
+	e.endLiveRun("frist")
+	id := e.pendingRequest("frist", "SessionPrincipal")
+	if rec := decide(e, delegated("A111111"), "frist", id, argsHash); rec.Code != http.StatusOK {
+		t.Fatalf("decision = %d %s", rec.Code, rec.Body)
+	}
+	v := e.scalar(`SELECT extract(epoch FROM r.deadline - r.created_at)::bigint::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
+		WHERE s.name = 'frist' AND r.trigger = 'Decision'`)
+	if n, _ := strconv.Atoi(v); n < 14*60 || n > 16*60 {
+		t.Errorf("decision deadline = %ss, want 15m", v)
+	}
+}
+
+// runDeadline falls back to the platform default for a stored value outside 5m to 24h, not only for one that
+// does not parse. Guard: the bounds in runDeadline (reverted to v > 0, 1m and 48h are used).
+func TestRunDeadlineBoundsStoredValue(t *testing.T) {
+	d := &DB{}
+	for v, want := range map[string]time.Duration{"": defaultMaxRuntime, "15m": 15 * time.Minute, "1m": defaultMaxRuntime, "48h": defaultMaxRuntime, "x": defaultMaxRuntime} {
+		if got := d.runDeadline(AgentProfileSpec{RunDeadline: v}); got != want {
+			t.Errorf("runDeadline(%q) = %s, want %s", v, got, want)
+		}
 	}
 }

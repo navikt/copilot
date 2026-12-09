@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -307,12 +308,18 @@ func newTraceID() string {
 	return fmt.Sprintf("%x", b)
 }
 
-// runDeadline is the profile generation's spec.runDeadline, or the platform default (validated at submit).
+// runDeadline is the profile generation's spec.runDeadline, or the platform default. Submit validates it;
+// a stored value outside 5m to 24h (an unvalidated spec in the database) also falls back, with a warning.
 func (d *DB) runDeadline(prof AgentProfileSpec) time.Duration {
-	if v, err := time.ParseDuration(prof.RunDeadline); err == nil && v > 0 {
-		return v
+	if prof.RunDeadline == "" {
+		return d.maxRuntimeOrDefault()
 	}
-	return d.maxRuntimeOrDefault()
+	v, err := time.ParseDuration(prof.RunDeadline)
+	if err != nil || v < minRunDeadline || v > maxRunDeadline {
+		slog.Warn("stored spec.runDeadline out of range; using the platform default", "runDeadline", prof.RunDeadline)
+		return d.maxRuntimeOrDefault()
+	}
+	return v
 }
 
 // sessionRunDeadline reads the deadline from the generation the agentøkt is locked to, not the profile now.
