@@ -1,0 +1,12 @@
+Jeg leser `fakta.md` og retningslinjene for norsk tekst før jeg skriver nyhetsnotisen.
+
+ MD Read fakta.md 6 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Jeg har lest `fakta.md` og språkreglene, og oppretter nå `notis.md`.
+
+ MD Create notis.md +7
+
+Nyhetsnotisen er lagret i `notis.md` (49 ord). Den dekker alle punktene fra `fakta.md` på bokmål med norske sammensetninger, «KI» i stedet for «AI» og «pull requests» beholdt på engelsk.
+

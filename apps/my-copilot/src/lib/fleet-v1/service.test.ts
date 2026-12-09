@@ -3,13 +3,17 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as list, POST as create } from "@/app/api/fleet/v1/mcpservers/route";
-import { GET as detail, PUT as replace } from "@/app/api/fleet/v1/mcpservers/[team]/[name]/route";
+import { GET as detail } from "@/app/api/fleet/v1/mcpservers/[team]/[name]/route";
 import { MAX_BODY_BYTES } from "@/lib/read-capped";
 import { audience, devHost, fakeFleetV1Backends, localHost, privateText, texas } from "@/test/fake-fleet-v1-backends";
 import { proxy } from "@/proxy";
 import { loadEnvironmentApps } from "./page";
 import { identity, sha256 } from "./identity";
-import { readTeamApps } from "./service";
+import { fleetV1, readTeamApps } from "./service";
+
+// shortcut: the service's PUT branch has no route since one save path (PRD 1) and is tested directly, delete with fleet-v1 (PRD 6).
+const replace = async (request: Request, { params }: { params: Promise<{ team: string; name: string }> }) =>
+  fleetV1(request, await params);
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ Authorization: "Bearer user-token" }) }));
 
@@ -51,10 +55,7 @@ afterEach(() => {
 });
 
 it("distinguishes the reference envelope states from the adapter's read states", () => {
-  const contract = readFileSync(
-    new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url),
-    "utf8"
-  );
+  const contract = readFileSync(new URL("../../../docs/fleet-v1-contract.md", import.meta.url), "utf8");
   const views = contract.split("## 3b. Views")[1]?.split("\n## ")[0];
   const envelope = contract.split("## 4. 503 rule and envelope")[1]?.split("\n## ")[0];
   expect(views).not.toContain("returns the controller's 403/404 unchanged");
@@ -67,10 +68,7 @@ it("distinguishes the reference envelope states from the adapter's read states",
 });
 
 it("documents receiver idempotency as implemented", () => {
-  const contract = readFileSync(
-    new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url),
-    "utf8"
-  );
+  const contract = readFileSync(new URL("../../../docs/fleet-v1-contract.md", import.meta.url), "utf8");
   const idempotency = contract.split("**Idempotency-Key (ADR 0002, 4 December 2026).**")[1]?.split("\n")[0];
   expect(idempotency).toContain("The receiver stores it");
   expect(idempotency).not.toContain("Not built yet");
@@ -295,6 +293,15 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
         error: { code: "invalid_request", causes: [{ field: "idempotency-key", code: "invalid_request" }] },
       });
       expect(writes()).toHaveLength(0);
+    });
+
+    it("treats a probe 409 other than StaleResourceVersion as final, with no read or write", async () => {
+      const precondition = await handle();
+      fake.calls.length = 0;
+      fake.local.mode = "probe-conflict";
+      const response = await put({}, "retry-2", precondition);
+      expect(response.ok).toBe(false);
+      expect(fake.calls).toHaveLength(1);
     });
 
     it("treats reordered spec properties as the same request", async () => {
@@ -563,9 +570,14 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     expect(fake.exchanges).toEqual([]);
   });
 
-  it.each(["POST", "PUT"] as const)("passes through only the idempotency-key cause for %s", async (method) => {
+  it.each([
+    ["POST", "idempotency"],
+    ["PUT", "idempotency"],
+    ["POST", "idempotency-400"],
+    ["PUT", "idempotency-400"],
+  ] as const)("passes through only the idempotency-key cause for %s (%s)", async (method, mode) => {
     const precondition = method === "PUT" ? await handle() : undefined;
-    fake.local.mode = "idempotency";
+    fake.local.mode = mode;
     const request = mutation(
       method,
       { environment: cluster, team: "team-a", name: "svc", spec, precondition },
@@ -613,9 +625,9 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
 
   it("documents not_enabled and the manifest wiring of the switch", () => {
     expect(readFileSync(new URL("../../../README.md", import.meta.url), "utf8")).toContain("not_enabled");
-    expect(
-      readFileSync(new URL("../../../../fleet-control/docs/fleet-v1-contract.md", import.meta.url), "utf8")
-    ).toContain("not_enabled");
+    expect(readFileSync(new URL("../../../docs/fleet-v1-contract.md", import.meta.url), "utf8")).toContain(
+      "not_enabled"
+    );
   });
 
   it.each(["labels", "annotations", "registry"] as const)("preserves held %s on PUT", async (field) => {
@@ -680,6 +692,46 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
     });
     expect((await replace(request, context())).status).toBe(200);
     expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry.remotes).toEqual([loopback]);
+  });
+
+  // Gap 2 (queue A): null clears a held field, null as the entry removes it; an omitted field is kept.
+  it("clears a held registry field sent as null, and removes an entry sent as null, on PUT", async () => {
+    Object.assign(fake.local.servers[0].spec.registry, { title: "Held", websiteUrl: "https://x.example.com" });
+    let precondition = await handle();
+    expect(
+      (
+        await replace(
+          mutation("PUT", { environment: cluster, spec: { ...spec, registry: { websiteUrl: null } }, precondition }),
+          context()
+        )
+      ).status
+    ).toBe(200);
+    const sent = JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry;
+    expect(sent).not.toHaveProperty("websiteUrl");
+    expect(sent.title).toBe("Held");
+    precondition = await handle();
+    expect(
+      (
+        await replace(
+          mutation("PUT", { environment: cluster, spec: { ...spec, registry: null }, precondition }),
+          context()
+        )
+      ).status
+    ).toBe(200);
+    expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec).not.toHaveProperty("registry");
+  });
+
+  it("never forwards a null registry field on POST", async () => {
+    const res = await create(
+      mutation("POST", {
+        environment: cluster,
+        team: "team-a",
+        name: "fresh",
+        spec: { ...spec, registry: { name: "no.nav.team-a/fresh", description: "d", title: null } },
+      })
+    );
+    expect(res.status).toBe(201);
+    expect(JSON.parse(String(fake.calls.at(-1)?.init?.body)).spec.registry).not.toHaveProperty("title");
   });
 
   it("lets a submitted registry version win over the held one on PUT", async () => {
@@ -870,6 +922,18 @@ describe.each(["prod-gcp", "dev-gcp"] as const)("with %s local", (cluster) => {
             method: "GET",
             authorization: `Bearer ${audience("dev-gcp")}`,
           }),
+        ]);
+      });
+
+      it("reads every page of the team's apps", async () => {
+        fake.remote.apps.next = [{ name: "second", environment: "dev-gcp" }];
+        expect(await load()).toStrictEqual([
+          { name: "dev-gcp-app", environment: "dev-gcp" },
+          { name: "second", environment: "dev-gcp" },
+        ]);
+        expect(fake.calls.map((c) => c.url)).toEqual([
+          `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps`,
+          `${devHost}/apis/fleet.nav.no/v1alpha1/namespaces/team-a/apps?continue=p2`,
         ]);
       });
 

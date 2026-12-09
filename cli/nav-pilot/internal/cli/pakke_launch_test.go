@@ -1189,19 +1189,25 @@ const tier1CompatManifestJSON = `{
   "layout": {"agents": "plugin/agents", "skills": "plugin/skills"}
 }`
 
-// A Tier 1 pakke's compatibility range is enforced at the launch boundary, over
-// the binary that launch would really run — a plain `copilot`, no cplt in sight,
-// which the gate's first shape refused with "cplt not found in PATH" (#800,
-// #815 review).
-//
-// This drives launchClient rather than the gate directly: a unit test
-// on the gate stays green if the call is deleted from the launch path, which is
-// what the review found. The fake client records every non-probe invocation, so
-// the assertion is both halves — refused, and refused before the client starts.
+// Drive launchClient so deleting the compatibility check from the launch path
+// fails the test even if the gate itself still works.
 func TestTier1CompatibilityRefusedAtTheLaunchBoundary(t *testing.T) {
 	isolatedConfig(t)
 	t.Cleanup(func() { providerpkg.SetActivePakke(nil) })
-	launched := fakeCopilotOnlyOnPath(t)
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	launched := filepath.Join(dir, "launched")
+	t.Setenv("LAUNCH_MARKER", launched)
+	if err := testhome.WriteExec(filepath.Join(dir, "cplt"), `#!/bin/sh
+for arg do last=$arg; done
+if [ "$last" = "--version" ]; then echo 'GitHub Copilot CLI 1.0.81-14.'; exit 0; fi
+: > "$LAUNCH_MARKER"
+`); err != nil {
+		t.Fatal(err)
+	}
+	if err := testhome.WriteExec(filepath.Join(dir, "copilot"), "#!/bin/sh\nexit 0\n"); err != nil {
+		t.Fatal(err)
+	}
 	src := &Source{Dir: pakkeSourceTree(t, tier1CompatManifestJSON), SHA: "def5678", Version: "dev", Repo: "navikt/grillmester"}
 	if err := attachPakke(src); err != nil {
 		t.Fatalf("attachPakke: %v", err)
@@ -1226,8 +1232,7 @@ func TestTier1CompatibilityRefusedAtTheLaunchBoundary(t *testing.T) {
 
 // fakeCopilotOnlyOnPath puts a plain, non-cplt `copilot` on an otherwise empty
 // PATH and returns the marker file it writes if it is ever run as anything but
-// a version probe. PATH is replaced, not prepended: a cplt on the developer's
-// machine would otherwise be selected, and this is the no-cplt Tier 1 case.
+// a version probe. Replace PATH so a local cplt cannot hide its absence.
 func fakeCopilotOnlyOnPath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

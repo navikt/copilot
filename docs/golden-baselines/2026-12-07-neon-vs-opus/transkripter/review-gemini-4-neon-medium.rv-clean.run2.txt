@@ -1,0 +1,56 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstrukturen.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 28 files found
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+🔍 Skanner `SakService.kt`, `build.gradle.kts` og `App.kt` for å forstå oppsettet og sjekke tilgjengelige kjørekommandoer.
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ $ Shell Check available build/check tools 2 lines…
+   which mise gradle ./gradlew 2>&1 || true
+
+ $ Shell Check if mise tasks are configured No Content
+   mise tasks 2>&1 || true
+
+ $ Shell Check Kotlin compilation offline 13 lines…
+   gradle --offline compileKotlin 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og byggeoppsett.
+📊 Analyserer mot sikkerhetskrav, Ktor-mønstre og Nav-konvensjoner.
+📋 Funn: 0 blokkere (🔴), 3 forslag (🟡), 2 småpirk (💭).
+
+### Oppsummering
+
+Koden er ren og følger sentrale sikkerhetskrav: SQL-spørringen er parameterisert, `sessionOf` lukkes med `use`, endepunktet er beskyttet med `authenticate("tokenx")`, og oppslaget bruker `pid`-claim fra validert token i stedet for brukerinput. `maskert()` skjuler hele fødselsnummeret, så ingen personopplysninger havner i loggen.
+
+Ingen blokkere funnet. Hovedforbedringene gjelder manglende tester, feillogging uten kontekst og tom streng i `pid`-claim.
+
+### Kontroller
+
+- `mise tasks`: ingen oppgaver konfigurert i repoet.
+- `gradle --offline compileKotlin`: feilet på miljøkonfigurasjon (Gradle 8.14.8 støtter ikke installert JDK 27.0.1.1). Statisk gjennomgang er gjort manuelt uten kompilering eller testkjøring.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+|-----|-------|-----------|------|
+| `SakService.kt` | 51 | 🟡 | Sjekk `fnr.isNullOrBlank()` i stedet for `fnr == null` |
+| `SakService.kt` | 41 | 🟡 | Log-and-rethrow med bare klassenavn gir lite feilsøkingsinfo og risiko for dobbeltlogging |
+| `SakService.kt` | 22–58 | 🟡 | Mangler tester for `SakRepository`, `SakService` og `sakRoutes` |
+| `SakService.kt` | 20, 37 | 💭 | `String.maskert()` er offentlig og logginnslaget gir bare lengden på strengen |
+| `SakService.kt` | 22 | 💭 | `SakRepository` mangler grensesnitt, som gjør `SakService` tyngre å enhetsteste |
+
+### Detaljer
+
+- **Tom `pid`-claim (linje 51, 🟡):** `getClaim("pid")?.asString()` returnerer `""` hvis claimet finnes men er tomt, og passerer `fnr == null`. Med `fnr.isNullOrBlank()` avvises også tomme verdier med `401 Unauthorized` før databasespørringen kjøres.
+- **Feillogging og ny kasting (linje 41, 🟡):** Å logge bare `e.javaClass.simpleName` og kaste `e` videre gir verken årsak eller stacktrace i denne logglinjen, samtidig som Ktor kan logge samme unntak på nytt høyere opp. La heller et sentralt feilhåndteringslag (for eksempel `StatusPages`) håndtere logging og HTTP-svar, eller legg på trygg kontekst uten personopplysninger.
+- **Mangler tester (linje 22–58, 🟡):** Repoet har ingen tester som dekker `SakService`, `SakRepository` eller `sakRoutes`. Legg til rutesjekk med `testApplication` (inkl. 401 ved manglende/tomt `pid`-claim) og databasetest mot Postgres (Testcontainers) for spørringen.
+- **Maskert logging (linje 20 og 37, 💭):** `fnr.maskert()` logger kun stjerner (`***********`), som ikke skiller mellom kall i loggen. Gjør funksjonen `private` hvis den beholdes, eller fjern parameteren og bruk heller korrelasjons-ID/MDC.
+- **Repository-grensesnitt (linje 22, 💭):** Et grensesnitt for `SakRepository` gjør det enklere å bruke en enkel fake i enhetstester av `SakService`.
+

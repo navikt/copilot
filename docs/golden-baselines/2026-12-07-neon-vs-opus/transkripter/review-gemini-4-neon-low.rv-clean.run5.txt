@@ -1,0 +1,37 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstrukturen.
+
+ ● List directory . 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og sjekker tilhørende filer og tester.
+
+ ● Read build.gradle.kts 20 lines read
+
+ / Search "src/**" 7 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt`
+📊 Analyserer mot Navs Kotlin/Ktor- og sikkerhetsstandarder
+📋 Funn: 0 blokkere, 3 forslag, 1 småplukk
+
+*Merk: `mise check` ble ikke kjørt fordi repoet mangler `mise.toml` og Gradle-wrapper.*
+
+### Oppsummering
+Filen er ryddig og følger viktige sikkerhetsprinsipper: parameterisert SQL-spørring i `SakRepository`, maskering av fødselsnummer før logging, `authenticate("tokenx")` på endepunktet og oppslag direkte på `pid`-claimet fra tokenet (verifiserer eierskap). Ingen blokkere funnet.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `SakService.kt` | 50–51 | 🟡 | Sjekk `isNullOrBlank()` i stedet for bare `== null` på `pid`-claimet |
+| `SakService.kt` | 55 | 🟡 | Blokkende JDBC-kall direkte i Ktor-korutinen uten `withContext(Dispatchers.IO)` |
+| `SakService.kt` | — | 🟡 | Mangler tester for `SakService`, `SakRepository` og `sakRoutes` |
+| `SakService.kt` | 41 | 💭 | `log.error` logger kun klassenavnet uten stacktrace/kontekst |
+
+### Detaljer
+
+- **Linje 50–51 (`pid`-validering):** `asString()` kan returnere en tom streng dersom claimet finnes men er tomt. `if (fnr.isNullOrBlank())` sikrer at ugyldige eller tomme verdier avvises ved grensen med `401 Unauthorized`.
+- **Linje 55 (blokkende I/O):** `repository.hentForPerson(fnr)` kjører synkron JDBC. Å kalle blokkende databasekode rett på Ktors event-loop-tråder kan gi trådmangel under last. Pakk kallet i `withContext(Dispatchers.IO)` (eller gjør `sakerFor` til `suspend`).
+- **Mangler tester:** Det finnes ingen tester under `src/test` for tjenesten eller ruten. Legg til enhetstester for `SakService` og `testApplication`-tester for `sakRoutes` (inkludert `401` uten token/uten `pid`).
+- **Linje 41 (feillogging):** Å droppe `e.message` beskytter mot lekkasje av persondata fra unntaksmeldinger, men uten stacktrace eller feilkontekst blir feilsøking i produksjon vanskelig. Vurder å logge med strukturert kontekst (uten PII) der det er trygt.
+

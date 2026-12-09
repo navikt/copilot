@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -18,9 +17,16 @@ import (
 )
 
 // auditV1 writes an audit row with the actor's form and oid in their own
-// columns. detail never holds an oid. version mirrors generation, so the
-// /admin/v1 audit view keeps working.
+// columns. detail never holds an oid. version mirrors generation.
 func auditV1(ctx context.Context, tx pgx.Tx, c caller, action, kind, ns, name string, gen *int, detail map[string]any) error {
+	if c.CI && len(c.CIAudit) > 0 {
+		if detail == nil {
+			detail = make(map[string]any)
+		}
+		for k, v := range c.CIAudit {
+			detail[k] = v
+		}
+	}
 	detail = auditRequestDetail(ctx, detail)
 	return store.InsertAudit(ctx, tx, store.AuditRow{Actor: c.Ident, ActorKind: c.actor().Kind, ActorOid: c.Oid, ActorClientID: c.Azp,
 		Action: action, ResourceKind: kind, Namespace: ns, Name: name, Version: gen, Generation: gen, Detail: detail})
@@ -53,16 +59,9 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 	return nil
 }
 
-// submitServer is POST (create) and PUT. A new generation is made only when
-// the spec differs from both the pending and the published one, or when the
-// server is revoked (restart). Otherwise only labels and annotations change.
-// It returns the changed fields (non-nil) when the generation auto-published.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create, dev bool, idem *serverIdempotency) ([]string, error) {
-	hashes, herr := canon.Hashes(spec)
-	if herr != nil {
-		return nil, herr
-	}
-	hash := hashes[0]
+// submitServer is POST (create) and PUT. It returns the changed fields
+// (non-nil) when the generation auto-published.
+func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool, idem *serverIdempotency) ([]string, error) {
 	var auto []string
 	write := func(tx pgx.Tx) error {
 		if create {
@@ -83,73 +82,12 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 			if err = requireResourceVersion(m.ResourceVersion, row.RV); err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, `UPDATE servers SET labels = $3::jsonb, annotations = $4::jsonb WHERE namespace = $1 AND name = $2`,
-				sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations)); err != nil {
-				return err
-			}
-			var now time.Time
-			if now, err = txNow(ctx, tx); err != nil {
-				return err
-			}
-			same := false
-			for _, v := range []*int{row.Pending, row.Published} {
-				if v == nil {
-					continue
-				}
-				var h *string
-				var at time.Time
-				if err = tx.QueryRow(ctx, `SELECT spec_hash, created_at FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`, sv.Namespace, sv.Name, *v).Scan(&h, &at); err != nil {
-					return err
-				}
-				// An expired pending generation does not count: the same content may be submitted again.
-				live := v == row.Published || now.Before(at.Add(pendingValidity))
-				same = same || (live && deref(h) == hash)
-			}
-			if same && row.Status != "revoked" {
-				return auditV1(ctx, tx, c, "metadata_updated", "MCPServer", sv.Namespace, sv.Name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
-			}
 		}
-		if err = blockedContent(ctx, tx, "server_versions", sv.Namespace, sv.Name, hashes); err != nil {
-			return err
+		res, err := submitServerTx(ctx, tx, d.Cluster, c, row, m, spec, sv, create)
+		if res.Outcome == outcomePublished {
+			auto = append([]string{}, res.Changed...)
 		}
-		version := row.Latest + 1
-		var registry, path, target, upstream *string
-		var tools []string
-		if sv.Registry != nil {
-			r := string(sv.Registry)
-			registry = &r
-		}
-		if r := sv.Route; r != nil {
-			path, target, upstream, tools = &r.Path, &r.Target, &r.UpstreamURL, r.Tools
-		}
-		specJSON, err := json.Marshal(spec)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, enabled, tools,
-			submitted_by, submitted_by_kind, submitted_by_oid, spec, spec_hash)
-			VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, true, $8, $9, 'User', $10::uuid, $11::jsonb, $12)`,
-			sv.Namespace, sv.Name, version, registry, path, target, upstream, tools, c.Ident, c.Oid, string(specJSON), hash); err != nil {
-			return err
-		}
-		change, err := classifySubmit(ctx, tx, row, sv.Namespace, sv.Name, specJSON)
-		if err != nil {
-			return err
-		}
-		// Owner decision 2026-12-03: in dev-* an escalation publishes at once
-		// too, audited with its reasons. A revoked server still waits.
-		var devReasons []string
-		if change.Escalates && dev && row.Status != "revoked" {
-			devReasons = change.Reasons
-		}
-		if !change.Escalates || devReasons != nil {
-			auto = append([]string{}, change.Changed...)
-			return autoPublish(ctx, tx, c, sv, version, hash, row.Pending, change.Changed, devReasons)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
-			return err
-		}
-		return auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": hash, "replaced": row.Pending, "escalations": change.Reasons})
+		return err
 	}
 	if idem != nil {
 		err := d.submitIdempotent(ctx, idem, sv.Namespace, sv.Name, write)
@@ -158,38 +96,244 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 		}
 		return auto, nil
 	}
-	err := pgx.BeginFunc(ctx, d.pool, write)
-	if err != nil {
+	if err := pgx.BeginFunc(ctx, d.pool, write); err != nil {
 		return nil, err
 	}
 	return auto, nil
 }
 
+// Outcomes of submitServerTx.
+const (
+	outcomePublished        = "published"
+	outcomeAwaitingApproval = "awaitingApproval"
+	outcomeUnchanged        = "unchanged"
+	outcomeMetadataUpdated  = "metadataUpdated"
+)
+
+// SubmitResult is what submitServerTx did to one server.
+type SubmitResult struct {
+	Outcome     string
+	Generation  int
+	ContentHash string
+	// Changed lists the top-level spec fields that differ from the published generation.
+	Changed []string
+	// Stored is true when this submission wrote a new generation or superseded a CI draft.
+	Stored bool
+}
+
+// submitDecision is decideSubmit's read-only verdict on one submission.
+type submitDecision struct {
+	Hash   string
+	hashes []string
+	// Match is the live generation (pending first, then published) with the
+	// same content, 0 for none. MatchPending says which.
+	Match        int
+	MatchPending bool
+	specJSON     []byte
+	Change       model.Change
+	// Publish: the new generation auto-publishes.
+	Publish bool
+}
+
+// decideSubmit is the submit decision without writes, on a row locked or
+// read in tx: content match, blocked content, classification (C14, F129),
+// and the ROS rule. submitServerTx and the applysets
+// preview share it.
+func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec MCPServerSpec, created bool) (submitDecision, error) {
+	var d submitDecision
+	var err error
+	if d.hashes, err = canon.Hashes(spec); err != nil {
+		return d, err
+	}
+	d.Hash = d.hashes[0]
+	if !created && row.Status != "revoked" {
+		var now time.Time
+		if now, err = txNow(ctx, tx); err != nil {
+			return d, err
+		}
+		for _, v := range []*int{row.Pending, row.Published} {
+			if v == nil || d.Match != 0 {
+				continue
+			}
+			var h, kind *string
+			var at time.Time
+			if err = tx.QueryRow(ctx, `SELECT spec_hash, created_at, submitted_by_kind FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`, row.NS, row.Name, *v).Scan(&h, &at, &kind); err != nil {
+				return d, err
+			}
+			// A person resubmitting an Application's (the smoke's) draft gets a generation of their own to approve.
+			if v == row.Pending && deref(kind) == "Application" && !c.CI && c.actor().Kind == "User" {
+				continue
+			}
+			// An expired pending generation does not count: the same content may be submitted again.
+			if live := v == row.Published || now.Before(at.Add(pendingValidity)); live && deref(h) == d.Hash {
+				d.Match, d.MatchPending = *v, v == row.Pending
+			}
+		}
+		if d.Match != 0 {
+			return d, nil
+		}
+	}
+	if err = blockedContent(ctx, tx, "server_versions", row.NS, row.Name, d.hashes); err != nil {
+		return d, err
+	}
+	if d.specJSON, err = json.Marshal(spec); err != nil {
+		return d, err
+	}
+	if d.Change, err = classifySubmit(ctx, tx, row, row.NS, row.Name, d.specJSON, c.CI || c.Kind == "Application"); err != nil {
+		return d, err
+	}
+	// Owner decision 2026-12-06: a server without upstream that is new or
+	// changes registry name or remotes needs a ROS and the platform team, also in dev.
+	identity := d.Change.Identity && spec.Upstream == nil
+	if identity && spec.RosRef == "" {
+		return d, errRosRequiredRegistry()
+	}
+	// F181: an escalation waits for the platform team in dev-* too.
+	d.Publish = !d.Change.Escalates
+	return d, nil
+}
+
+// submitServerTx is the submit on a row the caller already locked
+// (lockServerRow) in tx. A new generation is made only when the spec differs
+// from both the live pending and the published one, or when the server is
+// revoked (restart). Otherwise only labels and annotations change. created
+// means this transaction inserted the row. The caller checks resourceVersion;
+// CI (applysets) checks its expected state instead.
+func submitServerTx(ctx context.Context, tx pgx.Tx, cluster string, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created bool) (SubmitResult, error) {
+	if c.CI && (!uuidRegex.MatchString(c.BindingUID) || c.CIActorID <= 0) {
+		return SubmitResult{}, errors.New("a CI submission needs a binding uid and an actor id")
+	}
+	d, err := decideSubmit(ctx, tx, c, row, spec, created)
+	res := SubmitResult{ContentHash: d.Hash, Generation: d.Match}
+	if err != nil {
+		return res, err
+	}
+	metaChanged := false
+	if !created {
+		if err = tx.QueryRow(ctx, `SELECT $1::jsonb IS DISTINCT FROM $3::jsonb OR $2::jsonb IS DISTINCT FROM $4::jsonb`,
+			row.Labels, row.Annots, jsonText(m.Labels), jsonText(m.Annotations)).Scan(&metaChanged); err != nil {
+			return res, err
+		}
+		// A CI retry with the same metadata writes nothing: no resourceVersion bump, no audit row.
+		if metaChanged || !c.CI {
+			if _, err = tx.Exec(ctx, `UPDATE servers SET labels = $3::jsonb, annotations = $4::jsonb WHERE namespace = $1 AND name = $2`,
+				sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations)); err != nil {
+				return res, err
+			}
+		}
+	}
+	if d.Match != 0 {
+		superseded := false
+		if !d.MatchPending && c.CI && row.Pending != nil {
+			if superseded, err = supersedeCIDraft(ctx, tx, c, row); err != nil {
+				return res, err
+			}
+			res.Stored = superseded
+		}
+		switch {
+		case d.MatchPending:
+			res.Outcome = outcomeAwaitingApproval
+		case metaChanged && !superseded: // design.md:87: a revert is unchanged, even with new labels
+			res.Outcome = outcomeMetadataUpdated
+		default:
+			res.Outcome = outcomeUnchanged
+		}
+		if c.CI && !metaChanged {
+			return res, nil
+		}
+		return res, auditV1(ctx, tx, c, "metadata_updated", "MCPServer", sv.Namespace, sv.Name, nil, map[string]any{"labels": m.Labels, "annotations": m.Annotations})
+	}
+	version := row.Latest + 1
+	res.Generation, res.Changed = version, d.Change.Changed
+	var registry *string
+	if sv.Registry != nil {
+		r := string(sv.Registry)
+		registry = &r
+	}
+	if err = insertServerVersion(ctx, tx, c, sv, version, registry, d.specJSON, d.Hash); err != nil {
+		return res, err
+	}
+	res.Stored = true
+	if d.Publish {
+		res.Outcome = outcomePublished
+		prev, _, perr := publishedServerSpec(ctx, tx, sv.Namespace, sv.Name)
+		if perr != nil {
+			return res, perr
+		}
+		if perr = autoPublish(ctx, tx, cluster, c, sv, version, d.Hash, row.Pending, d.Change.Changed); perr != nil {
+			return res, perr
+		}
+		// An auto-publish never widens (classifySubmit), so no pending profile becomes covered.
+		_, perr = reconcileLevelGrants(ctx, tx, c, sv.Namespace, sv.Name, version, prev, spec, "")
+		return res, perr
+	}
+	res.Outcome = outcomeAwaitingApproval
+	if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
+		return res, err
+	}
+	return res, auditV1(ctx, tx, c, "draft_submitted", "MCPServer", sv.Namespace, sv.Name, &version, map[string]any{"contentHash": d.Hash, "replaced": row.Pending, "escalations": d.Change.Reasons, "origin": c.origin()})
+}
+
+// supersedeCIDraft drops the pending generation when CI reverts to the
+// published content and that draft came from the same binding. A person's
+// draft stays (applysets refuses it with PersonDraftPending).
+func supersedeCIDraft(ctx context.Context, tx pgx.Tx, c caller, row serverRow) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE servers s SET pending_version = NULL, updated_at = now()
+		FROM server_versions v WHERE s.namespace = $1 AND s.name = $2 AND v.namespace = s.namespace AND v.name = s.name
+		AND v.version = s.pending_version AND v.submitted_by_kind = 'CI' AND v.binding_uid = $3::uuid`, row.NS, row.Name, c.BindingUID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	return true, auditV1(ctx, tx, c, "draft_superseded", "MCPServer", row.NS, row.Name, row.Pending, map[string]any{"origin": originCI})
+}
+
+// insertServerVersion stores a new generation. A CI caller (applysets) is
+// kind CI with no oid: submitted_by is ci:<binding uid>, with the binding and
+// GitHub's numeric actor_id beside it. No GitHub username is stored.
+func insertServerVersion(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, registry *string, specJSON []byte, hash string) error {
+	kind, by, oid := c.actor().Kind, c.Ident, &c.Oid
+	var bindingUID *string
+	var actorID *int64
+	if c.CI {
+		kind, by, oid, bindingUID, actorID = "CI", "ci:"+c.BindingUID, nil, &c.BindingUID, &c.CIActorID
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry,
+		submitted_by, submitted_by_kind, submitted_by_oid, spec, spec_hash, origin, binding_uid, ci_actor_id)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::uuid, $8::jsonb, $9, $10, $11::uuid, $12)`,
+		sv.Namespace, sv.Name, version, registry, by, kind, oid, string(specJSON), hash, c.origin(), bindingUID, actorID)
+	return err
+}
+
+func errRosRequiredRegistry() error {
+	return invalid("spec.rosRef", "a new MCP server without upstream, or a change to its registry name, remotes or ROS, needs a risk assessment (ROS): set spec.rosRef to its link").because(ReasonRosRequired)
+}
+
 // classifySubmit compares a new generation with the published one. No
 // published generation, a revoked server or a published generation the
 // platform team never approved (approved_via NULL) always escalates.
-func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name string, next []byte) (model.Change, error) {
+func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name string, next []byte, ci bool) (model.Change, error) {
 	if row.Status != "published" || row.Published == nil {
-		return model.Classify(nil, next), nil
+		return model.Classify(nil, next, ci), nil
 	}
 	var prev string
 	var via *string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(v.spec, `+legacySpecSQL+`)::text, v.approved_via FROM server_versions v
+	if err := tx.QueryRow(ctx, `SELECT v.spec::text, v.approved_via FROM server_versions v
 		WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, *row.Published).Scan(&prev, &via); err != nil {
 		return model.Change{}, err
 	}
+	c := model.Classify(json.RawMessage(prev), next, ci)
 	if via == nil {
-		return model.Change{Escalates: true, Reasons: []string{"the published version was not approved by the platform team"}}, nil
+		// Keep Identity: the ROS rule for servers without upstream applies here too.
+		return model.Change{Escalates: true, Reasons: []string{"the published version was not approved by the platform team"}, Changed: c.Changed, Identity: c.Identity}, nil
 	}
-	return model.Classify(json.RawMessage(prev), next), nil
+	return c, nil
 }
 
 // autoPublish publishes an owner-team change that adds no access, in the
 // submit transaction, with the same route-lock and snapshot-budget checks
 // as approveServer. A pending generation it replaces is dropped.
-// devReasons, set only in dev-*, are the escalations it published past.
-func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, hash string, replaced *int, changed, devReasons []string) error {
-	before, err := lockRoutes(ctx, tx)
+func autoPublish(ctx context.Context, tx pgx.Tx, cluster string, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
+	before, err := lockRoutes(ctx, tx, cluster)
 	if err != nil {
 		return err
 	}
@@ -208,21 +352,19 @@ func autoPublish(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, vers
 		}
 		return err
 	}
-	if err := checkRoutesFit(ctx, tx, sv.Namespace, before); err != nil {
+	if err := checkRoutesFit(ctx, tx, cluster, sv.Namespace, before); err != nil {
 		return err
 	}
-	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced}
-	if devReasons != nil {
-		detail["reason"], detail["escalations"] = "dev", devReasons
-	}
+	detail := map[string]any{"contentHash": hash, "approvedBy": "auto", "changed": changed, "replaced": replaced, "origin": c.origin()}
 	return auditV1(ctx, tx, c, "auto_published", "MCPServer", sv.Namespace, sv.Name, &version, detail)
 }
 
 // approveServer publishes the pending generation. The approver is a member
-// of the platform team and may be the submitter (self_approved). The
-// submitter is a User with an oid.
+// of the platform team and never the submitter (F181). The submitter is a
+// User with an oid, or CI (applysets) with none.
 func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name string, gen int, hash string) error {
 	expired := false
+	var pending []pendingRef
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
 		if err != nil {
@@ -250,7 +392,8 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		switch {
 		case v.Hash == nil || *v.Hash != hash || !strings.HasPrefix(hash, canon.Prefix):
 			return conflict("contentHash", ReasonContentHashMismatch, "contentHash does not match the pending generation")
-		case deref(v.SubKind) != "User" || v.SubOid == nil:
+		// A CI generation has no oid (decision Q1): any eligible approver may approve it.
+		case (deref(v.SubKind) != "User" || v.SubOid == nil) && (deref(v.SubKind) != "CI" || v.SubOid != nil):
 			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
 		case c.Oid == "":
 			// self_approved compares oids; an empty one would also fail the uuid cast below.
@@ -267,14 +410,38 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
+		if err = validateConsumerAccess(v.Spec); err != nil {
+			return err
+		}
+		// A generation an older pod accepted with case-variant keys is refused here.
+		if err = registryKeyCase(v.Spec.Registry); err != nil {
+			return err
+		}
+		// A generation an older pod accepted without ROS is refused here.
+		if v.Spec.Upstream == nil && v.Spec.RosRef == "" {
+			raw, _ := json.Marshal(v.Spec)
+			change, cerr := classifySubmit(ctx, tx, row, ns, name, raw, v.Origin == originCI)
+			if cerr != nil {
+				return cerr
+			}
+			if change.Identity {
+				return errRosRequiredRegistry()
+			}
+		}
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
-		before, err := lockRoutes(ctx, tx)
+		before, err := lockRoutes(ctx, tx, d.Cluster)
 		if err != nil {
 			return err
 		}
-		self := *v.SubOid == c.Oid || v.SubName == c.Ident
-		if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = $4, approved_by_oid = $5::uuid, approved_at = now(), published_at = now(), self_approved = $6, approved_via = 'platform'
-			WHERE namespace = $1 AND name = $2 AND version = $3`, ns, name, gen, c.Ident, c.Oid, self); err != nil {
+		if v.SubOid != nil && *v.SubOid == c.Oid || v.SubName == c.Ident {
+			return stErr(http.StatusForbidden, ReasonSelfApproval, "you submitted generation %d; another person in the platform team must approve it", gen)
+		}
+		prev, _, err := publishedServerSpec(ctx, tx, ns, name)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = $4, approved_by_oid = $5::uuid, approved_at = now(), published_at = now(), self_approved = false, approved_via = 'platform'
+			WHERE namespace = $1 AND name = $2 AND version = $3`, ns, name, gen, c.Ident, c.Oid); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, pending_version = NULL, status = 'published', registry_name = $4, updated_at = now()
@@ -284,17 +451,22 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			}
 			return err
 		}
-		if err := checkRoutesFit(ctx, tx, ns, before); err != nil {
+		if err := checkRoutesFit(ctx, tx, d.Cluster, ns, before); err != nil {
 			return err
 		}
 		detail := map[string]any{"contentHash": hash, "submittedBy": v.SubName, "outcome": "approved"}
-		if self {
-			detail["outcome"] = "self_approved"
+		if err := auditV1(ctx, tx, c, "approved_published", "MCPServer", ns, name, &gen, detail); err != nil {
+			return err
 		}
-		return auditV1(ctx, tx, c, "approved_published", "MCPServer", ns, name, &gen, detail)
+		p, rerr := reconcileLevelGrants(ctx, tx, c, ns, name, gen, prev, v.Spec, c.Ident)
+		pending = p
+		return rerr
 	})
 	if err == nil && expired {
 		return errPendingExpired(gen)
+	}
+	if err == nil {
+		d.grantPendingByLevel(ctx, c, pending)
 	}
 	return err
 }
@@ -321,7 +493,8 @@ func approvableAfterRevoke(ctx context.Context, tx pgx.Tx, status, ns, name stri
 
 // revokeServer stops the published generation. It is final for that
 // generation: rollback never undoes it.
-func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason string, block bool) error {
+// generation, when set, must be the published one.
+func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason string, block bool, generation *int) error {
 	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
 		if err != nil {
@@ -329,6 +502,9 @@ func (d *DB) revokeServer(ctx context.Context, c caller, by, ns, name, reason st
 		}
 		if row.Status != "published" {
 			return conflict("", ReasonNotPublished, "server is %s, not published", row.Status)
+		}
+		if generation != nil && *generation != *row.Published {
+			return conflict("generation", ReasonFromGenerationMismatch, "the published generation is %d", *row.Published)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET status = 'revoked', pending_version = NULL, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name); err != nil {
 			return err
@@ -349,7 +525,7 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		if err != nil {
 			return err
 		}
-		before, err := lockRoutes(ctx, tx)
+		before, err := lockRoutes(ctx, tx, d.Cluster)
 		if err != nil {
 			return err
 		}
@@ -402,64 +578,30 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		if err := validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
+		if err := validateConsumerAccess(v.Spec); err != nil {
+			return err
+		}
+		prev, _, perr := publishedServerSpec(ctx, tx, ns, name)
+		if perr != nil {
+			return perr
+		}
+		// F183: a rollback to a looser level is a widening, which team copilot approves as a new generation.
+		if levelWidens(prev, v.Spec) {
+			return conflict("toGeneration", ReasonRollbackTargetNotApproved, "generation %d gives other teams more access without consent; submit it as a new generation for team copilot to approve", target)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name, target, v.RegName); err != nil {
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 				return conflict("spec.registry.name", ReasonRegistryNameTaken, "registry name is used by another server")
 			}
 			return err
 		}
-		if err := checkRoutesFit(ctx, tx, ns, before); err != nil {
+		if err := checkRoutesFit(ctx, tx, d.Cluster, ns, before); err != nil {
 			return err
 		}
-		return auditV1(ctx, tx, c, "rolled_back", "MCPServer", ns, name, &target, map[string]any{"reason": reason, "from": from, "by": by})
+		if err := auditV1(ctx, tx, c, "rolled_back", "MCPServer", ns, name, &target, map[string]any{"reason": reason, "from": from, "by": by}); err != nil {
+			return err
+		}
+		_, rerr := reconcileLevelGrants(ctx, tx, c, ns, name, target, prev, v.Spec, "")
+		return rerr
 	})
-}
-
-// BackfillSpecs fills spec and spec_hash for every server version that was
-// ever published and has none. It runs on every start and touches only rows
-// without spec, so it catches rows that old pods wrote during a rolling
-// deploy or after a rollback. Pending versions never get a hash: they must
-// be submitted again by a person.
-func (d *DB) BackfillSpecs(ctx context.Context) (int, error) {
-	n := 0
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", store.LockKey); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT v.namespace, v.name, v.version, `+legacySpecSQL+`::text FROM server_versions v WHERE v.spec IS NULL AND v.published_at IS NOT NULL`)
-		if err != nil {
-			return err
-		}
-		type todo struct {
-			NS, Name string
-			V        int
-			Spec     string
-		}
-		list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[todo])
-		if err != nil {
-			return err
-		}
-		for _, t := range list {
-			var spec MCPServerSpec
-			if err := json.Unmarshal([]byte(t.Spec), &spec); err != nil {
-				return err
-			}
-			spec.AllowedTools = slices.Sorted(slices.Values(spec.AllowedTools))
-			if len(spec.AllowedTools) == 0 {
-				spec.AllowedTools = nil
-			}
-			hash, err := canon.Hash(spec)
-			if err != nil {
-				return err
-			}
-			raw, _ := json.Marshal(spec)
-			if _, err := tx.Exec(ctx, `UPDATE server_versions SET spec = $4::jsonb, spec_hash = $5 WHERE namespace = $1 AND name = $2 AND version = $3 AND spec IS NULL`,
-				t.NS, t.Name, t.V, string(raw), hash); err != nil {
-				return err
-			}
-			n++
-		}
-		return nil
-	})
-	return n, err
 }

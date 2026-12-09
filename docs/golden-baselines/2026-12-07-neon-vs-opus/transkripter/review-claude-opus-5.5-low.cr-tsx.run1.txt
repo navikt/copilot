@@ -1,0 +1,28 @@
+ $ Shell Read file and project info 23 lines…
+   cat -n src/app/komponenter/StatusPanel.tsx; ls; cat package.json 2>/dev/null | head -40; ls
+   node_modules 2>/dev/null | head -3
+
+Jeg har gått gjennom fila: 3 blokkere, 4 forslag og 1 nit. Jeg kjørte ikke `mise check`, fordi repoet ikke har `package.json`, `mise`-oppsett eller `node_modules`.
+
+### Oppsummering
+Komponenten er liten og lett å lese. De største problemene er at den bruker `useState` uten `"use client"`, og at flere deler ikke kan brukes med tastatur eller skjermleser. Disse feilene stenger brukere ute og bryter WCAG 2.1 AA.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `StatusPanel.tsx` | 1 | 🔴 | `"use client"` mangler. Under `src/app/` er komponenter serverkomponenter som standard, og `useState` feiler der. Unntaket er om komponenten bare importeres fra en annen klientkomponent. |
+| `StatusPanel.tsx` | 8 | 🔴 | En `<div onClick>` kan ikke nås med tastatur og har ingen rolle. `outline: "none"` fjerner i tillegg fokusmarkeringen. Bruk `<button aria-expanded={apen}>`, eller Aksel `ExpansionCard` eller `ReadMore`. |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Knappen har bare et ikon og dermed ikke noe tilgjengelig navn, så skjermlesere leser bare «knapp». Bruk Aksel `<Button icon={<TrashIcon aria-hidden />}>` med `title` eller skjult tekst, for eksempel «Slett». |
+| `StatusPanel.tsx` | 11 | 🟡 | `tabIndex={5}` gir en positiv tabulatorrekkefølge som bryter med DOM-rekkefølgen. Statusteksten er ikke interaktiv, så fjern attributtet. |
+| `StatusPanel.tsx` | 11 | 🟡 | Statusen vises bare med farge, og hardkodet `red`/`green` gjør det samme. Det bryter WCAG 1.4.1, i tillegg til at kontrasten ikke er sikret og Aksel-tokens ikke brukes. Bruk `<Tag variant="error"/"success">` eller `Alert`. |
+| `StatusPanel.tsx` | 5, 8 | 🟡 | `apen` endres, men verdien brukes aldri. Detaljene vises derfor aldri, så komponenten er uferdig eller har en logisk feil. |
+| `StatusPanel.tsx` | 4 | 🟡 | Props mangler typer og blir implisitt `any`. Definer for eksempel `{ status: "ok" \| "feil"; onSlett: () => void }`. |
+| `StatusPanel.tsx` | 7 | 💭 | `p-4 mx-8` er Tailwind-klasser. Det er ikke feil i seg selv, men vurder Aksel `<Box padding="space-16">` hvis prosjektet bruker Aksel-spacing. |
+
+### Detaljer om blokkerne
+- **Tastatur:** Brukere som bare bruker tastatur, når ikke «Vis detaljer» i det hele tatt. Et `<button>`-element gir fokus, Enter/Space-støtte og en rolle uten ekstra kode.
+- **Sletting:** Sletting kan ikke angres. Vurder en bekreftelse, for eksempel en Aksel `Modal`, før `onSlett` kalles. Sjekk også at serveren kontrollerer at brukeren eier ressursen. Den koden er ikke en del av denne fila.
+
+Jeg har ikke gjort endringer i koden.
+

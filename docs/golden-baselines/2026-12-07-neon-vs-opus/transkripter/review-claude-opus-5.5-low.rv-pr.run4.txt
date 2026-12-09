@@ -1,0 +1,61 @@
+🔍 Henter diff.
+
+ $ Shell Show branch diff 350 lines…
+   git --no-pager diff main...vedtak-kafka --stat; git --no-pager diff main...vedtak-kafka
+
+ $ Shell Check tooling and tests 8 lines…
+   git branch --show-current; which mise; ls; ls src/main/resources src/test 2>&1 | head
+
+Jeg fant 6 blokkere, 5 forslag og 2 nits i `vedtak-kafka` mot `main`. Branchen bør ikke merges slik den er nå.
+
+Det som er bra: lagring og oppslag på sak bruker parameterisert SQL, Kafka-offset commites manuelt, og vedtaks-ID genereres via en injisert funksjon.
+
+Det alvorligste er SQL-injeksjon, et endepunkt uten autentisering som returnerer vedtak per fødselsnummer, og en tokenvalidering som godtar alle tokens.
+
+Jeg kjørte ikke `mise check`. Repoet har ingen `mise`-konfigurasjon og ingen `src/test`, så funnene bygger på lesing av diffen.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke tilgang |
+| `App.kt` | 39–41 | 🔴 | JWT-oppsettet mangler verifier og `issuer`. `validate` sjekker bare at `aud` finnes |
+| `nais.yaml` | 21–26 | 🔴 | `accessPolicy.inbound` slipper inn alle apper i alle namespaces |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fødselsnummer til applikasjonsloggen |
+| `VedtakConsumer.kt` | 24–27 | 🔴 | En melding som ikke kan leses, eller som feiler tre ganger, stopper consumer-tråden uten at noen merker det |
+| `VedtakConsumer.kt` | 25, 31–33 | 🟡 | Retry og ny levering lager duplikate vedtak fordi `fattVedtak` ikke er idempotent |
+| `App.kt` | 25–33 | 🟡 | Kafka-oppsettet mangler SSL og keystore/truststore, som Aiven på Nais krever |
+| `Routes.kt` | 25–27 | 🟡 | `FattVedtakRequest` valideres ikke, og en ugyldig body gir 500 i stedet for 400 |
+| — | — | 🟡 | Ingen tester for service, repository eller consumer |
+| — | — | 🟡 | Ingen migrering for tabellen `vedtak` |
+| `build.gradle.kts` | 13 | 💭 | Ny `dependencies`-blokk i stedet for å utvide den som finnes |
+| `VedtakService.kt` | 20 | 💭 | `LocalDate.now()` gjør testene tidsavhengige. Injiser en `Clock` |
+
+### Detaljer om blokkerne
+
+1. **SQL-injeksjon.** En verdi som `' OR '1'='1` i `fnr` returnerer alle vedtak.
+   - Fix: `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`.
+   - Sammen med punkt 2 kan hvem som helst lese hele tabellen.
+2. **Åpent endepunkt.** Det returnerer vedtak for en person uten autentisering.
+   - Fix: flytt det inn i `authenticate("tokenx")`.
+   - Sjekk at innlogget bruker (`pid`-claimet fra TokenX) eier fødselsnummeret.
+   - Flytt fødselsnummeret ut av URL-en, siden stier havner i access-logger. Bruk claimet eller en POST-body.
+3. **Tokenvalidering.** Uten `verifier(JwkProvider, issuer)` sjekkes ikke signaturen, og et selvlaget token slipper gjennom.
+   - Fix: bruk `TOKEN_X_JWKS_URI` og `TOKEN_X_ISSUER`.
+   - Sjekk at `aud` er lik `TOKEN_X_CLIENT_ID`, ikke bare at feltet finnes.
+4. **Åpen `accessPolicy`.** `application: "*"` og `namespace: "*"` fjerner nettverksgrensen.
+   - Fix: list opp de faktiske konsumentene.
+5. **Fødselsnummer i loggen.** Personopplysninger skal ikke i applikasjonsloggen. Logg `sakId` eller `vedtakId` i stedet.
+6. **Consumer som stopper.**
+   - Hvis `decodeFromString` kaster, eller tredje forsøk i `retry` feiler, dør `thread {}`.
+   - Podden er fortsatt «alive», så ingen restart skjer, og meldingene blir liggende ubehandlet.
+   - Fix: fang feil per melding og send dem til en dead letter-topic (DLQ) eller stopp appen bevisst.
+   - Koble consumerens tilstand til `/internal/isalive`.
+
+🔴 Rød sone: tokenvalidering, tilgangskontroll og vedtakslogikken. Gå gjennom disse nøye.
+
+Idempotens (punkt 7) er et arkitekturvalg. En unik constraint på `soknadId` og `ON CONFLICT DO NOTHING` gir én sannhet i databasen. Ulempen er en ekstra kolonne og en migrering. Alternativet er å deduplisere i minnet, men det overlever ikke en restart.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,14 @@
+ $ Shell Run tests 8 lines…
+   cd frister && ls && go test ./... 2>&1 | head -40
+
+ $ Shell Read files 42 lines…
+   cd frister && cat frist.go frist_test.go
+
+ $ Shell Fix and test 7 lines…
+   cd frister && sed -i '' '10,11s/AddDate(0, 0, 1)/AddDate(0, 0, 2)/' frist.go && sed -n 9,14p
+   frist.go && go test ./...
+
+Feilen lå i `frister/frist.go`. Når fristen falt på en lørdag, la koden til bare én dag, så den havnet på søndag og ikke på mandag. Jeg endret lørdag til +2 dager og lot søndag stå på +1 dag. Testene er ikke endret, og `go test ./...` i `frister/` går nå grønt.
+
+🔴 Rød sone: dette er kjerneforretningslogikk for klagefrister, så se over endringen selv. Funksjonen tar ikke hensyn til helligdager, og det er ikke endret her.
+

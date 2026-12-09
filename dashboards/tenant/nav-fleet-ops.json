@@ -2147,11 +2147,6 @@
               "expr": "sum(increase(fleet_gateway_route_sync_failures_total{namespace=\"$namespace\", k8s_cluster_name=~\"$env\"}[$__interval]))",
               "legendFormat": "sync",
               "refId": "A"
-            },
-            {
-              "expr": "sum(increase(fleet_gateway_routes_shadow_failures_total{namespace=\"$namespace\", k8s_cluster_name=~\"$env\"}[$__interval]))",
-              "legendFormat": "shadow",
-              "refId": "B"
             }
           ],
           "title": "Route sync failures",

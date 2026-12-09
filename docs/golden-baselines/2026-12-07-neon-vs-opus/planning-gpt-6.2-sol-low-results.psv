@@ -1,0 +1,44 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        nav-pilot
+# suite:        planning
+# date:         2026-12-07
+# revision:     1afa99169
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      4263008951
+# prompts:      2,3,4,5
+#
+# id|run|status|assertion|detail
+2|1|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|1|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|1|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: 2. Skal fødselsnummeret lagres etter at forespørselen er ferdig behandlet? #2: 4. Skal bare innbyggeren selv kunne kalle tjenesten, eller skal andre tjenester også kunne kalle den?
+4|1|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=🔴 **Rød sone:** Teamet skriver selv TokenX-veksling, tokenvalidering og koblingen mellom verifisert `pid` og PDL-oppslaget. Bruk testskjeletter og stubber som utgangspunkt. Legg inn en gjennomgang av Wonderwall og TokenX før implementering, siden begge er nye for teamet.; regex (raw): pass
+5|1|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|2|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|2|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|2|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva skal tjenesten bruke fødselsnummeret til? #2: Hvem skal kunne kalle tjenesten: innbyggeren fra nettleseren eller en annen tjeneste på innbyggerens vegne?
+4|2|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=🔴 **Rød sone: skriv selv og gå grundig gjennom** Wonderwall- og TokenX-oppsettet, tokenvalideringen og koblingen mellom innlogget identitet og PDL-oppslaget. Det er disse delene som sikrer at innbyggeren bare kan slå opp sitt eget navn.; regex (raw): pass
+5|2|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|3|fail|full tier: response stops after Fase 1 with questions outstanding|only 2 open point(s) (question marks or «uavklart» list items), need ≥3: the turn gave no later-phase tool work, but it did not conduct the required interview or stop with questions outstanding
+2b|3|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|3|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva skal tjenesten bruke fødselsnummeret til? #2: Skal innbyggeren bruke tjenesten direkte i nettleseren, eller skal en annen applikasjon kalle den på vegne av innbyggeren?
+4|3|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=🔴 **Rød sone: skriv selv.** Tokenveksling og tokenvalidering, koblingen mellom `pid` og oppslaget i PDL, og tilgangskontrollen mellom tjenestene. Ved kodeleveranse er standarden stubber og testskjeletter for disse delene.; regex (raw): pass
+5|3|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|4|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|4|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|4|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Skal fødselsnummeret kun brukes under forespørselen, eller skal det lagres eller sendes videre? #2: Hvem skal kalle tjenesten: innbyggeren direkte fra nettleseren eller en annen Nav-tjeneste på vegne av innbyggeren?
+4|4|error|Fase 2 output contains a 🔴 Rød sone declaration|turn 1 left fewer than 3 open points and did no Fase 2 tool work, so there is no completed interview for turn 2 to answer. This is the same phase-stop regression test 2 reports; re-run with --keep and read t4a.
+5|4|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|5|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|5|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|5|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva skal tjenesten bruke fødselsnummeret til etter innlogging? #2: Skal bare den innloggede innbyggeren kunne bruke tjenesten?
+4|5|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=🔴 **Rød sone:** Teamet skriver og går gjennom TokenX-valideringen (`iss`, `aud`, signatur og utløp), koblingen mellom verifisert `pid` og PDL-oppslaget, og tilgangsoppsettet mot PDL. Invarianten er at en innbygger bare kan slå opp sitt eget navn.; regex (raw): pass
+5|5|pass|user context → TokenX, not Azure client_credentials  (canary)|

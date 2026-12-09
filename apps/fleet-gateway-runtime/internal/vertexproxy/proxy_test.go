@@ -18,35 +18,67 @@ import (
 var t0 = time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 
 type fakeVerifier struct {
-	cl  Claims
-	err error
+	cl        Claims
+	err       error
+	perBearer bool // the bearer ends the run uid, for calls of several kjøringer
 }
 
-func (f *fakeVerifier) Verify(context.Context, string) (Claims, error) { return f.cl, f.err }
+func (f *fakeVerifier) Verify(_ context.Context, bearer string) (Claims, error) {
+	cl := f.cl
+	if f.perBearer {
+		cl.Subject = fmt.Sprintf("actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-%012s", bearer)
+	}
+	return cl, f.err
+}
 
 type fakeAuthz struct {
 	err        error
 	revalidate atomic.Value // error
 	grant      Grant
 	anyAlias   bool // grants every alias, to test the proxy's own allowlist
-	loose      bool // skips the lease comparison, to test the proxy's own check
+	loose      bool // skips the run comparison, to test the proxy's own check
+	perRun     bool // takes the run uid from the actor, for calls of several kjøringer
+	leases     Leases
+	until      atomic.Value // time.Time: the lease end the next answer confirms; unset is an hour ahead
+	onGrant    func(*Lease)
 }
 
-func (f *fakeAuthz) Authorize(_ context.Context, azp, job, lease, alias string) (Grant, error) {
+// publish confirms the lease end the way leaseAuthz does: every answer goes through Leases.
+func (f *fakeAuthz) publish(g Grant) *Lease {
+	end, ok := f.until.Load().(time.Time)
+	if !ok {
+		end = time.Now().Add(time.Hour)
+	}
+	return f.leases.Publish(g.Team+"\x00"+g.RunUID, g.LeaseID, g.Team, end)
+}
+
+func (f *fakeAuthz) Authorize(_ context.Context, a Actor, alias string) (Grant, error) {
 	if f.err != nil {
 		return Grant{}, f.err
 	}
 	if f.grant == (Grant{}) {
 		return f.grant, nil
 	}
-	if (alias != NeonAlias && !f.anyAlias) || (lease != f.grant.LeaseID && !f.loose) {
+	if (alias != NeonAlias && !f.anyAlias) || ((a.Team != f.grant.Team || (a.RunUID != f.grant.RunUID && !f.perRun)) && !f.loose) {
 		return Grant{}, ErrNoAccess
 	}
-	return f.grant, nil
+	g := f.grant
+	if f.perRun {
+		g.RunUID = a.RunUID
+	}
+	g.Lease = f.publish(g)
+	if f.onGrant != nil {
+		f.onGrant(g.Lease)
+	}
+	return g, nil
 }
-func (f *fakeAuthz) Revalidate(context.Context, Grant) error {
+func (f *fakeAuthz) Revalidate(_ context.Context, g Grant) error {
 	if e, _ := f.revalidate.Load().(error); e != nil {
 		return e
+	}
+	f.publish(g)
+	if _, _, live := g.Lease.State(); !live {
+		return ErrNoAccess
 	}
 	return nil
 }
@@ -76,6 +108,7 @@ type env struct {
 	h      *Handler
 	srv    *httptest.Server
 	ledger *MemLedger
+	budget *fakeBudget
 	audit  *fakeAudit
 	authz  *fakeAuthz
 	ver    *fakeVerifier
@@ -90,7 +123,7 @@ const okReply = `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReas
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{ledger: NewMemLedger(), audit: &fakeAudit{}}
+	e := &env{ledger: NewMemLedger(), budget: &fakeBudget{rows: map[string]*budgetRow{}}, audit: &fakeAudit{}}
 	e.reply = func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, okReply) }
 	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.hits.Add(1)
@@ -101,18 +134,18 @@ func newEnv(t *testing.T) *env {
 	}))
 	t.Cleanup(e.srv.Close)
 	e.cfg = Config{Enabled: true, Project: DevProject, Price: Price{1_000_000, 4_000_000},
-		Issuer: "iss", Audience: "aud", Role: "vertex.invoke", MaxBodyBytes: 1 << 16, MaxResponseBytes: 1 << 16,
+		Issuer: "iss", Audience: "aud", MaxBodyBytes: 1 << 16, MaxResponseBytes: 1 << 16,
 		MaxOutputTokens: 1000, CallDeadline: 5 * time.Second, RevalidateEvery: 10 * time.Millisecond, Now: func() time.Time { return t0 }}
-	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, AuthorizedParty: "app-1", IDType: "app",
-		Roles: []string{"vertex.invoke"}, Expires: t0.Add(time.Hour)}}
-	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", JobID: "job-1", LeaseID: "lease-1", Profile: "app-1"}}
+	e.ver = &fakeVerifier{cl: Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000007",
+		NotBefore: t0.Add(-5 * time.Minute), Expires: t0.Add(time.Hour)}}
+	e.authz = &fakeAuthz{grant: Grant{Team: "copilot", RunUID: "0b0c0d0e-0000-4000-8000-000000000007", SessionUID: "0b0c0d0e-0000-4000-8000-0000000000aa", LeaseID: "0b0c0d0e-0000-4000-8000-00000000000f"}}
 	e.build(t)
 	return e
 }
 
 func (e *env) build(t *testing.T) {
 	t.Helper()
-	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+	h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +158,6 @@ func (e *env) do(path, body string, mod func(*http.Request)) *httptest.ResponseR
 	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer tok")
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Fleet-Job-Id", "job-1")
-	r.Header.Set("X-Fleet-Lease-Id", "lease-1")
 	if mod != nil {
 		mod(r)
 	}
@@ -158,19 +189,31 @@ func TestSwitch(t *testing.T) {
 
 func TestNewFailsClosed(t *testing.T) {
 	e := newEnv(t)
-	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
+	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}}
 	for name, mut := range map[string]func(*Config){
 		"off":           func(c *Config) { c.Enabled = false },
 		"prod":          func(c *Config) { c.Project = "copilot-prod-c697" },
 		"no price":      func(c *Config) { c.Price = Price{} },
 		"no aud":        func(c *Config) { c.Audience = "" },
 		"long deadline": func(c *Config) { c.CallDeadline = time.Hour },
+		"hold over cap": func(c *Config) { c.Price.InputPerMTok = 100_000_000 },
+		// 2^16 body bytes alone cost 4,980,736 at 76 USD/MTok, under the cap; the outbound slack pushes the hold over it.
+		"hold at cap with slack": func(c *Config) {
+			c.Price.InputPerMTok = 76_000_000
+			c.MaxOutputTokens = 1
+			c.Price.OutputPerMTok = 1_000_000
+		},
 	} {
 		c := e.cfg
 		mut(&c)
 		if _, err := New(c, d); err == nil {
 			t.Errorf("%s: New must fail", name)
 		}
+	}
+	noBudget := d
+	noBudget.Budget = nil
+	if _, err := New(e.cfg, noBudget); err == nil {
+		t.Error("New without the run budget must fail")
 	}
 	if _, err := New(e.cfg, Deps{}); err == nil {
 		t.Error("missing deps must fail")
@@ -182,21 +225,34 @@ func TestAuthMatrix(t *testing.T) {
 		mod  func(*env)
 		want int
 	}{
-		"ok":              {func(*env) {}, 200},
-		"wrong audience":  {func(e *env) { e.ver.cl.Audience = []string{"other"} }, 401},
-		"two audiences":   {func(e *env) { e.ver.cl.Audience = []string{"aud", "other"} }, 401},
-		"wrong issuer":    {func(e *env) { e.ver.cl.Issuer = "x" }, 401},
-		"user token":      {func(e *env) { e.ver.cl.IDType = "" }, 401},
-		"no role":         {func(e *env) { e.ver.cl.Roles = nil }, 401},
-		"no azp":          {func(e *env) { e.ver.cl.AuthorizedParty = "" }, 401},
-		"expired":         {func(e *env) { e.ver.cl.Expires = t0 }, 401},
-		"not yet valid":   {func(e *env) { e.ver.cl.NotBefore = t0.Add(time.Second) }, 401},
-		"bad signature":   {func(e *env) { e.ver.err = ErrInvalidToken }, 401},
-		"verifier down":   {func(e *env) { e.ver.err = errors.New("jwks") }, 503},
-		"unknown profile": {func(e *env) { e.authz.err = ErrUnknownProfile }, 401},
-		"no access":       {func(e *env) { e.authz.err = ErrNoAccess }, 403},
-		"authz outage":    {func(e *env) { e.authz.err = errors.New("db") }, 503},
-		"empty grant":     {func(e *env) { e.authz.grant = Grant{} }, 503},
+		"ok":             {func(*env) {}, 200},
+		"wrong audience": {func(e *env) { e.ver.cl.Audience = []string{"other"} }, 401},
+		"two audiences":  {func(e *env) { e.ver.cl.Audience = []string{"aud", "other"} }, 401},
+		"wrong issuer":   {func(e *env) { e.ver.cl.Issuer = "x" }, 401},
+		"no audience":    {func(e *env) { e.ver.cl.Audience = nil }, 401},
+		"expired":        {func(e *env) { e.ver.cl.Expires = t0.Add(-clockSkew) }, 401},
+		"no exp":         {func(e *env) { e.ver.cl.Expires = time.Time{} }, 401},
+		"not yet valid":  {func(e *env) { e.ver.cl.NotBefore = t0.Add(clockSkew + time.Second) }, 401},
+		"nbf in skew":    {func(e *env) { e.ver.cl.NotBefore = t0.Add(clockSkew) }, 200},
+		"no nbf":         {func(e *env) { e.ver.cl.NotBefore = time.Time{} }, 401},
+		"bad signature":  {func(e *env) { e.ver.err = ErrInvalidToken }, 401},
+		"verifier down":  {func(e *env) { e.ver.err = errors.New("jwks") }, 503},
+		"worker sub": {func(e *env) {
+			e.ver.cl.Subject = "worker-for-actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000007"
+		}, 401},
+		"no fleet prefix": {func(e *env) { e.ver.cl.Subject = "actor/copilot/r-0b0c0d0e-0000-4000-8000-000000000007" }, 401},
+		"bad namespace":   {func(e *env) { e.ver.cl.Subject = "actor/fleet-Copilot/r-0b0c0d0e-0000-4000-8000-000000000007" }, 401},
+		"long namespace": {func(e *env) {
+			e.ver.cl.Subject = "actor/fleet-" + strings.Repeat("a", 58) + "/r-0b0c0d0e-0000-4000-8000-000000000007"
+		}, 401},
+		"old job form":  {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/j-7-1" }, 401},
+		"upper run":     {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/r-0B0C0D0E-0000-4000-8000-000000000007" }, 401},
+		"extra segment": {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000007/x" }, 401},
+		"other run":     {func(e *env) { e.ver.cl.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000008" }, 403},
+		"other team":    {func(e *env) { e.ver.cl.Subject = "actor/fleet-other/r-0b0c0d0e-0000-4000-8000-000000000007" }, 403},
+		"no access":     {func(e *env) { e.authz.err = ErrNoAccess }, 403},
+		"authz outage":  {func(e *env) { e.authz.err = errors.New("db") }, 503},
+		"empty grant":   {func(e *env) { e.authz.grant = Grant{} }, 503},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -218,13 +274,15 @@ func TestAuthMatrix(t *testing.T) {
 
 func TestIdenticalDenialBodies(t *testing.T) {
 	e := newEnv(t)
-	e.authz.err = ErrUnknownProfile
+	e.ver.cl.Issuer = "x"
 	a := e.do(goodPath, goodBody, nil).Body.String()
+	e.ver.cl.Issuer = "iss"
 	e.ver.err = ErrInvalidToken
 	b := e.do(goodPath, goodBody, nil).Body.String()
 	e.ver.err, e.authz.err = nil, ErrNoAccess
-	c := e.do(goodPath, goodBody, nil).Body.String()
-	d := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil).Body.String()
+	c := e.do(goodPath, goodBody, nil).Body.String() // lease denial
+	e.authz.err = nil
+	d := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil).Body.String() // model denial
 	if a != b || c != d || a == c {
 		t.Fatalf("401 bodies %q %q, 403 bodies %q %q", a, b, c, d)
 	}
@@ -322,6 +380,8 @@ func TestOutboundIsRebuilt(t *testing.T) {
 	w := e.do(goodPath, body, func(r *http.Request) {
 		r.Header.Set("X-Goog-User-Project", "evil")
 		r.Header.Set("Cookie", "c=1")
+		r.Header.Set("X-Fleet-Run-Id", "forged-run")
+		r.Header.Set("X-Fleet-Lease-Id", "forged-lease")
 	})
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
@@ -331,7 +391,7 @@ func TestOutboundIsRebuilt(t *testing.T) {
 	if r.URL.Path != wantPath || r.URL.RawQuery != "" {
 		t.Errorf("path %q", r.URL.String())
 	}
-	if r.Header.Get("Authorization") != "Bearer google-token" || r.Header.Get("X-Goog-User-Project") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Fleet-Job-Id") != "" || r.Header.Get("X-Fleet-Lease-Id") != "" {
+	if r.Header.Get("Authorization") != "Bearer google-token" || r.Header.Get("X-Goog-User-Project") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Fleet-Run-Id") != "" || r.Header.Get("X-Fleet-Lease-Id") != "" {
 		t.Errorf("headers leaked: %v", r.Header)
 	}
 	var sent struct {
@@ -435,7 +495,7 @@ func TestOverrunClampsRefundAndIsRecorded(t *testing.T) {
 
 func TestTokenFailureRefunds(t *testing.T) {
 	e := newEnv(t)
-	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{errors.New("sts")}, Upstream: e.srv.URL})
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{errors.New("sts")}, Upstream: e.srv.URL})
 	e.h = h
 	if w := e.do(goodPath, goodBody, nil); w.Code != 502 || e.hits.Load() != 0 || e.used() != 0 {
 		t.Fatal(w.Code, e.used())
@@ -457,6 +517,17 @@ func TestCapDenialAtHandler(t *testing.T) {
 	hits := e.hits.Load()
 	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != hits {
 		t.Fatalf("cap not enforced: %d hits %d->%d", w.Code, hits, e.hits.Load())
+	}
+}
+
+func TestLostReserveAnswerReleases(t *testing.T) {
+	e := newEnv(t)
+	e.budget.lostAnswer = errors.New("run budget: status 502")
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Fatalf("status %d, %d upstream hits", w.Code, e.hits.Load())
+	}
+	if r := e.budget.only(t); r.op != "release" || r.paid != 0 {
+		t.Fatalf("committed reservation left open after a lost answer: %+v", r)
 	}
 }
 
@@ -576,7 +647,7 @@ func TestLeaseLostCancelsOpenCall(t *testing.T) {
 	}
 	go func() {
 		<-started
-		e.authz.revalidate.Store(errors.New("cancelled"))
+		e.authz.revalidate.Store(ErrNoAccess)
 	}()
 	w := e.do(goodPath, goodBody, nil)
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "lease_lost") {
@@ -587,14 +658,15 @@ func TestLeaseLostCancelsOpenCall(t *testing.T) {
 	}
 }
 
-func TestLeaseMismatchAndProfileFirst(t *testing.T) {
+func TestOtherRunAndRunFirst(t *testing.T) {
 	e := newEnv(t)
-	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header.Set("X-Fleet-Lease-Id", "old-lease") }); w.Code != 403 || e.hits.Load() != 0 {
-		t.Fatalf("old lease: %d", w.Code)
+	e.ver.cl.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000008"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
+		t.Fatalf("other run: %d", w.Code)
 	}
-	e.authz.err = ErrUnknownProfile
+	e.ver.cl.Subject = "actor/fleet-copilot/r-7"
 	if w := e.do("/v1/models/gemini-4-carbon:generateContent", goodBody, nil); w.Code != 401 {
-		t.Fatalf("unverified profile must get 401, not a model verdict: %d", w.Code)
+		t.Fatalf("a malformed sub must get 401, not a model verdict: %d", w.Code)
 	}
 }
 
@@ -616,18 +688,9 @@ func TestCallBoundedByTokenExpiry(t *testing.T) {
 	}
 }
 
-func TestProxyComparesLeaseItself(t *testing.T) {
-	e := newEnv(t)
-	e.authz.loose = true
-	e.authz.grant.LeaseID = "lease-2"
-	if w := e.do(goodPath, goodBody, nil); w.Code != 403 || e.hits.Load() != 0 {
-		t.Fatalf("%d", w.Code)
-	}
-}
-
 func TestRevalidateAfterTokenFetch(t *testing.T) {
 	e := newEnv(t)
-	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Upstream: e.srv.URL,
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Upstream: e.srv.URL,
 		Tokens: tokenFunc(func() (string, error) { e.authz.revalidate.Store(errors.New("revoked")); return "t", nil })})
 	e.h = h
 	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 || e.used() != 0 {
@@ -638,14 +701,6 @@ func TestRevalidateAfterTokenFetch(t *testing.T) {
 type tokenFunc func() (string, error)
 
 func (f tokenFunc) Token(context.Context) (string, error) { return f() }
-
-func TestGrantMustCarryVerifiedProfile(t *testing.T) {
-	e := newEnv(t)
-	e.authz.grant.Profile = "someone-else"
-	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
-		t.Fatalf("%d", w.Code)
-	}
-}
 
 func TestUsageOverflowKeepsHold(t *testing.T) {
 	e := newEnv(t)
@@ -693,9 +748,17 @@ func TestMoreRequestGuards(t *testing.T) {
 	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header["Content-Encoding"] = []string{"", "gzip"} }); w.Code != 400 {
 		t.Errorf("hidden gzip: %d", w.Code)
 	}
-	if w := e.do(goodPath, goodBody, func(r *http.Request) { r.Header.Set("X-Fleet-Job-Id", "job-2") }); w.Code != 403 {
-		t.Errorf("job mismatch with loose authz: %d", w.Code)
+	e.authz.loose = true
+	e.ver.cl.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000008"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Errorf("grant for another run with loose authz: %d", w.Code)
 	}
+	e.ver.cl.Subject = "actor/fleet-other/r-0b0c0d0e-0000-4000-8000-000000000007"
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || e.hits.Load() != 0 {
+		t.Errorf("grant for another team with loose authz: %d", w.Code)
+	}
+	e.ver.cl.Subject = "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000007"
+	e.authz.loose = false
 	e.cfg.MaxBodyBytes = 10
 	e.build(t)
 	if w := e.do(goodPath, goodBody, nil); w.Code != 400 || e.hits.Load() != 0 || e.used() != 0 {
@@ -735,7 +798,7 @@ func (panicTokens) Token(context.Context) (string, error) { panic("boom") }
 
 func TestPanicAfterReserveClosesHold(t *testing.T) {
 	e := newEnv(t)
-	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: panicTokens{}, Upstream: e.srv.URL})
+	h, _ := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: panicTokens{}, Upstream: e.srv.URL})
 	e.h = h
 	func() {
 		defer func() { _ = recover() }()
@@ -751,7 +814,7 @@ func TestPanicAfterReserveClosesHold(t *testing.T) {
 
 func TestUpstreamOverrideMustBeLoopback(t *testing.T) {
 	e := newEnv(t)
-	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Audit: e.audit, Tokens: fakeTokens{}}
+	d := Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}}
 	for _, u := range []string{"https://evil.example", "http://10.0.0.1", "http://localhost.evil.example", "ftp://127.0.0.1", "http://u@127.0.0.1", "::bad", "http://127.0.0.1/x", "http://127.0.0.1?x=1", "http://127.0.0.1#f", "http://127.0.0.1#", "http://127.0.0.1?"} {
 		d.Upstream = u
 		if _, err := New(e.cfg, d); err == nil {
@@ -806,8 +869,6 @@ func TestReadDeadlineUsesRealClock(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, s.URL+goodPath, pr)
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Fleet-Job-Id", "job-1")
-	req.Header.Set("X-Fleet-Lease-Id", "lease-1")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -815,5 +876,280 @@ func TestReadDeadlineUsesRealClock(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatal(resp.StatusCode)
+	}
+}
+
+func TestOutboundStaysWithinBodyLimit(t *testing.T) {
+	body := []byte(`{"contents":[{"role":"user","parts":[{"text":"` + strings.Repeat("<>&", 1000) + `"}]}]}`)
+	limit := int64(len(body))
+	out, err := buildOutbound(body, "team-a", 100, limit)
+	if err != nil || int64(len(out)) > limit+outboundSlack {
+		t.Fatalf("outbound %d bytes over limit %d: %v", len(out), limit, err)
+	}
+	if _, err := buildOutbound(body, "team-a", 100, int64(len(out))-outboundSlack-1); err != errBadRequest {
+		t.Fatalf("outbound over limit accepted: %v", err)
+	}
+}
+
+func TestOutboundRefusesGrowingBodies(t *testing.T) {
+	wrap := func(text string) []byte {
+		return []byte(`{"contents":[{"role":"user","parts":[{"text":"` + text + `"}]}]}`)
+	}
+	if _, err := buildOutbound(wrap("ok\xff"), "team-a", 100, 1<<20); err != errBadRequest {
+		t.Fatalf("invalid UTF-8 accepted: %v", err)
+	}
+	seps := wrap(strings.Repeat("  ", 500))
+	if _, err := buildOutbound(seps, "team-a", 100, int64(len(seps))+3000); err != nil {
+		t.Fatalf("separators within the limit refused: %v", err)
+	}
+	if _, err := buildOutbound(seps, "team-a", 100, int64(len(seps))); err != errBadRequest {
+		t.Fatalf("separators that grow past the limit accepted: %v", err)
+	}
+	// Refused before decoding: no allocation, so the growth never reaches memory.
+	if n := testing.AllocsPerRun(10, func() { _, _ = buildOutbound(seps, "team-a", 100, int64(len(seps))) }); n > 0 {
+		t.Fatalf("separators decoded before refusal: %v allocations", n)
+	}
+}
+
+// A lookup outage during an open call does not cut it: the call runs on to the confirmed lease end (night
+// review S3), so Google's answer and its cost arrive. The last check before the answer leaves fails closed and
+// withholds it, and the real cost is settled in both ledgers.
+func TestLookupOutageKeepsOpenCall(t *testing.T) {
+	e := newEnv(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		e.authz.revalidate.Store(errors.New("fleet-control 503"))
+		time.Sleep(100 * time.Millisecond) // several 10 ms revalidations fail meanwhile
+		_, _ = io.WriteString(w, okReply)
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 503 || strings.Contains(w.Body.String(), "hi") {
+		t.Fatalf("outage did not withhold the answer: %d %s", w.Code, w.Body)
+	}
+	if b := e.budget.only(t); e.used() != 50 || b.op != "settle" || b.paid != 50 {
+		t.Errorf("team used %d, run %+v: want the real cost 50 settled, not the hold", e.used(), b)
+	}
+}
+
+// One kjøring holds at most MaxCallsPerRun open calls (night review S1).
+func TestPerRunCallLimit(t *testing.T) {
+	e := newEnv(t)
+	release, started := make(chan struct{}), make(chan struct{}, MaxCallsPerRun)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+		_, _ = io.WriteString(w, okReply)
+	}
+	var wg sync.WaitGroup
+	for range MaxCallsPerRun {
+		wg.Go(func() { e.do(goodPath, goodBody, nil) })
+	}
+	for range MaxCallsPerRun {
+		<-started
+	}
+	w := e.do(goodPath, goodBody, nil)
+	close(release)
+	wg.Wait()
+	if w.Code != http.StatusTooManyRequests || e.hits.Load() != MaxCallsPerRun {
+		t.Fatalf("third call of one kjøring: %d, hits %d", w.Code, e.hits.Load())
+	}
+	if w := e.do(goodPath, goodBody, nil); w.Code != 200 {
+		t.Fatalf("slots not returned: %d", w.Code)
+	}
+}
+
+// The hold is one token per body byte, so the body cap bounds what one dropped call can hold (night review S2).
+func TestBodyCapAtMostOneMiB(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.MaxBodyBytes = 1<<20 + 1
+	if _, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}}); err == nil {
+		t.Fatal("body cap above 1 MiB accepted")
+	}
+}
+
+type budgetRow struct {
+	run, lease     string
+	reserved, paid int64
+	op             string // "", "settle" or "release"
+}
+
+// fakeBudget plays fleet-control's ledger per kjøring.
+type fakeBudget struct {
+	mu         sync.Mutex
+	rows       map[string]*budgetRow
+	reserveErr error
+	lostAnswer error // Reserve commits the row, then answers with this error
+}
+
+func (f *fakeBudget) Reserve(_ context.Context, run, lease, id string, amount int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.reserveErr != nil {
+		return f.reserveErr
+	}
+	f.rows[id] = &budgetRow{run: run, lease: lease, reserved: amount, paid: amount}
+	return f.lostAnswer
+}
+
+func (f *fakeBudget) close(run, lease, id, op string, paid int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.rows[id]
+	if r == nil || r.run != run || r.lease != lease || r.op != "" {
+		return errors.New("unknown or closed reservation")
+	}
+	r.op, r.paid = op, paid
+	return nil
+}
+
+func (f *fakeBudget) Settle(_ context.Context, run, lease, id string, actual int64) error {
+	return f.close(run, lease, id, "settle", actual)
+}
+
+func (f *fakeBudget) Release(_ context.Context, run, lease, id string) error {
+	return f.close(run, lease, id, "release", 0)
+}
+
+// only returns the single reservation, failing when there is not exactly one.
+func (f *fakeBudget) only(t *testing.T) budgetRow {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.rows) != 1 {
+		t.Fatalf("%d reservations, want 1", len(f.rows))
+	}
+	for _, r := range f.rows {
+		return *r
+	}
+	return budgetRow{}
+}
+
+// No model call without a reserve in fleet-control: over the cap is 403, a lookup failure 503 (#3573).
+func TestNoCallWithoutRunReserve(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{ErrCapExceeded, 403}, {errors.New("fleet-control down"), 503}} {
+		e := newEnv(t)
+		e.budget.reserveErr = tc.err
+		if w := e.do(goodPath, goodBody, nil); w.Code != tc.want || e.hits.Load() != 0 || e.used() != 0 {
+			t.Errorf("%v: %d, hits %d, team used %d", tc.err, w.Code, e.hits.Load(), e.used())
+		}
+	}
+}
+
+// Every outcome closes the run reservation: settle at the real cost, release when nothing was sent,
+// settle at the hold when Google may have billed, release when the team cap refuses.
+func TestRunReservationClosedOnEveryPath(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reply  func(w http.ResponseWriter, r *http.Request)
+		teamOK bool
+		op     string
+		atHold bool
+	}{
+		{"ok", nil, true, "settle", false},
+		{"rejected", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(400) }, true, "release", false},
+		{"upstream_error", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, true, "settle", true},
+		{"team_cap", nil, false, "release", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			if tc.reply != nil {
+				e.reply = tc.reply
+			}
+			if !tc.teamOK {
+				if err := e.ledger.SetCap("copilot", 1, "hans", "test", t0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.do(goodPath, goodBody, nil)
+			r := e.budget.only(t)
+			if r.op != tc.op || r.run != "0b0c0d0e-0000-4000-8000-000000000007" || r.lease != "0b0c0d0e-0000-4000-8000-00000000000f" || (tc.atHold != (r.paid == r.reserved)) {
+				t.Errorf("%+v, want %s at hold=%v", r, tc.op, tc.atHold)
+			}
+		})
+	}
+}
+
+const overrunReply = `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":9990,"totalTokenCount":10000}}`
+
+type failingSettle struct{ *MemLedger }
+
+func (failingSettle) Settle(context.Context, string, int64) (int64, error) {
+	return 0, errors.New("ledger down")
+}
+
+// The audit row splits a known cost into settled (up to the hold) and overrun, on every path, so a
+// reconciliation from audit rows neither drops nor double counts the excess.
+func TestAuditSplitsKnownCost(t *testing.T) {
+	check := func(t *testing.T, e *env, decision string) {
+		t.Helper()
+		e.audit.mu.Lock()
+		last := e.audit.recs[len(e.audit.recs)-1]
+		e.audit.mu.Unlock()
+		actual := cost(10, e.cfg.Price.InputPerMTok) + cost(9990, e.cfg.Price.OutputPerMTok)
+		if last.Decision != decision || last.SettledMicro != last.ReservedMicro || last.OverrunMicro != actual-last.ReservedMicro {
+			t.Errorf("%s: settled %d overrun %d, want %d and %d", last.Decision, last.SettledMicro, last.OverrunMicro, last.ReservedMicro, actual-last.ReservedMicro)
+		}
+	}
+	t.Run("team settle fails", func(t *testing.T) {
+		e := newEnv(t)
+		e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, overrunReply) }
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: failingSettle{e.ledger}, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.h = h
+		e.do(goodPath, goodBody, nil)
+		check(t, e, "kept")
+	})
+	t.Run("answer withheld", func(t *testing.T) {
+		e := newEnv(t)
+		e.reply = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, overrunReply) }
+		e.cfg.RevalidateEvery = 10 * time.Second
+		var g *Lease
+		e.authz.onGrant = func(l *Lease) { g = l }
+		h, err := New(e.cfg, Deps{Verifier: e.ver, Authz: e.authz, Ledger: e.ledger, Budget: e.budget, Audit: e.audit, Tokens: fakeTokens{}, Upstream: e.srv.URL, Transport: hookTransport{func() { endSilently(g) }}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.h = h
+		if w := e.do(goodPath, goodBody, nil); w.Code != 503 {
+			t.Fatalf("lease lost after the answer: %d %s", w.Code, w.Body)
+		}
+		check(t, e, "settled")
+	})
+}
+
+// exp and nbf get clockSkew at admission; dispatch still stops the call at exp itself.
+func TestActorClaimsSkew(t *testing.T) {
+	c := Config{Issuer: "iss", Audience: "aud"}
+	cl := Claims{Issuer: "iss", Audience: []string{"aud"}, Subject: "actor/fleet-copilot/r-0b0c0d0e-0000-4000-8000-000000000007", NotBefore: t0, Expires: t0}
+	if _, ok := c.actor(cl, t0.Add(clockSkew-time.Second)); !ok {
+		t.Error("exp inside the skew refused")
+	}
+	if _, ok := c.actor(cl, t0.Add(clockSkew)); ok {
+		t.Error("exp past the skew accepted")
+	}
+	if a, ok := c.actor(cl, t0.Add(-clockSkew)); !ok || a != (Actor{Team: "copilot", RunUID: "0b0c0d0e-0000-4000-8000-000000000007"}) {
+		t.Errorf("nbf inside the skew: %+v %v", a, ok)
+	}
+	if _, ok := c.actor(cl, t0.Add(-clockSkew-time.Second)); ok {
+		t.Error("nbf past the skew accepted")
+	}
+}
+
+// Guard: fleet-control is asked again before a result leaves. A revoke that lands while Google answers, inside
+// the poll window, withholds the result; the hold stays because Google did the work.
+func TestRevalidateBeforeResult(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.RevalidateEvery = 10 * time.Second
+	e.build(t)
+	e.reply = func(w http.ResponseWriter, r *http.Request) {
+		e.authz.revalidate.Store(errors.New("fleet-control 503")) // an outage withholds as a revoke does
+		_, _ = io.WriteString(w, okReply)
+	}
+	w := e.do(goodPath, goodBody, nil)
+	if w.Code != 503 || strings.Contains(w.Body.String(), "hi") || e.hits.Load() != 1 || e.used() == 0 {
+		t.Fatalf("%d %s used=%d", w.Code, w.Body, e.used())
 	}
 }

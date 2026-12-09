@@ -1,0 +1,1 @@
+{"apiVersion":"fleet.nav.no/v1alpha1","kind":"ApplySet","status":{"results":[{"kind":"MCPServer","namespace":"team-a","name":"svc","result":"awaitingApproval","contentHash":"v1:sha256:776ca6ebd41eb26f403a37ca71d09cda4fefddbd710ecd7c1ffb738805c305ba","requiresApproval":true,"approvals":["Operator"]}],"causes":[]}}

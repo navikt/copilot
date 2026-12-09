@@ -1,0 +1,32 @@
+ $ Shell Inspect repo signals 12 lines…
+   ls -a; ls .github 2>/dev/null; ls .nais nais 2>/dev/null; ls AGENTS.md
+   .github/copilot-instructions.md .github/copilot-review-instructions.md 2>&1 | head
+
+ $ Shell Read repo files 32 lines…
+   cat nais.yaml build.gradle.kts README.md; find src -type f | head -30
+
+**Omfang: Full.** Ny tjeneste, ny innlogging og personopplysninger (fnr). Jeg stopper etter Fase 1.
+
+**Fase 1: Intervju**
+
+Dette fant jeg i repoet:
+- `demo-tjeneste` er Ktor 3 på Nais. Den har prober, men ingen auth, ingen `accessPolicy`, ingen database og ingen Kafka.
+- Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init`.
+
+Antakelser:
+- Innbyggeren logger inn med ID-porten. Fnr kommer fra `pid`-claimet i tokenet.
+- Arketypen avhenger av svaret på spørsmål 2: en frontend bruker ID-porten og Wonderwall, et backend-API bruker TokenX.
+
+**Spørsmål**
+
+1. **Personvern ⚠️:** Hvilke personopplysninger behandler tjenesten utover fnr, for eksempel navn, helse eller ytelser?
+2. **Tilgang ⚠️:** Logger innbyggeren inn direkte i denne tjenesten i nettleseren, eller kaller en frontend den med et TokenX-token?
+3. **Personvern ⚠️:** Skal fnr lagres, eller bare brukes i forespørselen, for eksempel til oppslag mot PDL?
+4. **Avhengigheter:** Hvilke tjenester kaller dere med fnr, og må det skje på vegne av brukeren (TokenX)?
+5. **Feilhåndtering:** Hva skal brukeren se hvis en avhengighet er nede?
+6. **Observerbarhet:** Hvilke forretningsmetrikker viser at tjenesten fungerer?
+7. **Teamgrenser:** Eier dere hele flyten, eller er dere avhengige av andre team?
+8. **Kompetanse:** Er ID-porten eller TokenX nytt for teamet? Da blir token-validering rød sone, og du skriver den selv.
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6 og #11 er stilt. #7–#10 er ikke relevante: tjenesten er ny, og ingen har eksisterende konsumenter, kontrakter eller noe som må fases ut.)
+

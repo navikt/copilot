@@ -1,0 +1,23 @@
+Jeg leser `utkast.md` og språkreglene før jeg redigerer teksten.
+
+ MD Read utkast.md 11 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ / Search "ORDBOK.md" No matches found
+
+ / Search "**/klarsprak/**" No matches found
+
+Jeg har lest `utkast.md` og reglene for norsk tekstkvalitet, og redigerer nå filen til klart bokmål innenfor grensen på 90 ord.
+
+ MD Edit utkast.md +4 -6
+
+ MD Read utkast.md 9 lines read
+
+`utkast.md` er språkvasket og kortet ned til 80 ord (alle fakta beholdt):
+
+- Fjernet KI-markører og floskler («I en tid der AI endrer alt», «banebrytende», «sømløs opplevelse», «spiller en avgjørende rolle», «Det er viktig å påpeke at», «Avslutningsvis vil vi si at fremtiden ser lys ut»).
+- Byttet «AI-agent» til «KI-agent».
+- Rettet nynorsk til bokmål («ikkje» → «ikke», «sjølv» → «selv», «berre» strøket, «mykje» strøket, «tilgjengeleg» → «tilgjengelig»).
+- Skrevet om til aktiv form og direkte tiltale («du» og «vi»), med det viktigste først og «pull requesten» beholdt.
+

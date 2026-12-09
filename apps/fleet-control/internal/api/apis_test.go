@@ -24,9 +24,9 @@ const nsBase = apisPrefix + "/namespaces/"
 // Every person below has an oid from testOid. A111111 is in two teams, so
 // it can be both submitter and server owner.
 var apisTeams = staticTeams{
-	"team-a":       {"A111111", "A222222"},
+	"team-a":       {"A111111", "A222222", "A333333"},
 	"copilot":      {"A111111", "C222222"},
-	"aksel-studio": {"A111111", "A555555"},
+	"aksel-studio": {"A111111", "A555555", "A666666"},
 	"team-b":       {"B444444", "B555555"},
 	"platform":     {"P999999"},
 }
@@ -38,6 +38,8 @@ type apisEnv struct {
 	db  *DB
 	srv *server
 	url string
+	// apps stands in for AZURE_APP_PRE_AUTHORIZED_APPS.
+	apps *preAuthApps
 	// bodies collects every answer, so a test can check that no oid leaks.
 	bodies []string
 	mu     sync.Mutex
@@ -52,11 +54,20 @@ func newApisEnv(t *testing.T) *apisEnv {
 	s := newServer()
 	s.cluster = "dev-gcp"
 	s.operatorTeam = "platform"
-	s.verifier = fakeVerifier{}
+	s.operatorGroup = operatorGroupID
+	apps := newPreAuthApps()
+	s.resolveClientID = apps.resolve
 	s.store.Store(&storeBox{db})
 	ts := httptest.NewServer(s.routes(testAuthz(t), adminID, apisTeams, nil))
 	t.Cleanup(ts.Close)
-	return &apisEnv{t: t, db: db, srv: s, url: ts.URL}
+	return &apisEnv{t: t, db: db, srv: s, url: ts.URL, apps: apps}
+}
+
+func (e *apisEnv) exec(sql string) {
+	e.t.Helper()
+	if _, err := e.db.pool.Exec(context.Background(), sql); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *apisEnv) do(method, path, tok, body string) (int, string) {
@@ -131,15 +142,6 @@ func decodeServer(t *testing.T, body string) MCPServer {
 	return m
 }
 
-func condOf(conds []Condition, typ string) Condition {
-	for _, c := range conds {
-		if c.Type == typ {
-			return c
-		}
-	}
-	return Condition{}
-}
-
 func approval(gen int, hash string) string {
 	return fmt.Sprintf(`{"generation":%d,"contentHash":%q}`, gen, hash)
 }
@@ -195,17 +197,11 @@ func TestExtraAdminUsesTeamChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newServer()
-	// Let agentjobs reach jobScope, where the team check must refuse before any query.
-	s.store.Store(&storeBox{&DB{}})
 	h := s.routes(a, adminID, apisTeams, nil)
-	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
 	for _, tc := range []struct {
 		name, method, path, azp string
 		want                    int
 	}{
-		{"admin rejects extra client", http.MethodPut, adminPath, extraID, http.StatusUnauthorized},
-		{"agentjobs forbids extra client", http.MethodGet, nsBase + "team-b/agentjobs", extraID, http.StatusForbidden},
-		{"admin refuses unknown client", http.MethodPut, adminPath, unknownID, http.StatusUnauthorized},
 		{"apis refuses unknown client", http.MethodGet, nsBase + "team-b/mcpservers", unknownID, http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -226,7 +222,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 	s := newServer()
 	s.store.Store(&storeBox{&DB{}})
 	h := s.routes(a, adminID, apisTeams, nil)
-	const adminPath = "/admin/v1/jobs/team-b/kill-switch"
 
 	t.Run("extra GET whoami", func(t *testing.T) {
 		rec := do(t, h, http.MethodGet, apisPrefix+"/whoami", "user:"+extraID+":A111111", "")
@@ -269,18 +264,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 			}
 		}
 	})
-	t.Run("extra admin kill-switch", func(t *testing.T) {
-		if rec := do(t, h, http.MethodPut, adminPath, "user:"+extraID+":A111111", ""); rec.Code != http.StatusUnauthorized {
-			t.Fatalf("got %d (%s), want 401", rec.Code, rec.Body)
-		}
-	})
-	t.Run("extra agentjobs", func(t *testing.T) {
-		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			if rec := do(t, h, method, nsBase+"team-b/agentjobs", "user:"+extraID+":A111111", ""); rec.Code != http.StatusForbidden {
-				t.Errorf("%s agentjobs: got %d (%s), want 403", method, rec.Code, rec.Body)
-			}
-		}
-	})
 	t.Run("primary unaffected", func(t *testing.T) {
 		for _, tc := range []struct {
 			method, path string
@@ -291,8 +274,6 @@ func TestExtraAdminRestrictedToWhoami(t *testing.T) {
 			{http.MethodPost, nsBase + "team-a/mcpservers", http.StatusBadRequest},
 			{http.MethodPut, nsBase + "team-a/mcpservers/svc", http.StatusBadRequest},
 			{http.MethodGet, nsBase + "team-b/mcpservers", http.StatusNotFound},
-			{http.MethodPut, adminPath, http.StatusForbidden},
-			{http.MethodGet, nsBase + "team-b/agentjobs", http.StatusNotFound},
 		} {
 			if rec := do(t, h, tc.method, tc.path, "user:"+adminID+":A111111", ""); rec.Code != tc.want {
 				t.Errorf("%s %s: got %d (%s), want %d", tc.method, tc.path, rec.Code, rec.Body, tc.want)
@@ -325,10 +306,10 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	e.want(404, "GET", base+"/svc", person("B444444"), "")
 	e.want(400, "POST", base, person("A111111"), serverJSON("team-b", "svc", "", "search"))
 	e.want(400, "POST", base, person("A111111"), strings.Replace(serverJSON("team-a", "svc", "", "search"), `"spec"`, `"bogus":1,"spec"`, 1))
+	e.want(400, "POST", base, person("A111111"), strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory"`, `"authorization":{"action":"Allow"},"dataCategory"`, 1))
 	for name, body := range map[string]string{
 		"strengt fortrolig": strings.Replace(serverJSON("team-a", "svc", "", "search"), "Intern", "StrengtFortrolig", 1),
 		"no dataCategory":   strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory":"Intern",`, "", 1),
-		"authorization":     strings.Replace(serverJSON("team-a", "svc", "", "search"), `"dataCategory"`, `"authorization":{"action":"Allow"},"dataCategory"`, 1),
 		"wildcard tool":     serverJSON("team-a", "svc", "", "*"),
 		"foreign host":      strings.Replace(serverJSON("team-a", "svc", "", "search"), "svc.team-a", "svc.team-b", 1),
 	} {
@@ -337,7 +318,7 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 		}
 	}
 	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), serverJSON("team-a", "svc", "", "search", "fetch")))
-	if m.Metadata.Generation != 1 || m.Status.Pending == nil || condOf(m.Status.Conditions, "PendingApproval").Status != "True" || condOf(m.Status.Conditions, "Ready").Reason != "PendingApproval" {
+	if m.Metadata.Generation != 1 || m.Status.Pending == nil || condOfV1(m.Status.Conditions, "PendingApproval").Status != "True" || condOfV1(m.Status.Conditions, "Ready").Reason != "PendingApproval" {
 		t.Fatalf("created: %+v", m)
 	}
 	if !slices.Equal(m.Spec.AllowedTools, []string{"fetch", "search"}) || !strings.HasPrefix(m.Status.Pending.ContentHash, "v1:sha256:") {
@@ -352,10 +333,10 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	e.wantReason(409, ReasonContentHashMismatch, "POST", base+"/svc/approval", person("P999999"), approval(1, "v1:sha256:00"))
 	e.wantReason(409, ReasonGenerationNotPending, "POST", base+"/svc/approval", person("P999999"), approval(2, hash))
 	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(1, hash)))
-	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOf(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
+	if m.Status.PublishedGeneration != 1 || m.Status.Pending != nil || condOfV1(m.Status.Conditions, "Ready").Status != "True" || m.Status.Route.Path != "/mcp/team-a/svc" {
 		t.Fatalf("approved: %+v", m.Status)
 	}
-	if m.Status.ApprovedBy.Name != "P999999" || m.Status.SubmittedBy.Kind != "User" {
+	if !m.Status.ApprovedBy.Self || m.Status.ApprovedBy.Team != "platform" || m.Status.SubmittedBy.Kind != "User" || m.Status.SubmittedBy.Team != "team-a" {
 		t.Fatalf("actors: %+v %+v", m.Status.SubmittedBy, m.Status.ApprovedBy)
 	}
 	servers, _ := e.db.Servers(context.Background())
@@ -402,6 +383,36 @@ func TestRealPostgresMCPServerLifecycle(t *testing.T) {
 	}
 	e.want(404, "GET", base+"/svc/history", person("B444444"), "")
 	e.want(404, "GET", base+"/nope/history", person("A111111"), "")
+	// History pages newest first with limit and continue; the cursor is the event id, so pages never overlap.
+	var events []string
+	for path, seen := base+"/svc/history?limit=1", map[string]bool{}; len(events) < 50; {
+		var page struct {
+			Metadata struct{ Continue string }
+			Items    []AuditEvent
+		}
+		if err := json.Unmarshal([]byte(e.want(200, "GET", path, person("A111111"), "")), &page); err != nil || len(page.Items) != 1 {
+			t.Fatalf("history page: %v %+v", err, page)
+		}
+		events = append(events, page.Items[0].Action)
+		if page.Metadata.Continue == "" {
+			break
+		}
+		if seen[page.Metadata.Continue] {
+			t.Fatalf("history repeats cursor %s", page.Metadata.Continue)
+		}
+		seen[page.Metadata.Continue] = true
+		path = base + "/svc/history?limit=1&continue=" + page.Metadata.Continue
+	}
+	var whole struct{ Items []AuditEvent }
+	_ = json.Unmarshal([]byte(e.want(200, "GET", base+"/svc/history", person("A111111"), "")), &whole)
+	var all []string
+	for _, ev := range whole.Items {
+		all = append(all, ev.Action)
+	}
+	if len(events) < 2 || !slices.Equal(events, all) {
+		t.Fatalf("paged history %v, whole %v", events, all)
+	}
+	e.wantReason(400, ReasonBadRequest, "GET", base+"/svc/history?limit=500", person("A111111"), "")
 	// The platform team approves, so it reads the history the server page shows.
 	e.want(200, "GET", base+"/svc/history", person("P999999"), "")
 	g := decodeServer(t, e.want(200, "GET", base+"/svc/generations/1", person("A111111"), ""))
@@ -466,7 +477,6 @@ func TestRealPostgresServerFortroligToolRisk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newApisEnv(t)
 			e.srv.cluster = tc.cluster
-			e.srv.devPublish = auth.DevCluster(tc.cluster)
 			m := decodeServer(t, serverJSON("team-a", "svc", "", "a", "b"))
 			m.Spec.DataCategory, m.Spec.DefaultRisk, m.Spec.RosRef = tc.category, tc.defaultRisk, tc.rosRef
 			m.Spec.ToolRisk = tc.toolRisk
@@ -589,20 +599,20 @@ func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
 	}
 	// The platform team may stop it, and its answer holds no owner-only parts.
 	code, out := revoke("P999999", `{"reason":"incident","block":true}`)
-	if m := decodeServer(t, out); code != 200 || condOf(m.Status.Conditions, "Revoked").Reason != "Blocked" || m.Spec.Upstream != nil || m.Status.SubmittedBy != nil {
+	if m := decodeServer(t, out); code != 200 || condOfV1(m.Status.Conditions, "Revoked").Reason != "Blocked" || m.Spec.Upstream != nil || m.Status.SubmittedBy != nil {
 		t.Fatalf("platform revoke: %d %s", code, out)
 	}
 	// A revocation older than 90 days survives retention (#2762).
-	revokedAt := condOf(decodeServer(t, e.want(200, "GET", base, person("A111111"), "")).Status.Conditions, "Revoked").LastTransitionTime
+	revokedAt := condOfV1(decodeServer(t, e.want(200, "GET", base, person("A111111"), "")).Status.Conditions, "Revoked").LastTransitionTime
 	// A second server revoked by the platform without block shows by_role.
 	e.publish("team-a", "svc2", "A111111", "one")
 	e.want(200, "POST", nsBase+"team-a/mcpservers/svc2/revocation", person("P999999"), `{"reason":"incident"}`)
 	ageAudit(t, e.db)
-	if m := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc2", person("A111111"), "")); condOf(m.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if m := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc2", person("A111111"), "")); condOfV1(m.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("svc2 after prune: %+v", m.Status.Conditions)
 	}
-	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); condOf(m.Status.Conditions, "Revoked").Reason != "Blocked" || condOf(m.Status.Conditions, "Revoked").Status != "True" ||
-		!condOf(m.Status.Conditions, "Revoked").LastTransitionTime.Equal(revokedAt) {
+	if m := decodeServer(t, e.want(200, "GET", base, person("A111111"), "")); condOfV1(m.Status.Conditions, "Revoked").Reason != "Blocked" || condOfV1(m.Status.Conditions, "Revoked").Status != "True" ||
+		!condOfV1(m.Status.Conditions, "Revoked").LastTransitionTime.Equal(revokedAt) {
 		t.Fatalf("after prune: %+v", m.Status.Conditions)
 	}
 	if code, out := rollback(`{"fromGeneration":4,"reason":"x"}`); code != 409 || !strings.Contains(out, `"reason":"RollbackRevoked"`) {
@@ -619,7 +629,7 @@ func TestRealPostgresMCPServerRevokeRollbackBlock(t *testing.T) {
 		t.Fatalf("restart must give a new generation: %+v", m.Metadata)
 	}
 	m = decodeServer(t, e.want(200, "POST", base+"/approval", person("P999999"), approval(5, m.Status.Pending.ContentHash)))
-	if condOf(m.Status.Conditions, "Revoked").Status != "False" || m.Status.PublishedGeneration != 5 {
+	if condOfV1(m.Status.Conditions, "Revoked").Status != "False" || m.Status.PublishedGeneration != 5 {
 		t.Fatalf("a new approved generation lifts Revoked: %+v", m.Status)
 	}
 	// Generation 4 was revoked, generation 3 has its content: both refused, no skip to 2.
@@ -672,7 +682,7 @@ func TestRealPostgresCatalogShowsOnlyPublished(t *testing.T) {
 	for path, want := range map[string][]string{
 		"":         {"apiVersion", "kind", "metadata", "spec", "status"},
 		"metadata": {"name", "namespace"},
-		"spec":     {"allowedTools", "dataCategory"},
+		"spec":     {"allowedTools", "consumerAccess", "dataCategory"},
 		"status":   {"approvedAt", "publishedGeneration", "route"},
 	} {
 		m := item
@@ -682,6 +692,10 @@ func TestRealPostgresCatalogShowsOnlyPublished(t *testing.T) {
 		if got := keys(m); !slices.Equal(got, want) {
 			t.Errorf("catalog %s fields: %v, want %v", path, got, want)
 		}
+	}
+	// A server stored without a level is ApproveAll to other teams.
+	if got := item["spec"].(map[string]any)["consumerAccess"]; got != "ApproveAll" {
+		t.Errorf("catalog consumerAccess for an unset level: %v, want ApproveAll", got)
 	}
 	e.want(200, "GET", nsBase+"team-a/mcpservercatalogentries/live", person("B444444"), "")
 	e.want(404, "GET", nsBase+"team-a/mcpservercatalogentries/draft", person("B444444"), "")
@@ -710,8 +724,7 @@ func profileJSON(ns, name, rv string, grants ...string) string {
 		meta["resourceVersion"] = rv
 	}
 	raw, _ := json.Marshal(map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfile", "metadata": meta, "spec": map[string]any{
-		"identity": map[string]any{"app": "studio-api", "cluster": "dev-gcp", "entraClientID": seedClientID},
-		"mode":     "Delegated", "grants": gs,
+		"principal": "Delegated", "grants": gs,
 		"quota": map[string]any{"maxInFlight": 4, "requestsPerMinute": 30, "dailyCallsPerUser": 200, "dailyCalls": 2000},
 		"dpia":  map[string]any{"owner": ns, "reference": "PVK"},
 	}})
@@ -732,6 +745,14 @@ func grantBody(gen int, ref, hash string) string {
 	return fmt.Sprintf(`{"generation":%d,"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":%q,"name":%q},"contentHash":%q}`, gen, ns, name, hash)
 }
 
+// teamBody is the body of an operator approval: generation and content hash.
+func teamBody(gen int, hash string) string {
+	return fmt.Sprintf(`{"generation":%d,"contentHash":%q}`, gen, hash)
+}
+
+// appOpTok is a person in the operator group, in no team.
+var appOpTok = groupTok(adminID, "O777777", operatorGroupID)
+
 func TestRealPostgresAgentProfileV1(t *testing.T) {
 	e := newApisEnv(t)
 	e.publish("copilot", "dolly", "C222222", "hent", "opprett")
@@ -745,15 +766,37 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		"write risk":         strings.Replace(body, `"Read"`, `"Write"`, 1),
 		"agent principal":    strings.Replace(body, `"Delegated"`, `"Autonomous"`, 1),
 		"wildcard":           profileJSON("aksel-studio", "assistant", "", "copilot/dolly=*"),
-		"sts subject":        strings.Replace(body, `"cluster"`, `"stsSubject":"x","cluster"`, 1),
-		"foreign client id":  strings.Replace(body, seedClientID, "11111111-2222-4333-8444-555555555555", 1),
 	} {
 		if code, out := e.do("POST", base, person("A111111"), b); code != 422 {
 			t.Errorf("%s: want 422, got %d %s", name, code, out)
 		}
 	}
-	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), body))
-	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOf(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOf(p.Status.Conditions, "IdentityVerified").Status != "True" {
+	// The identity moved to WorkloadBinding (#3756): a profile with one is refused.
+	e.want(400, "POST", base, person("A111111"), strings.Replace(body, `"principal"`, `"identity":{"app":"studio-api","cluster":"dev-gcp"},"principal"`, 1))
+	// spec.sandbox is reserved (#3717 point 10): only preset standard, which is the default.
+	sandbox := func(v string) string { return strings.Replace(body, `"principal"`, `"sandbox":`+v+`,"principal"`, 1) }
+	for _, v := range []string{`{"preset":"custom"}`, `{"preset":""}`, `{"toolchain":{"go":"1.26"}}`, `{"image":"ghcr.io/x/y"}`, `{"preset":"standard","image":"ghcr.io/x/y"}`} {
+		e.wantReason(400, ReasonSandboxNotSupported, "POST", base, person("A111111"), sandbox(v))
+	}
+	// spec.harness is reserved (F179): only the F178 presets; {} is no field.
+	harness := func(v string) string { return strings.Replace(body, `"principal"`, `"harness":`+v+`,"principal"`, 1) }
+	for _, v := range []string{`{"preset":"standard"}`, `{"preset":"custom"}`, `{"preset":""}`, `{"image":"ghcr.io/x/y"}`, `{"preset":"opencode","image":"ghcr.io/x/y"}`} {
+		e.wantReason(400, ReasonHarnessNotSupported, "POST", base, person("A111111"), harness(v))
+	}
+	for _, v := range []string{"opencode", "openai-agents"} {
+		h := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(harness(`{"preset":"`+v+`"}`), `"assistant"`, `"harness-`+v+`"`, 1)))
+		if h.Spec.Harness == nil || h.Spec.Harness.Preset == nil || *h.Spec.Harness.Preset != v {
+			t.Fatalf("preset %s not stored: %+v", v, h.Spec.Harness)
+		}
+	}
+	if h := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(harness(`{}`), `"assistant"`, `"empty-harness"`, 1))); h.Spec.Harness != nil {
+		t.Fatalf("{} is the default and is not stored: %+v", h.Spec.Harness)
+	}
+	p := decodeProfile(t, e.want(201, "POST", base, person("A111111"), sandbox(`{"preset":"standard"}`)))
+	if empty := decodeProfile(t, e.want(201, "POST", base, person("A111111"), strings.Replace(sandbox(`{}`), `"assistant"`, `"empty-sandbox"`, 1))); p.Spec.Sandbox != nil || empty.Spec.Sandbox != nil {
+		t.Fatalf("preset standard and {} are the default and are not stored: %+v %+v", p.Spec.Sandbox, empty.Spec.Sandbox)
+	}
+	if p.Status.Pending == nil || len(p.Status.Grants) != 2 || condOfV1(p.Status.Conditions, "PendingApproval").Reason != "AwaitingGrant" || condOfV1(p.Status.Conditions, "IdentityVerified").Type != "" {
 		t.Fatalf("created: %+v", p.Status)
 	}
 	hashFor := map[string]string{}
@@ -806,7 +849,7 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		t.Fatalf("the granting team's answer must be an excerpt: %s", ex)
 	}
 	p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
-	if p.Status.PublishedGeneration != 1 || condOf(p.Status.Conditions, "Ready").Status != "True" || p.Status.ExpiresAt == nil {
+	if p.Status.PublishedGeneration != 1 || condOfV1(p.Status.Conditions, "Ready").Status != "True" || p.Status.ExpiresAt == nil {
 		t.Fatalf("all grants given must publish: %+v", p.Status)
 	}
 	// Every signed-in person sees which agent profiles use a server, by name only (#2981).
@@ -823,8 +866,8 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		e.want(404, "GET", base+"/assistant", person("A222222"), "")
 		e.want(404, "GET", base+"/missing", person("A222222"), "")
 	})
-	// One live profile per client id.
-	e.wantReason(409, ReasonClientIDInUse, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
+	// Profiles carry no app since #3756: a second profile with the same content is fine.
+	e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
 	// A label change keeps the generation.
 	full := decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
 	same := strings.Replace(profileJSON("aksel-studio", "assistant", full.Metadata.ResourceVersion, "team-b/kodeverk=lookup", "copilot/dolly=hent"), `"name":"assistant"`, `"name":"assistant","labels":{"x":"y"}`, 1)
@@ -839,15 +882,13 @@ func TestRealPostgresAgentProfileV1(t *testing.T) {
 		t.Fatalf("a revoked grant is not a consumer: %s", c)
 	}
 	p = decodeProfile(t, e.want(200, "POST", base+"/assistant/revocation", person("P999999"), `{"reason":"incident"}`))
-	if condOf(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if condOfV1(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("platform revoke: %+v", p.Status.Conditions)
 	}
 	ageAudit(t, e.db)
-	if p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), "")); condOf(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
+	if p = decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), "")); condOfV1(p.Status.Conditions, "Revoked").Reason != "RevokedByPlatform" {
 		t.Fatalf("platform revoke after prune: %+v", p.Status.Conditions)
 	}
-	// Revocation freed the client id.
-	e.want(201, "POST", base, person("A111111"), profileJSON("aksel-studio", "copy", "", "copilot/dolly=hent"))
 	e.noOidLeak()
 }
 
@@ -916,7 +957,7 @@ func TestRealPostgresRevokeProfileBlocksAndClearsPending(t *testing.T) {
 	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
 	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
 	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
-	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOf(pub.Status.Conditions, "Revoked").Status != "False" {
+	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) || condOfV1(pub.Status.Conditions, "Revoked").Status != "False" {
 		t.Fatalf("restart with new content must publish: %+v", pub.Status)
 	}
 
@@ -951,6 +992,9 @@ func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
 	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
 	e.want(200, "POST", base+"/approval", person("B444444"), grantBody(int(gen3.Metadata.Generation), "team-b/kodeverk", gen3.Status.Grants[0].ContentHash))
 	pub := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
+	if pub.Status.PublishedGeneration != int(gen3.Metadata.Generation) {
+		t.Fatalf("restart must publish before the block check: %+v", pub.Status)
+	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", pub.Metadata.ResourceVersion, "copilot/dolly=hent"))
 
 	// Restore revoked state on gen 1 to test remaining legacy/corrupt row shapes.
@@ -971,14 +1015,20 @@ func TestRealPostgresRevokeProfileLegacyRowBlocked(t *testing.T) {
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
-	// Migrated v0: hash on a revoked generation still blocks the same spec on resubmit.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v0:sha256:legacy' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	// A hash outside the canon prefix on a revoked generation blocks any content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'x:sha256:other' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
-	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "copilot/dolly=hent"))
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
 
-	// Corrupt spec on a non-v1 hash fails closed even for different content.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec = '{}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+	// A malformed hash with the current prefix blocks any content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:' WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
+
+	// A spec that does not decode fails closed even for different content.
+	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_generations SET spec_hash = 'v1:sha256:`+strings.Repeat("0", 64)+`', spec = '{"grants":"bad"}'::jsonb WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
 	e.wantReason(422, ReasonContentBlocked, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup"))
@@ -993,10 +1043,10 @@ func TestRealPostgresGrantProfileRefusesBlockedContent(t *testing.T) {
 	e.want(200, "POST", base+"/revocation", person("P999999"), `{"reason":"incident"}`)
 
 	// Insert a post-revoke pending generation (gen 3) copying gen 1's blocked content.
-	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id,
-		submitted_by, submitted_by_kind, submitted_by_oid, identity_verified_at, grant_hashes, identity_issuer, identity_subject, created_at)
-		SELECT namespace, name, 3, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind, submitted_by_oid, identity_verified_at,
-		grant_hashes, identity_issuer, identity_subject, clock_timestamp() + interval '1 second'
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash,
+		submitted_by, submitted_by_kind, submitted_by_oid, grant_hashes, created_at)
+		SELECT namespace, name, 3, spec, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid,
+		grant_hashes, clock_timestamp() + interval '1 second'
 		FROM agent_profile_generations WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -1075,6 +1125,11 @@ func TestRealPostgresGrantProfileRefusesPreRevokePending(t *testing.T) {
 	}
 	cur := decodeProfile(t, e.want(200, "GET", base, person("A555555"), ""))
 	gen3 := decodeProfile(t, e.want(200, "PUT", base, person("A111111"), profileJSON("aksel-studio", "assistant", cur.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO agent_profile_team_approvals (namespace, name, generation, content_hash, approved_by, approved_by_oid)
+		SELECT namespace, name, generation, spec_hash, 'A555555', $1::uuid FROM agent_profile_generations
+		WHERE namespace = 'aksel-studio' AND name = 'assistant' AND generation = 2 ON CONFLICT DO NOTHING`, testOid("A555555")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.db.pool.Exec(ctx, `UPDATE agent_profile_resources SET published_generation = 2, pending_generation = $1, revoked = true WHERE namespace = 'aksel-studio' AND name = 'assistant'`, int(gen3.Metadata.Generation)); err != nil {
 		t.Fatal(err)
 	}
@@ -1096,15 +1151,15 @@ func TestRealPostgresSeededProfileNeedsPerson(t *testing.T) {
 		t.Fatalf("seeding twice must be a no-op: %v", err)
 	}
 	got := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/studio-assistant", person("A555555"), ""))
-	if got.Status.Pending.SubmittedBy.Kind != "System" || !got.Status.NeedsResubmit {
+	if got.Status.Pending.SubmittedBy.Kind != "System" || !resubmitRequired(got) {
 		t.Fatalf("seeded submitter: %+v", got.Status.Pending.SubmittedBy)
 	}
 	// The granting team sees the flag too, on GET and in its inbox.
-	if ex := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/studio-assistant", person("C222222"), "")); !ex.Status.NeedsResubmit {
-		t.Fatalf("excerpt drops needsResubmit: %+v", ex.Status)
+	if ex := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/studio-assistant", person("C222222"), "")); !resubmitRequired(ex) || len(ex.Status.Conditions) != 1 {
+		t.Fatalf("excerpt drops ResubmitRequired or shows more: %+v", ex.Status)
 	}
-	if inbox := e.want(200, "GET", apisPrefix+"/agentprofiles?awaitingApprovalBy=me", person("C222222"), ""); !strings.Contains(inbox, `"needsResubmit":true`) {
-		t.Fatalf("inbox drops needsResubmit: %s", inbox)
+	if inbox := e.want(200, "GET", apisPrefix+"/agentprofiles?awaitingApprovalBy=me", person("C222222"), ""); !strings.Contains(inbox, `{"type":"ResubmitRequired","status":"True","reason":"SubmitterNotPerson"`) {
+		t.Fatalf("inbox drops ResubmitRequired: %s", inbox)
 	}
 	e.wantReason(403, ReasonSubmitterNotPerson, "POST", nsBase+"aksel-studio/agentprofiles/studio-assistant/approval", person("C222222"), grantBody(1, "copilot/dolly", got.Status.Grants[0].ContentHash))
 	// The real reason comes before a hash conflict, so the granter knows what to do.
@@ -1130,7 +1185,7 @@ func TestRealPostgresServerReadmeRoundTrip(t *testing.T) {
 	e.want(422, "POST", nsBase+"team-a/mcpservers", person("A111111"), strings.Replace(serverJSON("team-a", "big", "", "a"), `"allowedTools"`, `"readme":"`+strings.Repeat("x", maxReadmeBytes+1)+`","allowedTools"`, 1))
 	e.publish("copilot", "dolly", "C222222", "hent")
 	e.want(201, "POST", nsBase+"aksel-studio/agentprofiles", person("A555555"), profileJSON("aksel-studio", "p", "", "copilot/dolly=hent"))
-	if got := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/p", person("A555555"), "")); got.Status.Pending == nil || got.Status.NeedsResubmit {
+	if got := decodeProfile(t, e.want(200, "GET", nsBase+"aksel-studio/agentprofiles/p", person("A555555"), "")); got.Status.Pending == nil || resubmitRequired(got) {
 		t.Fatalf("a person's draft needs no resubmit: %+v", got.Status)
 	}
 }
@@ -1212,6 +1267,9 @@ func TestRealPostgresProfilePrecheckFollowsPending(t *testing.T) {
 		e.want(200, "POST", base+"/assistant/approval", person(owner), grantBody(1, g.ServerRef.key(), g.ContentHash))
 	}
 	full := decodeProfile(t, e.want(200, "GET", base+"/assistant", person("A555555"), ""))
+	if full.Status.PublishedGeneration != 1 {
+		t.Fatalf("fixture must be published: %+v", full.Status)
+	}
 	e.want(200, "PUT", base+"/assistant", person("A555555"), profileJSON("aksel-studio", "assistant", full.Metadata.ResourceVersion, "copilot/dolly=hent"))
 	hideTable(t, e.db, "audit_events", func() {
 		e.want(404, "GET", base+"/assistant", person("B444444"), "")
@@ -1352,20 +1410,24 @@ func has(members []string, id string) bool {
 }
 
 // The name claim of the caller's own token is stored on a write and returned
-// next to the NAVident; a person with no stored name keeps only the ident.
+// with the team; a person with no stored name has only the team. The NAVident is never sent.
 func TestRealPostgresActorDisplayName(t *testing.T) {
 	e := newApisEnv(t)
 	named := `claims:{"azp":"` + adminID + `","NAVident":"A111111","preferred_username":"A111111","tid":"` + testTenant + `","oid":"` + testOid("A111111") + `","name":"Kari-Testesen"}`
 	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", named, serverJSON("team-a", "svc", "", "t")))
-	if got := m.Status.Pending.SubmittedBy; got.Name != "A111111" || got.DisplayName != "Kari-Testesen" {
+	if got := m.Status.Pending.SubmittedBy; got.Name != "" || got.DisplayName != "Kari-Testesen" || got.Team != "team-a" {
 		t.Fatalf("submitter: %+v", got)
 	}
 	m = decodeServer(t, e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
-	if got := m.Status.ApprovedBy; got.Name != "P999999" || got.DisplayName != "" {
-		t.Fatalf("approver without a name claim keeps only the ident: %+v", got)
+	if got := m.Status.ApprovedBy; got.Name != "" || got.DisplayName != "" || got.Team != "platform" {
+		t.Fatalf("approver without a name claim has only the team: %+v", got)
 	}
 	out := e.want(200, "GET", nsBase+"team-a/mcpservers/svc/history", person("A111111"), "")
-	if !strings.Contains(out, `"displayName":"Kari-Testesen"}`) {
+	if !strings.Contains(out, `"displayName":"Kari-Testesen","team":"team-a"`) {
 		t.Fatalf("history: %s", out)
 	}
+}
+
+func resubmitRequired(p AgentProfileV1) bool {
+	return slices.ContainsFunc(p.Status.Conditions, func(c Condition) bool { return c.Type == "ResubmitRequired" && c.Status == "True" })
 }

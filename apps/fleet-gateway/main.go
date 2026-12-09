@@ -32,6 +32,7 @@ import (
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 	"github.com/navikt/copilot/fleet-gateway/internal/teamtoken"
 	"github.com/navikt/copilot/fleet-gateway/internal/ttlmap"
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
 // Gateway implements the fleet-gateway OAuth 2.1 authorization server and MCP proxy.
@@ -62,6 +63,10 @@ type Gateway struct {
 
 	TeamTokens proxy.TeamTokenSource
 	probe      *probe.Handler // nil unless PROBE_ENABLED
+
+	agent *agentIngress // nil unless the agent ingress is configured (#3768)
+	// agentUpstream sends a verified agent call on; nil refuses it with McpUnavailable until #3745.
+	agentUpstream func(http.ResponseWriter, *http.Request, routing.Route)
 }
 
 // Per-user and global probes per minute (#2985).
@@ -106,11 +111,8 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 		}
 		return nil, err
 	}
-	table := routing.NewTable(cfg.Routes)
-	if cfg.RoutesSource == routesSourceFleetControl {
-		// Fail closed (#2797): no Git routes, ever. The file only pins the primary resource.
-		table = &routing.Table{PrimaryResource: table.PrimaryResource}
-	}
+	// Fail closed (#2797): no routes until the first valid snapshot.
+	table := &routing.Table{PrimaryResource: cfg.PrimaryResource}
 	teamTokens, err := newTeamTokenSource(cfg, store, now)
 	if err != nil {
 		if ownedStore {
@@ -167,6 +169,30 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 			return nil, err
 		}
 	}
+	gw.riskCaller = agentCallerFromContext
+	clients, iss, aud, err := agentConfig(cfg)
+	if err == nil && cfg.AgentAssertionKMSKeys != "" {
+		if clients == nil {
+			err = errors.New("AGENT_ASSERTION_KMS_KEYS needs the agent ingress (AGENT_INGRESS_CLIENT_IDS)")
+		} else {
+			err = assertionConfigErr(cfg)
+		}
+	}
+	if err != nil {
+		if ownedStore {
+			store.Close()
+		}
+		return nil, err
+	}
+	if clients != nil {
+		gw.agent = &agentIngress{
+			introspectURL: cfg.TexasIntrospectEndpoint, issuer: cfg.AzureIssuer, audience: cfg.AzureClientID, clients: clients,
+			actorIssuer: iss, actorAudience: aud, fleetControl: &fleetControlRoutes{cfg: cfg, client: cfg.HTTPClient},
+			client: cfg.HTTPClient, now: now,
+			exchangeURL: cfg.TexasExchangeEndpoint, tokens: ttlmap.New[personToken](personTokenCacheMax, now),
+			evictions: ttlmap.New[uint64](personTokenCacheMax, now),
+		}
+	}
 	gw.routeTable.Store(table)
 	return gw, nil
 }
@@ -180,15 +206,14 @@ func buildSessionStore(cfg *Config, now func() time.Time, rtKeys *keyRing) (Sess
 	}
 
 	caps := map[string]int{
-		kindPendingConsent:     cfg.PendingCap,
-		kindPendingEntra:       cfg.PendingCap,
-		kindPendingEntraLegacy: cfg.PendingCap,
-		kindCode:               cfg.CodeCap,
-		kindSession:            cfg.SessionCap,
-		kindConsent:            cfg.SessionCap,
-		kindMCPSession:         cfg.SessionCap,
-		kindMCPSessionUser:     cfg.SessionCap,
-		kindDCRClient:          cfg.DCRClientCap,
+		kindPendingConsent: cfg.PendingCap,
+		kindPendingEntra:   cfg.PendingCap,
+		kindCode:           cfg.CodeCap,
+		kindSession:        cfg.SessionCap,
+		kindConsent:        cfg.SessionCap,
+		kindMCPSession:     cfg.SessionCap,
+		kindMCPSessionUser: cfg.SessionCap,
+		kindDCRClient:      cfg.DCRClientCap,
 	}
 
 	var store SessionStore
@@ -239,6 +264,10 @@ func (g *Gateway) sweepAll() {
 	}
 	g.drainLockoutAudit(ctx)
 	g.cimdCache.Sweep()
+	if g.agent != nil {
+		g.agent.tokens.Sweep() // expired person tokens leave memory
+		g.agent.evictions.Sweep()
+	}
 	for _, l := range g.limiters {
 		l.Sweep()
 	}
@@ -277,15 +306,23 @@ func (g *Gateway) routes() http.Handler {
 	// Two method-less, disjoint patterns, as before routing.Table: no /mcp/ subtree,
 	// so /mcp, /mcp/ and trailing slashes stay plain 404s and are never redirected.
 	mux.HandleFunc("/mcp/{ns}/{name}", g.routeDispatch)
+	if g.agent != nil {
+		mux.HandleFunc("/agent/v1/mcp/{ns}/{name}", g.agentDispatch)
+		if g.agent.signer != nil {
+			mux.HandleFunc("GET /.well-known/jwks.json", g.agent.signer.jwksHandler)
+		}
+	}
 	mux.HandleFunc("/mcp/{name}", g.oldRoutePathHandler)
 	return g.loggingMiddleware(mux)
 }
 
 // routeDispatch serves /mcp/<namespace>/<name> from the current routing.Table.
 func (g *Gateway) routeDispatch(w http.ResponseWriter, r *http.Request) {
+	// The person path takes no agent call: agent headers from a client are dropped, never read (#3768).
+	stripAgentHeaders(r.Header)
 	table := g.table() // one load: a swap between lookup and check must not turn 503 into 404
 	route, ok := table.RoutesByPath["/mcp/"+r.PathValue("ns")+"/"+r.PathValue("name")]
-	if !ok && g.cfg.RoutesSource == routesSourceFleetControl && len(table.Routes) == 0 {
+	if !ok && len(table.Routes) == 0 {
 		httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "temporarily_unavailable", "error_description": "Route table not loaded yet. Try again shortly."})
 		return
 	}
@@ -299,6 +336,22 @@ func (g *Gateway) routeDispatch(w http.ResponseWriter, r *http.Request) {
 
 // mcpHandler builds the proxy handler per request, so it reads g.cfg as it is now.
 func (g *Gateway) mcpHandler(route routing.Route) http.HandlerFunc {
+	return g.proxyHandler(route, false)
+}
+
+// enableAgentUpstream lets verified agent calls through to the MCP server, signed by signer (#3745).
+func (g *Gateway) enableAgentUpstream(signer *assertionSigner) {
+	g.agent.signer = signer
+	g.agentUpstream = func(w http.ResponseWriter, r *http.Request, route routing.Route) {
+		g.proxyHandler(route, true).ServeHTTP(w, r)
+	}
+}
+
+func (g *Gateway) proxyHandler(route routing.Route, agentOnly bool) http.HandlerFunc {
+	riskCaller := g.riskCaller
+	if agentOnly {
+		riskCaller = nil
+	}
 	h := &proxy.Handler{
 		Cfg: proxy.Config{
 			BaseURL:              g.cfg.BaseURL,
@@ -325,7 +378,8 @@ func (g *Gateway) mcpHandler(route routing.Route) http.HandlerFunc {
 		UserSSE:           g.userSSE,
 		RouteInFlight:     g.routeInFlight,
 		TeamTokens:        g.TeamTokens,
-		RiskCaller:        g.riskCaller,
+		RiskCaller:        riskCaller,
+		AgentOnly:         agentOnly,
 	}
 	return h.MCP(route)
 }
@@ -429,7 +483,7 @@ func (g *Gateway) initMetrics() {
 	metrics.RoutesLoaded.Set(float64(len(rt.Routes)))
 	metrics.SetRouteStatus(rt, nil, g.cfg.DisabledRoutes)
 	metrics.Init(rt.Routes)
-	metrics.SetRoutesSource(g.cfg.RoutesSource)
+	metrics.SetRoutesSource(routesSourceFleetControl)
 }
 
 func sanitizeLogValue(s string) string { return audit.Sanitize(s) }
@@ -505,6 +559,27 @@ func main() {
 		slog.Error("Failed to initialize gateway", "error", err)
 		os.Exit(1)
 	}
+	if gw.agent != nil {
+		vctx, vcancel := context.WithTimeout(context.Background(), 30*time.Second)
+		gw.agent.actor, err = actorjwt.New(vctx, cfg.ActorJWTIssuer, cfg.HTTPClient, nil)
+		vcancel()
+		if err != nil {
+			slog.Error("Failed to load the actor JWT issuer for the agent ingress", "error", err)
+			gw.store.Close()
+			os.Exit(1)
+		}
+		if cfg.AgentAssertionKMSKeys != "" {
+			vctx, vcancel := context.WithTimeout(context.Background(), 30*time.Second)
+			signer, err := loadAssertionSigner(vctx, cfg)
+			vcancel()
+			if err != nil {
+				slog.Error("Failed to load the agent assertion keys", "error", err)
+				gw.store.Close()
+				os.Exit(1)
+			}
+			gw.enableAgentUpstream(signer)
+		}
+	}
 	defer gw.store.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -513,7 +588,6 @@ func main() {
 	gw.startSweeper(ctx, defaultSweepInterval)
 	gw.initMetrics()
 	gw.startRouteSync(ctx, fleetControlSyncInterval)
-	gw.startShadowSync(ctx, fleetControlSyncInterval)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -534,8 +608,6 @@ func main() {
 		"pilot_routes", len(gw.table().Routes),
 		"team_token_strategy", cfg.TeamTokenStrategy,
 		"rt_storage", cfg.RTStorage,
-		"identity_source", cfg.IdentitySource,
-		"routes_source", cfg.RoutesSource,
 	)
 
 	metrics := metrics.Server(":" + config.Get("METRICS_PORT", "9090"))

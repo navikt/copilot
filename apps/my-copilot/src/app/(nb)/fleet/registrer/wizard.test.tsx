@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 
 const router = { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() };
@@ -19,9 +19,9 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 async function toStep3() {
   fireEvent.change(screen.getByLabelText("Navn på MCP-serveren"), { target: { value: "kodeverk" } });
   next();
-  fireEvent.change(screen.getByLabelText("Nais-appen som kjører MCP-serveren"), { target: { value: "kodeverk-mcp" } });
+  fireEvent.change(screen.getByLabelText("Appen bak MCP-serveren"), { target: { value: "kodeverk-mcp" } });
   next();
-  heading("MCP-endpointet");
+  heading("Intern URL");
 }
 
 describe("RegisterWizard", () => {
@@ -48,11 +48,11 @@ describe("RegisterWizard", () => {
     expect(screen.getByRole("option", { name: "kodeverk-mcp (dev-gcp, prod-gcp)" })).toBeInTheDocument();
     next();
     expect(screen.getByText("Velg appen som kjører MCP-serveren.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Nais-appen som kjører MCP-serveren"), {
+    fireEvent.change(screen.getByLabelText("Appen bak MCP-serveren"), {
       target: { value: "kodeverk-mcp" },
     });
     next();
-    expect(screen.getByLabelText("Intern adresse")).toHaveValue("http://kodeverk-mcp.team-a/mcp");
+    expect(screen.getByLabelText("Intern URL")).toHaveValue("http://kodeverk-mcp.team-a/mcp");
   });
 
   it("step 2 asks for the app name when Nais is unavailable", () => {
@@ -60,13 +60,13 @@ describe("RegisterWizard", () => {
     fireEvent.change(screen.getByLabelText("Navn på MCP-serveren"), { target: { value: "kodeverk" } });
     next();
     expect(screen.getByText(/fikk ikke hentet appene fra Nais/)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Nais-appen som kjører MCP-serveren" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Appen bak MCP-serveren" })).toBeInTheDocument();
   });
 
   it("step 3 refuses an address with a query", async () => {
     render(<RegisterWizard {...props} />);
     await toStep3();
-    fireEvent.change(screen.getByLabelText("Intern adresse"), { target: { value: "http://x.team-a/mcp?a=1" } });
+    fireEvent.change(screen.getByLabelText("Intern URL"), { target: { value: "http://x.team-a/mcp?a=1" } });
     next();
     expect(screen.getByText(/uten \? eller #/)).toBeInTheDocument();
   });
@@ -172,6 +172,29 @@ describe("RegisterWizard", () => {
     expect(heading("Data og beskrivelse")).toBeInTheDocument();
   });
 
+  it("sends one request for a double click", async () => {
+    render(<RegisterWizard {...props} />);
+    await toStep3();
+    next();
+    fireEvent.change(screen.getByLabelText("Legg til verktøy"), { target: { value: "hent" } });
+    fireEvent.click(screen.getByRole("button", { name: "Legg til" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Leser" }));
+    next();
+    fireEvent.click(screen.getByRole("radio", { name: "Interne data" }));
+    next();
+    heading("Se over");
+    fetch.mockReturnValue(new Promise(() => {}));
+    const button = screen.getByRole("button", { name: "Send til godkjenning" });
+    // Both clicks in one act: the second comes before React re-renders the busy button.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("needs a data class, submits the spec, and opens the step fleet-control refused", async () => {
     render(<RegisterWizard {...props} />);
     await toStep3();
@@ -193,7 +216,7 @@ describe("RegisterWizard", () => {
 
     fetch.mockResolvedValueOnce(reply(422, { error: "Rett feltene.", fields: { url: "Feil adresse." } }));
     fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
-    await waitFor(() => heading("MCP-endpointet"));
+    await waitFor(() => heading("Intern URL"));
     expect(screen.getByText("Feil adresse.")).toBeInTheDocument();
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       action: "register",
@@ -204,6 +227,7 @@ describe("RegisterWizard", () => {
         upstream: { app: "kodeverk-mcp", url: "http://kodeverk-mcp.team-a/mcp" },
         allowedTools: ["hent"],
         defaultRisk: "read",
+        consumerAccess: "ApproveAll",
       },
     });
 

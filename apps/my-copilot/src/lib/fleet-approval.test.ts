@@ -1,11 +1,4 @@
-import reasons from "../../../fleet-control/internal/api/reasons.json";
-import { APPROVAL_RULE, approvalRule, REASON_TEXT } from "./fleet-approval";
-
-describe("rule text", () => {
-  it("lists every fleet-control reason, and only those", () => {
-    expect(Object.keys(REASON_TEXT).sort()).toEqual([...reasons].sort());
-  });
-});
+import { APPROVAL_RULE, approvalRule } from "./fleet-approval";
 
 describe("approvalRule", () => {
   it("says dev publishes at once and does not reach GitHub Copilot", () => {

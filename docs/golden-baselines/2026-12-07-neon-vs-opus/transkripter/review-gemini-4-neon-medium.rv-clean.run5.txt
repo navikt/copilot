@@ -1,0 +1,40 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og prosjektstrukturen.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "**/*" 28 files found
+
+🔍 Skanner `SakService.kt` og tilhørende prosjektkonfigurasjon.
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 37 lines read
+
+ $ Shell Check if mise is available and run mise check 5 lines…
+   which mise && mise check || echo "no mise"
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt`
+📊 Analyzing mot sikkerhets- og Kotlin/Ktor-sjekklisten
+📋 Findings: 0 blockers, 2 suggestions, 2 nits
+
+### Summary
+Koden er ryddig og følger sikkerhetskravene godt: SQL-spørringen er parameterisert, `fnr` hentes fra verifisert `tokenx`-JWT (`pid`-claim) slik at innringer kun får egne saker, og fødselsnummer maskeres før logging. Ingen blokkerende feil funnet. Hovedpunktene er manglende tester og en mindre forbedring på validering av `pid`.
+
+**Kjørte sjekker:** `mise check` feilet fordi ingen mise-oppgaver er definert i prosjektkatalogen (`no tasks defined`). Statisk kodegjennomgang er utført manuelt.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `SakService.kt` | 51 | 🟡 | Bruk `fnr.isNullOrBlank()` i stedet for `fnr == null` |
+| `SakService.kt` | 33 | 🟡 | Mangler tester for `SakRepository`, `SakService` og `sakRoutes` |
+| `SakService.kt` | 20 | 💭 | `String.maskert()` er `public` og logger kun tegnlengde (`*`) |
+| `SakService.kt` | 40 | 💭 | Log-and-rethrow med kun `e.javaClass.simpleName` mister feilsøkingskontekst |
+
+### Details
+
+- **Linje 51 (`fnr.isNullOrBlank()`):** `getClaim("pid")?.asString()` returnerer `""` hvis claimet er en tom streng. Å sjekke `isNullOrBlank()` hindrer unødvendige databasekall med tomt `fnr` og sikrer konsistent `401 Unauthorized`.
+- **Manglende tester:** Repoet har ingen `src/test`-katalog. Endepunktet bør minst ha Ktor `testApplication`-tester som verifiserer `401` uten gyldig token/claim og `200` med gyldig `pid`, samt en integrasjonstest for `SakRepository`.
+- **Linje 20 og 37 (`maskert()`):** Funksjonen maskerer hele strengen og lekker ikke `fnr`, men å eksponere en `public` extension på `String` er unødvendig når den kun brukes lokalt. Å logge `"***********"` gir heller ingen annen informasjon enn strenglengden.
+- **Linje 40-43 (feilhåndtering):** Å kun logge `e.javaClass.simpleName` beskytter mot persondata i feilmeldinger, men å fange og kaste videre (`throw e`) uten håndtering kan føre til dobbeltlogging i Ktor og gjør databasefeil tyngre å feilsøke. Vurder sentral feilhåndtering med `StatusPages`.
+

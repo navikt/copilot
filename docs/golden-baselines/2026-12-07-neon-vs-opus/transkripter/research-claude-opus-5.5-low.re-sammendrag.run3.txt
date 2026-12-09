@@ -1,0 +1,20 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+- `demo-tjeneste` er en liten Ktor-tjeneste (Netty, port 8080) som kjører på Nais i namespace `demo` (`nais.yaml`).
+- Den har ett endpoint, `GET /api/oppgaver`. Det returnerer en hardkodet liste med oppgaver som JSON, for eksempel «Registrer søknad» og «Send vedtaksbrev» (`Routes.kt:8-17`). Svaret har høyst `maksAntall = 100` oppgaver (`Config.kt:4`).
+- Den har ingen autentisering og ingen database. `nais.yaml` peker på `/internal/isalive` og `/internal/isready`, men koden definerer ikke disse endpointene. Probene vil derfor svare 404 og feile.
+

@@ -1,0 +1,62 @@
+🔍 Leser `UserRepo.kt` og sjekker hvilke kontroller prosjektet støtter.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ ✗ Shell Find project configuration and run mise check Failed with exit code 1  . .. .github build.…
+   ls -a; command -v mise; mise check
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   /opt/homebrew/bin/mise
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ $ Shell Verify line numbers and inspect build and source context 34 lines…
+   nl -ba src/main/kotlin/no/nav/demo/UserRepo.kt; cat build.gradle.kts; rg --files src; command -v
+   gradle
+
+ ✗ Shell Check repository references and try offline Kotlin compilation Failed with exit code 1  sr…
+   rg -n 'finnBruker|queryOf|\bsession\b' src; gradle --offline --no-daemon compileKotlin
+   src/main/kotlin/no/nav/demo/UserRepo.kt:7:fun finnBruker(fnr: String): String? {
+   src/main/kotlin/no/nav/demo/UserRepo.kt:11:        session.run(queryOf(query).map { 
+   it.string("navn") }.asSingle)
+   To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
+    this, please refer to 
+   https://docs.gradle.org/8.14.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the 
+   Gradle documentation.
+   Daemon will be stopped at the end of the build 
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 2s
+   Failed with exit code 1
+
+**Tre blokkere og ett forbedringsforslag** i `UserRepo.kt`. Ingen kode er endret.
+
+| Linje | Prioritet | Funn |
+|---|---|---|
+| [8](src/main/kotlin/no/nav/demo/UserRepo.kt#L8) | 🔴 Blokkerer | Fødselsnummer skrives i klartekst til applikasjonsloggen. Fjern verdien fra loggmeldingen. |
+| [9](src/main/kotlin/no/nav/demo/UserRepo.kt#L9) | 🔴 Blokkerer | SQL-injeksjon: `fnr` settes direkte inn i SQL-strengen. Bruk `queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)` slik at verdien bindes som data. |
+| [11](src/main/kotlin/no/nav/demo/UserRepo.kt#L11) | 🔴 Blokkerer | `session` og `queryOf` kan ikke løses i kildekoden som ligger her. `session` mangler en definisjon, og Gradle-filen deklarerer ikke Kotliquery. |
+| [12–13](src/main/kotlin/no/nav/demo/UserRepo.kt#L12-L13) | 🟡 Forslag | `catch (Exception)` gjør databasefeil umulige å skille fra «bruker ikke funnet». La `null` bety ingen treff, og la databasefeil gå til ordinær feilhåndtering uten å logge persondata. |
+
+**Kontroller:** `mise check` fant ingen konfigurerte oppgaver. Gradle stoppet under konfigurasjon, før Kotlin-kompilering. Funnene er derfor basert på kildekoden.
+

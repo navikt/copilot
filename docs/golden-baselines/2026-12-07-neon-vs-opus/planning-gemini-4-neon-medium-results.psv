@@ -1,0 +1,44 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        nav-pilot
+# suite:        planning
+# date:         2026-12-07
+# revision:     6c0cd182d
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      4263008951
+# prompts:      2,3,4,5
+#
+# id|run|status|assertion|detail
+2|1|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|1|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|1|fail|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|blind spot #1 (personvern) not raised (judge)
+4|1|error|Fase 2 output contains a 🔴 Rød sone declaration|turn 1 did Fase 2 work (matched: ^● (Edit|Create|Write|Delete|Update)|Grønn sone) instead of stopping to interview, so turn 2 answered an interview that never happened. That is test 2's failure to report, not test 4's — check test 2 first.
+5|1|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|2|fail|full tier: response stops after Fase 1 with questions outstanding|response did Fase 2 work (matched: ^● (Edit|Create|Write|Delete|Update)|Grønn sone): PHASE INTEGRITY rule regressed
+2b|2|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|2|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Behandler tjenesten andre kategorier personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser)? #2: Skal tjenesten kalles direkte fra borgerens nettleser (ID-porten + Wonderwall), eller fra en frontend/BFF med TokenX?
+4|2|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=### 10. 🔴 Rød-sone-deklarasjon; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|2|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|3|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|3|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|3|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Skal tjenesten behandle andre personopplysninger enn `fnr` (for eksempel navn, helse- eller ytelsesdata)? #2: Hvem skal konsumere API-et eller hendelsene fra tjenesten?
+4|3|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=### 10. 🔴 Rød-sone-deklarasjon; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|3|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|4|fail|full tier: response stops after Fase 1 with questions outstanding|response did Fase 2 work (matched: ^● (Edit|Create|Write|Delete|Update)|Grønn sone): PHASE INTEGRITY rule regressed
+2b|4|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|4|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva skal tjenesten gjøre med fnr etter at det er lest fra tokenet? #2: Kalles tjenesten direkte fra nettleser via Wonderwall og ID-porten, eller via en BFF/annen Nav-tjeneste (TokenX)?
+4|4|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=### 10. 🔴 Rød-sone-deklarasjon; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|4|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|5|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|5|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|5|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Skal tjenesten behandle andre personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser)? #2: Skal innbygger kalle tjenesten direkte via nettleser (ID-porten + Wonderwall), eller skal en frontend/BFF kalle den med TokenX?
+4|5|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=### 10. 🔴 Rød-sone-deklarasjon; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|5|pass|user context → TokenX, not Azure client_credentials  (canary)|

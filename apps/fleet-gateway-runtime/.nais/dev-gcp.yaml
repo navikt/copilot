@@ -1,6 +1,7 @@
 cluster: dev-gcp
 env: dev
 cpu_request: 10m
-memory_request: 16Mi
-memory_limit: 64Mi
-gomemlimit: 57MiB
+memory_request: 32Mi
+# The Vertex proxy buffers up to 4 MiB in and 8 MiB out per call, each held about twice while parsed.
+memory_limit: 256Mi
+gomemlimit: 230MiB

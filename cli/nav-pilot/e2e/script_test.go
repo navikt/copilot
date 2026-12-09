@@ -188,7 +188,7 @@ func cmdFakeBin(ts *testscript.TestScript, neg bool, args []string) {
 	for _, name := range args {
 		version := "GitHub Copilot CLI 1.0.95."
 		if name == "cplt" {
-			version = "cplt 2026.10.22-172931-b37a8ab"
+			version = "cplt 2026.12.08-081233-8c7c175"
 		}
 		if name == "opencode" {
 			// opencode 2 at its tested release; cplt is the fake above,
@@ -201,6 +201,10 @@ func cmdFakeBin(ts *testscript.TestScript, neg bool, args []string) {
 			"for a in \"$@\"; do last=$a; done\n" +
 			"[ \"$last\" = --version ] && echo '" + version + "'\n" +
 			"exit 0\n"
+		if name == "cplt" {
+			ts.Check(linkFakeCplt(dir, script))
+			continue
+		}
 		ts.Check(testhome.WriteExec(filepath.Join(dir, name), script))
 	}
 	git, err := exec.LookPath("git")
@@ -208,6 +212,21 @@ func cmdFakeBin(ts *testscript.TestScript, neg bool, args []string) {
 	_ = os.Remove(filepath.Join(dir, "git"))
 	ts.Check(os.Symlink(git, filepath.Join(dir, "git")))
 	ts.Setenv("PATH", dir+string(os.PathListSeparator)+filepath.Dir(binPath))
+}
+
+// linkFakeCplt installs dir/cplt as a copy of the compiled stand-in, which runs
+// script. A copy, not a link: the launch checks the binary's ctime, and links
+// made by parallel tests would change it.
+func linkFakeCplt(dir, script string) error {
+	if err := os.WriteFile(filepath.Join(dir, "cplt.script"), []byte(script), 0o644); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(binDir, "fake-cplt"))
+	if err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(dir, "cplt"))
+	return os.WriteFile(filepath.Join(dir, "cplt"), data, 0o755)
 }
 
 // validjson FILE asserts that FILE (or stdout/stderr) is exactly one JSON value.

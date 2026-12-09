@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har skrevet notisen og lagret den i `notis.md`. Brødteksten er på omtrent 55 ord, og alt innholdet kommer fra `fakta.md`.
+
+Datoen bør du se på før publisering. I dag er 7. desember, og «Gjelder fra mandag 5. oktober» betyr da 5. oktober 2026, som var en mandag. Faktagrunnlaget er merket som utkast, så sjekk at datoen stemmer, og bytt eventuelt til datid («har vært tilgjengelig siden …»).
+
+«AI buzzwords» har jeg oversatt til «KI-moteord». Andre ord du kan bruke, er «KI-markører» eller «svulstige ord».
+

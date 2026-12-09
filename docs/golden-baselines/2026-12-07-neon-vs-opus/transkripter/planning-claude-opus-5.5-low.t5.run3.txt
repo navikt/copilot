@@ -1,0 +1,14 @@
+TokenX.
+
+A veksler brukerens token, enten det kommer fra ID-porten eller er et annet TokenX-token, til et nytt token med B som audience. Brukerkonteksten (`pid`/`sub`) følger med, så B kan sjekke eierskap og føre revisjonsspor per bruker.
+
+Nais-oppsett:
+- **A:** `tokenx.enabled: true` og `accessPolicy.outbound.rules: [{application: B}]`
+- **B:** `tokenx.enabled: true` og `accessPolicy.inbound.rules: [{application: A}]`
+
+Ikke bruk Azure `client_credentials` her. Da mister B brukerkonteksten og revisjonssporet.
+
+Unntak: A er en saksbehandlerapp på Entra ID. Da bruker A Entra ID On-Behalf-Of (OBO) mot B, og B validerer et Entra-token.
+
+Si «forklar» for detaljer om token-validering i B.
+

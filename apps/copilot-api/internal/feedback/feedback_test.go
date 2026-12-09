@@ -569,3 +569,16 @@ func TestFeedbackPostgresIntegration(t *testing.T) {
 		t.Fatalf("totals: status %d, got %s (%v)", rec.Code, rec.Body, err)
 	}
 }
+
+func TestAllowlistHasAppTilgangRoutes(t *testing.T) {
+	for _, p := range []string{
+		"/fleet/app-tilgang",
+		"/fleet/app-tilgang/[namespace]/ny",
+		"/fleet/app-tilgang/[namespace]/[name]",
+		"/fleet/app-tilgang/[namespace]/[name]/endre",
+	} {
+		if _, ok := allowedPages[p]; !ok {
+			t.Errorf("allowedPages is missing %q (see apps/my-copilot/src/lib/feedback-routes.ts)", p)
+		}
+	}
+}

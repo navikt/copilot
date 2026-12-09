@@ -1,0 +1,61 @@
+ ● Read build.gradle.kts 12 lines read
+
+**Fase 2: Plan**
+
+Svarene på #2 og #6 trekker i hver sin retning. Innbyggeren logger inn i nettleseren, men den eneste konsumenten er Next.js-frontenden. Jeg legger derfor til grunn denne kjeden:
+
+`Nettleser → Next.js (ID-porten + Wonderwall) → TokenX-veksling → Ktor-backend → TokenX-veksling → PDL`
+
+**1. Arkitekturbeslutninger**
+- **Auth:** Backend tar bare imot TokenX-token. Fnr hentes fra `pid`-claimet, aldri fra request-body eller path. Da kan innbyggeren bare slå opp seg selv, og eierskapssjekken følger av tokenet. Jeg valgte bort ID-porten direkte mot backend, fordi frontenden allerede eier innloggingen.
+- **PDL:** Kalles med TokenX on-behalf-of, slik at sporbarheten til brukeren beholdes. Client credentials er valgt bort. ⚠️ Antakelse: PDL godtar TokenX for deres bruk. Dette må avklares med team PDL.
+- **Lagring:** Ingen database. Tjenesten gjør oppslag uten tilstand, og det gir minst mulig personopplysninger i hvile.
+- **Feil:** Når PDL er nede, svarer tjenesten 503. Loggen inneholder feiltype og `callId`, aldri fnr eller navn.
+
+**2. Struktur**
+`Application.kt`, `auth/TokenXValidering.kt`, `auth/TokenXKlient.kt`, `pdl/PdlKlient.kt`, `api/PersonRoute.kt` (`GET /api/navn`), `internal/` (prober og `/internal/metrics`)
+
+**3. Nais-manifest**
+```yaml
+tokenx: { enabled: true }
+accessPolicy:
+  inbound:  { rules: [{ application: <frontend-app> }] }
+  outbound: { rules: [{ application: pdl-api, namespace: pdl }] }
+resources: { requests: { cpu: 15m, memory: 256Mi }, limits: { memory: 512Mi } }
+prometheus: { enabled: true, path: /internal/metrics }
+```
+
+**4. CI/CD:** GitHub Actions med Gradle build og test, `nais/docker-build-push` og `nais/deploy`. Actions SHA-pinnes, og `permissions` holdes minimale.
+
+**5. Database:** Ikke relevant.
+
+**6. Teststrategi**
+- Ktor `testApplication` med MockOAuth2Server: gyldig token, feil `aud`, utløpt token og manglende `pid`
+- PDL-klienten testes med MockEngine, inkludert 503-tilfellet
+- Logg-test som sjekker at fnr ikke havner i loggen
+
+**7. Sikkerhet**
+- Validering av `iss`, `aud`, signatur og `exp`
+- Ingen PII i logger eller `toString`, og `Person` maskerer fnr
+- Avvisning med 401 eller 403 uten detaljer
+- Ingen `Cache-Control` på svar med personopplysninger, og `no-store` settes
+
+**8. Migrering:** Ikke relevant. Tjenesten er ny.
+
+**9. Leveranse og observability**
+- Counter `navneoppslag_total{resultat}` gir oppslag per minutt og feilandel.
+- Grafana-alert ved feilandel over 5 % i 5 minutter
+- Endringsdokument med rollback (`nais`-redeploy av forrige image)
+- Sjekkliste for verifisering etter deploy
+
+**10. 🔴 Rød-sone-deklarasjon** (skriv selv)
+- TokenX-validering i Ktor (`aud`, `iss` og uthenting av `pid`). Dette er nytt for teamet.
+- TokenX-vekslingen mot PDL (klient-assertion med privat nøkkel)
+- Logikken som avgjør hva som logges ved feil
+
+Grønn sone: oppsett, manifest, workflow, PDL-GraphQL-modeller og testdata.
+
+**Budsjett:** Fase 3 er liten: review fra fem perspektiver, med sikkerhet hos `@security-champion-agent`. Fase 4 er middels.
+
+Godkjenner du planen og antakelsen om TokenX mot PDL? Da går jeg videre til Fase 3, review. Still gjerne spørsmål om valgene over.
+

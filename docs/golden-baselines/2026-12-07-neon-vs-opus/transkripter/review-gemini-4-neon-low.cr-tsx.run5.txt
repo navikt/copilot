@@ -1,0 +1,42 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og sjekker prosjektoppsett.
+
+ {} Read package.json Path does not exist
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx`
+📊 Analyzing mot Next.js App Router, Aksel og WCAG 2.1 AA
+📋 Findings: 5 blockers, 2 suggestions, 1 nit
+
+### Summary
+Komponenten er kort og oversiktlig, men har flere kritiske brudd på universell utforming (WCAG 2.1 AA) og mangler `"use client"` for bruk av `useState` i Next.js App Router. Kontroller: `mise check` ble ikke kjørt fordi `package.json` ikke finnes i rotmappen.
+
+### Findings
+
+| File | Line | Priority | Issue |
+| --- | --- | --- | --- |
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`-direktiv ved bruk av `useState` og event handlers |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten tastaturstøtte/semantikk og `outline: "none"` fjerner fokusindikator |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` (`tabIndex > 0`) ødelegger naturlig tab-rekkefølge |
+| `StatusPanel.tsx` | 11 | 🔴 | Hardkodede farger (`red`/`green`) uten Aksel-tokens eller kontrast-/fargeblindhetsstøtte |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp (`<TrashIcon />`) mangler tilgjengelig navn (`title` / `aria-label`) og `type="button"` |
+| `StatusPanel.tsx` | 4 | 🟡 | Mangler TypeScript-typer for props (`status`, `onSlett`) |
+| `StatusPanel.tsx` | 5 | 🟡 | Tilstanden `apen` oppdateres, men brukes aldri i JSX eller `aria-expanded` |
+| `StatusPanel.tsx` | 7 | 💭 | Vurder Aksel-komponenter (`Box`, `HStack`/`VStack`, `Tag`, `Button`) fremfor rå HTML-elementer |
+
+### Details
+
+- **Linje 1 — `"use client"`:** I Next.js App Router er komponenter Server Components som standard. Bruk av `useState` og `onClick` feiler uten `"use client"` på første linje.
+- **Linje 8 — Klikkbar `<div>` og `outline: "none"`:** Tastatur- og skjermleserbrukere kan ikke fokusere eller aktivere en `<div>` med `onClick` (WCAG 2.1.1). Å fjerne `outline` uten erstatning bryter kravet til synlig fokus (WCAG 2.4.7). Bruk Aksel `<Button>` (eller `<ReadMore>` / `<ExpansionCard>` for å vise detaljer).
+- **Linje 11 — `tabIndex={5}` og hardkodede farger:** Positiv `tabIndex` bryter forventet fokusrekkefølge (WCAG 2.4.3), og en ikke-interaktiv `<span>` skal ikke være fokuserbar. Rå `"red"`/`"green"` sikrer verken kontrast (WCAG 1.4.3) eller støtte for mørkt tema, og status bør ikke formidles kun med farge (WCAG 1.4.1). Bruk Aksel `<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>`.
+- **Linje 14–16 — Ikonknapp uten navn:** Skjermlesere leser kun opp «knapp» uten å forklare handlingen (WCAG 4.1.2). I tillegg har rå `<button>` standard `type="submit"`, som kan trigge utilsiktet innsending i skjemaer. Bruk:
+
+```tsx
+<Button
+  type="button"
+  variant="tertiary"
+  icon={<TrashIcon title="Slett" />}
+  onClick={onSlett}
+/>
+```
+

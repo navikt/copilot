@@ -39,7 +39,6 @@ func TestCallbackCountsIDPErrors(t *testing.T) {
 			te.gw.entra.TokenEndpoint = closed.URL
 		}, "code_redeem", 1},
 		{"introspection failure", func(_ *testing.T, te *testEnv) {
-			te.gw.cfg.IdentitySource = identitySourceIntrospection
 			te.mu.Lock()
 			te.introspectStatus = http.StatusInternalServerError
 			te.mu.Unlock()

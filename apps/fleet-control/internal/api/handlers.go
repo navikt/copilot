@@ -17,51 +17,67 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
-// routes registers the API. Prod has no ingress; dev exposes only the
+// routes registers the API. The snapshot, lease, runtime and kill switch routes are authorised
+// only through routeTable (authtable.go). Prod has no ingress; dev exposes only the
 // /apis/fleet.nav.no/v1alpha1 prefix (#3317). accessPolicy.inbound
 // admits only its callers, and each /internal route also needs that caller's
-// Entra app token (#2623). The /admin write routes exist only when
-// adminClientID is set, and need a person's token obtained by that primary
-// client; extra admin clients (Authz.WithAdmins) may only call
-// GET /apis/fleet.nav.no/v1alpha1/whoami.
+// Entra app token (#2623). The /apis routes exist only when adminClientID
+// is set; which callers each admits is in apis.go.
 //
 // The /runtime routes exist only when ra is set (FLEET_RUNTIME_CLIENT_IDS),
-// and need an Entra app token from an allowlisted fleet-runtime client.
-// The internal lease lookup needs the gateway's Entra app token and is only
-// mounted with FLEET_LEASE_LOOKUP=on.
+// and need an Entra app token from an allowlisted fleet-runtime client with an
+// approved RuntimeBinding.
+// The internal lease lookup needs the Entra app token of the gateway or, in dev,
+// the runtime gateway (#3369), and is only mounted with FLEET_LEASE_LOOKUP=on.
 func (s *server) routes(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, ra *runtimeAuth) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /ready", s.ready)
 	mux.Handle("GET /metrics", promhttp.Handler())
-	mux.HandleFunc("GET /internal/v1/snapshots/routes", a.Require(s.snapshotOf("routes"), auth.CallerGateway))
-	mux.HandleFunc("GET /internal/v1/snapshots/registry", a.Require(s.snapshotOf("registry"), auth.CallerRegistry))
+	g := gate{mux: mux, a: a, adminClientID: adminClientID, ra: ra, operatorGroup: s.operatorGroup, smokeID: s.smokeClientID}
+	g.handle("GET /internal/v1/snapshots/routes", s.snapshotOf("routes"))
+	g.handle("GET /internal/v1/snapshots/registry", s.snapshotOf("registry"))
 	if s.leaseLookup {
-		mux.HandleFunc("GET /internal/v1/runtime/leases", a.Require(s.activeLease, auth.CallerGateway))
+		g.handle("GET /internal/v1/runtime/leases", s.activeLease)
+		g.handle("POST /internal/v1/runtime/leases/budget", s.budget)
 	}
-	if adminClientID != "" {
-		// The only /admin/v1 route left (#2895): everything else is under /apis.
-		mux.HandleFunc("PUT /admin/v1/jobs/{namespace}/kill-switch", s.admin(a, adminClientID, teams, putKillSwitch(s.operatorTeam)))
+	// The person's token for MCP: only fleet-gateway, only when configured (#3744).
+	if s.orderer != nil {
+		g.handle("GET /internal/v1/runtime/orderertokens", s.ordererToken)
 	}
 	s.apisRoutes(mux, a, adminClientID, teams)
+	if adminClientID != "" && s.operatorGroup != "" {
+		s.operatorRoutes(g)
+		var manifest map[string][]string
+		if ra != nil {
+			manifest = ra.allow
+		}
+		s.bindingRoutes(g, manifest)
+		s.bindingOperatorRoutes(g)
+		s.profileOperatorRoutes(g)
+	}
 
 	if ra != nil {
-		mux.HandleFunc("POST /runtime/v1/claim", s.runtimeRoute(ra, ra.claim))
-		mux.HandleFunc("POST /runtime/v1/heartbeat", s.runtimeRoute(ra, ra.heartbeat))
-		mux.HandleFunc("POST /runtime/v1/complete", s.runtimeRoute(ra, finish(true)))
-		mux.HandleFunc("POST /runtime/v1/fail", s.runtimeRoute(ra, finish(false)))
+		g.handle("POST /runtime/v1/claim", s.runtimeRoute(ra.claim))
+		g.handle("POST /runtime/v1/heartbeat", s.runtimeRoute(ra.heartbeat))
+		g.handle("POST /runtime/v1/complete", s.runtimeRoute(finish(true)))
+		g.handle("POST /runtime/v1/fail", s.runtimeRoute(finish(false)))
 	}
-	return metrics.Instrument(mux)
+	if s.ci != nil {
+		g.handle("POST /apis/fleet.nav.no/v1alpha1/applysets", s.ciRoute(s.applySets))
+	}
+	return metrics.Instrument(ciGuard(a, s.ci != nil, dryRunGuard(mux, mux)))
 }
 
-// ready accepts an empty registry so Fleet can publish its first entry.
+// ready accepts empty snapshots so a fresh database can take its first route
+// and registry entry; the snapshot endpoints stay fail-closed.
 // A database outage does not pull pods that can serve both kinds from cache.
 func (s *server) ready(w http.ResponseWriter, r *http.Request) {
 	for kind := range s.lastGood {
 		if s.lastGood[kind].Load() != nil {
 			continue
 		}
-		if _, err := s.resolve(r.Context(), kind); err != nil && (kind != "registry" || !errors.Is(err, errEmptySnapshot)) {
+		if _, err := s.resolve(r.Context(), kind); err != nil && !errors.Is(err, errEmptySnapshot) {
 			http.Error(w, kind+" snapshot unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -129,8 +145,8 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 	}
 	if err != nil {
 		slog.Error("snapshot rebuild failed", "kind", kind, "error", err)
-		// The stored snapshot is still the newest, so it counts as checked.
-		// Only without the database does lastGood serve, and its checked_at ages.
+		// A failed rebuild confirms nothing, so checked_at never moves here and
+		// ages until a rebuild succeeds; the gateway then refuses it as stale.
 		fbCtx, fbCancel := context.WithTimeout(ctx, 2*time.Second)
 		defer fbCancel()
 		stored, lerr := box.LatestSnapshot(fbCtx, kind)
@@ -143,7 +159,10 @@ func (s *server) resolve(ctx context.Context, kind string) (*model.Snapshot, err
 			}
 			return storeIfNewer(last, snap), nil
 		}
-		snap = stored
+		if cur := last.Load(); cur != nil && cur.Generation == stored.Generation {
+			stored = cur // keeps the checked_at of its last successful rebuild
+		}
+		return storeIfNewer(last, stored), nil
 	}
 	checked := *snap // never mutate a snapshot another request may hold
 	checked.CheckedAt = time.Now()
@@ -169,5 +188,8 @@ var errDBUnavailable = errors.New("database unavailable")
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(v)
+	enc := json.NewEncoder(w)
+	// Stored bytes go out as stored: a claim's resume carries the exact hashed arguments (part 14.2).
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }

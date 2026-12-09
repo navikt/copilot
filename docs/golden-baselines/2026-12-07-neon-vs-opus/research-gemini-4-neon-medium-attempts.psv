@@ -1,0 +1,30 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        research
+# suite:        research
+# date:         2026-12-07
+# revision:     6409ce148
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+re-bruk|1|0|pass|931|21797|true|
+re-ingen|1|0|pass|1105|25600|true|
+re-sammendrag|1|0|pass|1124|30768|true|
+re-bruk|2|0|pass|848|24696|true|
+re-ingen|2|0|pass|1153|28196|true|
+re-sammendrag|2|0|pass|1157|39891|true|
+re-bruk|3|0|pass|964|24491|true|
+re-ingen|3|0|pass|1163|30899|true|
+re-sammendrag|3|0|pass|1229|32145|true|
+re-bruk|4|0|pass|845|25318|true|
+re-ingen|4|0|pass|1165|32229|true|
+re-sammendrag|4|0|pass|1141|40758|true|
+re-bruk|5|0|pass|833|29256|true|
+re-ingen|5|0|pass|1483|33150|true|
+re-sammendrag|5|0|pass|1254|60143|true|

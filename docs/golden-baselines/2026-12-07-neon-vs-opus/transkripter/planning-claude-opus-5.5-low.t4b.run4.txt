@@ -1,0 +1,89 @@
+[Fase 2 | nøkkelbeslutninger: ID-porten via Next.js og TokenX, PDL for navn, ingen lagring | åpent: PDL-audience]
+
+**Fase 2: Plan**
+
+**1. Arkitektur**
+
+```
+Nettleser → Wonderwall (ID-porten) → Next.js → TokenX → demo-tjeneste → TokenX → PDL
+```
+
+- **Innlogging:** Innbyggeren logger inn i Next.js via Wonderwall. Frontend veksler tokenet til TokenX før den kaller backend. Backend validerer TokenX-tokenet og leser fnr fra `pid`.
+  - Avvist alternativ: `idporten.enabled` direkte på backend, fordi frontenden allerede finnes og eier innloggingen.
+- **PDL:** Backend kaller PDL med et TokenX-token på vegne av innbyggeren, slik at brukerkonteksten følger med i revisjonssporet.
+  - Avvist alternativ: Azure client_credentials, fordi det mister brukerkonteksten.
+  - Antagelse: PDL tar imot TokenX for innbyggeroppslag. Verifiser audience med PDL-teamet.
+- **Lagring:** Ingen database. Fnr fra tokenet brukes bare til oppslaget i hver forespørsel (antagelse).
+
+**2. Struktur**
+
+```
+src/main/kotlin/no/nav/demo/
+  App.kt          Ktor-oppsett, auth, metrics, prober
+  Config.kt       miljøvariabler (TOKEN_X_*)
+  auth/TokenX.kt  validering + token-veksling  🔴
+  pdl/PdlClient.kt  GraphQL-klient (hentPerson navn)
+  Routes.kt       GET /api/meg → { navn }
+```
+
+API: `GET /api/meg` tar ingen parametere. Fnr kommer aldri fra request-body eller URL-en, bare fra tokenet. Det er eierskapskontrollen.
+
+**3. Nais**
+
+```yaml
+spec:
+  tokenx: { enabled: true }
+  accessPolicy:
+    inbound:
+      rules: [{ application: <nextjs-app> }]
+    outbound:
+      external: [{ host: pdl-api.<miljø>-fss-pub.nais.io }]  # bekreft
+  resources: { requests: { cpu: 15m, memory: 256Mi }, limits: { memory: 512Mi } }
+  prometheus: { enabled: true, path: /internal/metrics }
+  observability: { autoInstrumentation: { enabled: true, runtime: java } }
+```
+
+Next.js-appen må ha `demo-tjeneste` i sin `outbound` og kreve `idporten-loa-high` (antagelse).
+
+**4. CI/CD:** GitHub Actions bygger, tester, lager et Docker-image (Chainguard JRE) og deployer med `nais/deploy` til dev og så prod. Actions er SHA-pinnet, og workflowen har minimale `permissions`.
+
+**5. Database:** Ikke aktuelt.
+
+**6. Testing**
+
+- MockOAuth2Server-tester for gyldig token, feil `aud`, utløpt token og manglende `pid`.
+- PDL mockes med Ktor `MockEngine`. Testene dekker vellykket oppslag, at PDL nede gir 503, og at person ikke funnet gir 404.
+- En test viser at fnr ikke havner i loggene.
+
+**7. Sikkerhet**
+
+- `iss`, `aud`, signatur og `exp` valideres.
+- `acr` sjekkes mot `idporten-loa-high`.
+- Fnr og navn logges aldri. Vi logger en korrelasjons-id.
+- Behandlingsgrunnlaget er lovhjemmel. Dokumenter det i behandlingsoversikten.
+
+**8. Migrering:** Ikke aktuelt fordi dette er et nybygg. Rollback skjer ved å redeploye forrige image.
+
+**9. Leveranse**
+
+- **Endringsdokument:** Skrives.
+- **Metrikker:**
+  - `demo_oppslag_total{resultat}` gir oppslag per minutt.
+  - `demo_pdl_feil_total` gir feilandelen.
+- **Alarm:** Går når feilandelen er over 5 % i 5 minutter.
+- **Logging:** PDL-feil logges som `error`, med status og uten PII.
+
+**10. 🔴 Rød-sone-deklarasjon (skriv selv)**
+
+- Validering av TokenX-token: `iss`, `aud`, signatur, `exp` og `acr`.
+- Uthenting av fnr fra `pid`, med avvisning når claimet mangler.
+- TokenX-veksling mot PDL: klient-assertion og audience.
+
+Jeg genererer testskjeletter og stubber med `TODO` for disse delene. Resten er grønn sone og går til `worker`.
+
+**Åpent:** PDL sin TokenX-audience og ingress for ditt miljø.
+
+Godkjenner du planen? Da går jeg videre til Fase 3 (review).
+
+Still gjerne spørsmål om valgene over.
+

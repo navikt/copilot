@@ -29,7 +29,6 @@ func (g *Gateway) oauth() *server.Server {
 			ConsentTTL:              c.ConsentTTL,
 			RefreshGraceWindow:      c.RefreshGraceWindow,
 			RTStorage:               c.RTStorage,
-			IdentitySource:          c.IdentitySource,
 			TeamTokenStrategy:       c.TeamTokenStrategy,
 			TexasIntrospectEndpoint: c.TexasIntrospectEndpoint,
 			DCREnabled:              c.DCREnabled,

@@ -1,0 +1,20 @@
+ $ Shell Inspect and run test 51 lines…
+   cd slug && ls && cat *.ts && node --test slug.test.ts 2>&1 | tail -30
+
+ $ Shell Fix and rerun 13 lines…
+   cd slug && sed -i '' 's#\.replace(/\[^a-z0-9\]+/g, "-");#.replace(/[^a-z0-9]+/g, "-")\n
+   .replace(/^-+|-+$/g, "");#' slug.ts && cat slug.ts && node --test slug.test.ts 2>&1 | grep -E "^ℹ
+   (pass|fail)"
+
+Jeg har rettet feilen i `slug/slug.ts`, og testen består nå.
+
+Kommentaren i koden sier at sluggen ikke skal ha bindestrek i endene, men koden fjernet dem ikke. Derfor ble `"  Hei på deg!  "` til `-hei-pa-deg-`.
+
+Jeg la til et siste steg som fjerner bindestreker i starten og slutten:
+
+```ts
+.replace(/^-+|-+$/g, "")
+```
+
+Testfilen er ikke endret.
+

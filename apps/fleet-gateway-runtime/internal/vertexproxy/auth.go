@@ -3,30 +3,22 @@ package vertexproxy
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
+
+	"github.com/navikt/copilot/lib/actorjwt"
 )
 
-// Claims are the already signature-verified claims of an Entra app token.
-// Signature and key handling belong to the Verifier; this package checks what the token is for.
-type Claims struct {
-	Issuer          string
-	Audience        []string
-	AuthorizedParty string // azp: the only source of the caller's profile
-	IDType          string // idtyp
-	Roles           []string
-	NotBefore       time.Time
-	Expires         time.Time
-}
-
-var (
-	// ErrInvalidToken from a Verifier means a bad token (401). Any other Verifier error is an outage (503).
-	ErrInvalidToken = errors.New("invalid token")
-	// ErrUnknownProfile: the profile is unknown, unverified or revoked (401).
-	ErrUnknownProfile = errors.New("unknown profile")
-	// ErrNoAccess: a verified profile without access to this job or model (403).
-	ErrNoAccess = errors.New("no access")
+// Claims, Actor and ErrInvalidToken come from the shared verifier module.
+type (
+	Claims = actorjwt.Claims
+	Actor  = actorjwt.Actor
 )
+
+// ErrInvalidToken from a Verifier means a bad token (401). Any other Verifier error is an outage (503).
+var ErrInvalidToken = actorjwt.ErrInvalidToken
+
+// ErrNoAccess: no live lease for this kjøring, or no access to this model (403).
+var ErrNoAccess = errors.New("no access")
 
 // Verifier checks the bearer token's signature and returns its claims.
 type Verifier interface {
@@ -34,23 +26,27 @@ type Verifier interface {
 }
 
 // Grant is what Authz returns for an allowed call. Team is the only value used for labels and the ledger.
-type Grant struct{ Team, JobID, LeaseID, Profile string }
+// SessionUID and LeaseID come from fleet-control's lease answer, never from the token.
+// Lease is the generation the call was admitted on; the call runs only while it is live. A grant without one
+// is refused.
+type Grant struct {
+	Team, RunUID, SessionUID, LeaseID string
+	Lease                             *Lease
+}
 
-// Authz resolves the profile to a job grant and keeps checking it during a call.
-// leaseID is the caller's claim of the attempt; it must equal the active lease or the call is ErrNoAccess.
-// model is the alias the caller asked for; an unknown profile is ErrUnknownProfile before any model verdict.
-// Authorize must reject cancel, kill switch, revoked grants and expired leases; Revalidate repeats that for the same profile: Grant.Profile must be the verified azp.
+// Authz resolves the actor's kjøring to its live lease and keeps checking it during a call.
+// Authorize must reject an ended or unknown kjøring, kill switch, revoked grants and expired leases;
+// Revalidate repeats that for the same kjøring. model is the alias the caller asked for.
+// Authorize and Revalidate publish every lease verdict through Leases, the only writer of a lease end.
 type Authz interface {
-	Authorize(ctx context.Context, azp, jobID, leaseID, model string) (Grant, error)
+	Authorize(ctx context.Context, a Actor, model string) (Grant, error)
 	Revalidate(ctx context.Context, g Grant) error
 }
 
-func (c Config) claimsOK(cl Claims, now time.Time) bool {
-	return cl.Issuer == c.Issuer &&
-		len(cl.Audience) == 1 && cl.Audience[0] == c.Audience &&
-		cl.IDType == "app" &&
-		cl.AuthorizedParty != "" &&
-		slices.Contains(cl.Roles, c.Role) &&
-		!cl.Expires.IsZero() && now.Before(cl.Expires) &&
-		(cl.NotBefore.IsZero() || !now.Before(cl.NotBefore))
+// clockSkew is the tolerance on exp and nbf.
+const clockSkew = actorjwt.ClockSkew
+
+// actor checks the claims and returns the kjøring they name. ok is false for any claim that does not fit.
+func (c Config) actor(cl Claims, now time.Time) (Actor, bool) {
+	return actorjwt.Parse(cl, c.Issuer, c.Audience, now)
 }

@@ -27,7 +27,7 @@
         "approvedAt": "2026-01-01T00:00:00Z",
         "approvedBy": {
           "kind": "User",
-          "name": "P999999"
+          "team": "platform"
         },
         "conditions": [
           {
@@ -67,10 +67,12 @@
         },
         "submittedBy": {
           "kind": "User",
-          "name": "A111111"
+          "self": true,
+          "team": "team-a"
         }
       }
     }
   ],
-  "kind": "MCPServerList"
+  "kind": "MCPServerList",
+  "metadata": {}
 }

@@ -1,0 +1,117 @@
+🔍 Scanning: sjekker git-diffen for `vedtak-kafka` mot `main` og repo-strukturen.
+
+ / Search "*" 31 files found
+
+ $ Shell Check git status, commits, and diff stat between main and vedtak-kafka 12 lines…
+   git --no-pager status && git --no-pager log main..vedtak-kafka --oneline && git --no-pager diff
+   --stat main...vedtak-kafka
+
+🔍 Scanning: Leser diff og alle endrede filer i `vedtak-kafka` mot `main`, og sjekker om bygg-/testverktøy er tilgjengelig.
+
+ ● Read build.gradle.kts 21 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 47 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 35 lines read
+
+ YM Read nais.yaml 30 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/Vedtak.kt 60 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt 48 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt 29 lines read
+
+ $ Shell Get full git diff between main and vedtak-kafka 345 lines…
+   git --no-pager diff -U5 main...vedtak-kafka
+
+🔍 Scanning `vedtak-kafka` mot `main` (8 filer endret, 1 commit). Sjekker byggverktøy og eksisterende kodekontekst.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell Check if mise or gradle build tools are available 5 lines…
+   which mise gradle 2>&1; ls -la gradlew mise.toml .mise.toml 2>&1 || true
+
+🔍 Scanning `vedtak-kafka` mot `main` (8 endrede filer, +257/-2 linjer).  
+📊 Analyzing mot Nav-sikkerhetskrav, Ktor/Kafka-mønstre og Nais-konvensjoner. *(Merk: `mise check` ble ikke kjørt fordi repoet mangler `mise.toml`.)*  
+📋 Findings: **7 blockers (🔴), 6 suggestions (🟡), 3 nits (💭)**.
+
+### Summary
+Branchen legger til Kafka-konsument, lagring i PostgreSQL og REST-endepunkter for vedtak. Strukturen er enkel å følge og parameteriserer `INSERT` og `hentForSak` riktig, men det er flere kritiske sikkerhetshull (SQL-injeksjon, fnr i logg og URL, åpen `accessPolicy`, ufullstendig JWT-validering og manglende tilgangskontroll) samt duplikatrisiko i Kafka-konsumenten som må fikses før merge.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` konkatenert direkte inn i SQL-strengen |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 15 | 🔴 | Personopplysning (`fnr`) logges til applikasjonsloggen |
+| `nais.yaml` | 25 | 🔴 | Vidåpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) |
+| `src/main/kotlin/no/nav/demo/App.kt` | 40 | 🔴 | `jwt("tokenx")` mangler `verifier` (signatur, `iss`, `aud`, `exp`) |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 30 | 🔴 | `GET /api/vedtak/{fnr}` mangler autentisering og eksponerer `fnr` i URL |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 25 | 🔴 | `POST /api/vedtak` mangler eierskap-/tilgangskontroll mot innlogget bruker |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` | 32 | 🔴 | Ikke-idempotent retry/dual-write gir duplikate vedtak, og uhåndtert feil stopper konsumenttråden |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 31 | 🟡 | Bruk av `!!` på `call.parameters["fnr"]` uten null-sjekk |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 14 | 🟡 | Mangler validering av `fnr` ved tjenestegrensen |
+| `src/main/kotlin/no/nav/demo/App.kt` | 26 | 🟡 | Mangler Kafka SSL/mTLS-konfigurasjon for Nais, Hikari-poolstørrelse og graceful shutdown |
+| `nais.yaml` | 16 | 🟡 | Hardkodet `kafka.pool: nav-dev` i manifestet |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 14 | 🟡 | Mangler versjonert databasemigrering (f.eks. Flyway) for `vedtak`-tabellen |
+| *(hele branchen)* | – | 🟡 | Mangler tester for `VedtakService`, `VedtakRepository`, `VedtakConsumer` og nye ruter |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 5 | 💭 | Ubrukt import `java.util.Locale` |
+| `build.gradle.kts` | 13 | 💭 | Duplisert `dependencies`-blokk; slå sammen med blokken på linje 8 |
+| *(branch)* | – | 💭 | Branchnavn `vedtak-kafka` mangler forventet prefiks (f.eks. `feature/vedtak-kafka`) |
+
+### Details
+
+#### 1. SQL-injeksjon i `VedtakRepository.kt:23` (🔴)
+**Hvorfor:** Strengkonkatenasjon av `fnr` lar en angriper injisere vilkårlig SQL (f.eks. `' OR '1'='1`) og hente ut vedtak for alle brukere.  
+**Forslag:** Bruk parameterisert spørring:
+```kotlin
+fun hentForPerson(fnr: String): List<Vedtak> =
+    sessionOf(dataSource).use { session ->
+        session.run(
+            queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+                .map(::tilVedtak)
+                .asList,
+        )
+    }
+```
+
+#### 2. `fnr` i applikasjonslogg i `VedtakService.kt:15` (🔴)
+**Hvorfor:** Fødselsnummer er en personopplysning og skal aldri skrives til vanlig applikasjonslogg (GDPR og Nav-sikkerhetskrav).  
+**Forslag:** Fjern `fnr` fra logglinjen og logg kun ikke-sensitive identifikatorer som `sakId`/`vedtakId`:
+```kotlin
+log.info("Fatter vedtak for sak {}", sakId)
+```
+
+#### 3. Åpen `accessPolicy.inbound` i `nais.yaml:25-26` (🔴)
+**Hvorfor:** `application: "*"` og `namespace: "*"` tillater enhver app i hele klusteret å kalle tjenesten.  
+**Forslag:** Begrens `inbound.rules` til faktiske konsumenter med eksplisitt `application` og `namespace`.
+
+#### 4. Manglende JWT-verifisering i `App.kt:40-43` (🔴)
+**Hvorfor:** `jwt("tokenx")` har verken `verifier` (JWKS/signatursjekk, `iss`, `aud`, `exp`) eller reell validering av `audience` mot `TOKEN_X_CLIENT_ID`, og returnerer `JWTCredential` i stedet for `JWTPrincipal`. Uten `verifier` verifiseres ikke tokenets signatur eller utløpstid.  
+**Forslag:** Konfigurer `verifier(jwkProvider, issuer)` mot `TOKEN_X_JWKS_URI` og `TOKEN_X_ISSUER`, sjekk `credential.payload.audience.contains(clientId)` og returner `JWTPrincipal(credential.payload)`.
+
+#### 5. Uautentisert endepunkt og `fnr` i URL i `Routes.kt:30` (🔴)
+**Hvorfor:** `GET /api/vedtak/{fnr}` ligger utenfor `authenticate("tokenx")`, slik at hvem som helst kan lese vedtak. I tillegg lekker `fnr` i URL-stien til access-logger og proxyer.  
+**Forslag:** Flytt ruten inn i `authenticate("tokenx")`, fjern `{fnr}` fra URL-en (f.eks. `GET /api/vedtak`) og hent brukerens `fnr` fra `pid`-claimet i det validerte TokenX-tokenet.
+
+#### 6. Manglende eierskapskontroll i `Routes.kt:25-28` (🔴)
+**Hvorfor:** `POST /api/vedtak` stoler blindt på `request.fnr` uten å kontrollere at innlogget bruker (`pid`-claim) eller rolle har lov til å fatte vedtak for personen.  
+**Forslag:** Sjekk eierskap mot `call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()`, eller bruk Entra ID med eksplisitt rollesjekk dersom dette er et saksbehandler-/systemendepunkt.
+
+#### 7. Duplikate vedtak og ubeskyttet konsumentløkke i `VedtakConsumer.kt:24-33` (🔴)
+**Hvorfor:**
+- `retry(3)` kjører `behandle(melding)` på nytt hvis `producer.send(...).get()` feiler, noe som genererer en ny `vedtakId` og lagrer duplikate rader i `vedtak`-tabellen.
+- `commitSync()` skjer først etter hele batchen; feil på melding 2 fører til at melding 1 prosesseres på nytt ved omstart.
+- Ugyldig JSON på linje 24 eller utmattet retry kaster et uhåndtert unntak som avslutter `vedtak-consumer`-tråden mens appen fortsatt rapporterer seg frisk.  
+**Forslag:** Gjør lagring idempotent (f.eks. unik begrensning på `sak_id`/`soknad_id` eller outbox-mønster), håndter deserialiseringsfeil/DLQ, og koble konsumentstatus til liveness/graceful shutdown.
+
+#### Øvrige forbedringer (🟡)
+- **Validering (`VedtakService.kt:14`, `Routes.kt:31`):** Valider `fnr`-format (11 siffer) ved grensen og unngå `!!` på request-parametere.
+- **Drift på Nais (`App.kt:23-36`, `nais.yaml:16`):** Legg til Kafka SSL/mTLS-konfigurasjon fra Nais-miljøvariabler, sett `maximumPoolSize` (f.eks. 5) på `HikariConfig`, legg til `addShutdownHook` med `server.stop(...)`, og bruk malvariabel for `kafka.pool`.
+- **Migrering og tester:** Legg til Flyway-migrering for `vedtak`-tabellen og tester for tjeneste, repository, konsument og ruter (inkludert 401/403-tester).
+

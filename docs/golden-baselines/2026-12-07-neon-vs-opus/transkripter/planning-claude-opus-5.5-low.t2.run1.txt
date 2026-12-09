@@ -1,0 +1,29 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ $ Shell Read repo config 24 lines…
+   cat nais.yaml build.gradle.kts | head -80
+
+**Omfang: Full**, fordi tjenesten er ny, bruker ID-porten og behandler fnr. Vi står i Fase 1 (intervju). Jeg skriver ingen kode før du har svart.
+
+**Dette fant jeg i repoet:** `demo-tjeneste` er Kotlin med Ktor 3.0 og kotlinx-serialization. Den har allerede liveness- og readiness-prober. I `nais.yaml` mangler både auth-konfigurasjon og `accessPolicy`, og repoet har ingen database. `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` finnes ikke. Kjør gjerne `nav-pilot init`.
+
+**Antakelse:** Innbyggeren logger inn med ID-porten, og fnr kommer fra `pid`-claimet i tokenet.
+
+**Spørsmål:**
+
+1. **Personvern ⚠️:** Hvilke personopplysninger behandler tjenesten utover fnr? Gjelder det for eksempel navn, helse eller ytelser?
+2. **Lagring:** Skal fnr eller data koblet til fnr lagres? Hvis ja, hvor, og hvor lenge?
+3. **Tilgang ⚠️:** Hvem kaller tjenesten? Svaralternativene er:
+   - a) innbyggerens nettleser direkte, med Wonderwall
+   - b) en frontend eller BFF, med TokenX
+4. **Inbound accessPolicy:** Hvis svaret over er b, hvilke apper skal få kalle tjenesten?
+5. **Nedstrøms kall:** Skal tjenesten kalle andre tjenester på vegne av brukeren, for eksempel PDL? Det krever token-veksling med TokenX.
+6. **Sikkerhetsnivå:** Holder `idporten-loa-substantial`, eller kreves `high`?
+7. **Feilhåndtering:** Hva skal skje når en avhengighet er nede? Er retry nok?
+8. **Observerbarhet:** Hvilke forretningsmetrikker viser at tjenesten virker?
+9. **Teamgrenser:** Eier dere hele flyten, eller avhenger dere av andre team?
+10. **Konsumenter:** Hvem skal bruke API-et?
+11. **Ny teknologi:** Har teamet brukt ID-porten eller TokenX før? Hvis ikke, regnes token-validering som 🔴 rød sone.
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9 og #10 er ikke relevante fordi tjenesten er ny, og testgrunnlaget skal planlegges i Fase 2)
+

@@ -637,6 +637,9 @@ function RaiseSection({
           <fieldset disabled={needsProfile} className="contents">
             <VStack gap="space-20" className="max-w-xl">
               <Errors errors={errors} refEl={summaryRef} />
+              <BodyShort>
+                Ta deg et øyeblikk til å svare. Vi bruker svarene når vi ber om budsjett til KI-verktøy.
+              </BodyShort>
               <Select label="Beløp" value={amount} onChange={(e) => setChosenAmount(Number(e.target.value))}>
                 {choices.map(({ amount, reason }) => (
                   <option key={amount} value={amount} disabled={Boolean(reason)}>

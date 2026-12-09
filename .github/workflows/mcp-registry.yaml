@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'apps/mcp-registry/**'
+      - 'apps/fleet-control/internal/api/registry_keys.json'
       - '.github/workflows/mcp-registry.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/mcp-registry/**'
+      - 'apps/fleet-control/internal/api/registry_keys.json'
       - '.github/workflows/mcp-registry.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   workflow_dispatch:

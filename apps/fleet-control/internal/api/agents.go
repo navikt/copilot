@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,29 +21,18 @@ import (
 
 // AgentProfile is the API and snapshot shape.
 type AgentProfile struct {
-	Namespace string        `json:"namespace"` // owner team
-	Name      string        `json:"name"`
-	Identity  AgentIdentity `json:"identity"`
-	Mode      string        `json:"mode"`
-	Grants    []AgentGrant  `json:"grants"`
-	Quota     AgentQuota    `json:"quota"`
-	DPIA      AgentDPIA     `json:"dpia"`
-	Status    string        `json:"status,omitempty"`
-	ExpiresAt *time.Time    `json:"expires_at,omitempty"`
-	CreatedBy string        `json:"-"`
+	Namespace string       `json:"namespace"` // owner team
+	Name      string       `json:"name"`
+	Mode      string       `json:"mode"`
+	Grants    []AgentGrant `json:"grants"`
+	Quota     AgentQuota   `json:"quota"`
+	DPIA      AgentDPIA    `json:"dpia"`
+	Status    string       `json:"status,omitempty"`
+	ExpiresAt *time.Time   `json:"expires_at,omitempty"`
+	CreatedBy string       `json:"-"`
 	// NeedsResubmit marks a seeded draft: no one can approve it until a person
 	// revokes and re-submits it. Set on read only (TeamAgents).
 	NeedsResubmit bool `json:"needsResubmit,omitempty"`
-}
-
-// AgentIdentity is the caller app. StsSubject is reserved for the Nais STS
-// workload identity and must stay empty until that issuer is chosen.
-type AgentIdentity struct {
-	Cluster       string `json:"cluster"`
-	Namespace     string `json:"namespace"`
-	App           string `json:"app"`
-	EntraClientID string `json:"entra_client_id"`
-	StsSubject    string `json:"sts_subject,omitempty"`
 }
 
 // AgentGrant lists the tools allowed on one route, "<namespace>/<name>".
@@ -74,13 +62,6 @@ type Person struct {
 	Teams []string
 }
 
-// identityVerifier checks that an Entra client id belongs to the declared
-// cluster/namespace/app, for example from the Nais AzureApp resource. Without
-// one every profile stays unverified and out of the gateway snapshot.
-type identityVerifier interface {
-	Verify(ctx context.Context, id AgentIdentity) (bool, error)
-}
-
 var (
 	errBadRequest = errors.New("bad request")
 )
@@ -94,10 +75,8 @@ const pendingValidity = 30 * 24 * time.Hour
 
 // errPendingExpired is 410 for an approval on a generation past pendingValidity.
 func errPendingExpired(gen int) error {
-	return stErr(http.StatusGone, ReasonExpired, "generation %d waited more than 30 days for approval and has expired; submit it again", gen)
+	return stErr(http.StatusGone, ReasonPendingExpired, "generation %d waited more than 30 days for approval and has expired; submit it again", gen)
 }
-
-var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func badf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", errBadRequest, fmt.Sprintf(format, a...))
@@ -106,20 +85,10 @@ func badf(format string, a ...any) error {
 // validate checks the profile on its own; checkRoutes checks it against the
 // published routes.
 func (p AgentProfile) validate() error {
-	for field, v := range map[string]string{"namespace": p.Namespace, "name": p.Name, "identity.cluster": p.Identity.Cluster,
-		"identity.namespace": p.Identity.Namespace, "identity.app": p.Identity.App, "dpia.owner": p.DPIA.Owner} {
+	for field, v := range map[string]string{"namespace": p.Namespace, "name": p.Name, "dpia.owner": p.DPIA.Owner} {
 		if !dnsLabelRegex.MatchString(v) {
 			return badf("%s must be a DNS label", field)
 		}
-	}
-	if p.Identity.Namespace != p.Namespace {
-		return badf("identity.namespace must be the owner team's namespace")
-	}
-	if !uuidRe.MatchString(p.Identity.EntraClientID) {
-		return badf("identity.entra_client_id must be a lowercase UUID")
-	}
-	if p.Identity.StsSubject != "" {
-		return badf("identity.sts_subject is not supported yet")
 	}
 	if p.Mode != "delegated" {
 		return badf("mode must be delegated; agent principals are not allowed in phase 1")
@@ -197,11 +166,6 @@ func seedAgentsFromEnv(ctx context.Context, db *DB) error {
 	}
 	return nil
 }
-
-// Audit actions the pre-v1alpha1 code wrote; history still shows them.
-var (
-	serverActions = []string{"draft_submitted", "auto_published", "approved_published", "revoked", "rolled_back", "approval_expired"}
-)
 
 func nonNil(v []string) []string {
 	if v == nil {

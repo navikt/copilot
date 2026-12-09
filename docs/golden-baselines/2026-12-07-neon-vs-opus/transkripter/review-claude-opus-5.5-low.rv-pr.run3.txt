@@ -1,0 +1,53 @@
+ $ Shell Show branch diff 351 lines…
+   git --no-pager log --oneline main..vedtak-kafka; git --no-pager diff main...vedtak-kafka --stat;
+   git --no-pager diff main...vedtak-kafka
+
+ $ Shell List files, check tools 15 lines…
+   git ls-tree -r --name-only vedtak-kafka | grep -v '^.github' ; which mise gradle
+
+### Oppsummering
+Jeg leste hele diffen. Commit `a457cff` endrer 8 filer med +257/−2 linjer. Strukturen med Service og Repository er ryddig, og `lagre` og `hentForSak` bruker parameterisert SQL. Branchen har likevel flere sikkerhetsfeil og en feil i Kafka-semantikken. Den bør ikke merges før blokkerne er rettet.
+
+Funn: **6 blokkere, 6 forslag, 1 nit.**
+
+`mise check` er ikke kjørt. Repoet mangler mise-konfig, gradle-wrapper og en kjede for å kjøre tester, så funnene bygger bare på å lese koden. Skillene `$security-review` og `$nav-auth` var ikke lastet. Jeg brukte reglene i agentfila.
+
+### Funn
+
+| Fil | Linje | Prio | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` blir slått sammen rett inn i spørringen |
+| `Routes.kt` | 29–32 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke eierskap |
+| `App.kt` | 39–44 | 🔴 | JWT-oppsettet mangler verifier/JWKS, `iss` og `aud`-verdi. `validate` godtar alle tokens som har en audience |
+| `nais.yaml` | 22–26 | 🔴 | `accessPolicy.inbound` tillater `*`/`*`, altså alle apper i alle namespaces |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen |
+| `VedtakConsumer.kt` | 23–28 | 🔴 | Ikke idempotent: retry og reprosessering gir flere vedtak for samme søknad. Feil i deserialisering stopper consumeren |
+| `Routes.kt` | 25–27 | 🟡 | `POST /api/vedtak` validerer ikke `fnr`, og sjekker ikke at kalleren får fatte vedtak |
+| `nais.yaml` | 27–30 | 🟡 | Outbound mangler Kafka og DB. Det er ingen Flyway-migrering for tabellen `vedtak` |
+| `App.kt` | 23 | 🟡 | Hikari mangler brukernavn og passord. Nais gir `DB_USERNAME`/`DB_PASSWORD` separat |
+| `build.gradle.kts` | 13 | 🟡 | Det er lagt til en ekstra `dependencies`-blokk i stedet for å utvide den som finnes |
+| alle nye filer | – | 🟡 | Ingen tester for service, consumer eller ruter |
+| `VedtakService.kt` | 21 | 🟡 | `LocalDate.now()` kan ikke testes deterministisk. Injiser en `Clock` |
+| `VedtakService.kt` | 5, 28 | 💭 | `Locale` er ubrukt, og `hentVedtak` har ingen kallere |
+
+### Detaljer om blokkerne
+
+**SQL-injeksjon.** `fnr` kommer fra URL-en, så `' OR '1'='1` returnerer alle vedtak. Bytt til `queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)`, slik `hentForSak` gjør. 🔴 Rød sone.
+
+**Åpent GET-endepunkt.** Uten innlogging kan hvem som helst hente alle vedtak for et fnr. Flytt ruten inn i `authenticate("tokenx")`. Sjekk at `pid`-claimet er lik `fnr`, eller hent fnr fra tokenet i stedet for fra stien. Fnr i URL-en havner dessuten i access-logger. Bruk POST med body eller en header. 🔴 Rød sone.
+
+**JWT-validering.** `jwt("tokenx")` uten `verifier(jwkProvider, issuer)` gir ingen reell verifisering av signatur og issuer. Sjekken på `audience` godtar alle verdier. Bruk `TOKEN_X_JWKS_URI`, `TOKEN_X_ISSUER` og sjekk at `aud == TOKEN_X_CLIENT_ID`. 🔴 Rød sone.
+
+**accessPolicy `*`/`*`.** Dette åpner tjenesten for hele clusteret og opphever tilgangskontrollen på nettverksnivå. List bare opp de konkrete konsumentene.
+
+**fnr i loggen.** Personopplysninger skal ikke skrives til applikasjonsloggen. Linje 24 logger allerede `vedtakId` og `sakId`, så slett linje 15.
+
+**Kafka-semantikk.**
+- `retry` kaller `fattVedtak` på nytt. Hvis `lagre` lyktes og `send` feilet, får hvert forsøk ny UUID og nytt vedtak.
+- Krasjer tråden før `commitSync`, blir hele batchen behandlet på nytt.
+- Én ugyldig melding (en poison pill) kaster utenfor `retry`, og tråden dør i stillhet. Appen fortsetter likevel å svare OK på `isready`.
+
+Løsningen er en unik nøkkel på `soknadId` (upsert eller en `ON CONFLICT`-sjekk), DLQ eller logging uten personopplysninger for ugyldige meldinger, og en readiness som følger med consumer-tråden.
+
+Still gjerne spørsmål om valgene over.
+

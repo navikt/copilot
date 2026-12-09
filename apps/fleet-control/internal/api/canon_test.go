@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -145,5 +146,54 @@ func TestToolRiskOfFailsClosed(t *testing.T) {
 	}
 	if riskRank["read"] >= riskRank["propose"] || riskRank["propose"] >= riskRank["write"] {
 		t.Error("ranking must be read < propose < write")
+	}
+}
+
+func TestRegistryKeyCaseVariantRejected(t *testing.T) {
+	for _, reg := range []string{`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Remotes":[]}`, `{"NAME":"no.nav.team-a/svc","description":"d","version":"1.0.0"}`, `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","remotes":[{"url":"https://a.example/mcp","Type":"sse"}]}`, `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Tags":["docs"]}`, `{"name":"no.nav.team-a/svc","description":"d","Version":"2.0.0","version":"1.0.0"}`} {
+		_, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(reg)})
+		var se *statusError
+		if !errors.As(err, &se) || se.code != 422 {
+			t.Fatalf("%s: want 422, got %v", reg, err)
+		}
+		if !strings.Contains(se.msg, "write the key as") {
+			t.Fatalf("%s: wrong rejection: %v", reg, se.msg)
+		}
+	}
+	ok := `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","tags":["docs"],"remotes":[{"type":"streamable-http","url":"https://a.example/mcp"}]}`
+	if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(ok)}); err != nil {
+		t.Fatalf("canonical keys rejected: %v", err)
+	}
+}
+
+// The check follows mcp-registry's key tree, so a field added there is covered without a code change.
+func TestRegistryKeyCaseFollowsKeyTree(t *testing.T) {
+	tree := map[string]any{"newField": map[string]any{"inner": nil}, "data": "*"}
+	for raw, want := range map[string]bool{
+		`{"NewField":{}}`:             true,
+		`{"newField":{"INNER":1}}`:    true,
+		`{"newField":{"inner":1}}`:    false,
+		`{"data":{"NewField":1}}`:     false,
+		`{"unknown":1,"newfield2":1}`: false,
+	} {
+		var v any
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			t.Fatal(err)
+		}
+		if got := keyCase("spec.registry", v, tree) != nil; got != want {
+			t.Errorf("%s: rejected=%v, want %v", raw, got, want)
+		}
+	}
+}
+
+// Nesting outside the key tree is not walked, so a deep body cannot set the depth.
+func TestRegistryKeyCaseIgnoresNestedArrays(t *testing.T) {
+	deep := strings.Repeat("[", 5000) + `{"Name":1}` + strings.Repeat("]", 5000)
+	var v any
+	if err := json.Unmarshal([]byte(`{"remotes":`+deep+`}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyCase("spec.registry", v, map[string]any{"remotes": map[string]any{"name": nil}}); err != nil {
+		t.Fatalf("walked into nested arrays: %v", err)
 	}
 }

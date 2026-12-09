@@ -1,0 +1,49 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker prosjektoppsettet.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ ● List directory . 5 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`
+📊 Analyserer mot Navs sikkerhets- og Kotlin-regler (`mise check` ble hoppet over: ingen `mise`-konfigurasjon i repoet)
+📋 Funn: 2 blokkere, 2 forslag, 0 pirk
+
+### Oppsummering
+Filen er kort og oversiktlig, men har to alvorlige sikkerhetsfeil som må rettes før fletting: fødselsnummer logges til applikasjonsloggen, og SQL-spørringen bygges med strenginterpolering. I tillegg svelges alle unntak stille.
+
+🔴 Rød sone: sikkerhetskritisk kode (SQL-spørring og logging av personopplysninger), gå gjennom dette nøye.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+|-----|-------|-----------|------|
+| `UserRepo.kt` | 8 | 🔴 | Personopplysninger i logg: `fnr` logges til vanlig applikasjonslogger |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` interpoleres direkte i SQL-strengen |
+| `UserRepo.kt` | 12–14 | 🟡 | Svelget unntak: `catch (e: Exception)` returnerer `null` uten logging eller feilhåndtering |
+| `UserRepo.kt` | 11 | 🟡 | Manglende sesjonshåndtering: `session` er ikke lukket med `using(sessionOf(dataSource))` (og mangler import/parameter) |
+
+### Detaljer
+
+**Linje 8 (🔴) — Logging av fødselsnummer**
+`fnr` er en personopplysning som ikke skal skrives til vanlig applikasjonslogg. Logger sendes til sentrale loggsystemer der bredere tilgang gir risiko for eksponering av persondata (GDPR).
+- Fjern `fnr` fra logglinjen, eller bruk en dedikert CEF-`auditLogger` (`additivity="false"`) dersom oppslaget skal sporingslogges for saksbehandler.
+
+**Linje 9 (🔴) — SQL-injeksjon**
+Strenginterpolering i SQL gjør det mulig å manipulere spørringen og lese eller endre vilkårlige data i databasen. Bruk parameterisert spørring med Kotliquery:
+
+```kotlin
+fun finnBruker(dataSource: DataSource, fnr: String): String? =
+    using(sessionOf(dataSource)) { session ->
+        session.run(
+            queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                .map { it.string("navn") }
+                .asSingle
+        )
+    }
+```
+
+**Linje 12–14 (🟡) — Svelget unntak**
+Ved å fange `Exception` og returnere `null` blir databasefeil og tilkoblingsbrudd umulige å skille fra «bruker ikke funnet». La feilen boble opp, eller logg feilen (uten `fnr`) og håndter den eksplisitt.
+
+Still gjerne spørsmål om valgene over.
+

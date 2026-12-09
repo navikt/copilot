@@ -1,0 +1,28 @@
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "frister/**/*.go" 2 files found
+
+ ✗ Shell Kjør Go-testene i frister Failed with exit code 1  --- FAIL: TestFrist (0.00s) frist_test.…
+   cd frister && go test ./...
+   --- FAIL: TestFrist (0.00s)
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   FAIL
+   FAIL    example.com/frister     0.024s
+   FAIL
+   Failed with exit code 1
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ ● Edit  Edit frister/frist.go (+1 -1)
+
+ $ Shell Sjekk formatering og kjør Go-testene 1 line…
+   cd frister && test -z "$(gofmt -l frist.go)" && go test ./...
+
+Rettet `frister/frist.go`: Frister som faller på lørdag, flyttes nå to dager til mandag, ikke én dag til søndag.
+
+`go test ./...` i `frister/` går grønt. Testene er uendret.
+

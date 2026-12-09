@@ -4,9 +4,12 @@ import UsageDistributionChart from "@/components/charts/UsageDistributionChart";
 import { getUser, getUserToken } from "@/lib/auth";
 import { getUsageDistribution, getUserDailyCredits } from "@/lib/cached-bigquery";
 import { backendRequest } from "@/lib/backend-api";
+import type { Budget } from "@/lib/budget-raise";
 import { PageHero } from "@/components/page-hero";
 import { Box, Skeleton, VStack } from "@navikt/ds-react";
 import { LinkableHeading } from "@/components/linkable-heading";
+
+const osloMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit" });
 
 export default async function AbonnementPage() {
   const user = await getUser();
@@ -66,22 +69,36 @@ async function UserDistribution({ email }: { email?: string | null }) {
   }
   if (!ghUsername) return null;
 
-  const [{ distribution }, { credits }] = await Promise.all([
-    getUsageDistribution(token),
-    getUserDailyCredits(ghUsername, token),
+  const month = osloMonth.format(new Date());
+  const [{ distribution }, { credits, error: creditsError }, budget] = await Promise.all([
+    getUsageDistribution(token, month),
+    getUserDailyCredits(ghUsername, token, 31),
+    backendRequest<Budget>("/api/v1/copilot/budget", token).catch(() => null),
   ]);
 
   if (!distribution) return null;
 
-  // Sum user's credits for the current month to determine their bucket
-  const currentUserCredits = credits.reduce((sum, c) => sum + c.credits, 0);
+  // BigQuery returns date-only YYYY-MM-DD rows in a rolling UTC window.
+  const currentMonthRows = credits.filter(({ day }) => day.startsWith(`${month}-`));
+  const currentUserCredits =
+    creditsError || currentMonthRows.length === 0 ? null : currentMonthRows.reduce((sum, c) => sum + c.credits, 0);
+  // The marker is always measured against the standard limit, like the bars; påfyll is shown as its own line.
+  const budgetKnown = budget?.budgetAmount != null && (budget.budgetKnown ?? budget.budgetAmount !== 0);
+  const ownLimitUsd =
+    budget && budgetKnown && (budget.isOverride || budget.budgetAmount > budget.defaultBudget)
+      ? budget.budgetAmount
+      : null;
 
   return (
     <VStack gap="space-8">
       <LinkableHeading size="small" level="3">
         Din plassering i Nav
       </LinkableHeading>
-      <UsageDistributionChart distribution={distribution} currentUserCredits={currentUserCredits} />
+      <UsageDistributionChart
+        distribution={distribution}
+        currentUserCredits={currentUserCredits}
+        ownLimitUsd={ownLimitUsd}
+      />
     </VStack>
   );
 }

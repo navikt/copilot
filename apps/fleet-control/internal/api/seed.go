@@ -5,15 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 
 	"github.com/navikt/copilot/fleet-control/internal/model"
 )
@@ -30,79 +26,6 @@ const (
 	gatewayRemotePrefix = "https://fleet-gateway.{{domain_internal}}"
 	internalTemplate    = "{{domain_internal}}"
 )
-
-// routesFile is the pilot-routes.<env>.yaml format read by fleet-gateway.
-type routesFile struct {
-	Version int `yaml:"version"`
-	Routes  []struct {
-		Route        string   `yaml:"route"`
-		Team         string   `yaml:"team"`
-		Target       string   `yaml:"target"`
-		UpstreamURL  string   `yaml:"upstream_url"`
-		Enabled      *bool    `yaml:"enabled"`
-		Tools        []string `yaml:"tools"`
-		PassAllTools bool     `yaml:"passAllTools"`
-	} `yaml:"routes"`
-}
-
-// seedServers validates the route file before publishing any routes.
-func seedServers(cluster string, routesYAML []byte) ([]model.Server, error) {
-	routes, err := parseRoutes(cluster, routesYAML)
-	if err != nil {
-		return nil, err
-	}
-	seen := make(map[string]bool, len(routes))
-	for i := range routes {
-		s := &routes[i]
-		if seen[s.Key()] {
-			return nil, fmt.Errorf("duplicate route for %s", s.Key())
-		}
-		seen[s.Key()] = true
-		s.Status = "published"
-	}
-	slices.SortFunc(routes, func(a, b model.Server) int { return strings.Compare(a.Key(), b.Key()) })
-	return routes, nil
-}
-
-func parseRoutes(cluster string, raw []byte) ([]model.Server, error) {
-	var doc routesFile
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("parse routes: %w", err)
-	}
-	var extra any
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("routes file must contain a single YAML document")
-	}
-	if doc.Version != 2 {
-		return nil, fmt.Errorf("unsupported routes version %d", doc.Version)
-	}
-	if len(doc.Routes) == 0 {
-		return nil, errors.New("routes file has no routes")
-	}
-	out := make([]model.Server, 0, len(doc.Routes))
-	for _, r := range doc.Routes {
-		ns, name, err := splitRoutePath(r.Route)
-		if err != nil {
-			return nil, fmt.Errorf("route %q: %w", r.Route, err)
-		}
-		if r.PassAllTools {
-			return nil, fmt.Errorf("route %q: passAllTools needs two approvals and cannot be seeded", r.Route)
-		}
-		if r.Team != ns {
-			return nil, fmt.Errorf("route %q: team %q must equal namespace %q", r.Route, r.Team, ns)
-		}
-		if err := model.ValidateRoute(cluster, model.Route{Path: r.Route, Target: r.Target, UpstreamURL: r.UpstreamURL, Tools: r.Tools}); err != nil {
-			return nil, fmt.Errorf("route %q: %w", r.Route, err)
-		}
-		out = append(out, model.Server{Namespace: ns, Name: name, Route: &model.Route{
-			Path: r.Route, Target: r.Target, UpstreamURL: r.UpstreamURL,
-			Enabled: r.Enabled == nil || *r.Enabled, Tools: r.Tools,
-		}})
-	}
-	return out, nil
-}
 
 func parseRegistryEntry(raw json.RawMessage) (model.Server, error) {
 	var entry map[string]any

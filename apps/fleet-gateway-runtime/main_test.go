@@ -21,11 +21,11 @@ func TestCheckSwitches(t *testing.T) {
 		"runtime_true":      {map[string]string{"RUNTIME_ENABLED": "true"}, true},
 		"runtime_garbage":   {map[string]string{"RUNTIME_ENABLED": "1"}, true},
 		"runtime_uppercase": {map[string]string{"RUNTIME_ENABLED": "TRUE"}, true},
-		"vertex_on":         {map[string]string{"FLEET_VERTEX_PROXY": "on"}, true},
+		"vertex_on":         {map[string]string{"FLEET_VERTEX_PROXY": "on"}, false},
 		"vertex_garbage":    {map[string]string{"FLEET_VERTEX_PROXY": "true"}, true},
 		"vertex_empty":      {map[string]string{"FLEET_VERTEX_PROXY": ""}, false},
 	} {
-		if err := checkSwitches(env(tc.env)); (err != nil) != tc.wantErr {
+		if _, _, err := checkSwitches(env(tc.env)); (err != nil) != tc.wantErr {
 			t.Errorf("%s: err = %v, wantErr %v", name, err, tc.wantErr)
 		}
 	}
@@ -34,14 +34,14 @@ func TestCheckSwitches(t *testing.T) {
 func TestMuxServesOnlyHealth(t *testing.T) {
 	for path, want := range map[string]int{"/health": 200, "/ready": 200, "/": 404, "/runtime/v1/claim": 404, "/v1/models/gemini-4-neon:generateContent": 404} {
 		rec := httptest.NewRecorder()
-		newMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("%s: %d, want %d", path, rec.Code, want)
 		}
 	}
 	for _, p := range []string{"/health", "/ready"} {
 		rec := httptest.NewRecorder()
-		newMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
+		newMux(nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, p, nil))
 		if rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d", p, rec.Code)
 		}
@@ -60,13 +60,20 @@ func TestManifestStaysOff(t *testing.T) {
 			t.Errorf("manifest lacks %q", want)
 		}
 	}
-	for _, bad := range []string{"\n  ingresses:", "name: FLEET_VERTEX_PROXY", "inbound:", "azure:", "cluster:", "gcp:", "\n---"} {
+	for _, bad := range []string{"\n  ingresses:", "name: FLEET_VERTEX_PROXY", "inbound:", "allowAllUsers", "cluster:", "gcp:", "\n---"} {
 		if strings.Contains(m, bad) {
 			t.Errorf("manifest has %q", bad)
 		}
 	}
-	if strings.Count(m, "- application:") != 1 || !strings.Contains(m, "outbound:\n      rules:\n        - application: fleet-control\n          namespace: copilot\n") || strings.Contains(m, "external:") {
-		t.Error("accessPolicy must hold exactly one outbound rule, to copilot/fleet-control, and no external host")
+	if strings.Count(m, "- application:") != 1 || !strings.Contains(m, "outbound:\n      rules:\n        - application: fleet-control\n          namespace: copilot\n") {
+		t.Error("accessPolicy must hold exactly one outbound rule, to copilot/fleet-control")
+	}
+	if strings.Count(m, "- host:") != 3 || !strings.Contains(m, "- host: iamcredentials.googleapis.com\n") || !strings.Contains(m, "- host: aiplatform.eu.rep.googleapis.com\n") ||
+		!strings.Contains(m, "- host: aiplatform.googleapis.com\n") {
+		t.Error("external hosts must be exactly IAM Credentials, the Vertex EU endpoint and the cacheConfig endpoint")
+	}
+	if !strings.Contains(m, "azure:\n    application:\n      enabled: true\n      tenant: nav.no\n") {
+		t.Error("azure.application must be enabled for Texas")
 	}
 	if _, err := os.Stat(".nais/prod-gcp.yaml"); err == nil {
 		t.Error("prod manifest must not exist")
@@ -106,13 +113,15 @@ func TestRunFailsClosedBeforeBinding(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for name, m := range map[string]map[string]string{
-		"runtime_true": {"RUNTIME_ENABLED": "true", "PORT": "8080"},
-		"vertex_on":    {"FLEET_VERTEX_PROXY": "on", "PORT": "8080"},
-		"port_zero":    {"PORT": "0"},
-		"port_text":    {"PORT": "abc"},
-		"port_big":     {"PORT": "65536"},
+		"runtime_true":         {"RUNTIME_ENABLED": "true", "PORT": "8080"},
+		"vertex_on_no_cluster": {"FLEET_VERTEX_PROXY": "on", "PORT": "8080"},
+		"vertex_on_prod":       {"FLEET_VERTEX_PROXY": "on", "NAIS_CLUSTER_NAME": "prod-gcp", "PORT": "8080"},
+		"vertex_on_no_price":   {"FLEET_VERTEX_PROXY": "on", "NAIS_CLUSTER_NAME": "dev-gcp", "PORT": "8080"},
+		"port_zero":            {"PORT": "0"},
+		"port_text":            {"PORT": "abc"},
+		"port_big":             {"PORT": "65536"},
 	} {
-		if err := run(ctx, env(m)); err == nil {
+		if err := run(ctx, env(m), defaultSeams()); err == nil {
 			t.Errorf("%s: run returned nil", name)
 		}
 	}

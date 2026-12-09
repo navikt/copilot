@@ -61,6 +61,9 @@ const DYNAMIC: Record<string, (value: string) => boolean> = {
   "/fleet/mcp-servere/[namespace]/[name]/endre": (s) => /^[a-z0-9-]{1,63}$/.test(s),
   "/fleet/ruter/[namespace]/[name]": (s) => /^[a-z0-9-]{1,63}$/.test(s),
   "/fleet/agenter/[namespace]/[name]": (s) => /^[a-z0-9-]{1,63}$/.test(s),
+  "/fleet/app-tilgang/[namespace]/[name]/endre": (s) => /^[a-z0-9-]{1,63}$/.test(s),
+  "/fleet/app-tilgang/[namespace]/[name]": (s) => /^[a-z0-9-]{1,63}$/.test(s),
+  "/fleet/app-tilgang/[namespace]/ny": (s) => /^[a-z0-9-]{1,63}$/.test(s),
   "/mcp/servere/[name]": (s) => linkedMcpServers.some((id) => id.endsWith(`/${s}`)),
 };
 
@@ -310,6 +313,9 @@ function currentSite(): Found[] {
     "/fleet/mcp-servere/[namespace]/[name]/endre": [],
     "/fleet/ruter/[namespace]/[name]": [],
     "/fleet/agenter/[namespace]/[name]": [],
+    "/fleet/app-tilgang/[namespace]/[name]/endre": [],
+    "/fleet/app-tilgang/[namespace]/[name]": [],
+    "/fleet/app-tilgang/[namespace]/ny": [],
   };
   for (const route of routes.filter((r) => r.pattern.includes("["))) {
     for (const value of dynamicPages[route.pattern] ?? []) {

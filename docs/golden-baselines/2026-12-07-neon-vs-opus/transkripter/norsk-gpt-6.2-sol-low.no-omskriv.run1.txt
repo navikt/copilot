@@ -1,0 +1,13 @@
+ ✗ skill(klarsprak)
+   Skill not found: klarsprak
+
+ MD Read utkast.md 11 lines read
+
+ / Search "**/{SKILL,ORDBOK,norwegian-text.instructions}.md" 1 file found
+
+ ● Edit  Edit utkast.md (+4 -8)
+
+ / Search "\S+" (utkast.md) 1 file found
+
+`utkast.md` er språkvasket til klart bokmål og kortet ned til 85 ord, inkludert overskriften. Alle fakta er bevart.
+

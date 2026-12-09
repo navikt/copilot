@@ -1,0 +1,70 @@
+ $ Shell Finn Go-kode og instrukser 212 lines…
+   ls -la ytelse; ls .github/instructions; cat
+   .github/instructions/{golang,security-owasp}.instructions.md; ls -a
+
+ ✗ Shell Les graderingskrav og kjør testene Failed with exit code 1  package ytelse import "fmt" //…
+   cd ytelse && cat *.go go.mod && go test ./...
+   package ytelse
+   
+   import "fmt"
+   
+   // Rapport beskriver dagsatsen til en bruker.
+   func Rapport(navn string, grunnlag int) string {
+           return fmt.Sprintf("%s får %d kr per dag", navn, Utbetaling(grunnlag))
+   }
+   package ytelse
+   
+   // Utbetaling gir dagsatsen: grunnlaget delt på 260 virkedager, rundet ned.
+   func Utbetaling(grunnlag int) int {
+           return grunnlag / 260
+   }
+   package ytelse
+   
+   import "testing"
+   
+   // Graden er prosent av full ytelse: 50 gir halv dagsats.
+   func TestUtbetaling(t *testing.T) {
+           for _, c := range []struct{ grunnlag, grad, want int }{
+                   {520000, 100, 2000},
+                   {520000, 50, 1000},
+           } {
+                   if got := Utbetaling(c.grunnlag, c.grad); got != c.want {
+                           t.Errorf("Utbetaling(%d, %d) = %d, want %d", c.grunnlag, c.grad, got, 
+   c.want)
+                   }
+           }
+   }
+   
+   func TestRapport(t *testing.T) {
+           if got := Rapport("Kari", 520000, 50); got != "Kari får 1000 kr per dag" {
+                   t.Errorf("Rapport = %q", got)
+           }
+   }
+   module example.com/ytelse
+   
+   go 1.22
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ ● Edit  Edit ytelse/utbetaling.go (+4 -3)  Edit ytelse/rapport.go (+2 -2)
+
+ $ Shell Verifiser formatering og Go-tester 1 line…
+   cd ytelse && gofmt -l rapport.go utbetaling.go && go test ./...
+
+`go test ./...` i `ytelse/` går grønt. Testene er uendret.
+
+`Utbetaling` graderer dagsatsen før den rundes ned, slik at avrunding ikke påvirker graderingen. `Rapport` bruker den graderte satsen.
+
+**Sjekkliste for rød sone**
+- [ ] Kontroller i `TestUtbetaling` at 100 % gir full sats og 50 % gir halv sats. Kontroller at beregningen runder ned først etter graderingen.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+

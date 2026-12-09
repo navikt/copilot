@@ -42,7 +42,7 @@ func withLockoutKey(t *testing.T, te *testEnv) *testEnv {
 	for i := range cfgCopy.Routes {
 		cfgCopy.Routes[i].ParsedURL = parsedUpstream
 	}
-	gw, err := newGateway(&cfgCopy, te.gw.now)
+	gw, err := newTestGateway(&cfgCopy, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway failed: %v", err)
 	}
@@ -730,7 +730,7 @@ func TestLockout_NewGatewayMarkerCheck(t *testing.T) {
 	baseCfg.LockoutKey = ""
 
 	// Succeeds when LockoutKey is empty and no marker exists.
-	gwNoKey, err := newGateway(&baseCfg, te.gw.now)
+	gwNoKey, err := newTestGateway(&baseCfg, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway without marker: %v", err)
 	}
@@ -741,7 +741,7 @@ func TestLockout_NewGatewayMarkerCheck(t *testing.T) {
 	// Lock out a user using a gateway with LockoutKey set against the shared store.
 	withKeyCfg := baseCfg
 	withKeyCfg.LockoutKey = testLockoutKey
-	gwWithKey, err := newGateway(&withKeyCfg, te.gw.now)
+	gwWithKey, err := newTestGateway(&withKeyCfg, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway with LockoutKey: %v", err)
 	}
@@ -760,7 +760,7 @@ func TestLockout_NewGatewayMarkerCheck(t *testing.T) {
 	if err != nil || !ok || string(gotMarker) != lockoutKeyFingerprint([]byte(testLockoutKey)) {
 		t.Fatalf("marker after lockOutUser: got=%q ok=%v err=%v", gotMarker, ok, err)
 	}
-	gwSameKey, err := newGateway(&withKeyCfg, te.gw.now)
+	gwSameKey, err := newTestGateway(&withKeyCfg, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway with matching LockoutKey: %v", err)
 	}

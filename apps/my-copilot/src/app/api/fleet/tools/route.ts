@@ -29,8 +29,8 @@ const MESSAGES: Record<Exclude<DiscoveryFailure, "notincluster">, [string, numbe
   // The gateway gives every failure at the app the same answer, so the client lists all causes.
   access: ["Fleet fikk ikke hentet verktøyene fra appen.", 502],
   member: ["Du er ikke medlem av teamet. Be noen på teamet hente verktøyene, eller skriv dem inn selv.", 403],
-  target: ["Adressen hører ikke til teamet. Velg en app som kjører i teamets namespace.", 422],
-  noroute: ["Fant ikke MCP-serveren på adressen. Sjekk appnavnet og at appen kjører i teamets namespace.", 502],
+  target: ["URL-en hører ikke til teamet. Velg en app som kjører i teamets namespace.", 422],
+  noroute: ["Fant ikke MCP-serveren på URL-en. Sjekk appnavnet og at appen kjører i teamets namespace.", 502],
   toolarge: ["Svaret fra MCP-serveren var for stort. Ta bort verktøy eller kort ned beskrivelsene.", 502],
   invalid: ["MCP-serveren svarte ikke som en MCP-server.", 502],
 };
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   const app = typeof b?.app === "string" ? b.app.trim() : "";
   const path = (typeof b?.path === "string" && b.path.trim()) || "/mcp";
   if (!isName(ns) || !isName(app)) return fail("Velg team og app først.", "invalid", 400);
-  if (!isPath(path)) return fail("Stien i adressen er ugyldig. Bruk for eksempel /mcp.", "invalid", 400);
+  if (!isPath(path)) return fail("Stien i URL-en er ugyldig. Bruk for eksempel /mcp.", "invalid", 400);
   try {
     // Host from team and app only; fleet-gateway resolves it to <app>.<team>.svc.cluster.local.
     return NextResponse.json({ tools: await discoverTools(token, ns, `http://${app}.${ns}${path}`) });

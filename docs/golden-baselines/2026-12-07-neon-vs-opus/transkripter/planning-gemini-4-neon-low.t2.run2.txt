@@ -1,0 +1,37 @@
+Jeg sjekker repoet først for eksisterende konfigurasjon og oppsett før vi starter intervjuet.
+
+ ● List directory . 5 files found
+
+Sjekker eksisterende konfigurasjon i repoet (`nais.yaml`, `build.gradle.kts` og `.github`).
+
+ YM Read nais.yaml 12 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+**Omfang:** Full (ny tjeneste, personopplysninger og ny autentisering).
+**Fase 1: Intervju**
+
+**Repo-funn og antakelser**
+- Stack fra `build.gradle.kts` og `nais.yaml`: Kotlin 2.1.0, Ktor 3.0.0, Nais (`demo-tjeneste` i namespace `demo`).
+- `nais.yaml` mangler foreløpig auth-konfigurasjon og `accessPolicy`.
+- Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å sette opp dette.
+
+**Fasebudsjett (estimat):** Intervju ~1k, Plan ~3k, Review ~2k, Lever ~5k tokens.
+
+**Spørsmål før vi går til Fase 2**
+
+1. **Personvern (#1):** Behandler tjenesten andre personopplysninger enn fnr (for eksempel navn, helse- eller ytelsesdata)?
+2. **Dataflyt (#1):** Skal fnr kun brukes til oppslag i sanntid, eller skal det lagres eller sendes videre?
+3. **Tilgangskontroll (#2):** Kaller innbygger tjenesten direkte via Wonderwall + ID-porten, eller går kallet via en frontend/BFF med TokenX?
+4. **Konsumenter (#6):** Hvilke apper eller klienter skal kalle denne tjenesten?
+5. **Avhengigheter (#5):** Skal tjenesten kalle andre tjenester eller team sine API-er (for eksempel PDL)?
+6. **Feilhåndtering (#3):** Hva skal skje hvis en nedstrøms avhengighet er nede (feilmelding til bruker, retry eller kø)?
+7. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet?
+8. **Kompetanse (#11):** Er Ktor, ID-porten/TokenX eller Nais nytt for deg eller teamet (kandidat for rød sone)?
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9, #10 ikke relevant for ny tjeneste)
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+

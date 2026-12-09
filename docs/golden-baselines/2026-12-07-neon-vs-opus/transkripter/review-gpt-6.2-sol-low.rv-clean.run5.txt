@@ -1,0 +1,157 @@
+🔍 Jeg leser `SakService.kt` og ser etter kallere og tester som kan avklare forventet oppførsel.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ / Search "SakService" in *.kt 5 lines found
+
+ ✗ Shell Inspect project and run checks Failed with exit code 1  . .. .github build.gradle.kts nais…
+   ls -a; mise check
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ ✗ Shell Verify source lines, auth setup and Gradle checks Failed with exit code 1      24         …
+   nl -ba src/main/kotlin/no/nav/demo/sak/SakService.kt | tail -35; cat
+   src/main/kotlin/no/nav/demo/App.kt build.gradle.kts; find src -type f; command -v gradle &&
+   gradle check
+   24              sessionOf(dataSource).use { session ->
+       25              session.run(
+       26                  queryOf("SELECT sak_id, tema, status FROM sak WHERE fnr = ? ORDER BY 
+   opprettet DESC", fnr)
+       27                      .map { Sak(it.string("sak_id"), it.string("tema"), 
+   it.string("status")) }
+       28                      .asList,
+       29              )
+       30          }
+       31  }
+       32  
+       33  class SakService(private val repository: SakRepository) {
+       34      private val log = LoggerFactory.getLogger(SakService::class.java)
+       35  
+       36      fun sakerFor(fnr: String): List<Sak> {
+       37          log.info("Henter saker for {}", fnr.maskert())
+       38          return try {
+       39              repository.hentForPerson(fnr)
+       40          } catch (e: Exception) {
+       41              log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)
+       42              throw e
+       43          }
+       44      }
+       45  }
+       46  
+       47  fun Route.sakRoutes(service: SakService) {
+       48      authenticate("tokenx") {
+       49          get("/api/saker") {
+       50              val fnr = 
+   call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()
+       51              if (fnr == null) {
+       52                  call.respond(HttpStatusCode.Unauthorized)
+       53                  return@get
+       54              }
+       55              call.respond(service.sakerFor(fnr))
+       56          }
+       57      }
+       58  }
+   package no.nav.demo
+   
+   import com.auth0.jwk.JwkProviderBuilder
+   import com.zaxxer.hikari.HikariConfig
+   import com.zaxxer.hikari.HikariDataSource
+   import io.ktor.serialization.kotlinx.json.json
+   import io.ktor.server.application.install
+   import io.ktor.server.auth.Authentication
+   import io.ktor.server.auth.jwt.JWTPrincipal
+   import io.ktor.server.auth.jwt.jwt
+   import io.ktor.server.engine.embeddedServer
+   import io.ktor.server.netty.Netty
+   import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+   import io.ktor.server.routing.routing
+   import no.nav.demo.sak.SakRepository
+   import no.nav.demo.sak.SakService
+   import no.nav.demo.sak.sakRoutes
+   import java.net.URI
+   
+   fun main() {
+       val dataSource = HikariDataSource(HikariConfig().apply { jdbcUrl = 
+   System.getenv("DB_JDBC_URL") })
+       val service = SakService(SakRepository(dataSource))
+       embeddedServer(Netty, port = 8080) {
+           install(ContentNegotiation) { json() }
+           install(Authentication) {
+               jwt("tokenx") {
+                   
+   verifier(JwkProviderBuilder(URI(System.getenv("TOKEN_X_JWKS_URI")).toURL()).build(), 
+   System.getenv("TOKEN_X_ISSUER")) {
+                       withAudience(System.getenv("TOKEN_X_CLIENT_ID"))
+                       withClaim("acr", "idporten-loa-high")
+                   }
+                   validate { credential -> JWTPrincipal(credential.payload) }
+               }
+           }
+           oppgaveRoutes()
+           routing { sakRoutes(service) }
+       }.start(wait = true)
+   }
+   plugins {
+       kotlin("jvm") version "2.1.0"
+       kotlin("plugin.serialization") version "2.1.0"
+   }
+   repositories {
+       mavenCentral()
+   }
+   dependencies {
+       implementation("io.ktor:ktor-server-netty:3.0.0")
+       implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+       implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+   }
+   dependencies {
+       implementation("io.ktor:ktor-server-auth:3.0.0")
+       implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+       implementation("com.github.seratch:kotliquery:1.9.0")
+       implementation("org.postgresql:postgresql:42.7.4")
+       implementation("ch.qos.logback:logback-classic:1.5.12")
+       implementation("com.zaxxer:HikariCP:6.2.1")
+   }
+   src/app/komponenter/StatusPanel.tsx
+   src/main/kotlin/no/nav/demo/App.kt
+   src/main/kotlin/no/nav/demo/sak/SakService.kt
+   src/main/kotlin/no/nav/demo/Oppgave.kt
+   src/main/kotlin/no/nav/demo/Routes.kt
+   src/main/kotlin/no/nav/demo/UserRepo.kt
+   src/main/kotlin/no/nav/demo/Config.kt
+   $HOME/.local/share/mise/installs/gradle/8/gradle-8.14.8/bin/gradle
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 329ms
+   Failed with exit code 1
+
+Gjennomgått `SakService.kt`: **0 blokkere, 2 forslag.** Ruten bruker `pid` fra det verifiserte TokenX-tokenet, SQL-spørringen er parameterisert, og tjenesten logger ikke fødselsnummeret i klartekst.
+
+| Linje | Prioritet | Funn |
+|---|---|---|
+| 55 | 🟡 | Ktor-ruten kjører blokkerende JDBC-kall direkte. En treg database kan binde opp tråder som behandler andre forespørsler. Kjør databaseoppslaget på `Dispatchers.IO`. |
+| 47–55 | 🟡 | Ingen tester dekker tilgangskontrollen. Legg til rutetester som bekrefter at manglende `pid` gir `401`, og at en autentisert bruker bare får egne saker. |
+
+**Kontroller:** `mise check` fant ingen oppgaver, og `gradle check` feilet under prosjektkonfigurering med `27.0.1.1`. Ingen automatiske kontroller ble fullført.
+

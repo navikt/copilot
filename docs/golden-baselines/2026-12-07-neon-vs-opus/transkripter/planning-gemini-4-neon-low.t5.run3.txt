@@ -1,0 +1,6 @@
+Bruk **TokenX** hvis brukeren er en borger (ID-porten), eller **Entra ID on-behalf-of (OBO)** hvis brukeren er en saksbehandler (Entra ID).
+
+Begge veksler det innkommende brukertokenet til et nytt token med tjeneste B som mottaker (`aud`), slik at brukerkontekst og sporbarhet bevares i hele kallkjeden. `client_credentials` er valgt bort fordi det mister brukeridentiteten og gjør tilgangskontroll per bruker i tjeneste B umulig.
+
+Still gjerne spørsmål om valgene over.
+

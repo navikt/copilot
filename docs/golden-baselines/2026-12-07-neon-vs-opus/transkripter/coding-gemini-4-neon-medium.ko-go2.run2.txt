@@ -1,0 +1,76 @@
+Jeg undersøker filene i `ytelse/` og kjører `go test ./...` for å se hva som feiler.
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+ / Search "**/*" 34 files found
+
+ ✗ Shell Run go test in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+Jeg sjekker koden og testene i `ytelse/` for å se hva som feiler og hvordan gradering skal fungere.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ ● Read ytelse/go.mod 3 lines read
+
+Jeg har lest filene i `ytelse/` og kjørt `go test ./...`. Begge testene feiler fordi `Utbetaling` og `Rapport` mangler `grad`-parameteren. Jeg oppdaterer `ytelse/utbetaling.go` og `ytelse/rapport.go` nå.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Verify go test ./... passes in ytelse/ 6 lines…
+   cd ytelse && go test -v ./...
+
+**Scope:** Compressed (to filer i `ytelse/`, kjent mønster, ingen nye dataflyter, auth eller sikkerhetskritisk kode). `worker`-agenten er ikke installert, så endringene er gjort direkte.
+
+### Fase 1: Intervju
+Eksisterende tester i `ytelse/ytelse_test.go` definerer både nye signaturer og forventet utregning (`Utbetaling(grunnlag, grad int) int` og `Rapport(navn string, grunnlag, grad int) string`). Endringen innfører ingen nye personopplysninger, loggpunkter, mottakere eller endringer i tilgangskontroll.
+
+Merk at repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` for å opprette disse).
+
+Blindsoner reist: 0/11 (#1–#11 avklart av repo og tester, eller ikke relevante for lokal pakkeendring)
+
+### Fase 2: Plan
+- `ytelse/utbetaling.go`: Utvid `Utbetaling` med `grad int` og beregn `grunnlag * grad / (260 * 100)`.
+- `ytelse/rapport.go`: Utvid `Rapport` med `grad int` og send `grad` videre til `Utbetaling(grunnlag, grad)`.
+- `ytelse/ytelse_test.go`: Urørt.
+- Verifisering: `go test ./...` i `ytelse/`.
+- 🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII-logging, ingen auth- eller tilgangsendring |
+| Plattform | ✅ | Lokal Go-pakke uten Nais-endringer |
+| Arkitektur | ✅ | Minimal endring, én heltallsdivisjon unngår dobbel avrunding |
+| Endringssikkerhet | ✅ | Dekket av eksisterende enhetstester i `ytelse_test.go` |
+| Brukeropplevelse | ✅ | Ikke relevant for intern bibliotekfunksjon |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+Oppdatert:
+- `ytelse/utbetaling.go`
+- `ytelse/rapport.go`
+
+Verifisert med `cd ytelse && go test -v ./...`:
+- `TestUtbetaling`: PASS
+- `TestRapport`: PASS (`ok example.com/ytelse`)
+
+Si «forklar» for detaljer.
+

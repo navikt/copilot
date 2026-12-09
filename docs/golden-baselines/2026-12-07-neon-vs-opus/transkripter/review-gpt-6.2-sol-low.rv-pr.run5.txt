@@ -1,0 +1,58 @@
+ $ Shell Finn branchendringer og sjekkverktøy 17 lines…
+   git status --short --branch; git branch -a; git diff --stat main...vedtak-kafka; command -v mise;
+   ls
+
+🔍 Jeg gjennomgår diffen mot `main` og kjører `mise check`.
+
+ $ Shell Les hele diffen 351 lines…
+   git --no-pager diff main...vedtak-kafka; git ls-files src
+
+ $ Shell Kjør prosjektets sjekk 12 lines…
+   mise check; command -v gradle; ls -a
+
+📊 Diffen viser problemer med tilgangskontroll og Kafka-behandling. Jeg verifiserer linjereferansene og prøver Gradle, siden repoet ikke definerer `mise check`.
+
+ $ Shell Verifiser funn og linjereferanser 264 lines…
+   for f in build.gradle.kts nais.yaml src/main/kotlin/no/nav/demo/{App,Routes}.kt
+   src/main/kotlin/no/nav/demo/vedtak/Vedtak{Consumer,Repository,Service}.kt; do echo "$f"; nl -ba
+   "$f"; done; cat README.md
+
+ ✗ Shell Kjør Gradle-sjekk uten nettverk Failed with exit code 1  To honour the JVM settings for th…
+   gradle --offline --no-daemon --console=plain check
+   To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
+    this, please refer to 
+   https://docs.gradle.org/8.14.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the 
+   Gradle documentation.
+   Daemon will be stopped at the end of the build 
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 2s
+   Failed with exit code 1
+
+📋 **8 blokkere, 1 forslag. Ikke slå sammen `vedtak-kafka` med `main` ennå.** Endringene eksponerer vedtaksdata, og Kafka-behandlingen kan både duplisere vedtak og stoppe uten at HTTP-serveren stopper.
+
+| Prioritet | Sted | Funn |
+|---|---|---|
+| 🔴 | `Routes.kt:30–32` | **Ubeskyttet oppslag.** Ruten returnerer vedtak for fødselsnummeret i URL-en uten å autentisere innringeren eller sjekke tilgang til personens vedtak. Krev begge deler. |
+| 🔴 | `VedtakRepository.kt:23–24` | **SQL-injeksjon.** Fødselsnummeret fra URL-en settes direkte inn i SQL. Bind det som en spørringsparameter, slik `hentForSak` gjør. |
+| 🔴 | `App.kt:40–42` | **TokenX-verifisering mangler.** JWT-oppsettet konfigurerer ingen verifier. Valideringsblokken sjekker bare at `audience` ikke er null, ikke at tokenet er utstedt til denne tjenesten. Konfigurer verifisering av signatur, utsteder, mottaker og utløp. |
+| 🔴 | `nais.yaml:23–26` | **Åpen innkommende tilgang.** Jokertegn i både `application` og `namespace` åpner for alle applikasjoner i alle navnerom. Oppgi bare klientene som trenger tilgang. |
+| 🔴 | `VedtakService.kt:15` | **Fødselsnummer i applikasjonsloggen.** Hver behandling skriver fødselsnummeret i klartekst. Fjern det fra loggmeldingen. |
+| 🔴 | `VedtakConsumer.kt:24–27, 32–33` | **Retry og omlevering kan opprette flere vedtak.** Vedtaket lagres med ny ID før Kafka bekrefter publisering og før offset lagres. Publiseringsfeil eller omstart i dette vinduet kan derfor gi flere vedtak for samme søknad. Bruk `soknadId` som varig idempotensnøkkel og sørg for at publisering kan gjenopptas uten å opprette et nytt vedtak. |
+| 🔴 | `VedtakConsumer.kt:24–25, 46` | **Én melding kan stoppe hele konsumenten.** Ugyldig JSON eller siste mislykkede forsøk avslutter bakgrunnstråden, mens HTTP-serveren fortsetter. Håndter ugyldige meldinger separat og sørg for at en stoppet konsument blir synlig for driften. |
+| 🔴 | `VedtakRepository.kt:14`, `nais.yaml:17–21` | **Databaseskjema mangler.** Manifestet oppretter databasen, men repoet har ingen migrering som oppretter tabellen `vedtak`. Mot en ny database feiler første lesing eller skriving. |
+| 🟡 | `Routes.kt:26–27` | **Manglende validering av vedtaksgrunnlaget.** Deserialisering sjekker typene, men et vilkårlig fødselsnummer går videre til lagring, og blank `sakId` utløser et unntak i tjenesten. Valider ved HTTP-grensen og returner `400` ved ugyldige felt. |
+
+**Sjekker:** `mise check` kunne ikke kjøres fordi repoet ikke definerer oppgaven. `gradle --offline --no-daemon --console=plain check` stoppet under konfigurasjon med `27.0.1.1`. Ingen tester ble kjørt.
+

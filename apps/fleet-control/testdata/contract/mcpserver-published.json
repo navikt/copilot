@@ -24,7 +24,8 @@
     "approvedAt": "2026-01-01T00:00:00Z",
     "approvedBy": {
       "kind": "User",
-      "name": "P999999"
+      "self": true,
+      "team": "platform"
     },
     "conditions": [
       {
@@ -64,7 +65,7 @@
     },
     "submittedBy": {
       "kind": "User",
-      "name": "A111111"
+      "team": "team-a"
     }
   }
 }

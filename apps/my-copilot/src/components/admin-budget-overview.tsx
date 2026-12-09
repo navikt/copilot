@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  BodyShort,
-  Detail,
-  ExpansionCard,
-  Heading,
-  HGrid,
-  Link,
-  ProgressBar,
-  Skeleton,
-  VStack,
-} from "@navikt/ds-react";
+import { BodyShort, Detail, ExpansionCard, Heading, Link, ProgressBar, Skeleton, VStack } from "@navikt/ds-react";
 import type { AdminRaise } from "@/components/admin-budget";
 import { StatCard, StatCardDetails, StatCardValue, StatStrip } from "@/components/admin/stat-strip";
 import { countsAsExtraBudget } from "@/lib/admin-budget";
@@ -97,14 +87,9 @@ export function AdminBudgetOverview({
   onShowRaises: (onlyExtraBudget: boolean) => void;
 }) {
   const rows = raises && "data" in raises ? raises.data.raises : undefined;
-  const byPerson = new Map<string, number>();
+  const people = new Set(rows?.map((row) => row.githubLogin));
   let extraBudget = 0;
-  for (const row of rows ?? []) {
-    const usesRaise = ["pending", "applied", "failed"].includes(row.status);
-    byPerson.set(row.githubLogin, (byPerson.get(row.githubLogin) ?? 0) + Number(usesRaise));
-    if (countsAsExtraBudget(row)) extraBudget += row.amountUsd;
-  }
-  const usedByPerson = [...byPerson.values()].filter((n) => n > 0);
+  for (const row of rows ?? []) if (countsAsExtraBudget(row)) extraBudget += row.amountUsd;
 
   return (
     <VStack as="section" gap="space-16" aria-labelledby="kort-fortalt" aria-busy={!raises}>
@@ -122,9 +107,9 @@ export function AdminBudgetOverview({
           )}
         </StatCard>
         <StatCard title="Personer med påfyll">
-          <StatValue large value={rows ? formatNumber(byPerson.size) : raises && null} />
+          <StatValue large value={rows ? formatNumber(people.size) : raises && null} />
           <Detail textColor="subtle">Personer telles én gang hver.</Detail>
-          {byPerson.size > 0 && (
+          {people.size > 0 && (
             <Link href="#pafyll" onClick={() => onShowRaises(false)}>
               Se hvem som har fylt på
             </Link>
@@ -144,7 +129,7 @@ export function AdminBudgetOverview({
             large
             value={pressure?.asOf && pressure.atOrOver != null ? formatNumber(pressure.atOrOver) : null}
           />
-          <Detail textColor="subtle">Gjelder hele måneden, uavhengig av de andre filtrene.</Detail>
+          <Detail textColor="subtle">Gjelder hele måneden, uavhengig av filtrene.</Detail>
           {pressure?.asOf && (
             <StatCardDetails>
               {pressure.near != null && (
@@ -163,30 +148,6 @@ export function AdminBudgetOverview({
           )}
         </StatCard>
       </StatStrip>
-      <VStack as="section" gap="space-8" aria-labelledby="pafyll-fordeling">
-        <Heading id="pafyll-fordeling" level="3" size="small">
-          Påfyll brukt per person
-        </Heading>
-        <BodyShort size="small">Aktive påfyll, påfyll som venter og påfyll som feilet, teller mot grensen.</BodyShort>
-        {rows ? (
-          <HGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="space-16">
-            {[1, 2, 3, 4].map((used) => {
-              const people = usedByPerson.filter((n) => Math.min(n, 4) === used).length;
-              return (
-                <VStack gap="space-4" key={used}>
-                  <BodyShort size="small">
-                    {used === 4 ? "4 eller flere" : used} påfyll: {formatNumber(people)}{" "}
-                    {people === 1 ? "person" : "personer"}
-                  </BodyShort>
-                  <ProgressBar value={people} valueMax={Math.max(1, usedByPerson.length)} size="small" aria-hidden />
-                </VStack>
-              );
-            })}
-          </HGrid>
-        ) : (
-          <StatValue value={raises && null} />
-        )}
-      </VStack>
     </VStack>
   );
 }

@@ -1,0 +1,43 @@
+# Tests the fleet-deploy client. fleet-deploy.yaml builds it from source at its own commit.
+name: fleet-deploy-test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/fleet-ci/cmd/fleet-deploy-action/**'
+      - '.github/workflows/fleet-deploy.yaml'
+      - '.github/workflows/fleet-deploy-test.yaml'
+      - 'docs/fleet/team-workflow.md'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/fleet-ci/cmd/fleet-deploy-action/**'
+      - '.github/workflows/fleet-deploy.yaml'
+      - '.github/workflows/fleet-deploy-test.yaml'
+      - 'docs/fleet/team-workflow.md'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/fleet-ci/cmd/fleet-deploy-action
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
+        with:
+          experimental: true
+      - run: mise run install
+      - run: mise run check
+

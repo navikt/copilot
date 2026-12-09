@@ -1,0 +1,78 @@
+**Omfang:** Full
+**Fase:** Fase 2: Plan
+
+### 1. Arkitekturbeslutninger
+- **Autentisering:** Eksisterende Next.js-frontend autentiserer innbygger via ID-porten + Wonderwall, og veksler tokenet med **TokenX** før kall til denne backend-tjenesten. Backend validerer TokenX-tokenet (`iss`, `aud`, signatur, utløpstid, `acr`), leser `fnr` fra `pid`-claimet, og gjør ny TokenX-veksling (OBO) mot `pdl-api`.
+  - *Valg og avveining:* TokenX bevarer brukerkontekst og revisjonsspor helt til PDL. Alternativet (direkte ID-porten-token eller Azure `client_credentials`) er avvist fordi backend kalles fra en BFF/frontend og skal operere på vegne av innbygger.
+- **Kommunikasjon:** Synkront REST-API i Kotlin/Ktor (JSON) inn, synkront GraphQL-kall over HTTPS til PDL ut. Hvis PDL er nede eller svarer med feil, returnerer tjenesten `503 Service Unavailable` og logger teknisk feil uten persondata.
+- **Lagring:** Tilstandsløs tjeneste uten database.
+
+### 2. Prosjektstruktur
+```
+src/
+├── main/kotlin/no/nav/demo/
+│   ├── Application.kt          # Ktor-oppsett, plugins, graceful shutdown
+│   ├── auth/
+│   │   ├── TokenValidator.kt   # 🔴 Validering av TokenX JWT + pid-uthenting
+│   │   └── TokenXClient.kt     # 🔴 OBO-veksling mot PDL
+│   ├── pdl/
+│   │   └── PdlClient.kt        # GraphQL-kall mot PDL + 503-håndtering
+│   ├── routes/
+│   │   ├── PersonRoutes.kt     # GET /api/person (leser pid fra token)
+│   │   └── InternalRoutes.kt   # /internal/isalive, /internal/isready, /internal/metrics
+│   └── metrics/
+│       └── Metrics.kt          # Micrometer/Prometheus-tellere
+└── test/kotlin/no/nav/demo/
+    ├── auth/TokenValidatorTest.kt
+    └── routes/PersonRoutesTest.kt
+nais.yaml
+.github/workflows/deploy.yml
+```
+
+### 3. Nais-manifest (`nais.yaml`)
+- **Auth:** `tokenx.enabled: true` (ingen `idporten` i backend siden Next.js-frontend håndterer Wonderwall).
+- **Tilgangskontroll (`accessPolicy`):**
+  - `inbound.rules`: kun teamets Next.js-frontend-app.
+  - `outbound.rules`: `pdl-api` i namespace `pdl`.
+- **Ressurser:** Liten tjeneste — `requests: { cpu: 15m, memory: 256Mi }`, `limits: { memory: 512Mi }` (ingen CPU-limit).
+- **Prober og metrikker:** `/internal/isalive`, `/internal/isready`, `prometheus.enabled: true` på `/internal/metrics`.
+
+### 4. CI/CD-workflow (`.github/workflows/deploy.yml`)
+- GitHub Actions med SHA-pinnede actions og minimale `permissions`.
+- Steg: `./gradlew test` → Docker build (Chainguard-baseimage, non-root) → push til GAR → `nais/deploy` til dev/prod.
+
+### 5. Databasestrategi
+- Ikke relevant. Tjenesten lagrer ingen data og trenger ingen database eller Flyway-migreringer.
+
+### 6. Teststrategi
+- **Enhetstester:** Token-validering (`TokenValidatorTest`) med `MockOAuth2Server` (gyldig token, utløpt token, feil `aud`/`iss`, manglende `pid`).
+- **Integrasjonstester (Ktor `testApplication`):** `GET /api/person` med mocket PDL-klient:
+  - 200 OK med navn for innlogget `pid`.
+  - 401 ved ugyldig/manglende token.
+  - 503 når PDL er utilgjengelig eller feiler, og verifisering av at `fnr`/navn ikke logges.
+
+### 7. Sikkerhetssjekkliste (fnr + navn, lovhjemmel)
+- Valider `iss`, `aud`, signatur, utløpstid og sikkerhetsnivå (`acr`) på hvert innkommende TokenX-token.
+- Hent `fnr` utelukkende fra validert `pid`-claim, aldri fra query-parametre eller request body.
+- Logg aldri `fnr`, navn eller tokens (heller ikke i feilmeldinger eller stacktraces ved PDL-feil).
+- Eksplisitt `accessPolicy` inn og ut. TLS 1.2+.
+
+### 8. Migreringsstrategi
+- Nybygg uten eksisterende konsumenter eller data. Standard rullende utrulling i Nais med readiness-probe.
+
+### 9. Leveransedokumenter og observability
+- **Metrikker (Prometheus/Micrometer):**
+  - `person_lookup_total{status="ok|pdl_error|auth_error"}` (gir oppslag per minutt og feilrate).
+  - HTTP-latens og statuskoder via Ktor Micrometer-plugin.
+- **Leveranser i Fase 4:** Endringsdokument med tilbake rullingsplan, observability-plan (metrikker + varsel ved høy 503-rate), og verifikasjonssjekkliste etter deploy.
+
+### 10. 🔴 Rød-sone-deklarasjon
+Følgende deler skal utvikleren skrive selv (nav-pilot leverer kun testskjeletter og `TODO`-stubs i Fase 4 med mindre du eksplisitt ber om implementasjon):
+- 🔴 `TokenValidator.kt`: TokenX JWT-validering (`iss`, `aud`, signatur, utløpstid, `acr`, uthenting av `pid`) — sikkerhetskritisk og ny teknologi for teamet.
+- 🔴 `TokenXClient.kt`: TokenX OBO-veksling mot `pdl-api` — sikkerhetskritisk og ny teknologi.
+- 🔴 `PdlClient.kt` (feilhåndtering/logging): Sikre at 503-håndtering og feillogging aldri lekker `fnr` eller navn.
+
+Grønn sone (kan genereres i Fase 4): Ktor-grunnmur, `nais.yaml`, GitHub Actions-workflow, Prometheus-metrikker og testskjeletter.
+
+Still gjerne spørsmål om valgene over. Bekreft om planen er grei, så går vi videre til Fase 3 (Review).
+

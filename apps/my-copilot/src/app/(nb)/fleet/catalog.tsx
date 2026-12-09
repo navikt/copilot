@@ -24,7 +24,7 @@ import {
 import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import type { CatalogEntry } from "@/lib/fleet-control";
 import { isName, refKey } from "@/lib/fleet-names";
-import { registryRunLabel } from "@/lib/fleet-wizard";
+import { accessLabel, consumerHint, openAllowed, registryRunLabel } from "@/lib/fleet-wizard";
 import { CardList, FleetTable, SERVER_GROUPS } from "./fleet-ui";
 import { AdminFilters, searchFilterChip } from "@/components/admin/admin-filters";
 
@@ -125,7 +125,10 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                           ) : (
                             <Detail key="r">{registryRunLabel(e.spec.registry)}</Detail>
                           ),
-                          <Detail key="o">Eierteam: {e.metadata.namespace}</Detail>,
+                          <Detail key="o">Team: {e.metadata.namespace}</Detail>,
+                          ...(registryOnly
+                            ? []
+                            : [<Detail key="a">Tilgang: {accessLabel(e.spec.consumerAccess)}</Detail>]),
                         ],
                       }))}
                     />
@@ -135,8 +138,9 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                       <Table.Header>
                         <Table.Row>
                           <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
-                          <Table.HeaderCell scope="col">Eierteam</Table.HeaderCell>
+                          <Table.HeaderCell scope="col">Team</Table.HeaderCell>
                           <Table.HeaderCell scope="col">Datakategori</Table.HeaderCell>
+                          {!registryOnly && <Table.HeaderCell scope="col">Tilgang</Table.HeaderCell>}
                         </Table.Row>
                       </Table.Header>
                       <Table.Body>
@@ -158,6 +162,7 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                             <Table.DataCell>
                               <CategoryTag category={e.spec.dataCategory} />
                             </Table.DataCell>
+                            {!registryOnly && <Table.DataCell>{accessLabel(e.spec.consumerAccess)}</Table.DataCell>}
                           </Table.Row>
                         ))}
                       </Table.Body>
@@ -273,7 +278,7 @@ export function NoTeam() {
           </Chip>
           <span aria-hidden>→</span>
           <Chip>
-            <strong>MCP-server (eierteam)</strong>
+            <strong>MCP-server (team)</strong>
           </Chip>
         </HStack>
         <HStack gap="space-8" wrap>
@@ -288,11 +293,21 @@ export function NoTeam() {
             Bli med i teamet ditt i <Link href={NAIS_CONSOLE}>Nais Console</Link>.
           </List.Item>
           <List.Item>Kom tilbake hit. Du blir sendt rett til teamet ditt.</List.Item>
-          <List.Item>Registrer en MCP-server, eller be et eierteam om tilgang.</List.Item>
+          <List.Item>Registrer en MCP-server, eller be teamet bak en MCP-server om tilgang.</List.Item>
         </List>
       </VStack>
     </Box>
   );
+}
+
+const askOwner = (owner: string) =>
+  `${owner} får forespørselen under «Til godkjenning» og godkjenner tilgangen, eller sier nei.`;
+
+/** Step 2 of «Be om tilgang», by the level. Mirrors levelCovers: above Intern every profile waits for the owner. */
+function accessStep(owner: string, access?: string, dataCategory?: string) {
+  if (!openAllowed(dataCategory) || (access !== "Open" && access !== "ApproveWrites")) return askOwner(owner);
+  if (access === "Open") return `Agentprofilen får tilgang uten at ${owner} godkjenner.`;
+  return `Bruker agentprofilen bare verktøy med risikonivået «Leser», får den tilgang uten godkjenning. Ellers: ${askOwner(owner)}`;
 }
 
 /** Status, route and facts under the H1 of another team's MCP server. */
@@ -308,7 +323,7 @@ export function EntryHeader({ entry }: { entry: CatalogEntry }) {
       )}
       <HStack gap="space-16" wrap align="center">
         <BodyShort size="small">{(entry.status.route ? SERVER_GROUPS.fleet : SERVER_GROUPS.registry).label}</BodyShort>
-        <BodyShort size="small">Eierteam: {owner}</BodyShort>
+        <BodyShort size="small">Team: {owner}</BodyShort>
         <BodyShort size="small">
           {entry.status.route ? `${tools} verktøy` : registryRunLabel(entry.spec.registry)}
         </BodyShort>
@@ -344,14 +359,20 @@ export function ServerReadOnly({
           : myTeams.length > 0
             ? `Teamet ditt (${myTeams.join(", ")}) er ikke konsument av denne MCP-serveren. `
             : ""}
-        Eierteamet bestemmer hvem som får tilgang. Utkast, historikk og handlinger ser bare eierteamet.
+        {owner} bestemmer hvem som får tilgang. Utkast, historikk og handlinger ser bare {owner}.
       </Alert>
+      <VStack gap="space-4">
+        <Heading level="2" size="medium">
+          Tilgang for andre team: {accessLabel(entry.spec.consumerAccess)}
+        </Heading>
+        <BodyShort>{consumerHint(entry.spec.consumerAccess, entry.spec.dataCategory)}</BodyShort>
+      </VStack>
       <VStack gap="space-8">
         <Heading level="2" size="medium">
           Verktøy
         </Heading>
         {tools.length === 0 ? (
-          <BodyShort>Eierteamet har ikke oppgitt verktøy.</BodyShort>
+          <BodyShort>{owner} har ikke oppgitt verktøy.</BodyShort>
         ) : (
           <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12">
             <VStack as="ul" aria-label="Verktøy">
@@ -416,7 +437,7 @@ export function ServerReadOnly({
       <section aria-labelledby="be-om-tilgang">
         <VStack gap="space-8">
           <Heading id="be-om-tilgang" level="2" size="medium">
-            Be eierteamet om tilgang
+            Be {owner} om tilgang
           </Heading>
           {myTeams.length === 0 ? (
             <BodyLong>
@@ -427,9 +448,9 @@ export function ServerReadOnly({
               <List.Item>
                 Legg til MCP-serveren og verktøyene dere trenger i en agentprofil i teamet ditt, og send den inn.
               </List.Item>
-              <List.Item>{owner} får forespørselen under «Til godkjenning» og gir tilgang, eller sier nei.</List.Item>
+              <List.Item>{accessStep(owner, entry.spec.consumerAccess, entry.spec.dataCategory)}</List.Item>
               <List.Item>
-                Har dere spørsmål først, finner dere kontaktinformasjon og Slack-kanalen til eierteamet i{" "}
+                Har dere spørsmål først, finner dere kontaktinformasjon og Slack-kanalen til {owner} i{" "}
                 <Link href={`${NAIS_CONSOLE}team/${owner}`}>Nais Console</Link>.
               </List.Item>
             </List>

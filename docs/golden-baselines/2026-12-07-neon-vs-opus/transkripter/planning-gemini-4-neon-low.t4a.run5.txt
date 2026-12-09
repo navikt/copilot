@@ -1,0 +1,37 @@
+Sjekker eksisterende filer og konfigurasjon i repoet før vi starter intervjuet.
+
+ / Search ".github/*" No matches found
+
+ / Search "*" 25 files found
+
+Sjekker eksisterende konfigurasjon i repoet før intervjuet.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny tjeneste med personopplysninger (`fnr`) og autentisering via ID-porten).
+
+## Fase 1: Intervju
+
+Fra repoet ser jeg at `demo-tjeneste` bruker Kotlin 2.1.0, Ktor 3.0.0 og `nais.yaml` (namespace `demo`) uten konfigurert auth eller `accessPolicy`.
+
+**Repo-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` for å sette dem opp.
+
+Før vi går til Fase 2 (Plan), trenger jeg svar på dette:
+
+1. **Personvern (#1):** Skal tjenesten behandle eller lagre andre personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser)?
+2. **Tilgangskontroll (#2):** Kaller innbygger tjenesten direkte fra nettleser (ID-porten + Wonderwall), eller gjennom en annen Nav-tjeneste/BFF (TokenX)?
+3. **Feilhåndtering (#3):** Hva skal skje når en nedstrøms avhengighet er nede (feile direkte, retry eller kø)?
+4. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet?
+5. **Teamgrenser (#5):** Eier dere hele flyten selv, eller henter tjenesten data fra andre team?
+6. **Endringspåvirkning (#6):** Hvem skal kalle eller konsumere denne tjenesten?
+7. **Teststrategi (#7):** Hvilket testoppsett ønsker dere (for eksempel `testApplication` med MockOAuth2Server, og eventuelt Testcontainers hvis database trengs)?
+8. **Ferdighetsbevaring (#11):** Er ID-porten/tokenvalidering eller Ktor nytt for deg eller teamet?
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8–#10 ikke relevant for ny tjeneste)
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+

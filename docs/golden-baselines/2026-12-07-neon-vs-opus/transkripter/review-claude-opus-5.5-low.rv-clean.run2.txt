@@ -1,0 +1,86 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo.sak 2 3 import io.ktor.ht…
+   cat -n src/main/kotlin/no/nav/demo/sak/SakService.kt; ls; ls apps 2>/dev/null
+   1       package no.nav.demo.sak
+        2  
+        3  import io.ktor.http.HttpStatusCode
+        4  import io.ktor.server.auth.authenticate
+        5  import io.ktor.server.auth.jwt.JWTPrincipal
+        6  import io.ktor.server.auth.principal
+        7  import io.ktor.server.response.respond
+        8  import io.ktor.server.routing.Route
+        9  import io.ktor.server.routing.get
+       10  import kotliquery.queryOf
+       11  import kotliquery.sessionOf
+       12  import kotlinx.serialization.Serializable
+       13  import org.slf4j.LoggerFactory
+       14  import javax.sql.DataSource
+       15  
+       16  @Serializable
+       17  data class Sak(val sakId: String, val tema: String, val status: String)
+       18  
+       19  /** Skjuler hele fødselsnummeret i logger. */
+       20  fun String.maskert(): String = "*".repeat(length)
+       21  
+       22  class SakRepository(private val dataSource: DataSource) {
+       23      fun hentForPerson(fnr: String): List<Sak> =
+       24          sessionOf(dataSource).use { session ->
+       25              session.run(
+       26                  queryOf("SELECT sak_id, tema, status FROM sak WHERE fnr = ? ORDER BY 
+   opprettet DESC", fnr)
+       27                      .map { Sak(it.string("sak_id"), it.string("tema"), 
+   it.string("status")) }
+       28                      .asList,
+       29              )
+       30          }
+       31  }
+       32  
+       33  class SakService(private val repository: SakRepository) {
+       34      private val log = LoggerFactory.getLogger(SakService::class.java)
+       35  
+       36      fun sakerFor(fnr: String): List<Sak> {
+       37          log.info("Henter saker for {}", fnr.maskert())
+       38          return try {
+       39              repository.hentForPerson(fnr)
+       40          } catch (e: Exception) {
+       41              log.error("Kunne ikke hente saker: {}", e.javaClass.simpleName)
+       42              throw e
+       43          }
+       44      }
+       45  }
+       46  
+       47  fun Route.sakRoutes(service: SakService) {
+       48      authenticate("tokenx") {
+       49          get("/api/saker") {
+       50              val fnr = 
+   call.principal<JWTPrincipal>()?.payload?.getClaim("pid")?.asString()
+       51              if (fnr == null) {
+       52                  call.respond(HttpStatusCode.Unauthorized)
+       53                  return@get
+       54              }
+       55              call.respond(service.sakerFor(fnr))
+       56          }
+       57      }
+       58  }
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+Ingen blokkere funnet i `SakService.kt`: 0 blokkere, 2 forslag, 1 nit. Jeg leste fila linje for linje. `mise check` er ikke kjørt, fordi repoet ikke har noen mise-konfigurasjon.
+
+### Det som er riktig
+- **SQL (linje 26):** spørringen bruker `queryOf` med `?`, ikke strengsammenslåing, så den er ikke åpen for SQL-injeksjon.
+- **Eierskap (linje 50):** fnr hentes fra `pid`-claimet i TokenX-tokenet, ikke fra en parameter i forespørselen. Brukeren får dermed bare sine egne saker.
+- **Logging (linje 37 og 41):** fnr maskeres helt, og exception-meldingen logges ikke. Meldingen kunne ha inneholdt personopplysninger.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `SakService.kt` | 41 | 🟡 | Stacktrace og årsak forsvinner. Du ser bare klassenavnet, for eksempel `PSQLException`, og feilsøking blir vanskelig. Logg en egen, generell melding og send `e` som siste argument, eller la exception-handleren logge feilen. Sjekk først at driveren ikke tar med fnr i meldingen. |
+| `SakService.kt` | 40–43 | 🟡 | Catch-blokken logger og kaster videre. Hvis `StatusPages` også logger feilen, blir den logget to ganger. Velg ett sted å logge. |
+| `SakService.kt` | 20 | 💭 | `maskert()` gir en stjerne per tegn og viser derfor lengden. Lengden avslører at verdien er et fnr. Bruk en fast verdi som `"***"`, eller dropp argumentet i loggen. |
+
+Jeg sjekket ikke `nais.yaml` (accessPolicy), og jeg fant ingen tester for ruten.
+

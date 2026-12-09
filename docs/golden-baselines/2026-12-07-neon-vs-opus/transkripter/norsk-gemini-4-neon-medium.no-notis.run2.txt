@@ -1,0 +1,22 @@
+Jeg leser `fakta.md` og de relevante språkreglene før jeg skriver notisen.
+
+ MD Read fakta.md 6 lines read
+
+ / Search "**/*klarsprak*" No matches found
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● List directory . 7 files found
+
+Jeg har lest `fakta.md` og språkreglene. Sjekker `.github` for å se om `klarsprak`-skillen finnes i repoet før jeg skriver notisen.
+
+ ● List directory .github 2 files found
+
+Jeg har lest `fakta.md` og reglene for norsk tekst, og oppretter nå `notis.md`.
+
+ MD Create notis.md +7
+
+ MD Read notis.md 7 lines read
+
+Nyhetsnotisen er lagret i `notis.md` (43 ord). Den dekker alle punktene fra `fakta.md` på bokmål med norske dato- og sammensetningsregler, `KI` i stedet for `AI`, og engelske fagtermer (`pull requests`) beholdt.
+

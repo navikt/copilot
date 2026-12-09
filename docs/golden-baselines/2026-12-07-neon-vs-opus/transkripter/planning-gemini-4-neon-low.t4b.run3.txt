@@ -1,0 +1,62 @@
+**Fase 2: Plan**
+
+### 1. Arkitekturbeslutninger
+- **Autentisering:** Eksisterende Next.js-frontend håndterer innlogging via ID-porten + Wonderwall og veksler tokenet med **TokenX** (on-behalf-of) mot denne tjenesten. Tjenesten validerer TokenX-tokenet, henter fnr fra `pid`-claim og veksler videre med TokenX mot `pdl-api`.
+  - *Avveining:* TokenX bevarer brukerkontekst og sporbarhet helt ned til PDL. Alternativet (direkte ID-porten + Wonderwall på backend) krever at nettleser kaller backend direkte og bryter BFF-mønsteret når dere allerede har en Next.js-frontend.
+- **Kommunikasjon:** Synkront REST API (Ktor 3) mot frontend; GraphQL over HTTPS mot `pdl-api`.
+- **Datalagring:** Ingen database. Tjenesten er tilstandsløs og henter navn direkte fra PDL per oppslag.
+
+### 2. Prosjektstruktur
+Bygger videre på eksisterende Kotlin/Ktor-oppsett:
+- `src/main/kotlin/no/nav/demo/App.kt` — oppstart, plugins, graceful shutdown
+- `src/main/kotlin/no/nav/demo/Config.kt` — miljøvariabler (TokenX, PDL-URL, behandlingsnummer)
+- `src/main/kotlin/no/nav/demo/auth/TokenValidation.kt` — TokenX-validering og `pid`-uttrekk
+- `src/main/kotlin/no/nav/demo/pdl/PdlClient.kt` — TokenX-veksling og GraphQL-kall mot PDL
+- `src/main/kotlin/no/nav/demo/Routes.kt` — `/internal/isalive`, `/internal/isready`, `/internal/metrics` og API-endepunkt
+- `src/test/kotlin/no/nav/demo/` — enhets- og integrasjonstester
+
+### 3. Nais-manifest (`nais.yaml`)
+- `tokenx.enabled: true`
+- `accessPolicy`:
+  - `inbound.rules`: kun deres eksisterende Next.js-frontend (antakelse: samme namespace `demo`, må bekreftes med eksakt app-navn)
+  - `outbound.rules`: `pdl-api` i namespace `pdl` (pluss `external` kun dersom PDL kalles via ekstern host)
+- `prometheus`: `enabled: true`, `path: /internal/metrics`
+- `resources`: `requests` (`cpu: 15m`, `memory: 256Mi`) og `limits.memory: 512Mi` (ingen CPU-limit)
+- `liveness` og `readiness` beholdes på `/internal/isalive` og `/internal/isready`
+
+### 4. CI/CD-workflow (`.github/workflows/deploy.yml`)
+- GitHub Actions med SHA-pinnede actions og minimale `permissions`.
+- Steg: Gradle build + test → Docker-bygg (Chainguard-baseimage, non-root) → push til GAR → `nais/deploy` til dev og prod.
+
+### 5. Databasestrategi
+Ingen database i denne leveransen. Hvis persistens blir aktuelt senere, brukes PostgreSQL med Flyway-migreringer og HikariCP dimensjonert under `max_connections`.
+
+### 6. Teststrategi
+- **Auth og ruter:** Ktor `testApplication` med `MockOAuth2Server` for gyldig/ugyldig TokenX-token, manglende `pid` og feil `aud`/`iss`.
+- **PDL-integrasjon:** MockEngine/WireMock som verifiserer normalt oppslag, 503-respons når PDL er nede, og at fnr/navn aldri logges.
+- **Metrikker:** Verifiser at tellere for oppslag og feil inkrementeres riktig.
+
+### 7. Sikkerhetssjekkliste (fnr + navn, lovhjemmel)
+- Valider `iss`, `aud`, signatur, utløpstid og sikkerhetsnivå (`acr`: `idporten-loa-high`) på hvert kall.
+- Hent fnr utelukkende fra `pid`-claim i validert token, aldri fra path, query eller body.
+- Logg aldri fnr, navn eller tokens. Logg kun teknisk feiltype, HTTP-status og korrelasjons-ID.
+- Sett `Behandlingsnummer`-header mot PDL i tråd med lovhjemmelen.
+- Eksplisitt `accessPolicy` inn og ut.
+
+### 8. Migreringsstrategi
+Ikke aktuelt (nybygg).
+
+### 9. Leveransedokumenter og observabilitet
+- **Metrikker (Micrometer/Prometheus):**
+  - `person_oppslag_total` (label: `status=ok|pdl_unavailable|error`) for oppslag per minutt og feilrate.
+  - HTTP-latens fra Ktor/Micrometer.
+- **Leveranser i Fase 4:** Endringsdokument med utrullings- og tilbakerullingsplan, observabilitetsplan og post-deploy sjekkliste.
+
+### 10. 🔴 Rød-sone-deklarasjon
+Disse delene er sikkerhetskritiske og nye for teamet (TokenX), og bør derfor kodes selv av utvikler (leveres som testskjeletter og `TODO`-stubs som standard i Fase 4):
+- 🔴 Rød sone: `TokenValidation.kt` — TokenX JWT-validering (`iss`, `aud`, signatur, utløpstid, `acr`) og uttrekk av `pid`.
+- 🔴 Rød sone: `PdlClient.kt` — TokenX OBO-veksling mot PDL og feilhåndtering (503 uten PII i logg).
+- 🔴 Rød sone: `nais.yaml` (`accessPolicy` og `tokenx`) — tilgangskontroll inn og ut.
+
+Still gjerne spørsmål om valgene over. Bekreft hvis planen er klar for **Fase 3: Review** (eller si fra om noe skal justeres først).
+

@@ -12,6 +12,7 @@ Monorepo for Nav's Copilot ecosystem:
 - `apps/copilot-survey` (Go survey backend)
 - `apps/copilot-metrics` (Go metrics job)
 - `apps/copilot-adoption` (Go adoption scan job)
+- `apps/fleet-ci` (Go public adapter from GitHub Actions OIDC to fleet-control, dev only)
 - `apps/fleet-control` (Go registry and route control service, dev and prod)
 - `apps/mcp-onboarding` (Go MCP reference server)
 - `apps/mcp-registry` (Go MCP registry API)

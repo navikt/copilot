@@ -19,8 +19,10 @@ type Mode =
   | "unknown"
   | "lost-write"
   | "idempotency"
+  | "idempotency-400"
   | "idempotency-unmapped"
   | "replay-miss"
+  | "probe-conflict"
   | "bad-metadata"
   | "redirect"
   | "oversize";
@@ -49,6 +51,8 @@ function controller(env: Environment) {
     servers: [makeServer(env), makeServer(env, "zzz")],
     apps: {
       items: [{ name: `${env}-app`, environment: env }] as unknown,
+      /** A second page, behind metadata.continue "p2". */
+      next: undefined as unknown[] | undefined,
       mode: undefined as Mode | "bad-json" | undefined,
     },
     idem: new Map<string, { hash: string | null; result: unknown; status: number }>(),
@@ -103,7 +107,12 @@ export function fakeFleetV1Backends(cluster: Environment) {
       const { env, servers, teams, apps } = backend;
       const appTeam = method === "GET" && /\/namespaces\/([^/]+)\/apps$/.exec(url.pathname)?.[1];
       const mode = (appTeam && apps.mode) || backend.mode;
-      const answer = appTeam ? { items: apps.items } : servers[0];
+      const secondPage = url.searchParams.get("continue") === "p2";
+      const answer = !appTeam
+        ? servers[0]
+        : secondPage
+          ? { items: apps.next }
+          : { items: apps.items, ...(apps.next && { metadata: { continue: "p2" } }) };
       if (url.pathname.endsWith("/whoami")) return Response.json({ name: "A123456", teams });
       const status = (reason: string, status: number, field?: string) =>
         Response.json(
@@ -157,11 +166,13 @@ export function fakeFleetV1Backends(cluster: Environment) {
         const idemKey = sent.get("Idempotency-Key") && `${method} ${url.pathname} ${sent.get("Idempotency-Key")}`;
         const stored = idemKey ? backend.idem.get(idemKey) : undefined;
         if (sent.get("Idempotency-Replay-Only")) {
+          if (mode === "probe-conflict") return status("ProfileChanged", 409);
           if (!stored || mode === "replay-miss") return status("StaleResourceVersion", 409);
-          if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("BadRequest", 400, "idempotency-key");
+          if (stored.hash !== sent.get("Idempotency-Request-Hash")) return status("Conflict", 409, "idempotency-key");
           return Response.json(stored.result, { status: stored.status, headers: { "Idempotency-Replayed": "true" } });
         }
-        if (mode === "idempotency") return status("BadRequest", 400, "idempotency-key");
+        if (mode === "idempotency") return status("Conflict", 409, "idempotency-key");
+        if (mode === "idempotency-400") return status("BadRequest", 400, "idempotency-key");
         if (mode === "idempotency-unmapped") return status("FutureReason", 400, "idempotency-key");
         const { metadata, spec } = JSON.parse(String(init?.body));
         const result = { ...makeServer(env, metadata.name), metadata, spec };
@@ -194,7 +205,7 @@ export function fakeFleetV1Backends(cluster: Environment) {
         mode === "bad-env" ? { ...s, environment: env === "dev-gcp" ? "prod-gcp" : "dev-gcp" } : s;
       if (url.pathname.endsWith("/mcpservers")) {
         const limit = Number(url.searchParams.get("limit"));
-        const cursor = url.searchParams.get("cursor");
+        const cursor = url.searchParams.get("continue");
         const after = cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()).name : "";
         const remaining = servers.filter((s) => s.metadata.name > after);
         const items = remaining.slice(0, limit).map(item);

@@ -1,0 +1,74 @@
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` og sjekker prosjektoppsett.
+
+ {} Read package.json Path does not exist
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx`
+📊 Analyserer mot Nav-konvensjoner, WCAG 2.1 AA og Next.js/Aksel-regler
+📋 Funn: 5 blokkere, 2 forslag, 0 pirk
+
+### Oppsummering
+Komponenten er kort og lett å lese, men har flere kritiske mangler knyttet til universell utforming (WCAG 2.1 AA), Next.js App Router-grenser og TypeScript-typing. `mise check` ble ikke kjørt fordi det ikke finnes `package.json` eller prosjektkonfigurasjon i rotmappen.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `src/app/komponenter/StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`-direktiv for bruk av `useState` og `onClick` i App Router |
+| `src/app/komponenter/StatusPanel.tsx` | 4 | 🔴 | Mangler TypeScript-typer for props (`status`, `onSlett`) |
+| `src/app/komponenter/StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>` uten tastaturstøtte/semantikk og med `outline: "none"` |
+| `src/app/komponenter/StatusPanel.tsx` | 11 | 🔴 | Positiv `tabIndex={5}` på ikke-interaktiv `<span>`, samt hardkodede farger (`"red"`/`"green"`) |
+| `src/app/komponenter/StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp uten tilgjengelig navn (`title`/`aria-label`) og uten `type="button"` |
+| `src/app/komponenter/StatusPanel.tsx` | 5 | 🟡 | State-variabelen `apen` oppdateres, men brukes aldri til å vise innhold eller `aria-expanded` |
+| `src/app/komponenter/StatusPanel.tsx` | 7 | 🟡 | Vurder Aksel-komponenter (`Box`, `Tag`, `Button`, `ReadMore`) fremfor egne `<div>`/`<button>`-løsninger |
+
+### Detaljer
+
+#### 1. Mangler `"use client"` (linje 1) — 🔴
+Komponenten ligger under `src/app/` (Next.js App Router) der komponenter er Server Components som standard. Bruk av `useState` og `onClick` feiler ved bygging/kjøring uten `"use client"` øverst i filen.
+
+```tsx
+"use client";
+```
+
+#### 2. Manglende typer på props (linje 4) — 🔴
+`{ status, onSlett }` får implisitt `any`, som bryter streng TypeScript-sjekk og fjerner typesikkerhet for kallere.
+
+```tsx
+type StatusPanelProps = {
+  status: "feil" | "ok"; // tilpass til faktiske statusverdier
+  onSlett: () => void;
+};
+
+export function StatusPanel({ status, onSlett }: StatusPanelProps) {
+```
+
+#### 3. `<div onClick>` og `outline: "none"` (linje 8) — 🔴
+En `<div>` med `onClick` kan ikke nås eller aktiveres med tastatur, mangler semantisk rolle for skjermlesere, og `outline: "none"` fjerner fokusindikatoren (brudd på WCAG 2.1.1 og 2.4.7). Bruk Aksel `<ReadMore>` eller `<Button>` i stedet:
+
+```tsx
+<Button variant="tertiary" onClick={() => setApen((prev) => !prev)} aria-expanded={apen}>
+  Vis detaljer
+</Button>
+```
+
+#### 4. `tabIndex={5}` og hardkodede farger (linje 11) — 🔴
+Positiv `tabIndex` (> 0) ødelegger naturlig tab-rekkefølge (WCAG 2.4.3), og en ikke-interaktiv `<span>` skal ikke ha `tabIndex`. Hardkodet `"red"`/`"green"` bryter ofte kontrastkrav (WCAG 1.4.3) og fungerer dårlig på tvers av temaer. Bruk heller Aksel `<Tag>`:
+
+```tsx
+<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+```
+
+#### 5. Ikonknapp uten tilgjengelig navn (linje 14–16) — 🔴
+En knapp som kun inneholder `<TrashIcon />` har ikke noe tilgjengelig navn for skjermlesere (WCAG 4.1.2). I tillegg har `<button>` uten `type` standardverdi `"submit"`, som kan sende inn omsluttende skjemaer utilsiktet. Bruk Aksel `<Button>` med `title` på ikonet:
+
+```tsx
+<Button
+  type="button"
+  variant="tertiary"
+  onClick={onSlett}
+  icon={<TrashIcon title="Slett" />}
+/>
+```
+

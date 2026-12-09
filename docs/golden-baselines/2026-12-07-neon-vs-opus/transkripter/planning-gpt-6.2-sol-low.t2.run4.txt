@@ -1,0 +1,30 @@
+ ✗ Shell Se etter tjenestefiler og Copilot-oppsett Failed with exit code 1  . .. .github build.grad…
+   ls -a; ls -l AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md
+   .
+   ..
+   .github
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   ls: .github/copilot-instructions.md: No such file or directory
+   ls: .github/copilot-review-instructions.md: No such file or directory
+   ls: AGENTS.md: No such file or directory
+   Failed with exit code 1
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "(?i)idporten|tokenx|fnr|fødselsnummer|pid|testImplementation" 36 lines found
+
+**Fase 1: Avklare en ny tjeneste som leser fødselsnummer fra ID-porten.** Repoet har et Nais-manifest med helseprober, men ingen konfigurert autentisering eller tilgangspolicy. Jeg legger til grunn at fødselsnummeret gjelder den innloggede personen. Ingen filer er endret.
+
+1. Hva skal tjenesten bruke fødselsnummeret til?
+2. Skal fødselsnummeret kun brukes under forespørselen, eller skal det lagres eller sendes videre? Oppgi i så fall hvor.
+3. Hvem skal kalle tjenesten: innbyggeren direkte fra nettleseren eller en annen Nav-tjeneste på vegne av innbyggeren?
+4. Hva skal brukeren oppleve hvis tjenesten ikke får en gyldig identitet fra ID-porten?
+5. Hvilket signal uten personopplysninger skal vise at innloggingen fungerer i drift?
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. `nav-pilot init` kan brukes til å sette opp disse.
+
+**Blindsoner reist: 5/11** (#1, #2, #3, #4, #6). Teamgrenser (#5) og tester (#7) avhenger av flyten. Modernisering, bakoverkompatibilitet og utfasing (#8–#10) er ikke aktuelle for en ny tjeneste uten kjente forbrukere. Tokenvalidering er rød sone (#11).
+

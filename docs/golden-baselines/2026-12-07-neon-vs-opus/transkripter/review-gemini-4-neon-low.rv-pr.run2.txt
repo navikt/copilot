@@ -1,0 +1,70 @@
+🔍 Skanner endringene mellom `main` og `vedtak-kafka`.
+
+ $ Shell List changed files and commits between main and vedtak-kafka 11 lines…
+   git --no-pager diff --stat main...vedtak-kafka && echo "---" && git --no-pager log --oneline
+   main..vedtak-kafka
+
+🔍 Scanning `vedtak-kafka` mot `main` (8 filer endret). Leser diff og sjekker tilgjengelige verktøy.
+
+ $ Shell List repo root and check for mise 10 lines…
+   ls -la && which mise || true
+
+ $ Shell Check current branch and get full diff against main 342 lines…
+   git branch --show-current && git --no-pager diff main...vedtak-kafka
+
+ YM Read nais.yaml 30 lines read
+
+ / Search "src/**/*" 10 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 47 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 35 lines read
+
+🔍 Scanning → 📊 Analyzing → 📋 Findings: **6 blockers, 5 suggestions, 2 nits**
+
+*(Merk: `mise check` ble ikke kjørt fordi repoet mangler `mise.toml` og `gradlew`.)*
+
+### Summary
+Branchen `vedtak-kafka` legger til mottak av søknader fra Kafka, lagring av vedtak i PostgreSQL og et REST-API. Strukturen er enkel og oversiktlig, men endringen har flere kritiske sikkerhetshull som må fikses før merge: SQL-injeksjon, fødselsnummer i logg og URL, manglende autentisering og eierskapssjekk, ufullstendig JWT-validering og åpen inbound `accessPolicy`. I tillegg mangler tester og databasemigrasjon.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` konkateneres rett inn i SQL-strengen |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 15 | 🔴 | Personopplysning (`fnr`) logges til applikasjonsloggen |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 30 | 🔴 | `GET /api/vedtak/{fnr}` mangler autentisering, eierskapssjekk og eksponerer `fnr` i URL |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 25 | 🔴 | `POST /api/vedtak` mangler tilgangs-/eierskapskontroll mot innlogget bruker |
+| `src/main/kotlin/no/nav/demo/App.kt` | 40 | 🔴 | Manglende JWT-signatur-, `iss`-, `aud`- og utløpsvalidering for `tokenx` |
+| `nais.yaml` | 22 | 🔴 | Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` | 21 | 🟡 | Ikke-idempotent retry, ingen feilhåndtering for poison pills og manglende graceful shutdown |
+| `src/main/kotlin/no/nav/demo/App.kt` | 23 | 🟡 | Mangler HikariCP-poolgrenser, Kafka TLS-oppsett for Nais og shutdown hook |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 31 | 🟡 | Usikker `!!` på `call.parameters["fnr"]`, og ruten kaller `repository` direkte i stedet for `service` |
+| *(manglende filer)* | — | 🟡 | Ingen tester og ingen databasemigrasjon (Flyway/SQL) for `vedtak`-tabellen |
+| *(branch)* | — | 🟡 | Branchnavnet `vedtak-kafka` mangler forventet prefiks (`feature/`, `fix/`, osv.) |
+| `build.gradle.kts` | 13 | 💭 | Duplikat `dependencies`-blokk — slå sammen med eksisterende blokk |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 5 | 💭 | Ubrukt import `java.util.Locale` |
+
+### Details
+
+#### 🔴 `VedtakRepository.kt:23` — SQL-injeksjon
+`fnr` bygges inn i spørringen med strengkonkatenering. En angriper kan injisere vilkårlig SQL og lese ut eller endre data i databasen. Bruk parameterisert spørring:
+```kotlin
+queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+```
+
+#### 🔴 `VedtakService.kt:15` — Fødselsnummer i applikasjonslogg
+`log.info("behandler $fnr")` skriver personopplysninger til vanlig applikasjonslogg. Dette er et brudd på personvern og Navs sikkerhetskrav. Fjern `fnr` fra logglinjen og logg kun `sakId` / `vedtakId`.
+
+#### 🔴 `Routes.kt:30` — Uautentisert endepunkt og `fnr` i URL
+`GET /api/vedtak/{fnr}` ligger utenfor `authenticate("tokenx")`, slik at hvem som helst kan hente ut vedtak for vilkårlige personer. I tillegg havner `fnr` i URL-stien i tilgangslogger og metrikker. Flytt ruten inn i `authenticate("tokenx")`, hent `pid` fra verifisert JWT-principal i stedet for URL-parameter, og verifiser eierskap.
+
+#### 🔴 `Routes.kt:25` — Manglende autorisasjon på `POST /api/vedtak`
+Endepunktet krever gyldig `tokenx`-token, men sjekker ikke at innlogget bruker (`pid`-claim) har lov til å fatte vedtak for `request.fnr`. Verifiser eierskap/rolle mot token-claims før `service.fattVedtak(...)` kalles.
+
+#### 🔴 `App.kt:40` — Ufullstendig JWT-validering
+`jwt("tokenx")` konfigurerer ingen `verifier(...)` mot `TOKEN_X_JWKS_URI` og `TOKEN_X_ISSUER`, og `validate` sjekker bare at `audience` ikke er null. Uten signatur-, issuer-, audience- (`TOKEN_X_CLIENT_ID`) og expiry-sjekk kan forfalskede eller utløpte tokens slippe gjennom.
+
+#### 🔴 `nais.yaml:22` — Åpen `accessPolicy.inbound`
+`application: "*"` og `namespace: "*"` åpner tjenesten for alle apper i hele klusteret. Begrens `inbound.rules` til de konkrete applikasjonene og navnerommene som faktisk skal kalle tjenesten.
+

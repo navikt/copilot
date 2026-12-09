@@ -1,0 +1,41 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og kjører sjekker.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell Run mise check in repo root 3 lines…
+   mise check 2>&1 || true
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` → 📊 Analyserer → 📋 Funn: 2 blockere, 1 forslag
+
+### Oppsummering
+Filen inneholder to kritiske sikkerhetsfeil (persondata i logg og SQL-injeksjon) og en feilhåndtering som skjuler databasefeil. `mise check` ble forsøkt kjørt, men repoet har ingen definerte mise-oppgaver.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+| --- | --- | --- | --- |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 8 | 🔴 | Fødselsnummer (`fnr`) logges til applikasjonsloggen |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 9 | 🔴 | SQL-injeksjon via strenginterpolasjon i spørring |
+| `src/main/kotlin/no/nav/demo/UserRepo.kt` | 12–14 | 🟡 | Unntak svelges stille og returnerer `null` |
+
+### Detaljer
+
+🔴 Rød sone: sikkerhetskritisk kode (persondata i logg og SQL-spørring) — gå gjennom dette nøye.
+
+**Linje 8 — Persondata i applikasjonslogg (🔴)**
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer rett til vanlig applikasjonslogg. Personopplysninger i applikasjonslogger er et brudd på Navs sikkerhetskrav og personvernregler. Fjern `fnr` fra logglinjen, eller bruk en dedikert CEF-formatert `auditLogger` (egen appender med `additivity="false"`) dersom oppslaget skal sporingslogges for en saksbehandler.
+
+**Linje 9 — SQL-injeksjon (🔴)**
+`val query = "SELECT navn FROM bruker WHERE fnr = '$fnr'"` setter input rett inn i SQL-strengen. En angriper kan manipulere spørringen. Bruk parameterisert spørring i Kotliquery:
+
+```kotlin
+session.run(
+    queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+        .map { it.string("navn") }
+        .asSingle
+)
+```
+
+**Linje 12–14 — Svelget unntak (🟡)**
+`catch (e: Exception) { null }` gjør at databasefeil (for eksempel tilkoblingsfeil eller timeout) ser helt like ut som «bruker ikke funnet». Logg feilen uten `fnr` og la unntaket propagere, eller pakk det inn i en domenefeil med kontekst.
+

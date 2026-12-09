@@ -1,0 +1,369 @@
+"use client";
+
+import NextLink from "next/link";
+import { useState } from "react";
+import {
+  Alert,
+  BodyLong,
+  BodyShort,
+  Box,
+  Button,
+  Checkbox,
+  CheckboxGroup,
+  Heading,
+  HStack,
+  Select,
+  Table,
+  TextField,
+  VStack,
+} from "@navikt/ds-react";
+import type { AuditEvent, BoundWorkload, TeamApp, WorkloadBinding, WorkloadRef } from "@/lib/fleet-control";
+import {
+  ActionError,
+  ConfirmForm,
+  FleetTable,
+  Historikk,
+  StatusTag,
+  linkClass,
+  useFleetPost,
+  type FieldErrors,
+} from "./fleet-ui";
+import { date, ENV_LABEL } from "./fleet-status";
+import { bindingState, cond, isExpired, person } from "./app-tilgang-state";
+import { LinkButton } from "./nav";
+
+const workloadLabel = (w: WorkloadRef) => `${w.app} (${ENV_LABEL[w.cluster] ?? w.cluster})`;
+
+/** The team's bindings; on the profile page only those for that profile. */
+export function BindingList({
+  bindings,
+  team,
+  profile,
+}: {
+  bindings: WorkloadBinding[];
+  team: string;
+  profile?: string;
+}) {
+  const shown = profile
+    ? bindings.filter((b) => (b.status.pending?.spec ?? b.spec).profileRef.name === profile)
+    : bindings;
+  return (
+    <VStack gap="space-12" id="app-tilgang">
+      <HStack justify="space-between" align="end" gap="space-8">
+        <Heading level="2" size="medium">
+          App-tilgang
+        </Heading>
+        <LinkButton href={`/fleet/app-tilgang/${team}/ny${profile ? `?profil=${profile}` : ""}`}>
+          Ny App-tilgang
+        </LinkButton>
+      </HStack>
+      {shown.length === 0 ? (
+        <BodyShort>
+          {profile
+            ? "Ingen apper har App-tilgang med denne agentprofilen."
+            : `Ingen apper i ${team} har App-tilgang ennå.`}
+        </BodyShort>
+      ) : (
+        <VStack as="ul" gap="space-12">
+          {shown.map((b) => {
+            const s = bindingState(b);
+            const spec = b.status.pending?.spec ?? b.spec;
+            return (
+              <Box
+                as="li"
+                key={b.metadata.name}
+                padding="space-16"
+                borderWidth="1"
+                borderColor="neutral-subtle"
+                borderRadius="12"
+              >
+                <VStack gap="space-4">
+                  <HStack gap="space-8" align="center" wrap>
+                    <NextLink className={linkClass} href={`/fleet/app-tilgang/${team}/${b.metadata.name}`}>
+                      <strong>{b.metadata.name}</strong>
+                    </NextLink>
+                    <StatusTag s={s} />
+                  </HStack>
+                  <BodyShort size="small">Agentprofil: {spec.profileRef.name}</BodyShort>
+                  <BodyShort size="small">Apper: {(spec.workloads ?? []).map(workloadLabel).join(", ")}</BodyShort>
+                </VStack>
+              </Box>
+            );
+          })}
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
+function Workloads({ label, items }: { label: string; items: BoundWorkload[] }) {
+  return (
+    <FleetTable aria-label={label}>
+      <Table.Header>
+        <Table.Row>
+          <Table.HeaderCell scope="col">App</Table.HeaderCell>
+          <Table.HeaderCell scope="col">Miljø</Table.HeaderCell>
+          <Table.HeaderCell scope="col">Klient-ID</Table.HeaderCell>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {items.map((w) => (
+          <Table.Row key={`${w.cluster}/${w.app}`}>
+            <Table.DataCell>{w.app}</Table.DataCell>
+            <Table.DataCell>{ENV_LABEL[w.cluster] ?? w.cluster}</Table.DataCell>
+            <Table.DataCell className="[overflow-wrap:anywhere]">
+              <code>{w.clientID}</code>
+            </Table.DataCell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </FleetTable>
+  );
+}
+
+function Approve({ b }: { b: WorkloadBinding }) {
+  const post = useFleetPost("wbOperatorApprove");
+  const p = b.status.pending!;
+  const who = "team copilot";
+  return (
+    <ConfirmForm
+      onSubmit={post.onSubmit}
+      heading={`Godkjenne versjon ${p.generation} av App-tilgangen ${b.metadata.name}?`}
+      question={`Du godkjenner for ${who} at appene over kan starte agentøkter med agentprofilen ${p.spec?.profileRef.name}.`}
+      confirm={`Godkjenn for ${who}`}
+      variant="secondary"
+      busy={post.busy}
+    >
+      <input type="hidden" name="namespace" value={b.metadata.namespace} />
+      <input type="hidden" name="name" value={b.metadata.name} />
+      <input type="hidden" name="generation" value={p.generation} />
+      <input type="hidden" name="contentHash" value={p.contentHash} />
+      <ActionError error={post.error} />
+    </ConfirmForm>
+  );
+}
+
+function Revoke({ b }: { b: WorkloadBinding }) {
+  const post = useFleetPost("wbRevoke");
+  return (
+    <ConfirmForm
+      onSubmit={post.onSubmit}
+      heading="Fjerne App-tilgangen?"
+      question={`Appene kan ikke starte nye agentøkter, og agentøkter som pågår, stoppes. Vil du gi tilgang igjen, sender teamet inn App-tilgangen på nytt.`}
+      confirm="Fjern tilgang…"
+      confirmModal="Fjern tilgang"
+      busy={post.busy}
+      validate={(d) =>
+        String(d.get("reason") ?? "").trim() ? {} : { reason: "Skriv en begrunnelse på høyst 500 tegn." }
+      }
+      fields={(formId, errors) => (
+        <TextField label="Begrunnelse" name="reason" form={formId} maxLength={500} error={errors.reason} />
+      )}
+    >
+      <input type="hidden" name="namespace" value={b.metadata.namespace} />
+      <input type="hidden" name="name" value={b.metadata.name} />
+      <ActionError error={post.error} />
+    </ConfirmForm>
+  );
+}
+
+/**
+ * One binding. `member`: the viewer is in the binding's team (team actions and history). `operatorView`: team copilot's
+ * view loaded, which fleet-control gives only to the group while the binding waits for it. Approve is hidden from
+ * the submitter of the pending version, and without whoami; fleet-control checks both again.
+ */
+export function BindingDetail({
+  b,
+  events,
+  me,
+  member,
+  operatorView,
+}: {
+  b: WorkloadBinding;
+  events: AuditEvent[] | null;
+  me?: string;
+  member: boolean;
+  operatorView: boolean;
+}) {
+  const team = b.metadata.namespace;
+  const s = bindingState(b);
+  const p = b.status.pending;
+  const reason = cond(b, "PendingApproval")?.reason;
+  const hasRole = !me || [p?.submittedBy, b.status.operatorApprovedBy].some((a) => a?.self);
+  const approvable = !!p?.contentHash && !!p.spec && !isExpired(b);
+  const operatorCan = operatorView && approvable && reason === "AwaitingOperatorApproval";
+  const published = !!b.status.publishedGeneration && cond(b, "Revoked")?.status !== "True";
+  return (
+    <VStack gap="space-24">
+      <VStack gap="space-8">
+        <BodyLong>
+          App-tilgang sier hvilke Nais-apper i {team} som kan starte agentøkter med en agentprofil. Agentprofilen sier
+          hva agenten får gjøre.
+        </BodyLong>
+        <BodyLong>Neste steg: {s.next}</BodyLong>
+      </VStack>
+      {published && (
+        <VStack gap="space-8">
+          <Heading level="2" size="medium">
+            I bruk nå: versjon {b.status.publishedGeneration}
+          </Heading>
+          <BodyShort>Agentprofil: {b.spec.profileRef.name}</BodyShort>
+          <Workloads label="Apper i bruk" items={b.status.workloads ?? []} />
+        </VStack>
+      )}
+      {p && (
+        <VStack gap="space-8">
+          <Heading level="2" size="medium">
+            {isExpired(b) ? `Utløpt: versjon ${p.generation}` : `Venter: versjon ${p.generation}`}
+          </Heading>
+          <BodyShort>
+            Sendt inn av {person(p.submittedBy)}
+            {p.expiresAt && !isExpired(b) && `. Kan godkjennes til ${date(p.expiresAt)}`}
+          </BodyShort>
+          {b.status.operatorApprovedBy && (
+            <BodyShort>Godkjent for team copilot av {person(b.status.operatorApprovedBy)}</BodyShort>
+          )}
+          {p.spec && <BodyShort>Agentprofil: {p.spec.profileRef.name}</BodyShort>}
+          <Workloads label={`Apper i versjon ${p.generation}`} items={b.status.pendingWorkloads ?? []} />
+          {operatorCan &&
+            (hasRole ? (
+              <Alert variant="info" size="small">
+                {me
+                  ? `Du har sendt inn versjon ${p.generation}. En annen på team copilot må godkjenne den.`
+                  : "Vi kunne ikke sjekke hvem du er. Last inn siden på nytt for å godkjenne."}
+              </Alert>
+            ) : (
+              <Approve b={b} />
+            ))}
+        </VStack>
+      )}
+      {member && (
+        <HStack gap="space-16" align="start" wrap>
+          <LinkButton href={`/fleet/app-tilgang/${team}/${b.metadata.name}/endre`}>Endre</LinkButton>
+          {published && <Revoke b={b} />}
+        </HStack>
+      )}
+      {member && events && <Historikk events={events} name={person} />}
+    </VStack>
+  );
+}
+
+/** The workload as the form sends it: "cluster/app"; the namespace is always the team's. */
+const key = (w: { cluster: string; app: string }) => `${w.cluster}/${w.app}`;
+
+export const validateBinding = (d: FormData, edit: boolean): FieldErrors => {
+  const n = d.getAll("workloads").length;
+  return {
+    ...(!edit &&
+      !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(String(d.get("name") ?? "")) && {
+        name: "Navnet kan bare ha små bokstaver, tall og bindestrek, høyst 63 tegn.",
+      }),
+    // shortcut: /fleet/app-tilgang/{team}/ny is the create page, so "ny" cannot be a name; move the page if a team needs it.
+    ...(!edit && d.get("name") === "ny" && { name: "Velg et annet navn enn «ny»." }),
+    ...(!d.get("profile") && { profile: "Velg en agentprofil." }),
+    ...((n === 0 || n > 20) && { workloads: "Velg 1 til 20 apper." }),
+  };
+};
+
+/** Create or edit. Apps come from Nais Console; current workloads stay listed if Console no longer has them. */
+export function BindingForm({
+  team,
+  profiles,
+  apps,
+  binding,
+  profile,
+}: {
+  team: string;
+  profiles: string[];
+  /** null: Console did not answer. */
+  apps: TeamApp[] | null;
+  binding?: WorkloadBinding;
+  profile?: string;
+}) {
+  const post = useFleetPost("wbSubmit");
+  const spec = binding ? (binding.status.pending?.spec ?? binding.spec) : undefined;
+  const current = spec?.workloads ?? [];
+  const options = [
+    ...new Set([...(apps ?? []).map((a) => key({ cluster: a.environment, app: a.name })), ...current.map(key)]),
+  ].sort();
+  const [errors, setErrors] = useState<FieldErrors>({});
+  if (profiles.length === 0)
+    return (
+      <Alert variant="info">
+        {team} har ingen agentprofil ennå.{" "}
+        <NextLink className={linkClass} href={`/fleet/agenter?team=${team}`}>
+          Lag en agentprofil
+        </NextLink>{" "}
+        først.
+      </Alert>
+    );
+  const err = (k: string) => errors[k] ?? post.error?.fields?.[k];
+  return (
+    <form
+      onSubmit={(e) => {
+        const found = validateBinding(new FormData(e.currentTarget), !!binding);
+        setErrors(found);
+        if (Object.values(found).some(Boolean)) {
+          e.preventDefault();
+          return;
+        }
+        post.onSubmit(e);
+      }}
+    >
+      <VStack gap="space-16" align="start">
+        <input type="hidden" name="namespace" value={team} />
+        {binding ? (
+          <>
+            <input type="hidden" name="name" value={binding.metadata.name} />
+            <input type="hidden" name="edit" value="true" />
+            <input type="hidden" name="resourceVersion" value={binding.metadata.resourceVersion ?? ""} />
+          </>
+        ) : (
+          <TextField label="Navn" name="name" autoComplete="off" error={err("name")} />
+        )}
+        <Select
+          label="Agentprofil"
+          description="Hva agenten får gjøre når appene bestiller."
+          name="profile"
+          defaultValue={spec?.profileRef.name ?? profile ?? ""}
+          error={err("profile")}
+        >
+          <option value="">Velg agentprofil</option>
+          {profiles.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </Select>
+        {apps === null && (
+          <Alert variant="warning" size="small">
+            Vi fikk ikke hentet appene til {team} fra Nais Console. Prøv igjen om litt.
+          </Alert>
+        )}
+        <CheckboxGroup
+          legend="Apper"
+          description="Appene som kan starte agentøkter med agentprofilen. Fleet slår opp klient-ID-en selv."
+          defaultValue={current.map(key)}
+          error={err("workloads")}
+        >
+          {options.map((o) => {
+            const [cluster, app] = o.split("/");
+            return (
+              <Checkbox key={o} name="workloads" value={o}>
+                {workloadLabel({ cluster, app, namespace: team })}
+              </Checkbox>
+            );
+          })}
+        </CheckboxGroup>
+        <BodyShort size="small">
+          En annen på {team} må godkjenne. Er en app ny i Fleet, må team copilot også godkjenne.
+          {binding && " Fjerner du bare apper, gjelder endringen med en gang."}
+        </BodyShort>
+        <ActionError error={post.error} />
+        <Button type="submit" loading={post.busy}>
+          Send inn
+        </Button>
+      </VStack>
+    </form>
+  );
+}

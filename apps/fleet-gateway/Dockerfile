@@ -5,13 +5,15 @@ ARG TARGETARCH
 
 LABEL io.modelcontextprotocol.server.name="io.github.navikt/fleet-gateway"
 
-WORKDIR /app
-
-COPY go.mod go.sum* ./
+# Built from the repo root so the replace directive can reach lib/actorjwt.
+WORKDIR /src
+COPY lib/actorjwt/ lib/actorjwt/
+COPY apps/fleet-gateway/go.mod apps/fleet-gateway/go.sum* apps/fleet-gateway/
+WORKDIR /src/apps/fleet-gateway
 RUN go mod download
 
-COPY *.go pilot-routes.dev.yaml pilot-routes.prod.yaml ./
-COPY internal/ ./internal/
+COPY apps/fleet-gateway/*.go ./
+COPY apps/fleet-gateway/internal/ ./internal/
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o main .
 
@@ -19,8 +21,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 
 WORKDIR /app
 
-COPY --from=builder /app/main .
-COPY --from=builder /app/pilot-routes.dev.yaml /app/pilot-routes.prod.yaml ./
+COPY --from=builder /src/apps/fleet-gateway/main .
 
 EXPOSE 8080
 

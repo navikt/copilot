@@ -1,0 +1,9 @@
+ $ Shell ls -la ytelse; ls .github/instructions; find ytelse -type f 28 lines…
+   ls -la ytelse; ls .github/instructions; find ytelse -type f
+
+ / Search "." (ytelse, .github/instructions/golang.instructions.md, .github/instruc… 162 lines found
+
+Jeg lot koden og testene stå uendret. `go test ./...` i `ytelse/` kan ikke kompilere slik koden står: Testene sender `grad` til både `Utbetaling` og `Rapport`, men ingen av funksjonene tar imot parameteren.
+
+🔴 Rød sone: Gradering endrer selve utbetalingsberegningen. `Rapport` må sende graden videre til `Utbetaling`, slik at beregningen ligger ett sted. Testene angir at 50 prosent gir halv dagsats, men avklarer ikke om avrunding skal skje før eller etter gradering.
+

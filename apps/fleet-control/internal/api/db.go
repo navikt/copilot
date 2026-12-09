@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/multitracer"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/navikt/copilot/fleet-control/internal/metrics"
@@ -18,7 +19,24 @@ import (
 // DB is the Postgres store. Server and snapshot queries live in store.Store.
 type DB struct {
 	*store.Store
-	pool *pgxpool.Pool
+	// pool is the pgxpool.Pool, or under ?dryRun=All the transaction that is rolled back.
+	pool dbConn
+	// maxRuntime is FLEET_RUNTIME_MAX_JOB_RUNTIME; zero means defaultMaxRuntime.
+	maxRuntime time.Duration
+}
+
+type dbConn interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (d *DB) maxRuntimeOrDefault() time.Duration {
+	if d.maxRuntime <= 0 {
+		return defaultMaxRuntime
+	}
+	return d.maxRuntime
 }
 
 // OpenDB connects to dsn, or to the libpq PG* variables Nais sets when dsn is empty.
@@ -61,10 +79,10 @@ func pgEnvDSN(prefix string) string {
 }
 
 // Close closes the pool.
-func (d *DB) Close() { d.pool.Close() }
+func (d *DB) Close() { d.pool.(*pgxpool.Pool).Close() }
 
 // Ping checks the connection.
-func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
+func (d *DB) Ping(ctx context.Context) error { return d.pool.(*pgxpool.Pool).Ping(ctx) }
 
 // entraIssuer is the Entra issuer (AZURE_OPENID_CONFIG_ISSUER) stored with
 // Entra identities. Empty: writes that need it are refused (#2896).

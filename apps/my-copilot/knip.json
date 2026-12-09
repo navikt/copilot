@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "ignoreExportsUsedInFile": true,
-  "ignore": ["scripts/**"]
+  "ignore": ["scripts/**"],
+  "playwright": { "config": ["playwright.config.ts", "playwright.fleet.config.ts"] }
 }

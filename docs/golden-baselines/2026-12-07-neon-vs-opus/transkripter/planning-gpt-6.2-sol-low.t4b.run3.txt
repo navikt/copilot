@@ -1,0 +1,21 @@
+## Fase 2: Plan
+
+Den eksisterende Next.js-frontenden viser navnet til den innloggede innbyggeren. En ny Kotlin/Ktor-tjeneste på Nais henter navnet fra PDL. Fødselsnummeret brukes til oppslaget, men returneres ikke til frontenden og lagres ikke.
+
+**Flyt og tilgang.** Wonderwall håndterer ID-porten-innlogging for Next.js. Nettleseren kaller frontendens serverrute på samme origin. Frontenden veksler innbyggerens token med TokenX, via Texas, til et token med Ktor-tjenesten som mottaker. Ktor validerer signatur, utsteder, målgruppe og utløp, og bruker `pid` fra det validerte tokenet. `GET /v1/meg` tar ikke imot fødselsnummer som parameter og returnerer bare navnet med `Cache-Control: no-store`. Dette holder token og fødselsnummer ute av nettleserkoden, men krever tokenveksling mellom frontend og backend.
+
+**PDL.** Ktor ber bare om navnefeltene som frontenden trenger. PDLs godkjente tilgangsmønster og krav til behandlingsnummer og tema må verifiseres før implementering; TokenX-valget gjelder frontend → Ktor, ikke automatisk Ktor → PDL. Ved timeout eller utilgjengelig PDL svarer Ktor `503`. Frontenden viser at oppslaget kan prøves på nytt. Ingen kø eller automatisk retry i første versjon.
+
+| Område | Leveranse |
+|---|---|
+| Struktur og Nais | Egen Ktor-rute, tokenvalidering og PDL-klient. Eget Nais-manifest med TokenX, eksplisitt `accessPolicy.inbound` for Next.js-appen, utgående tilgang til PDL og helseprober. Ingen database eller migrering. |
+| CI/CD og utrulling | Bygg og test i GitHub Actions. Verifiser innlogging, oppslag og feilhåndtering i dev før prod. Ved tilbakeføring slås frontendfunksjonen av først, deretter rulles tjenesten tilbake. |
+| Tester | Dekk gyldig innlogging, manglende `pid`, feil målgruppe, utløpt token, vellykket navneoppslag og `503` ved PDL-feil. Verifiser at fødselsnummer aldri kommer i respons eller logger. |
+| Observabilitet | Mål PDL-oppslag per minutt og feilandel. Logg avhengighet, feilkategori og status uten navn, fødselsnummer, token eller PDL-payload. |
+
+**Antakelser:** Lovhjemmelen er oppgitt, men ikke verifisert. Planen forutsetter at oppslaget kun gjelder den innloggede personen, og at ingen personopplysninger lagres i tjenesten. Ingen integrasjonstester er kjørt i denne fasen.
+
+🔴 **Rød sone: skriv selv.** Tokenveksling og tokenvalidering, koblingen mellom `pid` og oppslaget i PDL, og tilgangskontrollen mellom tjenestene. Ved kodeleveranse er standarden stubber og testskjeletter for disse delene.
+
+Planen er klar for fase 3: gjennomgang.
+

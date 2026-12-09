@@ -1,0 +1,27 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ $ Shell Read repo signals 24 lines…
+   cat nais.yaml; head -40 build.gradle.kts
+
+**Omfang: Full.** Dette er en ny tjeneste med ny autentisering og behandling av fnr. Vi er i Fase 1 (intervju) og stopper her.
+
+**Dette fant jeg i repoet:**
+- Ktor 3.0 / Kotlin 2.1 og en `nais.yaml` med prober. Den har ingen `idporten`, `tokenx` eller `accessPolicy`, og ingen database.
+- Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init`.
+
+**Antakelse:** «Leser fnr fra ID-porten» betyr `pid`-claimet i ID-porten-tokenet. Arketypen er da Backend API.
+
+**Spørsmål:**
+
+1. **Personvern ⚠️:** Hva gjør tjenesten med fnr? Bruker den det bare til oppslag, eller lagrer den det eller sender det videre?
+2. **Personvern ⚠️:** Behandler tjenesten andre kategorier personopplysninger, for eksempel helse, ytelser eller navn fra PDL?
+3. **Tilgang ⚠️:** Hvem kaller tjenesten? Kommer innbyggeren direkte fra nettleseren (ID-porten + Wonderwall), eller går kallet via en frontend/BFF med TokenX?
+4. **Tilgang ⚠️:** Hvilke apper skal stå i `accessPolicy.inbound`?
+5. **Feilhåndtering:** Hvilke avhengigheter kaller tjenesten, og hva skal skje når de er nede?
+6. **Observerbarhet:** Hvilken forretningsmetrikk viser at tjenesten fungerer?
+7. **Teamgrenser:** Eier dere hele flyten, eller avhenger dere av andre team?
+8. **Konsumenter:** Hvem bruker API-et?
+9. **Nye konsepter:** Er ID-porten eller TokenX nytt for teamet? I så fall er dette kandidater til 🔴 rød sone.
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt). #7–#10 er ikke relevante: tjenesten er ny, så det finnes ingen eksisterende tester, ingen modernisering, ikke noe eldre format å være bakoverkompatibel med og ingenting å avvikle.
+

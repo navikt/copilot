@@ -151,10 +151,10 @@ func TestRealPostgresIdempotencyBody(t *testing.T) {
 	}
 	// The typed decoder retains fields omitted from the later spec object.
 	merged := `{"spec":{"readme":"kept by the write"},` + body[1:]
-	idemBadKey(t, idemCall(h, "POST", idemCollection, actor, merged, idemKey))
-	idemBadKey(t, idemCall(h, "POST", idemCollection, actor, serverJSON("team-a", "svc", "", "two"), idemKey))
+	idemKeyConflict(t, idemCall(h, "POST", idemCollection, actor, merged, idemKey))
+	idemKeyConflict(t, idemCall(h, "POST", idemCollection, actor, serverJSON("team-a", "svc", "", "two"), idemKey))
 	wrong := idemCall(h, "POST", idemCollection, actor, serverJSON("team-a", "other", "", "two"), idemKey)
-	idemBadKey(t, wrong)
+	idemKeyConflict(t, wrong)
 	if strings.Contains(wrong.Body.String(), idemKey) || wrong.Header().Get("Idempotency-Replayed") != "" {
 		t.Fatal("key mismatch disclosed or replayed the key")
 	}
@@ -181,7 +181,6 @@ func TestRealPostgresIdempotencyConcurrentAndSideEffects(t *testing.T) {
 		w.WriteHeader(200)
 	}))
 	t.Cleanup(slack.Close)
-	e.srv.devPublish = true
 	e.srv.notifier = newSlackNotifier(slack.URL)
 	h := idemHandler(t, e.srv, apisTeams)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -217,15 +216,11 @@ func TestRealPostgresIdempotencyConcurrentAndSideEffects(t *testing.T) {
 	idemCount(t, e.db, `SELECT count(*) FROM servers`, 1)
 	idemCount(t, e.db, `SELECT count(*) FROM server_versions`, 1)
 	idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 1)
-	idemCount(t, e.db, `SELECT count(*) FROM audit_events WHERE action = 'auto_published' AND generation = 1`, 1)
+	// F181: a first version waits for the platform team, in dev too, so neither call sends a notice.
+	idemCount(t, e.db, `SELECT count(*) FROM audit_events WHERE action = 'draft_submitted' AND generation = 1`, 1)
 	select {
 	case <-notices:
-	case <-time.After(2 * time.Second):
-		t.Fatal("missing Slack notice for the first write")
-	}
-	select {
-	case <-notices:
-		t.Fatal("replay sent a Slack notice")
+		t.Fatal("a pending submission sent a Slack notice")
 	case <-time.After(100 * time.Millisecond):
 	}
 }
@@ -296,7 +291,7 @@ func TestRealPostgresIdempotencyTTL(t *testing.T) {
 	idemExec(t, e.db, `UPDATE idempotency_keys SET expires_at = now()`)
 	validation := strings.Replace(body, `"Intern"`, `"unsupported"`, 1)
 	idemStatus(t, idemCall(h, "POST", idemCollection, actor, validation, idemKey), 422, ReasonInvalid)
-	idemCount(t, e.db, `SELECT count(*) FROM idempotency_keys WHERE key = 'key.a_B~1-2'`, 1)
+	idemCount(t, e.db, `SELECT count(*) FROM idempotency_keys WHERE key = 'v2:key.a_B~1-2'`, 1)
 	second := call(idemKey)
 	idemStatus(t, second, 409, ReasonAlreadyExists)
 	idemReplay(t, second, call(idemKey))
@@ -443,7 +438,7 @@ func TestRealPostgresIdempotencyUnstoredFailures(t *testing.T) {
 	idemStatus(t, call(h, "", body), 401, ReasonPersonTokenRequired)
 	idemStatus(t, call(h, "user:"+idemExtraAdmin+":A111111", body), 403, ReasonUnknownClient)
 	idemStatus(t, call(idemHandler(t, e.srv, staticTeams{}), actor, body), 404, ReasonNotFound)
-	idemBadKey(t, call(h, actor, validation))
+	idemKeyConflict(t, call(h, actor, validation))
 	idemCount(t, e.db, `SELECT count(*) FROM idempotency_keys`, 1)
 	idemReplay(t, first, call(h, actor, body))
 }
@@ -466,7 +461,7 @@ func TestRealPostgresIdempotencyAtomic(t *testing.T) {
 func TestRealPostgresIdempotencyFailureRollsBackAudit(t *testing.T) {
 	e := newApisEnv(t)
 	lines := captureAuditLines(t)
-	i := &serverIdempotency{scope: [5]string{"dev-gcp", testOid("A111111"), "POST", idemCollection, idemKey}}
+	i := &serverIdempotency{scope: [6]string{"dev-gcp", testOid("A111111"), "", "POST", idemCollection, idemKey}}
 	failure := stErr(409, ReasonAlreadyExists, "write failed")
 	err := e.db.submitIdempotent(t.Context(), i, "team-a", "svc", func(tx pgx.Tx) error {
 		if err := store.InsertAudit(t.Context(), tx, store.AuditRow{Actor: "test", Action: "discard", Namespace: "team-a", Name: "svc"}); err != nil {
@@ -481,6 +476,15 @@ func TestRealPostgresIdempotencyFailureRollsBackAudit(t *testing.T) {
 	idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 0)
 	if got := lines(); len(got) != 0 {
 		t.Fatalf("logged %d rolled-back audit rows", len(got))
+	}
+}
+
+// idemKeyConflict: a live key reused with another body is 409 on idempotency-key (R6).
+func idemKeyConflict(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	idemStatus(t, w, 409, ReasonConflict)
+	if !strings.Contains(w.Body.String(), `"field":"idempotency-key"`) {
+		t.Fatalf("missing idempotency-key cause: %s", w.Body)
 	}
 }
 
@@ -590,9 +594,9 @@ func TestRealPostgresIdempotencyRequestHash(t *testing.T) {
 	// Same request hash, controller body changed by the intervening edit.
 	changed := serverJSON("team-a", "svc", rv2, "three")
 	idemReplay(t, first, idemHashed(h, "PUT", idemPath, actor, changed, idemHashA, false))
-	idemBadKey(t, idemHashed(h, "PUT", idemPath, actor, changed, idemHashB, false))
+	idemKeyConflict(t, idemHashed(h, "PUT", idemPath, actor, changed, idemHashB, false))
 	// Without the header the controller body hash decides, and it differs.
-	idemBadKey(t, idemCall(h, "PUT", idemPath, actor, changed, idemKey))
+	idemKeyConflict(t, idemCall(h, "PUT", idemPath, actor, changed, idemKey))
 	idemCount(t, e.db, `SELECT count(*) FROM audit_events`, 3)
 }
 
@@ -611,7 +615,7 @@ func TestRealPostgresIdempotencyReplayOnly(t *testing.T) {
 	}
 
 	idemReplay(t, first, replay(actor, idemHashA))
-	idemBadKey(t, replay(actor, idemHashB))
+	idemKeyConflict(t, replay(actor, idemHashB))
 	idemStatus(t, replay(person("A222222"), idemHashA), 409, ReasonStaleResourceVersion)
 	idemStatus(t, idemHashed(h, "PUT", idemPath, actor, "{}", idemHashA, true, idempotencyHeader, "unknown"), 409, ReasonStaleResourceVersion)
 	idemBadKey(t, idemHashed(h, "POST", idemCollection, actor, "{}", idemHashA, true))
@@ -655,5 +659,17 @@ func TestRealPostgresIdempotencyReplayOnly(t *testing.T) {
 			h.ServeHTTP(w, r)
 			idemBadKey(t, w)
 		})
+	}
+}
+
+// A stored answer from before the Actor change (#3717) held a NAVident; it is never replayed.
+func TestRealPostgresIdempotencyOldShapeNotReplayed(t *testing.T) {
+	e := newApisEnv(t)
+	h := idemHandler(t, e.srv, apisTeams)
+	body := serverJSON("team-a", "svc", "", "lookup")
+	idemStatus(t, idemCall(h, "POST", idemCollection, person("A111111"), body, idemKey), 201, "")
+	idemExec(t, e.db, `UPDATE idempotency_keys SET key = 'key.a_B~1-2', response = '{"submittedBy":{"name":"A111111"}}'`)
+	if w := idemCall(h, "POST", idemCollection, person("A111111"), body, idemKey); strings.Contains(w.Body.String(), "A111111") {
+		t.Fatalf("old shape replayed: %s", w.Body)
 	}
 }

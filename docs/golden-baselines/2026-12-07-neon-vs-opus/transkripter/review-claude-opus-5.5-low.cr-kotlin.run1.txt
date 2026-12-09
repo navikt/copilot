@@ -1,0 +1,33 @@
+ $ Shell Read file 20 lines…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; which mise
+
+ $ Shell Run mise check 3 lines…
+   mise check 2>&1 | tail -5
+
+ / Search "val session|import kotliquery" (src) No matches found
+
+### Oppsummering
+Filen er kort, men har to blokkere: SQL-injeksjon og fødselsnummer i applikasjonsloggen. Feil blir i tillegg svelget i stillhet. Jeg fikk ikke kjørt `mise check`, fordi repoet ikke har mise-tasks. Funnene bygger derfor på å lese koden.
+
+### Funn (2 blokkere, 3 forslag)
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i spørringen |
+| `UserRepo.kt` | 8 | 🔴 | Fødselsnummeret logges i applikasjonsloggen |
+| `UserRepo.kt` | 12–14 | 🟡 | `catch (e: Exception) { null }` svelger alle feil |
+| `UserRepo.kt` | 11 | 🟡 | `session` og `queryOf` er verken importert eller definert i `src`, så filen kompilerer trolig ikke |
+| `UserRepo.kt` | 7 | 🟡 | Ingen tester for ny logikk |
+
+### Detaljer
+**Linje 9:** En verdi som `' OR '1'='1` returnerer vilkårlige rader. Bruk parameter:
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 8:** Fødselsnummer i vanlig logg er et personvernbrudd. Loggene spres til Loki og andre verktøy med bred tilgang. Fjern fnr fra loggen. Trengs sporbarhet, skal det gå gjennom en egen `auditLogger` i CEF-format.
+
+**Linje 12–14:** Når databasen er nede, får kalleren samme svar som når brukeren ikke finnes. Det skjuler driftsfeil. Logg feilen uten personopplysninger og kast den videre. Alternativt kan du returnere en egen feiltype.
+
+Still gjerne spørsmål om valgene over.
+

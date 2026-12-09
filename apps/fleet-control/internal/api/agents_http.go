@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 )
 
 // --- handlers ---
@@ -17,21 +19,38 @@ func (s *server) listProfilesNS(w http.ResponseWriter, r *http.Request, c caller
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList", "items": emptyIfNil(items)})
-	return nil
+	return writePage(w, r, "AgentProfileList", items, func(p AgentProfileV1) serverCursor { return metaKey(p.Metadata) })
 }
 
 // listAwaitingProfiles answers ?awaitingApprovalBy=me with excerpts of the
 // profiles whose pending generation waits for a grant from the caller's teams.
 func listAwaitingProfiles(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
-	if r.URL.Query().Get("awaitingApprovalBy") != "me" {
+	if q, err := url.ParseQuery(r.URL.RawQuery); err != nil || q.Get("awaitingApprovalBy") != "me" || q.Has("awaitingOperatorApproval") {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingApprovalBy=me is supported")
 	}
 	items, err := db.awaitingProfiles(r.Context(), c)
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "AgentProfileList", "items": emptyIfNil(items)})
+	return writePage(w, r, "AgentProfileList", items, func(p AgentProfileV1) serverCursor { return metaKey(p.Metadata) })
+}
+
+// listOperatorQueue lists, for the operator group, the profiles whose newest generation waits for
+// team copilot (F154): the queue behind operatorapproval, paged with limit and continue.
+func listOperatorQueue(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["awaitingOperatorApproval"]) != 1 || q.Get("awaitingOperatorApproval") != "true" || q.Has("awaitingApprovalBy") {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "only ?awaitingOperatorApproval=true is supported")
+	}
+	limit, after, err := parseNamespacedPage(r)
+	if err != nil {
+		return err
+	}
+	items, more, err := db.operatorQueue(r.Context(), after, limit)
+	if err != nil {
+		return err
+	}
+	writeList(w, "AgentProfileList", items, more, func(p AgentProfileV1) serverCursor { return metaKey(p.Metadata) })
 	return nil
 }
 
@@ -74,7 +93,7 @@ func (s *server) getProfile(w http.ResponseWriter, r *http.Request, c caller, db
 }
 
 // excerpt is what a server's owner team sees of another team's profile:
-// identity, mode, quota and only their own grants, with the pending
+// mode, quota and only their own grants, with the pending
 // generation and the hash for those grants. No actors, history or other
 // teams' grants.
 func excerpt(obj AgentProfileV1, c caller) (AgentProfileV1, bool) {
@@ -83,7 +102,7 @@ func excerpt(obj AgentProfileV1, c caller) (AgentProfileV1, bool) {
 		spec = *p.Spec
 	}
 	out := AgentProfileV1{APIVersion: obj.APIVersion, Kind: obj.Kind, Metadata: ObjectMeta{Name: obj.Metadata.Name, Namespace: obj.Metadata.Namespace}}
-	out.Spec = AgentProfileSpec{Identity: spec.Identity, Mode: spec.Mode, Quota: spec.Quota}
+	out.Spec = AgentProfileSpec{Principal: spec.Principal, Quota: spec.Quota}
 	for _, g := range spec.Grants {
 		if c.in(g.ServerRef.Namespace) {
 			out.Spec.Grants = append(out.Spec.Grants, g)
@@ -103,7 +122,10 @@ func excerpt(obj AgentProfileV1, c caller) (AgentProfileV1, bool) {
 	}
 	// An expired profile stays visible with its expiry, as the owner team sees it (#2696).
 	out.Status.ExpiresAt = obj.Status.ExpiresAt
-	out.Status.NeedsResubmit = obj.Status.NeedsResubmit
+	// Other teams see only whether a person must submit it again, not the review state.
+	if i := slices.IndexFunc(obj.Status.Conditions, func(c Condition) bool { return c.Type == "ResubmitRequired" }); i >= 0 {
+		out.Status.Conditions = []Condition{obj.Status.Conditions[i]}
+	}
 	return out, true
 }
 
@@ -126,8 +148,8 @@ func (s *server) getProfileGeneration(w http.ResponseWriter, r *http.Request, c 
 	}
 	obj.Spec = g.Spec
 	obj.Metadata.Generation = int64(n)
-	obj.Status = AgentProfileStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: g.Hash, SubmittedBy: g.submitter(), ApprovedAt: g.ApprovedAt,
-		IdentityVerifiedAt: g.VerifiedAt, ExpiresAt: g.ExpiresAt, Grants: grantHashStatus(g)}
+	obj.Status = AgentProfileStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: g.Hash, SubmittedBy: g.submitter(r.Context()), ApprovedAt: g.ApprovedAt,
+		ExpiresAt: g.ExpiresAt, Grants: grantHashStatus(g)}
 	writeObject(w, http.StatusOK, obj)
 	return nil
 }
@@ -164,17 +186,10 @@ func (s *server) submitProfileHTTP(w http.ResponseWriter, r *http.Request, c cal
 	if err = checkGrantServers(r.Context(), db.pool, spec.Grants); err != nil {
 		return err
 	}
-	verified := false
-	if s.verifier != nil {
-		id := AgentIdentity{Cluster: spec.Identity.Cluster, Namespace: ns, App: spec.Identity.App, EntraClientID: spec.Identity.EntraClientID}
-		if verified, err = s.verifier.Verify(r.Context(), id); err != nil {
-			return err
-		}
-		if !verified {
-			return invalid("spec.identity.entraClientID", "the client id does not belong to %s:%s:%s", id.Cluster, ns, id.App)
-		}
+	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, create); err != nil {
+		return err
 	}
-	if err = db.submitProfile(r.Context(), c, in.Metadata, spec, verified, create); err != nil {
+	if err = setDecision(r.Context(), w, db, "agentprofiles", ns, in.Metadata.Name); err != nil {
 		return err
 	}
 	obj, err := db.profileObject(r.Context(), ns, in.Metadata.Name)
@@ -207,17 +222,24 @@ func grantTeamGuard(c caller, ns string, ref TypedRef) error {
 func approveProfile(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	var body struct {
-		Generation  int      `json:"generation"`
-		ServerRef   TypedRef `json:"serverRef"`
-		ContentHash string   `json:"contentHash"`
+		Generation  int       `json:"generation"`
+		ServerRef   *TypedRef `json:"serverRef"`
+		ContentHash string    `json:"contentHash"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		return err
 	}
-	if err := grantTeamGuard(c, ns, body.ServerRef); err != nil {
+	// The team's own approval of a whole generation is gone (F180): only a server's owner team grants.
+	if body.ServerRef == nil {
+		if !c.in(ns) {
+			return errV1NotFound
+		}
+		return invalid("serverRef", "is required: the owner team of the MCP server grants access")
+	}
+	if err := grantTeamGuard(c, ns, *body.ServerRef); err != nil {
 		return err
 	}
-	if err := db.grantProfile(r.Context(), c, ns, name, body.Generation, body.ServerRef, body.ContentHash); err != nil {
+	if err := db.grantProfile(r.Context(), c, ns, name, body.Generation, *body.ServerRef, body.ContentHash); err != nil {
 		return err
 	}
 	return writeProfileFor(r.Context(), w, db, c, ns, name)
@@ -260,7 +282,7 @@ func writeProfileFor(ctx context.Context, w http.ResponseWriter, db *DB, c calle
 	if !c.in(ns) {
 		ex, ok := excerpt(obj, c)
 		if !ok {
-			// The platform team stopping a profile sees only its identity and state.
+			// The platform team stopping a profile sees only its name and state.
 			ex = AgentProfileV1{APIVersion: obj.APIVersion, Kind: obj.Kind, Metadata: ObjectMeta{Name: name, Namespace: ns}}
 			ex.Status.Conditions = obj.Status.Conditions
 		}
@@ -268,4 +290,50 @@ func writeProfileFor(ctx context.Context, w http.ResponseWriter, db *DB, c calle
 	}
 	writeObject(w, http.StatusOK, obj)
 	return nil
+}
+
+// getProfileForOperator shows team copilot the whole profile, only while it
+// waits for team copilot; otherwise 404, as for a profile that does not exist.
+func getProfileForOperator(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	obj, err := db.profileObject(r.Context(), ns, name)
+	if err != nil {
+		return err
+	}
+	if !obj.Status.AwaitingOperatorApproval {
+		return errV1NotFound // the same answer as a missing profile
+	}
+	w.Header().Set("ETag", `"`+obj.Metadata.ResourceVersion+`"`)
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+func operatorApproveProfileHTTP(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	var body struct {
+		Generation  int    `json:"generation"`
+		ContentHash string `json:"contentHash"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		return err
+	}
+	if err := db.operatorApproveProfile(r.Context(), c, ns, name, body.Generation, body.ContentHash); err != nil {
+		return err
+	}
+	obj, err := db.profileObject(r.Context(), ns, name)
+	if err != nil {
+		return err
+	}
+	writeObject(w, http.StatusOK, obj)
+	return nil
+}
+
+// profileOperatorRoutes mounts team copilot's approval of a first Autonomous profile (F154).
+// The queue shares GET /agentprofiles with the team list, so apisRoutes hands it
+// ?awaitingOperatorApproval requests; this only builds its operator-group check.
+func (s *server) profileOperatorRoutes(g gate) {
+	s.profileQueue = g.authorizeOperatorGroup("agentprofiles", s.operatorKind("agentprofiles", listOperatorQueue))
+	base := apisPrefix + "/namespaces/{namespace}/agentprofiles/{name}/operatorapproval"
+	g.handle("GET "+base, s.operatorKind("agentprofiles", getProfileForOperator))
+	g.handle("POST "+base, s.operatorKind("agentprofiles", operatorApproveProfileHTTP))
 }

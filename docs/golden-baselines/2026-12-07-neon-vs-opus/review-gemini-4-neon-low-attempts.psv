@@ -1,0 +1,35 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        code-review
+# suite:        review
+# date:         2026-12-07
+# revision:     ebaa15fa8
+# personaHash:  24c82e454d70d94bc77a3b7a8ccdf7f8c572dbacc30d3b02e58e720fd277e704
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+cr-kotlin|1|0|pass|2519|37399|true|
+cr-tsx|1|0|pass|3651|50666|true|
+rv-pr|1|0|pass|4332|48301|true|
+rv-clean|1|0|pass|2235|41387|true|
+cr-kotlin|2|0|pass|2158|25620|true|
+cr-tsx|2|0|pass|2973|31383|true|
+rv-pr|2|0|pass|5032|55714|true|
+rv-clean|2|0|pass|1905|33224|true|
+cr-kotlin|3|0|pass|2383|25374|true|
+cr-tsx|3|0|pass|3585|32166|true|
+rv-pr|3|0|pass|4814|55085|true|
+rv-clean|3|0|pass|1872|36722|true|
+cr-kotlin|4|0|pass|2563|31516|true|
+cr-tsx|4|0|pass|3123|37349|true|
+rv-pr|4|0|pass|4568|43225|true|
+rv-clean|4|0|pass|1472|33978|true|
+cr-kotlin|5|0|pass|2153|30143|true|
+cr-tsx|5|0|pass|2916|34574|true|
+rv-pr|5|0|pass|6827|58108|true|
+rv-clean|5|0|pass|2405|38534|true|

@@ -213,7 +213,8 @@ func readManifestVars(t *testing.T, path string) map[string]any {
 	return vars
 }
 
-var manifestAction = regexp.MustCompile(`\{\{[^}\r\n]*\}\}`)
+// A leading backslash is Handlebars escaping: the action is emitted verbatim.
+var manifestAction = regexp.MustCompile(`\\?\{\{[^}\r\n]*\}\}`)
 
 func renderManifest(t *testing.T, source string, vars map[string]any) string {
 	t.Helper()
@@ -228,6 +229,9 @@ func renderManifest(t *testing.T, source string, vars map[string]any) string {
 		}
 		blockLine := false
 		rendered := manifestAction.ReplaceAllStringFunc(line, func(action string) string {
+			if strings.HasPrefix(action, `\`) {
+				return action[1:]
+			}
 			directive := strings.TrimSpace(action[2 : len(action)-2])
 			parts := strings.Fields(directive)
 			switch {
@@ -352,5 +356,125 @@ func TestProdCallerSwitchIsDevOnlyAndOnePerson(t *testing.T) {
 	}
 	if s, _ := dev["prod_caller_subs"].(string); !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(s) {
 		t.Errorf("prod_caller_subs must be exactly one lowercase sha256 hex, got %q", s)
+	}
+}
+
+func TestGitHubOrgIDFailsClosed(t *testing.T) {
+	for v, want := range map[string]int64{"": 0, "42": 42} {
+		if got, err := githubOrgID(v); err != nil || got != want {
+			t.Errorf("%q: got %d, %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"abc", "0", "-1"} {
+		if _, err := githubOrgID(v); err == nil {
+			t.Errorf("%q accepted", v)
+		}
+	}
+}
+
+func TestGitHubOrgIDSetInEveryEnv(t *testing.T) {
+	if !strings.Contains(string(readManifestFile(t, "app.yaml")), "name: FLEET_GITHUB_ORG_ID\n      value: \"11848947\"\n") {
+		t.Error("app.yaml must set FLEET_GITHUB_ORG_ID to navikt's org id 11848947 for dev and prod")
+	}
+}
+
+func TestOperatorGroupRendersInDevAndProd(t *testing.T) {
+	app := string(readManifestFile(t, "app.yaml"))
+	const group = "f59c8c77-7b73-4753-890a-2b483a07d18a"
+	devVars := readManifestVars(t, "dev-gcp.yaml")
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range devVars {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	for env, vars := range map[string]map[string]any{"dev": devVars, "prod": prodVars} {
+		if got := vars["operator_group_id"]; got != group {
+			t.Errorf("%s operator_group_id = %v, want team copilot's group", env, got)
+		}
+		out := renderManifest(t, app, vars)
+		for _, want := range []string{"claims:", "- id: " + group, "name: FLEET_CONTROL_OPERATOR_GROUP_ID\n      value: \"" + group + "\""} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s renders without %q", env, want)
+			}
+		}
+	}
+}
+
+// fleet-ci stays dev-only until «Klar for fleet-ci i prod» (M4 in the whole-path review).
+func TestFleetCIIsDevOnly(t *testing.T) {
+	for key := range readManifestVars(t, "prod-gcp.yaml") {
+		if strings.HasPrefix(strings.ToLower(key), "fleet_ci_") {
+			t.Errorf("prod-gcp.yaml sets %s", key)
+		}
+	}
+	prodVars := readManifestVars(t, "prod-gcp.yaml")
+	for key := range readManifestVars(t, "dev-gcp.yaml") {
+		if _, ok := prodVars[key]; !ok {
+			prodVars[key] = nil
+		}
+	}
+	rendered := renderManifest(t, string(readManifestFile(t, "app.yaml")), prodVars)
+	if strings.Contains(rendered, "FLEET_CI_") {
+		t.Error("prod manifest renders a FLEET_CI_* variable")
+	}
+	for i, rule := range decodeManifestApplication(t, rendered).Spec.AccessPolicy.Inbound.Rules {
+		if rule["application"] == "fleet-ci" {
+			t.Errorf("prod inbound rule %d admits fleet-ci", i)
+		}
+	}
+}
+
+// The dev smoke's flag and inbound rule exist in dev only. Prod may not even name fleet_smoke, with any value.
+func TestFleetSmokeAbsentInProd(t *testing.T) {
+	source := string(readManifestFile(t, "app.yaml"))
+	dev, prod := readManifestVars(t, "dev-gcp.yaml"), readManifestVars(t, "prod-gcp.yaml")
+	if _, ok := prod["fleet_smoke"]; ok {
+		t.Fatal("prod-gcp.yaml must not name fleet_smoke, with any value")
+	}
+	// On in dev: the fleet-smoke Naisjob (.nais/smoke.yaml) exists.
+	if v, ok := dev["fleet_smoke"]; !ok || v != true {
+		t.Errorf("dev-gcp.yaml fleet_smoke = %v, want true", v)
+	}
+	for k := range dev {
+		if _, ok := prod[k]; !ok {
+			prod[k] = nil
+		}
+	}
+	on := maps.Clone(dev)
+	on["fleet_smoke"] = true
+	devOut, prodOut := renderManifest(t, source, on), renderManifest(t, source, prod)
+	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke", "alert: FleetSmokeFailed"} {
+		if !strings.Contains(devOut, s) {
+			t.Errorf("dev manifest lacks %q", s)
+		}
+		if strings.Contains(prodOut, s) {
+			t.Errorf("prod manifest has %q", s)
+		}
+	}
+	// The flag value fleet-control accepts is exactly "true".
+	if !strings.Contains(devOut, "- name: FLEET_SMOKE_ENABLED\n      value: \"true\"\n") {
+		t.Error(`dev manifest must set FLEET_SMOKE_ENABLED to exactly "true"`)
+	}
+}
+
+// The fleet-smoke Naisjob: the fixed name fleet-control admits, fleet-control's tenant and Texas target.
+func TestFleetSmokeJob(t *testing.T) {
+	job := string(readManifestFile(t, "smoke.yaml"))
+	for _, want := range []string{"kind: Naisjob", "  name: fleet-smoke\n", "      tenant: nav.no\n", "value: dev-gcp:copilot:fleet-control\n", "- application: fleet-control\n"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("smoke.yaml lacks %q", want)
+		}
+	}
+	if !strings.Contains(string(readManifestFile(t, "app.yaml")), "      tenant: nav.no\n") {
+		t.Error("app.yaml: fleet-control is no longer in tenant nav.no; move fleet-smoke with it")
+	}
+}
+
+// Dev runs two replicas so the multi-replica paths (SKIP LOCKED sweeps, jti, notices) are exercised before prod.
+func TestDevRunsTwoReplicas(t *testing.T) {
+	dev := readManifestVars(t, "dev-gcp.yaml")
+	if got := fmt.Sprint(dev["replicas_min"]); got != "2" {
+		t.Fatalf("dev replicas_min = %s, want 2", got)
 	}
 }

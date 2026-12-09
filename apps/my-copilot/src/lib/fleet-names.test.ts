@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSameOrigin } from "./fleet-names";
+import { actorName, isSameOrigin } from "./fleet-names";
 
 const h = (headers: Record<string, string>) => new Headers(headers);
 
@@ -57,5 +57,15 @@ describe("isSameOrigin, malformed input", () => {
       expect(isSameOrigin(h({ origin: "https://app.test", "x-forwarded-host": host }))).toBe(false);
     }
     expect(isSameOrigin(h({ origin: "data:text/plain,x", host: "app.test", "x-forwarded-proto": "data" }))).toBe(false);
+  });
+});
+
+describe("actorName", () => {
+  it("names a person, else the team, never an ident", () => {
+    expect(actorName({ kind: "User", displayName: "Kari", team: "team-a" })).toBe("Kari");
+    expect(actorName({ kind: "User", team: "team-a" })).toBe("en person på team-a");
+    expect(actorName({ kind: "User", name: "A123456" })).toBe("en person");
+    expect(actorName({ kind: "Application", name: "app", team: "team-a" })).toBe("en app på team-a");
+    expect(actorName({ kind: "System", name: "seed" })).toBe("Fleet");
   });
 });

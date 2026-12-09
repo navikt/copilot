@@ -63,7 +63,7 @@ func TestValidatorContract(t *testing.T) {
 		if app == "" {
 			app = "app"
 		}
-		if got := validateUpstreamURL(tc.URL, tc.NS, app) == nil; got != tc.want() {
+		if got := ValidateUpstreamURL(tc.URL, tc.NS, app) == nil; got != tc.want() {
 			t.Errorf("upstream %q ns %q app %q: valid=%v, contract says %v", tc.URL, tc.NS, app, got, tc.want())
 		}
 	}

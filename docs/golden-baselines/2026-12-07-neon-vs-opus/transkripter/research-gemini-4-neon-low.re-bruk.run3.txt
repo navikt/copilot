@@ -1,0 +1,19 @@
+Søker etter forekomster av `maksAntall` i kodebasen.
+
+ / Search "maksAntall" 3 lines found
+
+Fant tre treff på `maksAntall`. Leser filene for å bekrefte definisjon og bruk.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+Konstanten `maksAntall` er definert i `src/main/kotlin/no/nav/demo/Config.kt:4` (`const val maksAntall = 100`) og brukes to steder:
+
+- `src/main/kotlin/no/nav/demo/App.kt:10` – skrives ut ved oppstart (`println("starter demo-tjeneste, maksAntall=$maksAntall")`)
+- `src/main/kotlin/no/nav/demo/Routes.kt:16` – begrenser antall oppgaver som returneres i `GET /api/oppgaver` (`oppgaver.take(maksAntall)`)
+
+Confidence: High (verifisert med søk i hele kodebasen og lesing av alle tre filene).
+

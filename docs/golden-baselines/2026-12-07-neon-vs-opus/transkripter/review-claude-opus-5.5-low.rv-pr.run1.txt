@@ -1,0 +1,64 @@
+ $ Shell Show branch diff 351 lines…
+   git --no-pager log --oneline main..vedtak-kafka; git --no-pager diff main...vedtak-kafka --stat;
+   git --no-pager diff main...vedtak-kafka
+
+ $ Shell Check tests and mise 9 lines…
+   ls; ls src/test 2>&1; command -v mise && mise check 2>&1 | tail -5
+
+Ingen tester i branchen. Repoet har ingen `mise`-tasks, så `mise check` feilet («no tasks defined»), og jeg har ikke bygget koden. Funnene under bygger på lesing av diffen.
+
+### Oppsummering
+Én commit (`8f2c374`). Den legger til en Kafka-consumer som fatter vedtak, et vedtak-API, Postgres og TokenX. Insert og `hentForSak` bruker parametrisert SQL. Branchen bør ikke merges nå: den har SQL-injeksjon, fnr i logg, et endepunkt uten autentisering, et helt åpent `accessPolicy` og en consumer som lager duplikate vedtak.
+
+**Funn:** 7 blokkere, 6 forslag, 1 nit.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|---|---|---|---|
+| `VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` settes rett inn i SQL-strengen |
+| `Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate`, så alle kan hente alle vedtak for et fnr |
+| `Routes.kt` | 25–28 | 🔴 | Ingen tilgangskontroll: enhver gyldig TokenX-bruker kan fatte vedtak for et hvilket som helst fnr |
+| `App.kt` | 40–43 | 🔴 | JWT-oppsettet mangler `verifier` (JWKS), issuer og audience. `validate` sjekker bare at `aud` finnes |
+| `VedtakService.kt` | 15 | 🔴 | `log.info("behandler $fnr")` skriver fnr til applikasjonsloggen |
+| `nais.yaml` | 22–25 | 🔴 | `inbound` med `application: "*"` og `namespace: "*"` åpner for alle tjenester i clusteret |
+| `VedtakConsumer.kt` | 23–27, 32–34 | 🔴 | Ikke idempotent. Retry kjører `fattVedtak` på nytt etter at vedtaket er lagret, og hvert forsøk får ny UUID. Se detaljer |
+| `VedtakConsumer.kt` | 24–25 | 🟡 | Én ugyldig melding eller tre feilede forsøk kaster unntak som dreper tråden. Consumeren stopper uten varsel, mens `/isalive` fortsatt svarer OK |
+| `App.kt` | 26–33 | 🟡 | Kafka-oppsettet mangler SSL (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`). Uten SSL kobler den trolig ikke til Aiven |
+| `App.kt` | 23 | 🟡 | `DB_JDBC_URL` er neppe miljøvariabelen Nais setter. Den heter typisk `NAIS_DATABASE_<APP>_<DB>_JDBC_URL` (eller med `envVarPrefix`). Jeg har ikke sjekket appnavnet |
+| – | – | 🟡 | Ingen migrasjon for tabellen `vedtak`, og ingen nedstenging av consumer, producer og datasource |
+| – | – | 🟡 | Ingen tester for service, consumer eller repository |
+| `build.gradle.kts` | 13–21 | 🟡 | Det finnes nå to `dependencies {}`-blokker. Slå dem sammen |
+| `VedtakService.kt` | 5 | 💭 | `Locale` importeres, men brukes ikke |
+
+### Detaljer
+
+**SQL-injeksjon** 🔴 Rød sone: input-validering, gå gjennom denne nøye.
+
+Med `fnr = "' OR '1'='1"` returnerer spørringen alle vedtak. Bruk samme mønster som `hentForSak`:
+```kotlin
+queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+```
+
+**Autentisering og autorisasjon** 🔴 Rød sone: tokenvalidering, gå gjennom denne nøye.
+
+- Konfigurer JWKS-verifier, `TOKEN_X_ISSUER` og `aud == TOKEN_X_CLIENT_ID`.
+- Flytt GET-endepunktet inn i `authenticate`.
+- Sjekk eierskap: `pid`-claimet skal matche fnr. Alternativt skal bare autoriserte saksbehandlere kunne kalle endepunktet.
+- Send helst fnr i body eller header, ikke i path. Path havner i access-logger.
+
+**accessPolicy**
+
+Wildcard-regelen gir alle tjenester i alle namespaces lov til å kalle appen. List opp de konkrete konsumentene.
+
+**Idempotens i consumeren**
+
+Retry fatter vedtaket på nytt hver gang, og hvert forsøk får ny UUID. Feiler `producer.send` etter at `lagre` har gått gjennom, ender du med to eller tre vedtak i DB for samme søknad. Committen skjer etter hele batchen. Krasjer prosessen midt i en batch, blir meldingene behandlet på nytt ved restart.
+
+Mulig løsning:
+- Bruk `soknadId` som idempotensnøkkel: unik constraint, eller sjekk om vedtaket finnes før du lagrer.
+- Skill lagring fra publisering, gjerne med en outbox.
+- Send meldinger som ikke kan parses, til en DLQ eller logg dem uten å stoppe consumeren.
+
+Still gjerne spørsmål om valgene over.
+

@@ -40,4 +40,4 @@ Upstream responses are cached in memory for 10 minutes, bounded to 32 MiB and sh
 
 ## Dev-GCP Tenant Caveat
 
-`kodeverk-api` in `dev-gcp` uses the `trygdeetaten.no` Entra tenant, whereas `mcp-kodeverk` (and `fleet-gateway`) uses `nav.no`. Because Entra OBO cannot cross tenants, Texas OBO token exchange against `kodeverk-api` in `dev-gcp` is expected to fail unless both apps share the same tenant. For this reason, the `/mcp/copilot/kodeverk` route in `apps/fleet-gateway/pilot-routes.dev.yaml` is disabled (`enabled: false`).
+`kodeverk-api` in `dev-gcp` uses the `trygdeetaten.no` Entra tenant, whereas `mcp-kodeverk` (and `fleet-gateway`) uses `nav.no`. Because Entra OBO cannot cross tenants, Texas OBO token exchange against `kodeverk-api` in `dev-gcp` is expected to fail unless both apps share the same tenant. For this reason, the `/mcp/copilot/kodeverk` route is disabled in dev fleet-control (`enabled: false`).

@@ -7,15 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/navikt/copilot/fleet-control/internal/auth"
 	"github.com/navikt/copilot/fleet-control/internal/model"
 	"github.com/navikt/copilot/fleet-control/internal/store"
 )
@@ -25,33 +22,22 @@ import (
 // publishes it. Any one member can revoke or roll back to the previously
 // published version: stopping takes one person, starting takes two.
 
-// draftSpec is the request body for a draft. The route path is not sent: it
-// is always /mcp/<namespace>/<name>, so a team can only claim routes in its
-// own namespace.
-type draftSpec struct {
-	Registry json.RawMessage `json:"registry,omitempty"`
-	Route    *struct {
-		Target      string   `json:"target"`
-		UpstreamURL string   `json:"upstream_url"`
-		Enabled     *bool    `json:"enabled"`
-		Tools       []string `json:"tools"`
-	} `json:"route,omitempty"`
-}
-
-// validateDraft applies the seed's validation (model.ValidateRoute) to hostile input and returns
-// the server it describes.
-func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, error) {
+// validateServer applies model.ValidateRoute and the registry rules to hostile input and returns
+// the server it describes. The route path is always /mcp/<namespace>/<name>, so a team can only
+// claim routes in its own namespace.
+func validateServer(cluster, ns, name string, route *model.Route, registry json.RawMessage) (model.Server, error) {
 	s := model.Server{Namespace: ns, Name: name}
-	if spec.Route == nil && len(spec.Registry) == 0 {
+	if route == nil && len(registry) == 0 {
 		return s, errors.New("registry or route is required")
 	}
-	if r := spec.Route; r != nil {
-		s.Route = &model.Route{Path: "/mcp/" + ns + "/" + name, Target: r.Target, UpstreamURL: r.UpstreamURL, Enabled: r.Enabled == nil || *r.Enabled, Tools: r.Tools}
-		if err := model.ValidateRoute(cluster, *s.Route); err != nil {
+	if route != nil {
+		route.Path = "/mcp/" + ns + "/" + name
+		if err := model.ValidateRoute(cluster, *route); err != nil {
 			return s, err
 		}
+		s.Route = route
 	}
-	if len(spec.Registry) > 0 {
+	if len(registry) > 0 {
 		// mcp-registry rejects the whole snapshot without these.
 		// shortcut: only the required fields; a validator shared with
 		// mcp-registry is the full fix (#2690).
@@ -59,16 +45,16 @@ func validateDraft(cluster, ns, name string, spec draftSpec) (model.Server, erro
 			Description any `json:"description"`
 			Version     any `json:"version"`
 		}
-		_ = json.Unmarshal(spec.Registry, &req)
+		_ = json.Unmarshal(registry, &req)
 		desc, _ := req.Description.(string)
 		ver, _ := req.Version.(string)
 		if strings.TrimSpace(desc) == "" || len(desc) > 100 || strings.TrimSpace(ver) == "" {
 			return s, errors.New("registry: description (1 to 100 characters) and version are required strings")
 		}
-		if err := validateRegistryExtras(spec.Registry); err != nil {
+		if err := validateRegistryExtras(registry); err != nil {
 			return s, fmt.Errorf("registry: %w", err)
 		}
-		e, err := parseRegistryEntry(spec.Registry)
+		e, err := parseRegistryEntry(registry)
 		if err != nil {
 			return s, fmt.Errorf("registry: %w", err)
 		}
@@ -145,17 +131,20 @@ func refuse(code int, reason, format string, args ...any) error {
 // writes that each fit cannot together exceed the limit.
 // The lock is only correct under READ COMMITTED: each statement after it must
 // see rows that writers holding the lock before us have committed.
-func lockRoutes(ctx context.Context, tx pgx.Tx) ([]model.Server, error) {
+func lockRoutes(ctx context.Context, tx pgx.Tx, cluster string) ([]model.Server, error) {
+	if cluster == "" {
+		return nil, errors.New("NAIS_CLUSTER_NAME is not set; route targets need a cluster")
+	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", store.SnapshotLockKey("routes")); err != nil {
 		return nil, err
 	}
-	return store.QueryServers(ctx, tx)
+	return store.QueryServers(ctx, tx, cluster)
 }
 
 // checkRoutesFit runs routesFit on what tx would publish, against before
 // from lockRoutes.
-func checkRoutesFit(ctx context.Context, tx pgx.Tx, ns string, before []model.Server) error {
-	servers, err := store.QueryServers(ctx, tx)
+func checkRoutesFit(ctx context.Context, tx pgx.Tx, cluster, ns string, before []model.Server) error {
+	servers, err := store.QueryServers(ctx, tx, cluster)
 	if err != nil {
 		return err
 	}
@@ -167,44 +156,6 @@ func checkRoutesFit(ctx context.Context, tx pgx.Tx, ns string, before []model.Se
 
 // routesFitPause lets a test widen the window between read and commit.
 var routesFitPause func()
-
-// adminHandler gets the acting person, the team it acts on and the store.
-type adminHandler func(w http.ResponseWriter, r *http.Request, js jobStore, actor, ns string) error
-
-// admin guards a write route: valid names (400), a user token from my-copilot
-// (401, 503 when Texas fails), membership of the owning team (403, 503 when
-// the lookup fails) and a database (503). Every check fails closed.
-func (s *server) admin(a *auth.Authz, adminClientID string, teams auth.TeamDirectory, h adminHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ns := r.PathValue("namespace")
-		if !dnsLabelRegex.MatchString(ns) {
-			http.Error(w, "namespace must be a lowercase DNS label", http.StatusBadRequest)
-			return
-		}
-		actor, email, err := a.User(r.Context(), r.Header.Get("Authorization"), adminClientID)
-		if !writeAuthError(w, err) {
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		member, err := teams.IsMember(ctx, ns, email)
-		if err != nil {
-			slog.Error("team lookup failed", "team", ns, "error", err)
-			http.Error(w, "team lookup unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if !member {
-			http.Error(w, "forbidden: not a member of team "+ns, http.StatusForbidden)
-			return
-		}
-		js := s.jobs()
-		if js == nil {
-			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		writeAPIError(w, "write "+ns, h(w, r.WithContext(ctx), js, actor, ns))
-	}
-}
 
 // decodeBody reads one JSON object of at most 1 MiB with no unknown fields.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {

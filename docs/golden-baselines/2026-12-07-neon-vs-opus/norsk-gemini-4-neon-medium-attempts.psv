@@ -1,0 +1,25 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        forfatter
+# suite:        norsk
+# date:         2026-12-07
+# revision:     b4dfbcd74
+# personaHash:  7dc812f5b7ff27338023000d5850a35386ea9cf60fe89cc93a1580b65c9e15d3
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+no-omskriv|1|0|pass|1087|56971|true|
+no-notis|1|0|pass|904|54876|true|
+no-omskriv|2|0|pass|973|64733|true|
+no-notis|2|0|pass|800|63843|true|
+no-omskriv|3|0|pass|980|55171|true|
+no-notis|3|0|pass|751|55693|true|
+no-omskriv|4|0|pass|978|59753|true|
+no-notis|4|0|pass|622|57565|true|
+no-omskriv|5|0|pass|994|63750|true|
+no-notis|5|0|pass|469|41593|true|

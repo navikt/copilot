@@ -366,69 +366,30 @@ func TestRealPostgresMigration008RefusesCaseCollisions(t *testing.T) {
 	}
 }
 
-// An image from before 007 keeps inserting jobs, before and after 007.
-func TestMigration007OldImage(t *testing.T) {
+// AgentJob data is dropped, not migrated (F162): a database with jobs, leases and orderer tokens
+// migrates to the agentøkt schema, and the old tables are gone.
+func TestMigrationAgentSessionsDropsJobs(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
-	if err := db.migrateTo(ctx, "005_v1alpha1.sql"); err != nil {
+	if err := db.migrateTo(ctx, "20261209T1000_ci_submitter.sql"); err != nil {
 		t.Fatal(err)
 	}
-	oldInsert := `INSERT INTO runtime_jobs (team, kind, params, on_expiry, max_attempts, created_by) VALUES ('team-a', 'k', '{}', 'requeue', 3, 'A111111') RETURNING id`
-	var before, after int64
-	if err := db.pool.QueryRow(ctx, oldInsert).Scan(&before); err != nil {
+	var job int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO runtime_jobs (team, kind, created_by) VALUES ('team-a', 'k', 'A111111') RETURNING id`).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO runtime_leases (job_id, runtime, claim_token, expires_at) VALUES ($1, 'rt', 'tok-0000000000000', now())`, job); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.pool.QueryRow(ctx, oldInsert).Scan(&after); err != nil {
-		t.Fatalf("old-image insert after 007: %v", err)
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('runtime_jobs', 'runtime_leases', 'runtime_orderer_tokens', 'runtime_budget_reservations')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("old tables left: %d %v", left, err)
 	}
-}
-
-// Rows from an image before 012 get {issuer, subject} from BackfillIdentity,
-// and a person's job keeps NULL, not ” (#2896).
-func TestMigration012BackfillIdentity(t *testing.T) {
-	db := openTestDB(t)
-	ctx := context.Background()
-	if err := db.migrateTo(ctx, "011_drop_legacy.sql"); err != nil {
+	if _, err := db.pool.Exec(ctx, `SELECT session_uid, run_uid, trace_id FROM audit_events LIMIT 0`); err != nil {
 		t.Fatal(err)
-	}
-	// The old image's profile insert.
-	spec := `{"identity":{"app":"studio-api","cluster":"dev-gcp","entraClientID":"` + appClientID + `"},"mode":"Delegated","grants":[{"serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"copilot","name":"dolly"},"allowedTools":["hent"],"maxRisk":"Read"}],"quota":{}}`
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_resources (namespace, name, published_generation, published_client_id) VALUES ('team-a', 'studio', 1, $1::uuid)`, appClientID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO agent_profile_generations (namespace, name, generation, spec, spec_hash, entra_client_id, submitted_by, submitted_by_kind,
-		approved_at, expires_at, identity_verified_at, grant_hashes) VALUES ('team-a', 'studio', 1, $1::jsonb, 'v1:x', $2::uuid, 'A111111', 'User', now(), now() + interval '1 day', now(), '{}')`,
-		spec, appClientID); err != nil {
-		t.Fatal(err)
-	}
-	oldJob := `INSERT INTO runtime_jobs (team, kind, created_by, orderer_client_id, orderer_subject) VALUES ('team-a', 'k', 'B444444', $1, $2)`
-	if _, err := db.pool.Exec(ctx, oldJob, appClientID, "66666666-6666-4666-8666-666666666666"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	// Old image after 012: still inserts, new columns stay empty.
-	if _, err := db.pool.Exec(ctx, oldJob, "", ""); err != nil {
-		t.Fatalf("old-image insert after 012: %v", err)
-	}
-	if n, err := db.BackfillIdentity(ctx, ""); err != nil || n != 0 {
-		t.Fatalf("backfill without issuer: %d %v", n, err)
-	}
-	if n, err := db.BackfillIdentity(ctx, testIssuer); err != nil || n != 2 {
-		t.Fatalf("backfill: %d %v", n, err)
-	}
-	var iss, sub string
-	if err := db.pool.QueryRow(ctx, `SELECT identity_issuer, identity_subject FROM agent_profile_generations`).Scan(&iss, &sub); err != nil || iss != testIssuer || sub != appClientID {
-		t.Fatalf("profile identity: %q %q %v", iss, sub, err)
-	}
-	var withOrderer, persons int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE orderer_issuer = $1 AND orderer_client = $2 AND orderer_sub <> ''),
-		count(*) FILTER (WHERE orderer_issuer IS NULL AND orderer_client IS NULL AND orderer_sub IS NULL) FROM runtime_jobs`, testIssuer, appClientID).Scan(&withOrderer, &persons); err != nil || withOrderer != 1 || persons != 1 {
-		t.Fatalf("jobs: delegated %d person %d %v", withOrderer, persons, err)
 	}
 }
 
@@ -510,4 +471,204 @@ func TestMigrationPrefixesUnique(t *testing.T) {
 			t.Fatal("want error on invalid timestamp")
 		}
 	})
+}
+
+// A *.notx.sql migration runs outside a transaction, and a retry rebuilds an
+// index an earlier failed attempt left INVALID.
+func TestRealPostgresNoTxMigrationRebuildsInvalidIndex(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	valid := func() bool {
+		t.Helper()
+		var ok bool
+		if err := db.pool.QueryRow(ctx, `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_at'::regclass`).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !valid() {
+		t.Fatal("index not valid after migrate")
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'audit_events_at'::regclass;
+		DELETE FROM schema_migrations WHERE version = '20261207T1201_audit_events_at.notx.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !valid() {
+		t.Fatal("INVALID index not rebuilt")
+	}
+}
+
+// Guards: the break-glass migration reruns as a no-op (same definitions, same ACL, PUBLIC keeps EXECUTE), and
+// the status trigger, a definer, has no public on its path.
+func TestMigrationPauseEngage(t *testing.T) {
+	db := openTestDB(t)
+	ctx := t.Context()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The later file redefines fleet_pause_engage, so a rerun replays both in order.
+	names := []string{"20261209T2200_pause_engage.sql", "20261210T0200_pause_engage_session_closed.sql"}
+	state := func() string {
+		t.Helper()
+		var s string
+		if err := db.pool.QueryRow(ctx, `SELECT string_agg(pg_get_functiondef(oid) || coalesce(proacl::text, '') || coalesce(array_to_string(proconfig, ';'), ''), '|' ORDER BY proname)
+			FROM pg_proc WHERE oid IN ('public.fleet_pause_engage(text, text, text)'::regprocedure, 'public.audit_events_track_status()'::regprocedure, 'public.fleet_break_glass_engage(text, text, text)'::regprocedure)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := state()
+	sql, err := migrationFS.ReadFile("migrations/" + names[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		b, err := migrationFS.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, string(b)); err != nil {
+			t.Fatalf("rerun %s: %v", name, err)
+		}
+	}
+	if after := state(); after != before {
+		t.Errorf("rerun changed the functions:\n%s\n%s", before, after)
+	}
+	var may bool
+	var cfg string
+	if err := db.pool.QueryRow(ctx, `SELECT has_function_privilege('public', 'public.fleet_pause_engage(text, text, text)', 'EXECUTE'),
+		array_to_string(proconfig, ';') FROM pg_proc WHERE oid = 'public.audit_events_track_status()'::regprocedure`).Scan(&may, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !may {
+		t.Error("PUBLIC lacks EXECUTE on fleet_pause_engage")
+	}
+	if cfg != "search_path=pg_catalog, pg_temp" {
+		t.Errorf("audit_events_track_status proconfig = %q", cfg)
+	}
+	// An older release's grant on the old function, and one made on from it, are gone after the migration.
+	for _, q := range []string{
+		`DO $$ BEGIN CREATE ROLE fleet_old_bg_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
+		`DO $$ BEGIN CREATE ROLE fleet_old_bg2_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$`,
+		`GRANT USAGE ON SCHEMA public TO fleet_old_bg_test`,
+		`GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO PUBLIC`,
+		`GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_old_bg_test WITH GRANT OPTION`,
+		`BEGIN; SET LOCAL ROLE fleet_old_bg_test; GRANT EXECUTE ON FUNCTION public.fleet_break_glass_engage(text, text, text) TO fleet_old_bg2_test; COMMIT`,
+		string(sql),
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, role := range []string{"public", "fleet_old_bg_test", "fleet_old_bg2_test"} {
+		if err := db.pool.QueryRow(ctx, `SELECT has_function_privilege($1, 'public.fleet_break_glass_engage(text, text, text)', 'EXECUTE')`, role).Scan(&may); err != nil || may {
+			t.Errorf("%s keeps EXECUTE on the old function (%v)", role, err)
+		}
+	}
+	// The status trigger acts only for audit_events.
+	if _, err := db.pool.Exec(ctx, `CREATE TABLE fake_audit (LIKE audit_events);
+		CREATE TRIGGER s AFTER INSERT ON fake_audit FOR EACH ROW EXECUTE FUNCTION audit_events_track_status()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO fake_audit (id, actor, action, namespace, name, at) VALUES (1, 'x', 'revoked', 'ns', 'n', now())`); err == nil || !strings.Contains(err.Error(), "only on public.audit_events") {
+		t.Error("the status trigger ran for another table")
+	}
+}
+
+func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	if err := db.migrateTo(ctx, "20261209T1800_spec_only_routes.sql"); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO servers (namespace, name, status) VALUES ('t', 'old', 'draft'), ('t', 'new', 'draft')`,
+		`INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, tools, submitted_by)
+			VALUES ('t', 'old', 1, '{}', '/mcp/t/old', 'dev-gcp:t:old', 'http://old.t', ARRAY['a'], 'x')`,
+		`INSERT INTO server_versions (namespace, name, version, spec, submitted_by) VALUES ('t', 'new', 1, '{"upstream":{"app":"new","url":"http://new.t"}}', 'x')`,
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A JSON null spec, or a spec without upstream.app beside a legacy route, also stops it.
+	for _, spec := range []string{`'null'`, `'{"registry":{}}'`, `'{"upstream":{}}'`} {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+` WHERE name = 'old'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("spec %s: want the migration to stop, got %v", spec, err)
+		}
+	}
+	// Each legacy column alone needs its spec value: 1800 dropped the CHECK that tied them.
+	for _, c := range [][2]string{
+		{`'{"registry":{}}'`, "route_path = '/mcp/t/old'"},
+		{`'{"registry":{}}'`, "target = 'dev-gcp:t:old'"},
+		{`'{"upstream":{"app":"old"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"url":"http://old.t"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"url":"http://old.t"},"allowedTools":["a"]}'`, "tools = ARRAY['a']"},
+		{`'{"upstream":{"app":"old","url":"http://old.t"}}'`, "tools = ARRAY['a']"},
+		{`'{"upstream":{"app":"old","url":"http://old.t"},"allowedTools":[]}'`, "tools = ARRAY['a']"},
+	} {
+		col := c[1]
+		for _, q := range []string{
+			`UPDATE server_versions SET spec = ` + c[0] + `, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`,
+			`UPDATE server_versions SET ` + col + ` WHERE name = 'old'`,
+		} {
+			if _, err := db.pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("%s with spec %s: want the migration to stop, got %v", col, c[0], err)
+		}
+	}
+	// A registry-only row (no legacy columns) without a spec object stops it on its own.
+	for _, spec := range []string{`NULL`, `'null'`} {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+`, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+			t.Fatalf("registry-only spec %s: want the migration to stop, got %v", spec, err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = NULL, route_path = '/mcp/t/old', target = 'dev-gcp:t:old', upstream_url = 'http://old.t', tools = ARRAY['a'] WHERE name = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
+		t.Fatalf("want the migration to stop on a version without spec, got %v", err)
+	}
+	var path string
+	if err := db.pool.QueryRow(ctx, `SELECT route_path FROM server_versions WHERE name = 'old'`).Scan(&path); err != nil || path != "/mcp/t/old" {
+		t.Fatalf("the legacy route must survive a stopped migration: %q %v", path, err)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM server_versions WHERE name = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'server_versions'
+		AND column_name IN ('route_path', 'target', 'upstream_url', 'enabled', 'tools')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("legacy columns left: %d %v", left, err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by) VALUES ('t', 'new', 2, '{}', 'x')`); err == nil {
+		t.Fatal("a version without spec must be refused after the migration")
+	}
+	again, err := migrationFS.ReadFile("migrations/20261209T2300_drop_legacy_route_columns.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, string(again)); err != nil {
+		t.Fatalf("the migration must be rerunnable: %v", err)
+	}
 }

@@ -59,24 +59,24 @@ func SynthesizeLegacy(collection string) *Manifest {
 			// Copilot CLI loads a single Nav persona; every other agent is
 			// reachable through it rather than selectable directly.
 			//
-			// Nav has enabled GPT-6.1 Sol and uses it as the tested default for
-			// agentic coding. A user pin still wins over this declaration.
+			// Nav uses GPT-6.2 Sol as the default (owner decision 2026-12-07, #3540:
+			// GPT-6.1 Sol is being retired). A user pin still wins over this declaration.
 			"copilot": {
 				PrimaryAgents: []string{"nav-pilot"},
-				DefaultModel:  "gpt-6.1-sol",
+				DefaultModel:  "gpt-6.2-sol",
 			},
 			// opencode's picker offers both Nav personas; everything else
 			// materializes as a subagent. The first entry is the persona
 			// launched by default.
 			"opencode": {
 				PrimaryAgents: []string{"nav-pilot", "nav-pilot-opus"},
-				DefaultModel:  "github-copilot/gpt-6.1-sol",
+				DefaultModel:  "github-copilot/gpt-6.2-sol",
 			},
 			// pi uses the same package default and provider-qualified id as
 			// opencode.
 			"pi": {
 				PrimaryAgents: []string{"nav-pilot"},
-				DefaultModel:  "github-copilot/gpt-6.1-sol",
+				DefaultModel:  "github-copilot/gpt-6.2-sol",
 			},
 		},
 		Layout: &Layout{

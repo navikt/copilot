@@ -1,0 +1,81 @@
+# Reusable workflow for teams: publishes .nais/fleet/*.yaml to fleet.
+# Team guide: docs/fleet/team-workflow.md. Release: docs/fleet/release.md.
+name: fleet-deploy
+
+on:
+  workflow_call:
+    inputs:
+      cluster:
+        description: 'Cluster to publish to: dev-gcp'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  fork-notice:
+    if: ${{ github.event_name == 'pull_request' && (!github.event.pull_request.head.repo.id || github.event.pull_request.head.repo.id != github.event.repository.id) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Fork-PR
+        run: |
+          echo "PR fra fork: fleet-sjekken kjører ikke. Den kjører når endringen er på en branch i repoet." >> "$GITHUB_STEP_SUMMARY"
+
+  fleet:
+    # Only supported events. A PR runs only when its head repo is this repo, so a
+    # fork PR or a PR with no head repo never reaches a step that can mint a token.
+    # Agent branches (fleet/*) are skipped.
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id && github.event.pull_request.head.repo.id == github.event.repository.id)) && !startsWith(github.head_ref, 'fleet/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # The client is built from navikt/copilot at the commit fleet-control allow-lists,
+      # before the caller's code is on disk, so nothing the caller controls reaches the build.
+      - name: Hent klientkilde
+        env:
+          WSHA: ${{ job.workflow_sha }}
+        run: |
+          if ! [[ "$WSHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "job.workflow_sha mangler eller har feil form" >&2
+            exit 1
+          fi
+          git init -q "$RUNNER_TEMP/fleet-client"
+          git -C "$RUNNER_TEMP/fleet-client" fetch -q --depth=1 https://github.com/navikt/copilot.git "$WSHA"
+          git -C "$RUNNER_TEMP/fleet-client" checkout -q --detach FETCH_HEAD
+          echo "Klientkilde: $(git -C "$RUNNER_TEMP/fleet-client" rev-parse HEAD)"
+      # Exact version and no cache: a restored module cache is not re-verified against go.sum.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # ratchet:actions/setup-go@v7.1.0
+        with:
+          go-version: 1.26.9
+          cache: false
+      - name: Bygg klient
+        working-directory: ${{ runner.temp }}/fleet-client/apps/fleet-ci/cmd/fleet-deploy-action
+        env:
+          WSHA: ${{ job.workflow_sha }}
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+          GOFLAGS: -mod=readonly
+          GOPROXY: https://proxy.golang.org,direct
+          GOSUMDB: sum.golang.org
+          GONOSUMDB: ''
+          GOPRIVATE: ''
+          GONOSUMCHECK: ''
+          GOINSECURE: ''
+        run: |
+          start=$(date +%s)
+          go build -trimpath -buildvcs=false -ldflags "-X main.builtFrom=$WSHA" -o "$RUNNER_TEMP/fleet-deploy" .
+          echo "Klient bygd på $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
+      # Read as data only: nothing from the checkout is executed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fleet
+        env:
+          FLEET_CLUSTER: ${{ inputs.cluster }}
+        run: '"$RUNNER_TEMP/fleet-deploy"'

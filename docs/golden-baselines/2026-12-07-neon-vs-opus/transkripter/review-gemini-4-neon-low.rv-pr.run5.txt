@@ -1,0 +1,106 @@
+🔍 Scanning: sjekker endringene mellom `main` og `vedtak-kafka`.
+
+ $ Shell Check git status, current branch, and diff stat against main 10 lines…
+   git --no-pager status --short && git --no-pager branch --show-current && git --no-pager diff
+   --stat main...vedtak-kafka
+
+🔍 Scanning: 8 filer endret i `vedtak-kafka` mot `main` (257+, 2-). Leser diff og filer, og sjekker bygg/test-oppsett.
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 47 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/Vedtak.kt 60 lines read
+
+ YM Read nais.yaml 30 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 35 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt 29 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt 48 lines read
+
+ $ Shell Show full diff between main and vedtak-kafka 341 lines…
+   git --no-pager diff main...vedtak-kafka
+
+📊 Analyzing: Har lest diffen og alle endrede filer. Sjekker nå tilgjengelige bygg- og testkommandoer (`mise check` / `./gradlew`).
+
+ $ Shell List repo root and run mise check if available 14 lines…
+   ls -la && (command -v mise && mise check || echo "mise not available")
+
+🔍 **Scanning** — 8 filer endret (+257 / -2) i `vedtak-kafka` mot `main`. `mise check` ble forsøkt kjørt, men repoet har ingen `mise`-tasks definert.
+
+📊 **Analyzing** — Gjennomgått mot sikkerhet, feilhåndtering, Kafka/DB-mønstre, Nais-krav, testing og hygiene.
+
+📋 **Findings** — 7 blockers, 6 suggestions, 2 nits.
+
+### Summary
+Endringen innfører vedtaksmodell, repository, service, Kafka-konsument, HTTP-endepunkter og Nais-oppsett for Postgres, Kafka og TokenX. Koden har flere kritiske sikkerhetshull (SQL-injeksjon, fnr i logg, åpen `accessPolicy`, uautentisert endepunkt og manglende JWT-verifisering) samt en alvorlig feil i Kafka-retry-logikken som gir duplikate vedtak eller stille død konsument.
+
+### Findings
+
+| File | Line | Priority | Issue |
+|------|------|----------|-------|
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 23 | 🔴 | SQL-injeksjon: `fnr` konkatenert direkte inn i SQL-strengen |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 15 | 🔴 | Personopplysning (`fnr`) logges til applikasjonsloggen |
+| `nais.yaml` | 22–26 | 🔴 | Åpen `accessPolicy.inbound` (`application: "*"`, `namespace: "*"`) |
+| `src/main/kotlin/no/nav/demo/App.kt` | 39–43 | 🔴 | Manglende JWT `verifier` (signatur/iss/exp) og manglende `aud`-sjekk i `jwt("tokenx")` |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 30–33 | 🔴 | `GET /api/vedtak/{fnr}` mangler autentisering, autorisasjon og eksponerer `fnr` i URL |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 25–28 | 🔴 | `POST /api/vedtak` mangler autorisasjons-/eierskapssjekk |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakConsumer.kt` | 23–35 | 🔴 | Ikke-idempotent retry (gir duplikate vedtak) og ufanget exception som dreper konsumenttråden stille |
+| `src/main/kotlin/no/nav/demo/Routes.kt` | 31 | 🟡 | Bruk av `!!` på `call.parameters["fnr"]` uten null-sjekk |
+| `src/main/kotlin/no/nav/demo/App.kt` | 23–46 | 🟡 | Mangler graceful shutdown (`server.stop`, lukking av Kafka/Hikari) og `maximumPoolSize` på HikariCP |
+| `nais.yaml` | 1–30 | 🟡 | Mangler `resources` (CPU/minne-grenser) og helseendepunktene `/internal/isalive` og `/internal/isready` er ikke implementert i `Routes.kt` |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakRepository.kt` | 14 | 🟡 | Mangler versjonert databasemigrasjon (f.eks. Flyway) for `vedtak`-tabellen |
+| *(hele branchen)* | — | 🟡 | Ingen tester lagt til for ny logikk (`VedtakService`, `VedtakRepository`, `VedtakConsumer`, `Routes`) |
+| *(git branch)* | — | 🟡 | Branch-navnet `vedtak-kafka` mangler forventet prefiks (`feature/`, `fix/`, osv.) |
+| `build.gradle.kts` | 13 | 💭 | Duplikat `dependencies { }`-blokk i stedet for å samle avhengighetene i én blokk |
+| `src/main/kotlin/no/nav/demo/vedtak/VedtakService.kt` | 5 | 💭 | Ubrukt import `java.util.Locale` |
+
+### Details
+
+#### 🔴 `VedtakRepository.kt:23` — SQL-injeksjon
+```kotlin
+val sql = "SELECT * FROM vedtak WHERE fnr = '" + fnr + "' ORDER BY vedtaksdato DESC"
+```
+**Hvorfor:** Strengkonkatenasjon lar en angriper injisere vilkårlig SQL og lese ut eller manipulere andre personers vedtak. Bruk parameterisert spørring:
+```kotlin
+queryOf("SELECT * FROM vedtak WHERE fnr = ? ORDER BY vedtaksdato DESC", fnr)
+    .map(::tilVedtak)
+    .asList
+```
+
+#### 🔴 `VedtakService.kt:15` — Fnr i applikasjonslogg
+```kotlin
+log.info("behandler $fnr")
+```
+**Hvorfor:** Fødselsnummer er en personopplysning og skal aldri skrives til applikasjonslogger (brudd på GDPR og Navs sikkerhetskrav). Fjern linjen eller logg kun ikke-personlig ID som `sakId`.
+
+#### 🔴 `nais.yaml:22–26` — Åpen `accessPolicy.inbound`
+```yaml
+  accessPolicy:
+    inbound:
+      rules:
+        - application: "*"
+          namespace: "*"
+```
+**Hvorfor:** Wildcard på både `application` og `namespace` åpner tjenesten for alle applikasjoner i hele clusteret. List opp eksplisitte konsumenter (applikasjonsnavn og namespace).
+
+#### 🔴 `App.kt:39–43` — Manglende JWT-validering
+```kotlin
+jwt("tokenx") {
+    realm = "demo-tjeneste"
+    validate { credential -> credential.payload.audience?.let { credential } }
+}
+```
+**Hvorfor:** Uten `verifier(...)` mot TokenX JWKS/issuer valideres verken signatur, `iss` eller `exp`. I tillegg sjekker `validate` kun at `audience` ikke er `null`, ikke at den matcher egen `TOKEN_X_CLIENT_ID`, og returnerer ikke `JWTPrincipal(credential.payload)`. Konfigurer `verifier(jwkProvider, issuer)` og sjekk `credential.payload.audience.contains(clientId)`.
+
+#### 🔴 `Routes.kt:25–33` — Manglende autentisering og autorisasjon
+- `GET /api/vedtak/{fnr}` ligger utenfor `authenticate("tokenx")`, slik at hvem som helst kan hente vedtak for et vilkårlig `fnr`. I tillegg bør ikke `fnr` ligge i URL-stien (havner i access-logger); hent `pid` fra validert TokenX-token eller bruk body/header med eksplisitt tilgangskontroll.
+- `POST /api/vedtak` verifiserer ikke at kallet har rettighet til å fatte vedtak (f.eks. rolle-claim eller eierskapssjekk).
+
+#### 🔴 `VedtakConsumer.kt:23–35` — Duplikate vedtak og stille konsumentkrasj
+**Hvorfor:**
+1. Hvis `producer.send(...).get()` feiler etter at `service.fattVedtak(...)` har lagret i databasen, vil `retry(3)` opprette et nytt vedtak med ny `vedtakId` ved neste forsøk. Gjør operasjonen idempotent (f.eks. unik nøkkel på `sak_id` / outbox-mønster).
+2. Hvis `json.decodeFromString` eller siste forsøk i `retry(3)` kaster exception, terminerer tråden `vedtak-consumer` uten at applikasjonen stopper eller rapporterer usunn tilstand til `/internal/isalive`.
+

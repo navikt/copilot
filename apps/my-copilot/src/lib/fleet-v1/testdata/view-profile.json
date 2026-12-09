@@ -1,0 +1,7 @@
+{
+  "environment": "dev-gcp",
+  "team": "team-a",
+  "name": "agent",
+  "spec": {},
+  "status": {}
+}

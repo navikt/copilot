@@ -180,7 +180,7 @@ func TestPostgresStore_ReadsRowsFromOlderVersion(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO items (kind, key, value, expires_at, created_at) VALUES
 		($1, 'legacy', '\x6f6c64', $3, $2),
 		($4, 'gone', '\x6f6c64', $2, $2)`,
-		KindPendingEntraLegacy, now, now.Add(time.Hour), KindSession); err != nil {
+		"pending_entra", now, now.Add(time.Hour), KindSession); err != nil {
 		t.Fatalf("seed items: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO revoked (jti, expires_at) VALUES ('old-jti', $1)`, now.Add(time.Hour)); err != nil {
@@ -194,7 +194,7 @@ func TestPostgresStore_ReadsRowsFromOlderVersion(t *testing.T) {
 	if revoked, err := s.IsRevoked(ctx, "old-jti"); err != nil || !revoked {
 		t.Fatalf("old revocation = %v, %v; want true", revoked, err)
 	}
-	if v, ok, err := s.Get(ctx, KindPendingEntraLegacy, "legacy"); err != nil || !ok || string(v) != "old" {
+	if v, ok, err := s.Get(ctx, "pending_entra", "legacy"); err != nil || !ok || string(v) != "old" {
 		t.Fatalf("legacy item = %q, %v, %v", v, ok, err)
 	}
 	if _, ok, err := s.Pop(ctx, KindSession, "gone"); err != nil || ok {
@@ -202,5 +202,21 @@ func TestPostgresStore_ReadsRowsFromOlderVersion(t *testing.T) {
 	}
 	if n, err := s.Incr(ctx, "rl:x", time.Minute); err != nil || n != 1 {
 		t.Fatalf("Incr after migration 2 = %d, %v", n, err)
+	}
+}
+
+// The DELETE in Pop does not filter on expiry, so the expiry check after it is the only guard.
+func TestPostgresStore_PopRefusesExpired(t *testing.T) {
+	dsn, _ := pgTestURL(t)
+	clk := &testClock{t: time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)}
+	s := newPGStore(t, dsn, clk, nil)
+	ctx := context.Background()
+
+	if err := s.Put(ctx, KindSession, "k", []byte("v"), time.Minute); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	clk.Add(2 * time.Minute) // expired but not swept
+	if v, ok, err := s.Pop(ctx, KindSession, "k"); err != nil || ok {
+		t.Fatalf("Pop of expired row = %q, %v, %v; want not found", v, ok, err)
 	}
 }

@@ -1,0 +1,7 @@
+skill|type|lang|nr|run|model|fired|bytes|exit|credits
+security-review|positiv|-|1|1|gemini-4-neon|security-review|2043|0|10.827
+security-review|positiv|-|2|1|gemini-4-neon|security-review|1896|0|11.103
+security-review|nesten|nb|1|1|gemini-4-neon|-|717|0|9.204
+security-review|nesten|nb|2|1|gemini-4-neon|-|560|0|1.363
+security-review|nesten|en|3|1|gemini-4-neon|-|562|0|2.489
+security-review|nesten|en|4|1|gemini-4-neon|-|738|0|5.859

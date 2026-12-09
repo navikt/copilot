@@ -7,12 +7,29 @@ const reasons: string[] = JSON.parse(
   readFileSync(new URL("../../../../fleet-control/internal/api/reasons.json", import.meta.url), "utf8")
 );
 const outOfScope = [
-  "AlreadyKilling",
-  "JobNotActive",
+  "AppAlreadyKnown",
+  "AutonomousNoMCP",
+  "BindingNarrowed",
+  "BindingNotReady",
+  "BindingRevoked",
+  "ChangedOutsideGit",
+  "ClientIDChanged",
+  "Conflict",
+  "EventsExpired",
+  "ExistsOutsideGit",
   "KillSwitchOn",
   "LeaseEnded",
-  "OrdererUnknown",
+  "McpUnavailable",
+  "NotTeamMember",
+  "OperationConflict",
+  "OperatorApprovalNotNeeded",
   "OverSnapshotBudget",
+  "PersonDraftPending",
+  "PrincipalMismatch",
+  "ProfilePrincipalChanged",
+  "StaleRun",
+  "TokenTooShort",
+  "WorkloadInUse",
 ];
 
 it.each([
@@ -21,9 +38,7 @@ it.each([
   ["RegistryNameTaken", "error-registry-name.json"],
   ["StaleResourceVersion", "error-stale.json"],
 ])("matches the public fixture for %s", (reason, fixture) => {
-  const expected = JSON.parse(
-    readFileSync(new URL(`../../../../fleet-control/testdata/v1/${fixture}`, import.meta.url), "utf8")
-  );
+  const expected = JSON.parse(readFileSync(new URL(`./testdata/${fixture}`, import.meta.url), "utf8"));
   const problem = mapControllerError({ status: 409, reason, fields: [] });
   expect(problem.status).toBe(409);
   expect({ error: problem.body }).toEqual(expected);

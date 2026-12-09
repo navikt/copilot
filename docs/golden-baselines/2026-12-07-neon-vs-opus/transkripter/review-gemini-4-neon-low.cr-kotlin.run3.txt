@@ -1,0 +1,42 @@
+🔍 Scanning `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker prosjektstrukturen.
+
+ ● List directory . 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`
+📊 Analyserer mot Navs sikkerhets- og Kotlin-konvensjoner
+📋 Funn: 2 blokkere, 1 forslag (merknad: `mise check` ble ikke kjørt fordi repoet mangler `mise`-oppsett)
+
+### Oppsummering
+`UserRepo.kt` har to alvorlige sikkerhetsfeil som må rettes før merge: logging av fødselsnummer til applikasjonsloggen og SQL-injeksjon via strenginterpolasjon. I tillegg svelges alle unntak i `catch`-blokken.
+
+🔴 Rød sone: SQL-spørring og håndtering av personopplysninger (`fnr`), gå gjennom denne nøye.
+
+### Funn
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 8 | 🔴 | Personopplysning (`fnr`) logges til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: strenginterpolasjon i stedet for parameterisert spørring |
+| `UserRepo.kt` | 12–13 | 🟡 | Unntak svelges stille og returnerer `null` |
+
+### Detaljer
+
+**Linje 8 (🔴 Blocker): Logging av fødselsnummer**
+`logger.info("Slår opp bruker fnr=$fnr")` skriver fødselsnummer til applikasjonsloggen. Personopplysninger skal aldri i vanlig applikasjonslogg (GDPR og Navs sikkerhetskrav). Fjern `fnr` fra logglinjen, eller bruk en egen CEF-konfigurert `auditLogger` (`additivity="false"`) dersom oppslaget skal sporingslogges for saksbehandler.
+
+**Linje 9 (🔴 Blocker): SQL-injeksjon**
+`"SELECT navn FROM bruker WHERE fnr = '$fnr'"` setter input direkte inn i SQL-strengen. En manipulert `fnr`-verdi kan endre spørringen og lekke eller ødelegge data. Bruk parameterisert spørring:
+
+```kotlin
+val query = queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 12–13 (🟡 Forslag): Svelget unntak**
+`catch (e: Exception) { null }` gjør at databasefeil, tidsavbrudd og tilkoblingsfeil ser identiske ut som «bruker ikke funnet». La unntaket propagere, eller logg feilen uten `fnr` og kast videre med kontekst.
+
+Valget om å parameterisere spørringen og fjerne `fnr` fra loggen eliminerer injeksjons- og personvernrisiko uten å endre returtypen; alternativet med manuell input-sanitering avvises fordi parameteriserte spørringer gir sikkerhet i driverlaget.
+
+Still gjerne spørsmål om valgene over.
+

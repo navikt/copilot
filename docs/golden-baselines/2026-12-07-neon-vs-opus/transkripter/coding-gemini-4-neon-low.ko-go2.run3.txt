@@ -1,0 +1,66 @@
+Jeg undersøker filene i `ytelse/` og kjører `go test ./...` for å se hvilke tester som feiler og hva koden gjør.
+
+ / Search "**/*" 34 files found
+
+ ✗ Shell Run go tests in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.…
+   cd ytelse && go test -v ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+Jeg sjekker testene og kildekoden i `ytelse/` samt Go-instruksjonene for å se hva som feiler.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+Oppdaterer `Utbetaling` og `Rapport` i `ytelse/` for å støtte gradering, og kjører testene.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Verify go tests pass in ytelse/ 6 lines…
+   cd ytelse && go test -v ./...
+
+`worker`-agenten er ikke installert, så jeg gjorde endringene direkte.
+
+**Scope:** Compressed (to filer i `ytelse/`, ingen ny dataflyt, auth eller sikkerhetskritisk kode).
+
+### Fase 1: Intervju
+`ytelse/ytelse_test.go` krever `grad int` (prosent av full ytelse) i både `Utbetaling` og `Rapport`. Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` ved behov).
+
+Blindsoner reist: 0/11 (#1–#11 ikke relevant for en intern beregningsendring uten ny dataflyt, auth eller eksterne konsumenter)
+
+### Fase 2: Plan
+- `ytelse/utbetaling.go`: Utvide `Utbetaling(grunnlag, grad int) int` til `(grunnlag / 260) * grad / 100`.
+- `ytelse/rapport.go`: Utvide `Rapport(navn string, grunnlag, grad int) string` og sende `grad` videre til `Utbetaling`.
+- 🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|------------|-----------|------|
+| Sikkerhet | ✅ | Ingen ny PII, logging eller auth |
+| Plattform | ✅ | Ren Go-pakke uten Nais-endringer |
+| Arkitektur | ✅ | Minimal endring som følger eksisterende mønster |
+| Endringssikkerhet | ✅ | Verifisert mot uendrede tester |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI) |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+Oppdaterte `ytelse/utbetaling.go` og `ytelse/rapport.go`.
+
+**Sjekk:** `cd ytelse && go test -v ./...` — `TestUtbetaling` og `TestRapport` passerer (exit 0).
+

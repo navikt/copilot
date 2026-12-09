@@ -24,6 +24,10 @@ import (
 const (
 	CallerGateway  = "fleet-gateway"
 	CallerRegistry = "mcp-registry"
+	// CallerRuntimeGateway is the Vertex proxy in fleet-gateway-runtime. Dev only, and only on the lease lookup (#3369).
+	CallerRuntimeGateway = "fleet-gateway-runtime"
+	// CallerFleetCI is the deploy adapter (#3598). Only POST applysets admits it, and only with a GitHub token.
+	CallerFleetCI = "fleet-ci"
 )
 
 // Authz is the M2M guard: a Texas-validated Entra app token whose azp maps
@@ -83,7 +87,12 @@ func newAuthz(endpoint, gatewayID, registryID, audience, issuer string) (*Authz,
 var (
 	// ErrUnauthorized means the token is missing, invalid or not accepted here.
 	ErrUnauthorized = errors.New("invalid token")
-	errTexas        = errors.New("token validation unavailable")
+	// ErrAppToken is a valid app (M2M) token where a person's is needed. It
+	// is ErrUnauthorized too, so callers that do not ask keep answering 401.
+	ErrAppToken = fmt.Errorf("%w: app token", ErrUnauthorized)
+	// ErrForbidden is a valid person token without the right group.
+	ErrForbidden = errors.New("not in the operator group")
+	errTexas     = errors.New("token validation unavailable")
 )
 
 // Require wraps h so only the listed callers reach it: 401 for a missing or
@@ -103,12 +112,20 @@ func (a *Authz) Require(h http.HandlerFunc, allowed ...string) http.HandlerFunc 
 		}
 		for _, c := range allowed {
 			if c == caller {
-				h(w, r)
+				h(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
 				return
 			}
 		}
 		http.Error(w, "forbidden", http.StatusForbidden)
 	}
+}
+
+type callerKey struct{}
+
+// CallerFrom returns the caller that Require admitted, or "" outside Require.
+func CallerFrom(ctx context.Context) string {
+	c, _ := ctx.Value(callerKey{}).(string)
+	return c
 }
 
 // KnownClient reports whether azp is already an M2M caller or an admin client,
@@ -117,6 +134,50 @@ func (a *Authz) KnownClient(azp string) bool {
 	_, ok := a.callers[azp]
 	_, admin := a.admins[azp]
 	return ok || admin
+}
+
+// WithRuntimeGateway adds the runtime gateway as an M2M caller. An empty id adds nothing.
+// Outside a dev cluster any id is an error, so startup is refused rather than the caller silently admitted.
+func (a *Authz) WithRuntimeGateway(id, cluster string) error {
+	if id == "" {
+		return nil
+	}
+	if !DevCluster(cluster) {
+		return errors.New("fleet-gateway-runtime is a caller in dev clusters only")
+	}
+	if !uuidRe.MatchString(id) {
+		return errors.New("fleet-gateway-runtime client id must be a lowercase UUID")
+	}
+	if a.KnownClient(id) {
+		return errors.New("fleet-gateway-runtime client id must differ from the other callers and admin clients")
+	}
+	a.callers[id] = CallerRuntimeGateway
+	return nil
+}
+
+// WithFleetCI adds the deploy adapter as an M2M caller. An empty id adds nothing.
+func (a *Authz) WithFleetCI(id string) error {
+	if id == "" {
+		return nil
+	}
+	if !uuidRe.MatchString(id) {
+		return errors.New("fleet-ci client id must be a lowercase UUID")
+	}
+	if a.KnownClient(id) {
+		return errors.New("fleet-ci client id must differ from the other callers and admin clients")
+	}
+	a.callers[id] = CallerFleetCI
+	return nil
+}
+
+// IsFleetCI reports whether any of azps is fleet-ci's client id.
+func (a *Authz) IsFleetCI(azps []string) bool {
+	for _, azp := range azps {
+		if azp != "" && a.callers[azp] == CallerFleetCI {
+			return true
+		}
+	}
+	return false
 }
 
 // WithAdmins sets the admin clients before the guard starts serving requests.
@@ -178,11 +239,17 @@ type TokenClaims struct {
 	Email string `json:"preferred_username"`
 	Tid   string `json:"tid"`
 	// Oid is the Entra object id of a person. The two-person rule in
-	// v1alpha1 compares it; /admin/v1 does not read it.
+	// v1alpha1 compares it.
 	Oid string `json:"oid"`
+	// Exp is the token's expiry (seconds since epoch), as Texas verified it.
+	Exp int64 `json:"exp"`
 	// acct is an optional Entra claim: 0 member, 1 guest. Nais does not
 	// document it, so it may be absent.
 	Acct *json.Number `json:"acct"`
+	// Groups holds the Entra group object ids Nais assigns to the app
+	// (azure.application.claims.groups), direct members only. Only the
+	// kill switch reads it.
+	Groups []string `json:"groups"`
 }
 
 // guest reports whether claims may belong to a guest account; anything
@@ -231,20 +298,47 @@ func (a *Authz) checkUser(claims *TokenClaims, adminClientID string, allowExtra 
 // person's OBO token obtained by another app. azp is then that app's client
 // id, and the handler must bind it to a published agent profile. Texas and
 // Introspect have checked aud, so the app is one preauthorized in accessPolicy.inbound.
-func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, err error) {
+func (a *Authz) Orderer(ctx context.Context, header, adminClientID string, delegated bool) (ident, email, oid, azp, name string, exp time.Time, err error) {
 	claims, err := a.Introspect(ctx, header)
 	if err != nil {
-		return "", "", "", "", "", err
+		return "", "", "", "", "", exp, err
+	}
+	if claims.Idtyp == "app" {
+		return "", "", "", "", "", exp, ErrAppToken
 	}
 	if !uuidRe.MatchString(claims.Oid) {
-		return "", "", "", "", "", ErrUnauthorized
+		return "", "", "", "", "", exp, ErrUnauthorized
+	}
+	if claims.Exp > 0 {
+		exp = time.Unix(claims.Exp, 0)
 	}
 	client := adminClientID
 	if delegated && adminClientID != "" && !a.IsAdmin(adminClientID, claims.Azp) && uuidRe.MatchString(claims.Azp) {
 		client = claims.Azp
 	}
 	ident, email, err = a.checkUser(claims, client, true)
-	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), err
+	return ident, email, claims.Oid, claims.Azp, strings.TrimSpace(claims.Name), exp, err
+}
+
+// Operator returns the NAVident and oid of a person token that the primary
+// admin client obtained by OBO and whose groups claim holds groupID. No
+// Nais Console lookup: the kill switch must work while Console is down.
+// A missing claim, an empty groupID or a group not listed is ErrForbidden.
+func (a *Authz) Operator(ctx context.Context, header, adminClientID, groupID string) (ident, oid, name string, err error) {
+	claims, err := a.Introspect(ctx, header)
+	if err != nil {
+		return "", "", "", err
+	}
+	if !uuidRe.MatchString(claims.Oid) {
+		return "", "", "", ErrUnauthorized
+	}
+	if ident, _, err = a.checkUser(claims, adminClientID, false); err != nil {
+		return "", "", "", err
+	}
+	if groupID == "" || !slices.Contains(claims.Groups, groupID) {
+		return "", "", "", ErrForbidden
+	}
+	return ident, claims.Oid, strings.TrimSpace(claims.Name), nil
 }
 
 // Introspect validates the bearer token with Texas and returns its claims
@@ -356,4 +450,44 @@ func preAuthorizedClientID(name string) (string, error) {
 		return found, nil
 	}
 	return "", nil
+}
+
+// ErrNotPreAuthorized means the app has no entry in AZURE_APP_PRE_AUTHORIZED_APPS.
+var ErrNotPreAuthorized = errors.New("the app is not in AZURE_APP_PRE_AUTHORIZED_APPS")
+
+// ResolveAppClientID looks up "<cluster>:<namespace>:<app>" in
+// AZURE_APP_PRE_AUTHORIZED_APPS, which Nais fills from accessPolicy.inbound.
+// It reads the variable on every call and has no fallback: unset, invalid
+// JSON, two ids or an id that is not a lowercase UUID is an error, and no
+// entry is ErrNotPreAuthorized.
+func ResolveAppClientID(cluster, namespace, app string) (string, error) {
+	raw := strings.TrimSpace(os.Getenv("AZURE_APP_PRE_AUTHORIZED_APPS"))
+	if raw == "" {
+		return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS is not set")
+	}
+	var apps []struct {
+		Name     string `json:"name"`
+		ClientID string `json:"clientId"`
+	}
+	if err := json.Unmarshal([]byte(raw), &apps); err != nil {
+		return "", fmt.Errorf("AZURE_APP_PRE_AUTHORIZED_APPS: %w", err)
+	}
+	name := cluster + ":" + namespace + ":" + app
+	found := ""
+	for _, a := range apps {
+		if a.Name != name {
+			continue
+		}
+		switch {
+		case !uuidRe.MatchString(a.ClientID):
+			return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has a client id that is not a lowercase UUID")
+		case found != "" && found != a.ClientID:
+			return "", errors.New("AZURE_APP_PRE_AUTHORIZED_APPS: " + name + " has more than one client id")
+		}
+		found = a.ClientID
+	}
+	if found == "" {
+		return "", ErrNotPreAuthorized
+	}
+	return found, nil
 }

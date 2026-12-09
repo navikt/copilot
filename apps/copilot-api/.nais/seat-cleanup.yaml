@@ -1,5 +1,6 @@
 # Removes unused Copilot seats (#3218): no activity in 30 days, seat older than
-# 30 days. See internal/seatcleanup. Dry run unless seat_cleanup_remove is "true".
+# 30 days. See internal/seatcleanup. Dry run unless seat_cleanup_remove is "true"
+# and it is the last day of the month in Europe/Oslo (F84).
 apiVersion: nais.io/v1
 kind: Naisjob
 metadata:
@@ -7,8 +8,10 @@ metadata:
   namespace: copilot
 spec:
   image: {{image}}
-  # 06:00 UTC on Mondays.
-  schedule: "0 6 * * 1"
+  # 06:00 UTC on Mondays and on days 28-31, so it runs on every month's last
+  # day. Cron cannot say "last day"; the code checks it and dry-runs on other
+  # days. With both day fields set, cron matches either one.
+  schedule: "0 6 28-31 * 1"
   concurrencyPolicy: Forbid
   activeDeadlineSeconds: 1800
   backoffLimit: 0

@@ -28,7 +28,7 @@ type Server struct {
 	Route        *Route          `json:"-"` // served only by /internal/v1/routes and the routes snapshot
 	Status       string          `json:"-"`
 	// DataClass is spec.dataCategory of the published generation; empty for
-	// generations written before 005 or by /admin/v1.
+	// generations written before 005.
 	DataClass string `json:"-"`
 	// GatewayPath is the route a registry entry's gateway remote points to.
 	GatewayPath string `json:"-"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -465,7 +466,19 @@ func interactiveSyncAndLaunch(repoScope *InstallScope, repoState *StateFile, use
 		}
 	}
 
+	warnRepoSkillShadows(os.Stderr, repoScope)
 	return offerLaunchCopilotWithAgents(allAgents, resolved)
+}
+
+// warnRepoSkillShadows reads the repo scope's state again, since a sync may
+// just have changed it, and warns about same-name skills in .agents/skills.
+func warnRepoSkillShadows(w io.Writer, repoScope *InstallScope) {
+	if repoScope == nil {
+		return
+	}
+	if st, _ := readScopedState(repoScope); st != nil {
+		warnAgentsSkillShadows(w, repoScope, st, false)
+	}
 }
 
 // installThenLaunch is set when the install runs as the first step of a
@@ -1393,6 +1406,9 @@ func startCommand(resolved ResolvedConfig) string {
 	cmd := fmt.Sprintf("cplt --project-dir %s --agent %s", shellQuote(dir), resolved.Client)
 	self := "nav-pilot --auto-launch"
 	for _, f := range resolved.CpltFlags {
+		if providerpkg.IsCpltSupervisorFlag(f) {
+			continue
+		}
 		cmd += " " + shellQuote(f)
 		self += " --cplt " + shellQuote(f)
 	}

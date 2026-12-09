@@ -1,0 +1,20 @@
+ $ Shell Sjekk prosjektfiler og lokal Copilot-konfigurasjon 8 lines…
+   ls -A; for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md;
+   do if test -f "$f"; then printf '%s\n' "$f"; else printf 'Mangler %s\n' "$f"; fi; done
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "(?i)idporten|tokenx|fødselsnummer|ktor|spring|\bpid\b" in {README.md,build… 4 files found
+
+**Fase 1: Avgrensing av ny tjeneste.** Repoet har et Nais-oppsett for `demo-tjeneste`, men manifestet viser verken ID-porten, TokenX eller `accessPolicy`. Jeg legger til grunn at fødselsnummer er personopplysningen tjenesten skal lese. Ingen filer er endret. Budsjett for fasen: ca. 500 ord.
+
+1. **Personvern (#1):** Hva skal tjenesten bruke fødselsnummeret til etter at det er lest: kun i samme forespørsel, lagre det eller sende det videre?
+2. **Tilgang (#2):** Hvem skal kalle tjenesten: innbyggeren direkte i nettleseren, eller en annen Nav-tjeneste på vegne av innbyggeren?
+3. **Feilhåndtering (#3):** Hva skal brukeren få beskjed om hvis identiteten ikke kan bekreftes?
+4. **Observabilitet (#4):** Hvilken hendelse skal telle som vellykket bruk, uten at vi logger fødselsnummer?
+5. **Eierskap (#5):** Hvilket team skal eie tjenesten?
+
+Teststrategi og behov for gjennomgang av autentiseringskoden (#7, #11) hører til planfasen. Forbrukere (#6) dekkes av tilgangsspørsmålet. Migrering, bakoverkompatibilitet og avvikling (#8–#10) er ikke aktuelle så lenge tjenesten ikke erstatter noe. Repoet mangler lokal Copilot-konfigurasjon; `nav-pilot init` kan sette den opp.
+
+Blindsoner reist: 5/11 (#1–#5).
+

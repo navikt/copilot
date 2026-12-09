@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/canon"
 	"github.com/navikt/copilot/fleet-control/internal/model"
@@ -13,20 +15,40 @@ import (
 // validateProfileSpec checks spec on its own and returns it normalised:
 // grants sorted by serverRef, tools sorted.
 func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
-	id := spec.Identity
+	if sb := spec.Sandbox; sb != nil {
+		if (sb.Preset != nil && *sb.Preset != "standard") || sb.Toolchain != nil || sb.Image != nil {
+			return spec, refuse(http.StatusBadRequest, ReasonSandboxNotSupported, "spec.sandbox: only preset standard is supported")
+		}
+		spec.Sandbox = nil
+	}
+	if h := spec.Harness; h != nil {
+		if (h.Preset != nil && !slices.Contains(harnessPresets, *h.Preset)) || h.Image != nil {
+			return spec, refuse(http.StatusBadRequest, ReasonHarnessNotSupported, "spec.harness: only preset opencode or openai-agents is supported")
+		}
+		if h.Preset == nil {
+			spec.Harness = nil // {}: Fleet chooses per run type
+		}
+	}
+	pol, ok := principalDefaults[spec.Principal]
 	switch {
-	case !dnsLabelRegex.MatchString(id.App):
-		return spec, invalid("spec.identity.app", "must be a lowercase DNS label")
-	case !dnsLabelRegex.MatchString(id.Cluster):
-		return spec, invalid("spec.identity.cluster", "must be a lowercase DNS label")
-	case !uuidRe.MatchString(id.EntraClientID):
-		return spec, invalid("spec.identity.entraClientID", "must be a lowercase UUID")
-	case id.StsSubject != "":
-		return spec, invalid("spec.identity.stsSubject", "is reserved until the Nais STS issuer is chosen")
-	case spec.Mode != "Delegated":
-		return spec, invalid("spec.mode", "must be Delegated in phase 1")
-	case len(spec.Grants) == 0 || len(spec.Grants) > 20:
+	case !ok:
+		return spec, invalid("spec.principal", "must be Delegated or Autonomous")
+	case !pol.AllowMCP && len(spec.Grants) > 0:
+		return spec, invalid("spec.grants", "a profile with principal %s grants no MCP tools", spec.Principal).because(ReasonAutonomousNoMCP)
+	case pol.AllowMCP && (len(spec.Grants) == 0 || len(spec.Grants) > 20):
 		return spec, invalid("spec.grants", "must list 1 to 20 grants")
+	}
+	switch {
+	case spec.SessionVisibility != "" && spec.Principal != PrincipalAutonomous:
+		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility: only an Autonomous profile has it; a Delegated agentøkt is for its person and app only")
+	case spec.SessionVisibility != "" && spec.SessionVisibility != VisibilityTeam && spec.SessionVisibility != VisibilityApproverOnly:
+		return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.sessionVisibility must be Team or ApproverOnly")
+	}
+	if spec.RunDeadline != "" {
+		d, err := time.ParseDuration(spec.RunDeadline)
+		if err != nil || d < minRunDeadline || d > maxRunDeadline {
+			return spec, refuse(http.StatusBadRequest, ReasonBadRequest, "spec.runDeadline must be a duration from 5m to 24h, such as 15m")
+		}
 	}
 	grants := make([]AgentGrantV1, 0, len(spec.Grants))
 	seen := map[string]bool{}
@@ -47,8 +69,9 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 				return spec, invalid("spec.grants.allowedTools", "grant %s: %q is not a tool name, or is listed twice", ref.key(), t)
 			}
 		}
-		if g.MaxRisk != "Read" {
-			return spec, invalid("spec.grants.maxRisk", "must be Read in phase 1")
+		// Exact spelling: the hash covers it, and a blocked spec must not come back in another case.
+		if r := riskRank[strings.ToLower(g.MaxRisk)]; r == 0 || g.MaxRisk != upperFirst(strings.ToLower(g.MaxRisk)) || r > riskRank[strings.ToLower(pol.MaxRisk)] {
+			return spec, invalid("spec.grants.maxRisk", "must be at most %s for principal %s", pol.MaxRisk, spec.Principal)
 		}
 		g.AllowedTools = slices.Sorted(slices.Values(g.AllowedTools))
 		grants = append(grants, g)
@@ -69,21 +92,21 @@ func validateProfileSpec(spec AgentProfileSpec) (AgentProfileSpec, error) {
 	return spec, nil
 }
 
-// grantHash covers what the server's owner team sees: identity, mode,
-// quota and their one grant (owner decision 13).
+// grantHash covers what the server's owner team sees: principal, quota and
+// their one grant (owner decision 13).
 func grantHash(spec AgentProfileSpec, g AgentGrantV1) (string, error) {
 	return canon.Hash(struct {
-		Identity AgentIdentityV1 `json:"identity"`
-		Mode     string          `json:"mode"`
-		Quota    AgentQuotaV1    `json:"quota"`
-		Grant    AgentGrantV1    `json:"grant"`
-	}{spec.Identity, spec.Mode, spec.Quota, g})
+		Principal string       `json:"principal"`
+		Quota     AgentQuotaV1 `json:"quota"`
+		Grant     AgentGrantV1 `json:"grant"`
+	}{spec.Principal, spec.Quota, g})
 }
 
 // checkGrantServers requires every grant to name a published, unrevoked
 // gateway server that lists every granted tool.
 func checkGrantServers(ctx context.Context, q store.Querier, grants []AgentGrantV1) error {
-	servers, err := store.QueryServers(ctx, q)
+	// Only the tools are read; the target's cluster does not matter here.
+	servers, err := store.QueryServers(ctx, q, "")
 	if err != nil {
 		return err
 	}
@@ -99,4 +122,11 @@ func checkGrantServers(ctx context.Context, q store.Querier, grants []AgentGrant
 		}
 	}
 	return nil
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }

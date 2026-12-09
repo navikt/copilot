@@ -37,7 +37,7 @@ func TestRegistryNameAllowed(t *testing.T) {
 func registryServerJSON(ns, name, regName string) string {
 	raw, _ := json.Marshal(map[string]any{
 		"apiVersion": apiGroupVersion, "kind": "MCPServer", "metadata": map[string]any{"name": name, "namespace": ns},
-		"spec": map[string]any{"dataCategory": "Intern", "registry": map[string]any{"name": regName, "description": "d", "version": "1.0.0"}},
+		"spec": map[string]any{"dataCategory": "Intern", "rosRef": "https://ros.example/1", "registry": map[string]any{"name": regName, "description": "d", "version": "1.0.0"}},
 	})
 	return string(raw)
 }

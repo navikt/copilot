@@ -1,0 +1,50 @@
+🔍 Leser diffen mellom `main` og `vedtak-kafka`.
+
+ $ Shell Inspect branch scope and check tooling 16 lines…
+   git --no-pager diff --stat main...vedtak-kafka; git status --short --branch; git ls-tree
+   --name-only vedtak-kafka; command -v mise
+
+ $ Shell Read complete branch changes 341 lines…
+   git --no-pager diff main...vedtak-kafka
+
+ $ Shell Read Kotlin rules and locate build files output too large to show (24.4 KB)…
+   cat .github/instructions/{kotlin,security-owasp}.instructions.md; git ls-files '*mise*'
+   '*gradle*'
+
+ ✗ Shell Run repository review checks Failed with exit code 1  mise ERROR no tasks defined in /priv…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+📊 Vurderer tilgangskontroll, databaseoppsett og hva som skjer når Kafka leverer en melding på nytt.
+
+ $ Shell Verify finding lines and schema files 35 lines…
+   for f in nais.yaml src/main/kotlin/no/nav/demo/{App,Routes}.kt
+   src/main/kotlin/no/nav/demo/vedtak/{VedtakConsumer,VedtakRepository,VedtakService}.kt; do echo
+   "$f"; nl -ba "$f" | grep -E
+   'jdbcUrl|bootstrap|validate|application:|POSTGRES|/api/vedtak|call.receive|val
+   sql|behandler|repository.lagre|decodeFromString|retry\(3|producer.send|commitSync|vedtakId =';
+   done; git ls-tree -r --name-only vedtak-kafka src
+
+ $ Shell Try Gradle fallback and inspect deployment settings 64 lines…
+   if command -v gradle >/dev/null; then gradle --offline test; else echo 'Gradle is not installed';
+   fi; cat build.gradle.kts; cat nais.yaml
+
+**Ikke merg `vedtak-kafka` inn i `main` ennå.** Jeg fant 6 blokkere og 1 forbedringspunkt.
+
+| Fil og linje | Prioritet | Funn |
+|---|---|---|
+| `Routes.kt:30` | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og sjekker ikke om avsenderen har tilgang til personen. Endepunktet returnerer fødselsnummer og vedtaksutfall. Krev autentisering og tilgangskontroll for personen før oppslag. |
+| `vedtak/VedtakRepository.kt:23` | 🔴 | SQL bygges ved å sette fødselsnummeret fra URL-en direkte inn i spørringen. Det åpner for SQL-injeksjon. Bind verdien med `queryOf` slik `hentForSak` allerede gjør. |
+| `App.kt:42` | 🔴 | TokenX-oppsettet mangler JWT-verifikator. Sjekken av `audience` sammenligner heller ikke med forventet mottaker. Konfigurer verifisering av signatur, utsteder, mottaker og utløp, og sjekk at avsenderen har lov til å fatte vedtak. |
+| `nais.yaml:25–26` | 🔴 | Jokertegn for både applikasjon og namespace åpner inngående trafikk for alle. Begrens regelen til navngitte klienter. |
+| `vedtak/VedtakService.kt:15` | 🔴 | Tjenesten skriver fødselsnummer til vanlig applikasjonslogg. Fjern fødselsnummeret fra loggmeldingen. |
+| `vedtak/VedtakConsumer.kt:25, 32–33` | 🔴 | Hvert forsøk oppretter og lagrer et nytt vedtak med ny ID før publisering. Hvis publisering feiler eller meldingen leveres på nytt før offset er lagret, kan samme søknad få flere vedtak. Gjør lagringen idempotent med en stabil meldingsnøkkel og sørg for at publisering kan gjenopptas. |
+| `vedtak/VedtakConsumer.kt:24–25` | 🟡 | Ugyldig JSON eller en feil etter siste forsøk avslutter konsumenttråden uten å stoppe HTTP-serveren. Sørg for at driften oppdager en stoppet konsument, og håndter ugyldige meldinger uten å blokkere videre behandling. |
+
+**Kontroller:** `mise check` fant ingen oppgaver. `gradle --offline test` stoppet under prosjektkonfigurasjonen med `27.0.1.1`. Ingen tester ble kjørt.
+

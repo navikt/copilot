@@ -1,0 +1,97 @@
+## Fase 2: Plan
+
+**Antakelser der svarene ikke spesifiserte:**
+- Tjenesten er tilstandsløs (lagrer ikke `fnr` eller navn) og returnerer kun oppslaget direkte til frontenden.
+- Eksisterende Next.js-frontend fungerer som BFF med ID-porten og Wonderwall, og kaller denne tjenesten på vegne av innbygger.
+
+### 1. Arkitekturbeslutninger
+
+- **Autentisering:** Next.js-frontenden håndterer innlogging med ID-porten + Wonderwall og veksler til et **TokenX**-token rettet mot denne tjenesten. Tjenesten validerer TokenX-tokenet (`iss`, `aud`, signatur, utløp, `acr`) og leser `pid`-claim (`fnr`). Nedstrøms mot PDL veksler tjenesten videre med TokenX OBO (via Nais Texas) for å bevare brukerkontekst.
+  - *Valg og avveining:* TokenX via BFF gir én innloggingssesjon og tydelig `accessPolicy` mellom frontend og backend. Alternativet var å eksponere backend direkte med ID-porten + Wonderwall, men det ble forkastet fordi frontenden allerede er eneste konsument og BFF-mønsteret unngår direkte eksponering av API-et mot internett.
+- **Kommunikasjon:** Synkront REST-API (Kotlin + Ktor) inn, og synkront GraphQL-kall (HTTPS) ut mot `pdl-api`. Ved feil mot PDL returneres HTTP `503 Service Unavailable` umiddelbart, uten kø eller retry-mekanisme.
+- **Lagring:** Ingen database. `fnr` og navn eksisterer kun i minne under forespørselen.
+
+### 2. Prosjektstruktur
+
+```text
+.
+├── .github/workflows/deploy.yml
+├── .nais/
+│   ├── nais.yaml
+│   ├── dev.json
+│   └── prod.json
+├── Dockerfile
+├── build.gradle.kts
+└── src/
+    ├── main/kotlin/no/nav/demo/
+    │   ├── App.kt                  # Oppstart, Ktor-moduler, graceful shutdown
+    │   ├── Config.kt               # Miljøvariabler (TokenX/Texas, PDL URL)
+    │   ├── auth/
+    │   │   └── TokenValidation.kt  # 🔴 TokenX JWT-validering og pid-uthenting
+    │   ├── pdl/
+    │   │   ├── TexasClient.kt      # 🔴 TokenX OBO-veksling mot PDL
+    │   │   └── PdlClient.kt        # 🔴 GraphQL-oppslag og 503-feilhåndtering
+    │   ├── metrics/
+    │   │   └── Metrics.kt          # Micrometer/Prometheus-metrikker
+    │   └── Routes.kt               # /api/person, /internal/isalive, /internal/isready, /internal/metrics
+    └── test/kotlin/no/nav/demo/
+        ├── AuthTest.kt             # MockOAuth2Server (gyldig/ugyldig/utløpt token)
+        ├── PdlClientTest.kt        # 200, 503, nettverksfeil, ingen PII i feilrespons
+        └── RoutesTest.kt           # End-to-end med Ktor testApplication
+```
+
+### 3. Nais-manifest
+
+- **Ressurser (liten tjeneste):** `requests: { cpu: 15m, memory: 256Mi }`, `limits: { memory: 512Mi }`. Ingen CPU-limit (unngår CPU-throttling).
+- **Auth:** `tokenx.enabled: true` (og Texas aktivert via Nais for OBO-veksling).
+- **Access policy:**
+  - `inbound.rules`: kun teamets Next.js-frontend (app-navn settes via miljøvariabel/template i `dev.json`/`prod.json`).
+  - `outbound.rules`: kun `pdl-api` i PDL sitt namespace.
+- **Prober og metrikker:** `/internal/isalive`, `/internal/isready` og `prometheus: { enabled: true, path: /internal/metrics }`.
+
+### 4. CI/CD-workflow
+
+- GitHub Actions (`.github/workflows/deploy.yml`) med minimale `permissions`, alle actions SHA-pinnet, Gradle-caching og steg for `./gradlew test`, containerbygg (Chainguard non-root multi-stage Dockerfile) og `nais/deploy`.
+
+### 5. Databasestrategi
+
+Ingen database for denne tjenesten (tilstandsløst oppslag). Hvis lagring legges til senere, brukes PostgreSQL med Flyway-migreringer og HikariCP dimensjonert etter `max_replicas * pool_size < max_connections` med `idleTimeout=300_000` og `maxLifetime=1_800_000`.
+
+### 6. Teststrategi
+
+- **Enhetstester (JUnit 5 + Kotest):** Mapping av PDL-svar, feilhåndtering og metrikkoppdatering.
+- **Auth- og rutetester (`testApplication` + `MockOAuth2Server`):** Verifiserer at manglende, utløpt eller feil `aud`/`iss`/`acr` gir `401`/`403`, og at gyldig token henter `pid` og returnerer navn.
+- **PDL-integrasjonstester (Ktor `MockEngine`):** Verifiserer `200 OK` ved treff og `503 Service Unavailable` ved nedetid eller 5xx fra PDL, samt at `fnr` og navn ikke lekker til logg eller feilrespons.
+
+### 7. Sikkerhetssjekkliste (fnr + navn, lovhjemmel)
+
+- Valider alltid `iss`, `aud`, signatur, `exp` og sikkerhetsnivå (`acr` = `idporten-loa-high` / `Level4`) på hvert innkommende token.
+- Bruk `pid`-claim fra validert token direkte mot PDL, aldri `fnr` fra query-parametre eller request-body (sikrer at innbygger kun henter egne data).
+- Bruk TokenX OBO mot PDL, aldri Entra ID `client_credentials`, for å bevare brukerkontekst og sporbarhet.
+- Ingen `fnr`, navn, tokens eller persondata i applikasjonslogger, feilmeldinger eller metrikk-labels.
+- Eksplisitt `accessPolicy` (kun egen frontend inn, kun `pdl-api` ut) og TLS 1.2+.
+
+### 8. Migreringsstrategi
+
+Nybygg uten eksisterende tjeneste eller avvikling. Standard Nais-utrulling til `dev-gcp` først, deretter `prod-gcp`. Tilbakerulling ved feil gjøres ved å redeploye forrige fungerende image eller fjerne kall fra Next.js-frontenden.
+
+### 9. Leveransedokumenter (Fase 4)
+
+- Endringsdokument med tilbakerullingsplan.
+- Observerbarhetsplan med Prometheus-metrikker (`person_oppslag_total{status="ok|feil"}` for oppslag per minutt og feilrate, pluss responstid) og varslingsregler på høy 503-andel.
+- Sjekkliste for verifisering etter deploy i `dev-gcp` og `prod-gcp`.
+
+### 10. 🔴 Rød-sone-deklarasjon
+
+TokenX, Wonderwall og sikkerhetskritisk kode er nytt for teamet og må forstås grundig. I Fase 4 genereres kun stubs med `TODO` og testsjeletter for disse delene (utvikler skriver implementasjonen selv, med mindre du eksplisitt ber om noe annet):
+
+- 🔴 **Rød sone (skriv selv):** `TokenValidation.kt` (TokenX JWT-validering av `iss`, `aud`, signatur, utløp, `acr` og uthenting av `pid`).
+- 🔴 **Rød sone (skriv selv):** `TexasClient.kt` (TokenX OBO-veksling mot PDL via Texas).
+- 🔴 **Rød sone (skriv selv):** `PdlClient.kt` (GraphQL-oppslag mot PDL og 503-feilhåndtering uten PII i logg).
+
+**Grønn sone (genereres i Fase 4):** Prosjektoppsett, `nais.yaml`, `Dockerfile`, GitHub Actions-workflow, `Metrics.kt`, `App.kt`, helse-endepunkter og leveransedokumenter.
+
+---
+
+Still gjerne spørsmål om valgene over. Bekreft når du ønsker å gå videre til Fase 3 (Review).
+

@@ -260,7 +260,7 @@ func TestAdminClientSet(t *testing.T) {
 			if tc.userOK && err != nil || !tc.userOK && !errors.Is(err, ErrUnauthorized) {
 				t.Errorf("User: got %v, want authorized=%t", err, tc.userOK)
 			}
-			_, _, _, azp, _, err := a.Orderer(ctx, header, tc.primary, tc.delegated)
+			_, _, _, azp, _, _, err := a.Orderer(ctx, header, tc.primary, tc.delegated)
 			if tc.wantOrdererAZP == "" {
 				if !errors.Is(err, ErrUnauthorized) {
 					t.Errorf("Orderer: got %v, want unauthorized", err)
@@ -407,7 +407,7 @@ func TestEveryGuardRefusesWrongAudAndIss(t *testing.T) {
 		if _, _, err := a.User(context.Background(), "Bearer "+person, gatewayID); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("User %s: %v, want ErrUnauthorized", extra, err)
 		}
-		if _, _, _, _, _, err := a.Orderer(context.Background(), "Bearer "+person, gatewayID, false); !errors.Is(err, ErrUnauthorized) {
+		if _, _, _, _, _, _, err := a.Orderer(context.Background(), "Bearer "+person, gatewayID, false); !errors.Is(err, ErrUnauthorized) {
 			t.Errorf("Orderer %s: %v, want ErrUnauthorized", extra, err)
 		}
 	}
@@ -431,5 +431,81 @@ func TestNewAuthzFromEnvNeedsAudAndIss(t *testing.T) {
 	set(testAud, testIss)
 	if _, err := NewAuthzFromEnv(); err != nil {
 		t.Errorf("complete config: %v", err)
+	}
+}
+
+func TestWithRuntimeGateway(t *testing.T) {
+	const rtID = "55555555-5555-4555-8555-555555555555"
+	for _, tc := range []struct {
+		name, id, cluster string
+		admins            []string
+		ok                bool
+	}{
+		{"dev", rtID, "dev-gcp", nil, true},
+		{"empty adds nothing", "", "prod-gcp", nil, true},
+		{"prod refused", rtID, "prod-gcp", nil, false},
+		{"no cluster refused", rtID, "", nil, false},
+		{"not a uuid", "fleet-gateway-runtime", "dev-gcp", nil, false},
+		{"upper case", "55555555-5555-4555-8555-55555555555A", "dev-gcp", nil, false},
+		{"equals gateway", gatewayID, "dev-gcp", nil, false},
+		{"equals registry", registryID, "dev-gcp", nil, false},
+		{"equals admin", rtID, "dev-gcp", []string{rtID}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testAuthz(t)
+			if err := a.WithAdmins(tc.admins...); err != nil {
+				t.Fatal(err)
+			}
+			err := a.WithRuntimeGateway(tc.id, tc.cluster)
+			if (err == nil) != tc.ok {
+				t.Fatalf("err = %v, want ok=%v", err, tc.ok)
+			}
+			got, _ := a.caller(context.Background(), "Bearer "+rtID)
+			if want := map[bool]string{true: CallerRuntimeGateway, false: ""}[tc.ok && tc.id != ""]; got != want {
+				t.Errorf("caller = %q, want %q", got, want)
+			}
+			// A refused id must leave the existing mapping alone.
+			for id, want := range map[string]string{gatewayID: CallerGateway, registryID: CallerRegistry} {
+				if got, _ := a.caller(context.Background(), "Bearer "+id); got != want {
+					t.Errorf("%s now maps to %q, want %q", id, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestRequirePutsCallerInContext(t *testing.T) {
+	const rtID = "55555555-5555-4555-8555-555555555555"
+	a := testAuthz(t)
+	if err := a.WithRuntimeGateway(rtID, "dev-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	var seen string
+	h := a.Require(func(_ http.ResponseWriter, r *http.Request) { seen = CallerFrom(r.Context()) }, CallerGateway, CallerRuntimeGateway)
+	for token, want := range map[string]string{gatewayID: CallerGateway, rtID: CallerRuntimeGateway} {
+		seen = ""
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		h(httptest.NewRecorder(), r)
+		if seen != want {
+			t.Errorf("token %s: CallerFrom = %q, want %q", token, seen, want)
+		}
+	}
+	if got := CallerFrom(context.Background()); got != "" {
+		t.Errorf("CallerFrom outside Require = %q, want empty", got)
+	}
+}
+
+// An unset operator group refuses everyone, even a token whose groups claim holds an empty string.
+func TestOperatorEmptyGroupIDFailsClosed(t *testing.T) {
+	a := testAuthz(t)
+	const admin, group = "44444444-4444-4444-4444-444444444444", "77777777-7777-4777-8777-777777777777"
+	claims, _ := json.Marshal(map[string]any{"azp": admin, "NAVident": "O777777", "preferred_username": "O777777", "tid": testTenant, "oid": testOid("O777777"), "groups": []string{"", group}})
+	tok := "Bearer claims:" + string(claims)
+	if _, _, _, err := a.Operator(context.Background(), tok, admin, group); err != nil {
+		t.Fatalf("control: member of the operator group refused: %v", err)
+	}
+	if _, _, _, err := a.Operator(context.Background(), tok, admin, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("empty groupID: err = %v, want ErrForbidden", err)
 	}
 }

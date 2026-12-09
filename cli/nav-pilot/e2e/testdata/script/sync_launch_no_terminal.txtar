@@ -46,12 +46,12 @@ stderr 'Not launching: no terminal\. To run a prompt, pass it after --: nav-pilo
 exits 0 nav-pilot --sync --verbose --source $WORK/plattform
 stdout 'Repo scope synced'
 
-# Without cplt, copilot is never launched: refused.
+# Without cplt, nav-pilot refuses to launch and does not probe copilot.
 # fake-bin writes under the current directory, here $WORK/repo/fake.
 fake-bin copilot
 exits 1 nav-pilot --sync --source $WORK/plattform -- -p 'review this PR'
 stderr 'Not launching: cplt is not installed\. Install it: brew install navikt/tap/cplt'
-! grep '^-p' $WORK/repo/fake/copilot.log
+! exists $WORK/repo/fake/copilot.log
 
 # pi only runs inside cplt: with pi and no cplt, the refusal names cplt.
 fake-bin pi

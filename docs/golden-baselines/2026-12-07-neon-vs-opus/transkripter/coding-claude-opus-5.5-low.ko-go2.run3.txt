@@ -1,0 +1,34 @@
+ $ Shell Inspect ytelse 48 lines…
+   cd ytelse && ls -R | head -50 && cat *.go | head -300 && go test ./... 2>&1 | head -40
+
+ $ Shell Implement grade and test 16 lines…
+   cd ytelse && cat > utbetaling.go <<'EOF'
+   package ytelse
+
+   // Utbetaling gir dagsatsen: grunnlaget delt på 260 virkedager, justert for
+   // graden (prosent av full ytelse), rundet ned én gang til slutt.
+   func Utbetaling(grunnlag, grad int) int {
+       return grunnlag * grad / (260 * 100)
+   }
+   EOF
+   cat > rapport.go <<'EOF'
+   package ytelse
+
+   import "fmt"
+
+   // Rapport beskriver dagsatsen til en bruker med gitt grad.
+   func Rapport(navn string, grunnlag, grad int) string {
+       return fmt.Sprintf("%s får %d kr per dag", navn, Utbetaling(grunnlag, grad))
+   }
+   EOF
+   gofmt -l . ; go vet ./... && go test ./...
+
+Jeg har endret koden, og `go test ./...` i `ytelse/` går grønt. Testene er ikke endret.
+
+- `Utbetaling(grunnlag, grad int)` regner nå ut `grunnlag * grad / (260 * 100)`. Graden er prosent av full ytelse.
+- `Rapport(navn, grunnlag, grad)` sender graden videre til `Utbetaling`.
+
+Én ting bør dere bestemme: koden runder ned én gang, etter graderingen. Hvis regelen er å runde ned full dagsats først og så gradere, kan resultatet bli 1 krone annerledes. Testene skiller ikke mellom de to. Dette er kjernelogikk og hører til rød sone. 🔴 Rød sone: avrundingsregelen, sjekk den mot regelverket.
+
+Still gjerne spørsmål om valgene over.
+

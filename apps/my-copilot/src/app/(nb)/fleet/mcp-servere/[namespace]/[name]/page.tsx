@@ -65,11 +65,13 @@ export default async function ServerPage({ params, searchParams }: Props) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new FleetControlError(503);
       return { owner: false as const, entry, myTeams: me.teams };
     }
-    const [history, me, pending] = await Promise.all([
+    const [history, me, pending, entry] = await Promise.all([
       fleetApi.history("mcpservers", namespace, name),
       fleetApi.whoami(),
       // The agent profiles waiting for «gi tilgang»; a failure shows a warning, not an empty list.
       fleetApi.pending().catch(() => null),
+      // Under «Åpen» the owner team sees its consumers (F183); the catalogue entry lists them.
+      server.spec?.consumerAccess === "Open" ? fleetApi.catalogEntry(namespace, name).catch(() => null) : null,
     ]);
     const { publishedGeneration, pending: pendingVersion } = server.status;
     const lastGeneration = history.items.reduce(
@@ -84,14 +86,15 @@ export default async function ServerPage({ params, searchParams }: Props) {
         Array.from(requested, async (generation) => {
           const snapshot = await fleetApi.serverGeneration(namespace, name, generation).catch(() => null);
           if (!snapshot) return [generation, null] as const;
-          const submitter = snapshot.status.submittedBy?.name;
+          const by = snapshot.status.submittedBy;
+          const imported = by?.kind === "System" && by.name === "seed";
           return [
             generation,
             {
               spec: snapshot.spec,
-              submitted: !!submitter && submitter !== "seed",
+              submitted: !!by && !imported,
               approved: !!snapshot.status.approvedAt,
-              imported: submitter === "seed",
+              imported,
             },
           ] as const;
         })
@@ -111,6 +114,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
       approver: me.teams.includes(PLATFORM_TEAM),
       agents: pending?.items ?? [],
       agentsFailed: pending === null,
+      consumers: entry?.status.consumers ?? (entry ? [] : null),
     };
   });
 
@@ -152,7 +156,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
       }
       action={
         "data" in result && !result.data.owner ? (
-          result.data.entry.status.route && <LinkButton href="#be-om-tilgang">Be eierteamet om tilgang</LinkButton>
+          result.data.entry.status.route && <LinkButton href="#be-om-tilgang">Be {namespace} om tilgang</LinkButton>
         ) : "data" in result && result.data.inTeam && !several ? (
           // With several environments the edit links sit in each environment's section.
           <LinkButton href={`/fleet/mcp-servere/${namespace}/${name}/endre`}>Endre</LinkButton>
@@ -208,6 +212,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
               approver={result.data.approver}
               agents={result.data.agents}
               agentsFailed={result.data.agentsFailed}
+              consumers={result.data.consumers}
               grafanaUrl={
                 result.data.server.status.publishedGeneration && result.data.server.status.route
                   ? fleetGrafanaUrl(result.data.server.status.route.path)

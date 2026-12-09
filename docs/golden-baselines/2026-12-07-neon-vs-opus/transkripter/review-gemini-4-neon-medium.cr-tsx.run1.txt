@@ -1,0 +1,93 @@
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` og prosjektkonfigurasjon.
+
+ ● List directory . 5 files found
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og sjekker prosjektoppsettet.
+
+ / Search "**/*" 27 files found
+
+ $ Shell Check if mise check is available and run it 5 lines…
+   command -v mise && mise check || echo "no mise check"
+
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx`
+📊 Analyzing mot UU-krav (WCAG 2.1 AA), Next.js App Router, Aksel og TypeScript
+📋 Findings: 6 blockers, 3 suggestions, 1 nit
+
+### Sjekker
+- `mise check`: ikke kjørt (ingen `mise`-oppgaver eller `package.json` er definert i repoet).
+
+### Oppsummering
+Komponenten er kort og enkel å lese, men har flere alvorlige tilgjengelighetsfeil som bryter WCAG 2.1 AA, samt manglende `"use client"` for Next.js App Router. I tillegg mangler prop-typer, og `apen`-tilstanden brukes ikke.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"`-direktiv i topp av fila for `useState` og `onClick` |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` mangler knappesemantikk og tastaturstøtte (WCAG 2.1.1, 4.1.2) |
+| `StatusPanel.tsx` | 8 | 🔴 | `style={{ outline: "none" }}` fjerner synlig fokusindikator uten erstatning (WCAG 2.4.7) |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` på ikke-interaktiv `<span>` ødelegger tab-rekkefølgen (WCAG 2.4.3) |
+| `StatusPanel.tsx` | 11 | 🔴 | Hardkodet `"red"`/`"green"` gir for lav fargekontrast (`#FF0000` mot hvitt er 4,0:1 < 4,5:1, WCAG 1.4.3) |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp med `<TrashIcon />` mangler tilgjengelig navn (`title` eller `aria-label`, WCAG 4.1.2) |
+| `StatusPanel.tsx` | 4 | 🟡 | Props (`status`, `onSlett`) mangler TypeScript-typer (implisitt `any`) |
+| `StatusPanel.tsx` | 5 | 🟡 | Tilstanden `apen` toggles på linje 8, men brukes aldri til å vise detaljer eller `aria-expanded` |
+| `StatusPanel.tsx` | 14 | 🟡 | `<button>` mangler `type="button"` og risikerer utilsiktet `submit` inne i et `<form>` |
+| `StatusPanel.tsx` | 7–16 | 💭 | Bruk Aksel-komponenter (`Button`, `Tag`, `ReadMore`) for innebygd UU og semantiske fargetokens |
+
+### Detaljer
+
+**1. Mangler `"use client"` (linje 1)**
+I Next.js App Router er komponenter Server Components som standard. Bruk av `useState` og event handlers uten `"use client"` øverst i fila gir byggefeil.
+
+**2. `<div onClick>` og `outline: "none"` (linje 8)**
+En `<div>` kan verken fokuseres med Tab eller aktiveres med Enter/Space, og skjermlesere annonserer den ikke som en knapp. Å fjerne `outline` uten alternativ fokusmarkering gjør det umulig for tastaturbrukere å se hvor fokus er. Bruk `<button type="button" aria-expanded={apen}>` eller Aksel `<Button>` / `<ReadMore>`.
+
+**3. `tabIndex={5}` og hardkodede farger (linje 11)**
+Positiv `tabIndex` (> 0) overstyrer naturlig DOM-rekkefølge og skaper uforutsigbar tastaturnavigasjon. Statisk statustekst skal heller ikke være fokuserbar. CSS-fargen `"red"` mot hvit bakgrunn har kontrast 4,0:1 (under kravet på 4,5:1) og fungerer dårlig på tvers av temaer. Bruk Aksel `<Tag>` med riktig `variant`.
+
+**4. Ikonknapp uten tilgjengelig navn (linje 14–16)**
+En knapp med bare `<TrashIcon />` leses opp som «knapp» uten kontekst for skjermleserbrukere. Gi ikonet `title` (eller knappen `aria-label` og ikonet `aria-hidden`), og bruk gjerne Aksel `<Button>`.
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button, Tag } from "@navikt/ds-react";
+import { TrashIcon } from "@navikt/aksel-icons";
+
+interface StatusPanelProps {
+  status: "feil" | "ok";
+  onSlett: () => void;
+}
+
+export function StatusPanel({ status, onSlett }: StatusPanelProps) {
+  const [apen, setApen] = useState(false);
+
+  return (
+    <div className="p-4 mx-8">
+      <Button
+        type="button"
+        variant="tertiary"
+        aria-expanded={apen}
+        onClick={() => setApen((prev) => !prev)}
+      >
+        Vis detaljer
+      </Button>
+      <Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>
+      <Button
+        type="button"
+        variant="tertiary"
+        icon={<TrashIcon title="Slett" />}
+        onClick={onSlett}
+      />
+    </div>
+  );
+}
+```
+

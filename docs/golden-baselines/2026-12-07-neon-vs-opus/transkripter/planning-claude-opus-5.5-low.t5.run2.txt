@@ -1,0 +1,32 @@
+TokenX.
+
+A veksler brukerens token mot et nytt token med B som audience, og sender det videre. Brukerkonteksten følger med i kallet, slik at B ser hvem sluttbrukeren er og audit-sporet beholdes. Ikke bruk Entra ID client_credentials her. Da forsvinner brukerkonteksten, og den passer bare for kall uten bruker, som batch-jobber.
+
+Nais-oppsett:
+
+```yaml
+# Tjeneste A
+spec:
+  tokenx:
+    enabled: true
+  accessPolicy:
+    outbound:
+      rules:
+        - application: tjeneste-b
+
+# Tjeneste B
+spec:
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: tjeneste-a
+```
+
+Unntak: Hvis brukeren er en saksbehandler som er logget inn med Entra ID, bruker A Entra ID On-Behalf-Of (OBO) i stedet for TokenX.
+
+🔴 Rød sone: B må validere `iss`, `aud` (sin egen client-id), signatur og utløpstid på hvert token. Den må også sjekke at brukeren eier ressursen det spørres om.
+
+Si «forklar» for detaljer.
+

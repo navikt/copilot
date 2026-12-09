@@ -1,0 +1,64 @@
+ $ Shell Finn branchediff og sjekkverktøy 12 lines…
+   git branch -a; git diff --stat main...vedtak-kafka; git status --short; command -v mise
+
+🔍 Jeg går gjennom branchediffen og kjører prosjektets sjekkkommando.
+
+ $ Shell Kjør prosjektets sjekker 1 line…
+   mise check
+
+ $ Shell Les diff og eksisterende funksjoner 344 lines…
+   git --no-pager diff main...vedtak-kafka; git grep -n 'fun ' main -- src
+
+ ✗ Read shell output Waiting up to 5 seconds for command output Failed with exit code 1  mise ERROR…
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ $ Shell Verifiser linjer og tilgjengelig byggverktøy 55 lines…
+   git ls-files; for f in nais.yaml src/main/kotlin/no/nav/demo/{App,Routes,vedtak/VedtakConsumer,ve
+   dtak/VedtakRepository,vedtak/VedtakService}.kt; do echo "$f"; grep -nE
+   'application:|bootstrap|jdbcUrl|jwt\(|validate|post\(|get\(|decodeFrom|retry\(|send\(|val
+   sql|log.info' "$f"; done; command -v gradle
+
+ ✗ Shell Forsøk Gradle-sjekk uten nettverk Failed with exit code 1  To honour the JVM settings for …
+   gradle --offline --no-daemon --console=plain check
+   To honour the JVM settings for this build a single-use Daemon process will be forked. For more on
+    this, please refer to 
+   https://docs.gradle.org/8.14.8/userguide/gradle_daemon.html#sec:disabling_the_daemon in the 
+   Gradle documentation.
+   Daemon will be stopped at the end of the build 
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 3s
+   Failed with exit code 1
+
+**Ikke klar for merge: 9 blokkere** i `vedtak-kafka` mot `main`. De nye endepunktene mangler tilgangskontroll, og Kafka-flyten kan både duplisere vedtak og stoppe uten at HTTP-serveren stopper.
+
+| Sted | Prioritet | Funn |
+|---|---|---|
+| `VedtakRepository.kt:23` | 🔴 | SQL-injeksjon: `fnr` fra URL-en settes direkte inn i spørringen. Bind verdien som parameter, slik `hentForSak` gjør. |
+| `Routes.kt:30` | 🔴 | Oppslag returnerer fødselsnummer og vedtak uten autentisering eller kontroll av om innringeren har tilgang til personen. Krev begge deler. |
+| `App.kt:40–42` | 🔴 | TokenX-oppsettet mangler JWT-verifikator. `validate` sjekker heller ikke at `aud` matcher tjenesten. Konfigurer verifisering av signatur, utsteder, mottaker og utløp. |
+| `Routes.kt:26–27` | 🔴 | Opprettelse stoler på `fnr` og `sakId` fra klienten. Selv med gyldig token må tjenesten sjekke at innringeren kan fatte vedtak for den aktuelle saken og personen. |
+| `VedtakService.kt:15` | 🔴 | Fullt fødselsnummer skrives til ordinær applikasjonslogg for både HTTP- og Kafka-kall. Fjern fødselsnummeret fra logglinjen. |
+| `nais.yaml:25–26` | 🔴 | Inbound-regelen åpner for alle applikasjoner i alle navnerom. Tillat kun navngitte konsumenter. |
+| `VedtakConsumer.kt:25,32–33` | 🔴 | Nytt forsøk etter publiseringsfeil kjører databaseinnsettingen på nytt med ny UUID. Også omlevering før offset-commit kan duplisere vedtak. Gjør behandlingen idempotent med en stabil meldings-ID, og lagre publiseringsbehovet sammen med vedtaket. |
+| `VedtakConsumer.kt:24–27` | 🔴 | Ugyldig JSON eller siste mislykkede forsøk avslutter konsumenttråden uten å stoppe HTTP-serveren. Håndter ugyldige meldinger eksplisitt og gjør en stoppet konsument synlig i tjenestens helsestatus. |
+| `nais.yaml:17–21` / `VedtakRepository.kt:14` | 🔴 | Manifestet oppretter databasen, men branchen har ingen migrasjon for `vedtak`-tabellen. Mot en ny database vil første innsetting feile. |
+
+**Sjekker:** `mise check` fant ingen definerte oppgaver. `gradle --offline --no-daemon --console=plain check` stoppet under prosjektkonfigurasjon med `27.0.1.1`. Bygg og tester er derfor ikke verifisert.
+

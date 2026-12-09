@@ -10,9 +10,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-import { headers } from "next/headers";
-import { notFound, redirect } from "next/navigation";
-import { FleetControlError, fleetApi, fleetDevWhoami, fleetLoad, fleetProblem, fleetTarget } from "./fleet-control";
+import { FleetControlError, fleetApi, fleetLoad, fleetProblem, fleetTarget, killSwitchList } from "./fleet-control";
 import { fakeFleetControl } from "@/test/fake-fleet-control";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -170,19 +168,55 @@ describe("fleet-control client", () => {
     expect(agents.items[0].status.grants?.[0].granted).toBe(true);
   });
 
+  const srv = (name: string) => ({ metadata: { namespace: "team-a", name }, status: {} });
+
   it("follows metadata.continue so a paged server list is read whole", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
     const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
-      url.includes("cursor=c%2F1")
-        ? json({ items: [{ n: 2 }] })
-        : json({ items: [{ n: 1 }], metadata: { continue: "c/1" } })
+      url.includes("continue=c%2F1")
+        ? json({ items: [srv("b")] })
+        : json({ items: [srv("a")], metadata: { continue: "c/1" } })
     );
     vi.stubGlobal("fetch", fetch);
-    await expect(fleetApi.allServers()).resolves.toEqual({ items: [{ n: 1 }, { n: 2 }] });
+    await expect(fleetApi.allServers()).resolves.toEqual({ items: [srv("a"), srv("b")] });
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
       "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true",
-      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&cursor=c%2F1",
+      "http://fc/apis/fleet.nav.no/v1alpha1/mcpservers?all=true&continue=c%2F1",
     ]);
+  });
+
+  it.each([
+    ["history", () => fleetApi.history("mcpservers", "team-a", "svc"), { at: "x", action: "a" }],
+    ["runtime bindings", () => fleetApi.runtimeBindings(), srv("rt")],
+    ["apps", () => fleetApi.apps("team-a"), { name: "app", environment: "dev-gcp" }],
+    [
+      "kill switches",
+      () => fleetApi.killSwitches(),
+      {
+        metadata: { name: "team", namespace: "team-a" },
+        status: { engaged: true, reason: "r", setAt: "x", setByOperator: true },
+      },
+    ],
+  ] as const)("reads every page of %s", async (_, call, item) => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c1")
+        ? json({ kind: "KillSwitchList", items: [item] })
+        : json({ kind: "KillSwitchList", items: [item], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    expect((await call()).items).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a page whose continue is not a string, so a partial list never reads as whole", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ kind: "KillSwitchList", items: [], metadata: { continue: 1 } }))
+    );
+    await expect(fleetApi.killSwitches()).rejects.toBeInstanceOf(FleetControlError);
+    await expect(fleetApi.agents("team-a")).rejects.toBeInstanceOf(FleetControlError);
   });
 
   it("reads past 100 pages and stops on a repeated cursor", async () => {
@@ -201,229 +235,98 @@ describe("fleet-control client", () => {
     await expect(fleetApi.servers("team-a")).rejects.toMatchObject({ status: 503 });
   });
 
+  const wb = (name: string) => ({
+    metadata: { namespace: "team-a", name },
+    spec: { profileRef: { name: "agent" }, workloads: [{ cluster: "dev-gcp", namespace: "team-a", app: name }] },
+    status: {},
+  });
+
+  it("reads team copilot's App-tilgang queue page by page, and stops on a repeated cursor", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c2")
+        ? json({ items: [wb("c")] })
+        : url.includes("continue=c1")
+          ? json({ items: [wb("b")], metadata: { continue: "c2" } })
+          : json({ items: [wb("a")], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    const list = await fleetApi.bindingQueue();
+    expect(list.items.map((b) => b.metadata.name)).toEqual(["a", "b", "c"]);
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings",
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?continue=c1",
+      "http://fc/apis/fleet.nav.no/v1alpha1/workloadbindings?continue=c2",
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ items: [wb("a")], metadata: { continue: "same" } }))
+    );
+    await expect(fleetApi.bindingQueue()).rejects.toMatchObject({ status: 503 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ items: [{ metadata: { namespace: "team-a", name: "x" } }] }))
+    );
+    await expect(fleetApi.bindingQueue()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("reads team copilot's agent profile queue with ?continue=, tolerates unknown fields, stops on a repeated cursor", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    const ap = (name: string) => ({
+      metadata: { namespace: "team-a", name },
+      spec: { principal: "Autonomous" },
+      status: { pending: { generation: 2 }, futureField: true },
+      extra: 1,
+    });
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async (url) =>
+      url.includes("continue=c1")
+        ? json({ items: [ap("b")] })
+        : json({ items: [ap("a")], metadata: { continue: "c1" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    const list = await fleetApi.operatorQueue();
+    expect(list.items.map((p) => p.metadata.name)).toEqual(["a", "b"]);
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://fc/apis/fleet.nav.no/v1alpha1/agentprofiles?awaitingOperatorApproval=true",
+      "http://fc/apis/fleet.nav.no/v1alpha1/agentprofiles?awaitingOperatorApproval=true&continue=c1",
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json({ items: [ap("a")], metadata: { continue: "same" } }))
+    );
+    await expect(fleetApi.operatorQueue()).rejects.toMatchObject({ status: 503 });
+  });
+
   it("only HTTP 409 is a conflict, whatever the Status reason says", () => {
     expect(fleetProblem(new FleetControlError(403, "Conflict"))).toBe("forbidden");
     expect(fleetProblem(new FleetControlError(503, "Conflict"))).toBe("unavailable");
   });
 });
 
-describe("fleetDevWhoami", () => {
-  const enableProbe = () => {
-    vi.stubEnv("NAIS_CLUSTER_NAME", "prod-gcp");
-    vi.stubEnv("FLEET_DEV_PROBE", "true");
-    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
+describe("killSwitchList", () => {
+  const active = {
+    metadata: { name: "global" },
+    status: { engaged: true, reason: "r", setBy: { kind: "User", team: "copilot" }, setAt: "x", setByOperator: true },
   };
-
-  const mockExchangeAndProbe = (probe: (url: string, init?: RequestInit) => Promise<Response>) => {
-    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url, init) =>
-      url === "http://texas/exchange" ? json({ access_token: "dev-obo" }) : probe(url, init)
-    );
-    vi.stubGlobal("fetch", fetch);
-    return fetch;
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-    vi.stubEnv("NAIS_CLUSTER_NAME", undefined);
-    vi.stubEnv("FLEET_DEV_PROBE", undefined);
-    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", undefined);
-    vi.stubEnv("FLEET_CONTROL_URL", undefined);
+  const list = (...items: unknown[]) => ({ kind: "KillSwitchList", items });
+  it("passes a well-formed list", () => {
+    const team = { ...active, metadata: { name: "team", namespace: "global" } };
+    const ci = { ...active, metadata: { name: "ci" } };
+    expect(killSwitchList(list(active, team, ci)).items).toEqual([active, team, ci]);
   });
-
-  it("calls dev fleet-control whoami with dev audience, redirect:error and GET only", async () => {
-    enableProbe();
-    vi.stubEnv("FLEET_CONTROL_URL", "http://evil.example");
-    const fetch = mockExchangeAndProbe(async () => json({ name: "A123456", teams: ["copilot", "team-a"] }));
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "ok", status: 200, ident: "A123456", teams: 2 });
-
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toMatchObject({
-      target: "api://dev-gcp.copilot.fleet-control/.default",
-      user_token: "user-token",
-    });
-    expect(fetch.mock.calls[1]![0]).toBe("https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1/whoami");
-    const init = fetch.mock.calls[1]![1]!;
-    expect(init).toMatchObject({
-      method: "GET",
-      cache: "no-store",
-      redirect: "error",
-      headers: { Accept: "application/json", Authorization: "Bearer dev-obo" },
-    });
-    expect(Object.keys(init.headers as Record<string, string>).sort()).toEqual(["Accept", "Authorization"]);
-    expect(init.body).toBeUndefined();
-  });
-
-  it("returns unavailable without fetching dev when token exchange fails", async () => {
-    enableProbe();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => json({}, 500));
-    vi.stubGlobal("fetch", fetch);
-
-    try {
-      await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
-    } finally {
-      errorSpy.mockRestore();
-    }
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]![0]).toBe("http://texas/exchange");
-    expect(redirect).not.toHaveBeenCalled();
-    expect(notFound).not.toHaveBeenCalled();
-  });
-
-  it("does not call dev when the exchange finishes after the deadline", async () => {
-    enableProbe();
-    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
-      url === "http://texas/exchange"
-        ? new Promise<Response>((resolve) => setTimeout(() => resolve(json({ access_token: "late" })), 2100))
-        : json({ name: "A123456", teams: [] })
-    );
-    vi.stubGlobal("fetch", fetch);
-    vi.useFakeTimers();
-    try {
-      const pending = fleetDevWhoami();
-      await vi.advanceTimersByTimeAsync(2000);
-      await expect(pending).resolves.toEqual({ state: "unavailable" });
-      await vi.advanceTimersByTimeAsync(500);
-      expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(["http://texas/exchange"]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("returns unavailable after 2000 ms when token exchange stalls", async () => {
-    enableProbe();
-    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => new Promise(() => {}));
-    vi.stubGlobal("fetch", fetch);
-    vi.useFakeTimers();
-    try {
-      let settled = false;
-      const pending = fleetDevWhoami().then((res) => {
-        settled = true;
-        return res;
-      });
-      await vi.advanceTimersByTimeAsync(1999);
-      expect(settled).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      await expect(pending).resolves.toEqual({ state: "unavailable" });
-      expect(settled).toBe(true);
-      expect(fetch).toHaveBeenCalledTimes(1);
-      expect(fetch.mock.calls[0]![0]).toBe("http://texas/exchange");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it.each([
-    ["dev-gcp", "true"],
-    [undefined, "true"],
-    ["prod-gcp", ""],
-    ["prod-gcp", "false"],
-    ["prod-gcp", undefined],
-  ])("is disabled when cluster=%j and FLEET_DEV_PROBE=%j without fetching", async (cluster, flag) => {
-    vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
-    vi.stubEnv("FLEET_DEV_PROBE", flag);
-    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("returns unavailable 401 without redirect or fetch when there is no user token", async () => {
-    enableProbe();
-    vi.mocked(headers).mockResolvedValueOnce(new Headers());
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable", status: 401 });
-    expect(fetch).not.toHaveBeenCalled();
-    expect(redirect).not.toHaveBeenCalled();
-    expect(notFound).not.toHaveBeenCalled();
-  });
-
-  it.each([401, 403])("returns unavailable for %i without calling redirect or notFound", async (status) => {
-    enableProbe();
-    mockExchangeAndProbe(async () => json({ message: "denied" }, status));
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable", status });
-    expect(redirect).not.toHaveBeenCalled();
-    expect(notFound).not.toHaveBeenCalled();
-  });
-
-  it("returns unavailable on redirect response or fetch rejection", async () => {
-    enableProbe();
-    mockExchangeAndProbe(async () => new Response(null, { status: 302, headers: { Location: "https://other" } }));
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable", status: 302 });
-
-    mockExchangeAndProbe(async () => Promise.reject(new TypeError("redirect mode is set to error")));
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
-    expect(redirect).not.toHaveBeenCalled();
-    expect(notFound).not.toHaveBeenCalled();
-  });
-
-  it("cancels and returns unavailable for a body over 16 KiB", async () => {
-    enableProbe();
-    const cancel = vi.fn();
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new Uint8Array(16 * 1024));
-        controller.enqueue(new Uint8Array(1));
-      },
-      cancel,
-    });
-    mockExchangeAndProbe(async () => new Response(body, { status: 200 }));
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
-    expect(cancel).toHaveBeenCalledOnce();
-  });
-
-  it("aborts a stalled body within the 2000 ms timeout and returns unavailable", async () => {
-    enableProbe();
-    const fetch = mockExchangeAndProbe(async (_url, init) => {
-      const signal = init?.signal;
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
-        },
-      });
-      return new Response(body, { status: 200 });
-    });
-    vi.useFakeTimers();
-    try {
-      const pending = fleetDevWhoami();
-      await vi.advanceTimersByTimeAsync(1999);
-      const signal = fetch.mock.calls[1]?.[1]?.signal;
-      expect(signal?.aborted).toBe(false);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(signal?.aborted).toBe(true);
-      await expect(pending).resolves.toEqual({ state: "unavailable" });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it.each([
-    { name: "not-an-ident", teams: ["copilot"] },
-    { name: "a123456", teams: ["copilot"] },
-    { name: "A12345", teams: ["copilot"] },
-    { teams: ["copilot"] },
-    { name: "A123456", teams: [123] },
-    { name: "A123456" },
-  ])("returns unavailable when response payload is invalid: %j", async (payload) => {
-    enableProbe();
-    mockExchangeAndProbe(async () => json(payload));
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
-  });
-
-  it("returns unavailable on invalid JSON", async () => {
-    enableProbe();
-    mockExchangeAndProbe(async () => new Response("not-json", { status: 200 }));
-
-    await expect(fleetDevWhoami()).resolves.toEqual({ state: "unavailable" });
+    ["another kind", { kind: "MCPServerList", items: [] }],
+    ["no items", { kind: "KillSwitchList" }],
+    ["an unknown name", list({ ...active, metadata: { name: "cix" } })],
+    ["a ci switch with a namespace", list({ ...active, metadata: { name: "ci", namespace: "team-a" } })],
+    ["a team without namespace", list({ ...active, metadata: { name: "team" } })],
+    ["a global switch with a namespace", list({ ...active, metadata: { name: "global", namespace: "team-a" } })],
+    ["a switch that is off", list({ ...active, status: { ...active.status, engaged: false } })],
+    ["metadata that is not an object", { ...list(active), metadata: "invalid" }],
+    ["no setByOperator", list({ ...active, status: { ...active.status, setByOperator: undefined } })],
+    ["null", null],
+    ["a malformed field", list({ ...active, status: { ...active.status, reason: {} } })],
+  ])("treats %s as unavailable, never as off", (_, data) => {
+    expect(() => killSwitchList(data)).toThrow(FleetControlError);
   });
 });

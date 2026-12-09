@@ -1,0 +1,9 @@
+skill|type|lang|nr|run|model|fired|bytes|exit|credits
+klarsprak|positiv|-|1|1|gpt-6.2-sol|klarsprak|340|143|3.628
+klarsprak|positiv|-|2|1|gpt-6.2-sol|klarsprak|139|0|3.071
+klarsprak|positiv|-|3|1|gpt-6.2-sol|klarsprak|273|143|3.345
+klarsprak|positiv|-|4|1|gpt-6.2-sol|klarsprak|303|0|3.347
+klarsprak|nesten|nb|1|1|gpt-6.2-sol|-|239|0|1.819
+klarsprak|nesten|nb|2|1|gpt-6.2-sol|-|413|0|2.225
+klarsprak|nesten|en|3|1|gpt-6.2-sol|-|308|0|2.020
+klarsprak|nesten|en|4|1|gpt-6.2-sol|-|842|0|3.054

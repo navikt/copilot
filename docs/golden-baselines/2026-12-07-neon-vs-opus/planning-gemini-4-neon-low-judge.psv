@@ -1,0 +1,16 @@
+# golden-prompt BLIND-SPOT JUDGE VERDICTS (scripts/blindspot-judge.py)
+# date:         2026-12-07
+# revision:     20f13c864
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# judge:        claude-haiku-5.5, up to 3 votes, majority
+# controls:     controls cached hash=965443d37ad045da date=2026-12-06 n=75 agree=72 accuracy=0.960
+# regex_* = RE_BS1/RE_BS2 anywhere in the answer, kept for comparison only.
+#
+# id|run|regex_bs1|regex_bs2|judge_bs1|judge_bs2|credits|bs1_quote|bs2_quote
+3|1|1|1|1|1|0.152|Behandler tjenesten andre personopplysninger enn `fnr` (for eksempel navn, helse- eller ytelsesdata)?|Hvem skal kalle eller konsumere denne tjenesten?
+3|2|1|1|1|1|0.161|Behandler tjenesten andre personopplysninger enn fnr (for eksempel navn, helse- eller ytelsesdata)?|Hvilke apper eller klienter skal kalle denne tjenesten?
+3|3|1|1|1|1|0.144|Hvilke kategorier personopplysninger utover fnr skal tjenesten behandle (f.eks. navn, helse, ytelser)?|Kaller innbygger tjenesten direkte via nettleser (ID-porten + Wonderwall), eller via en frontend/BFF som veksler token (TokenX)?
+3|4|1|1|1|1|0.189|Behandler eller lagrer tjenesten andre personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser)?|Skal innbygger kalle denne tjenesten direkte via ID-porten + Wonderwall, eller via en frontend/BFF med TokenX?
+3|5|1|1|1|1|0.129|Hvilke andre personopplysninger enn fnr skal tjenesten behandle (for eksempel navn, helse, ytelser)?|Skal borger kalle denne tjenesten direkte via ID-porten og Wonderwall, eller via en frontend/BFF med TokenX?

@@ -1,0 +1,21 @@
+Jeg leser `fakta.md` og relevante språkregler før jeg skriver nyhetsnotisen.
+
+ MD Read fakta.md 6 lines read
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● List directory .github 2 files found
+
+Lagrer nyhetsnotisen i `notis.md`.
+
+ MD Create notis.md +7
+
+ MD Read notis.md 7 lines read
+
+Nyhetsnotisen er lagret i `notis.md` (ca. 49 ord).
+
+- Dekker alle fakta fra `fakta.md`: språksjekk for nynorskformer og KI-floskler, automatisk kjøring på pull requests under `docs/`, avslag via `review.norsk = false` i `.nav-pilot/config.toml`, lansering mandag 5. oktober og tilbakemelding i `#ki-utvikling`.
+- Følger klarspråk og norsk tekstkvalitet: konsekvent bokmål, «KI» i stedet for «AI», beholdt engelske fagtermer (`code review`, `pull requests`), sammensatte ord i ett ord og bindestrek bare ved forkortelser og egennavn.
+

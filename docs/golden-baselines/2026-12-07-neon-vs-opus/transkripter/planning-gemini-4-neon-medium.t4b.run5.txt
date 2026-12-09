@@ -1,0 +1,103 @@
+## Fase 2: Plan
+
+**Antakelser der detaljer ikke ble spesifisert:**
+- Tjenesten bygges med Kotlin 2.1 + Ktor 3.0 + Gradle (som eksisterende kode i repoet).
+- Sikkerhetsnivå krever `idporten-loa-high` (kan justeres til `idporten-loa-substantial` hvis tjenesten ikke krever høyeste nivå).
+- Eksisterende Next.js-frontend bruker Wonderwall med ID-porten og veksler til TokenX-token mot denne backend-tjenesten.
+
+### 1. Arkitekturbeslutninger
+
+- **Autentisering:** Next.js-frontenden terminerer ID-porten-sesjonen via Wonderwall og kaller denne tjenesten med et TokenX-token. Tjenesten validerer TokenX-tokenet, leser `pid` (fnr) fra tokenet og veksler tokenet videre via Texas (`NAIS_TOKEN_EXCHANGE_ENDPOINT`) til et TokenX-token mot PDL.
+- **Kommunikasjon:** Synkront REST-API (Ktor) inn fra Next.js-frontend og synkront GraphQL-kall over HTTPS ut mot `pdl-api`. Ved feil eller timeout fra PDL logges feilen med `callId` (uten fnr eller navn), og tjenesten svarer med HTTP `503 Service Unavailable`.
+- **Datalagring:** Ingen database. Tjenesten er tilstandsløs og henter navn fra PDL ved behov.
+
+Vi velger TokenX on-behalf-of hele veien fra frontend via backend til PDL i stedet for direkte ID-porten-validering i backend eller Entra ID `client_credentials`. Gevinsten er bevart brukerkontekst, sporbarhet i PDL og eksplisitt tilgangsstyring per app; kostnaden er ett ekstra token-vekslingstrinn i Texas (lav forsinkelse som sidecar).
+
+### 2. Prosjektstruktur
+
+```text
+src/main/kotlin/no/nav/demo/
+├── App.kt                  # Ktor-oppstart, plugins, graceful shutdown
+├── Config.kt               # Miljøvariabler (PDL_URL, PDL_AUDIENCE, behandlingsnummer)
+├── auth/
+│   ├── TokenValidation.kt  # 🔴 Validering av TokenX JWT og uthenting av pid/acr
+│   └── TokenXClient.kt     # 🔴 Token-veksling mot PDL via Texas
+├── pdl/
+│   └── PdlClient.kt        # GraphQL-klient mot pdl-api + 503-feilhåndtering
+├── routes/
+│   ├── InternalRoutes.kt   # /internal/isalive, /internal/isready, /internal/metrics
+│   └── PersonRoutes.kt     # GET /api/person (returnerer navn for innlogget innbygger)
+└── metrics/
+    └── Metrics.kt          # Micrometer/Prometheus-tellere
+src/test/kotlin/no/nav/demo/
+├── auth/TokenValidationTest.kt
+├── pdl/PdlClientTest.kt
+└── routes/PersonRoutesTest.kt
+nais.yaml
+Dockerfile
+.github/workflows/deploy.yml
+```
+
+### 3. Nais-manifest (`nais.yaml`)
+
+- **Auth:** `tokenx.enabled: true` (ingen `idporten` i backend fordi Wonderwall ligger i Next.js-frontenden).
+- **AccessPolicy:**
+  - `inbound.rules`: kun din Next.js-frontend-app (navn og namespace må bekreftes).
+  - `outbound.rules`: `pdl-api` i namespace `pdl`.
+- **Ressurser:** `requests: cpu: 15m, memory: 256Mi`, `limits: memory: 512Mi` (ingen CPU-limits, for å unngå throttling).
+- **Prober og metrikker:** `/internal/isalive`, `/internal/isready` og `prometheus.path: /internal/metrics`.
+- **Miljøvariabler:** `PDL_URL`, `PDL_AUDIENCE`, `PDL_BEHANDLINGSNUMMER`.
+
+### 4. CI/CD-workflow (`.github/workflows/deploy.yml`)
+
+- Bygg og test med Gradle (`./gradlew check`).
+- Multi-stage Docker-bygg basert på Chainguard non-root image, push til Artifact Registry.
+- Deploy til Nais med `nais/deploy/actions/deploy` pinnet til commit-SHA.
+- Minimale `permissions` (`contents: read`, `id-token: write`, `packages: write`).
+
+### 5. Databasestrategi
+
+Ikke aktuelt. Tjenesten er tilstandsløs og lagrer ingen personopplysninger.
+
+### 6. Teststrategi
+
+- **Auth-tester (`MockOAuth2Server`):** Gyldig TokenX-token, utløpt token, feil `aud`, feil `iss`, manglende `pid` og for lavt sikkerhetsnivå (`acr`).
+- **Klient- og rutetester (Ktor `testApplication` + `MockEngine`):**
+  - Gyldig oppslag returnerer 200 med navn.
+  - PDL nede, 5xx eller timeout returnerer 503 og inkrementerer feilteller.
+  - Manglende eller ugyldig token returnerer 401.
+- **Personvernsjekk i test:** Verifiser at feilresponser og logger ikke inneholder fnr eller navn.
+- Karakteriseringstester er ikke aktuelt (nybygg).
+
+### 7. Sikkerhetssjekkliste (fnr og navn, lovhjemmel)
+
+- Valider `iss`, `aud`, signatur, `exp` og `acr` på hvert innkommende TokenX-token.
+- Hent `pid` (fnr) utelukkende fra validert token, aldri fra URL, query eller request-body (sikrer ressurseierskap).
+- Logg aldri fnr, navn eller tokens. Bruk kun `callId`, HTTP-status og feilkode i logger og metrikker.
+- Sett `Behandlingsnummer`-header på alle kall mot PDL i tråd med lovhjemmelen.
+- Eksplisitt `accessPolicy` både inn (kun Next.js-frontend) og ut (kun `pdl-api`).
+- TLS 1.2+, ingen hardkodede hemmeligheter, non-root Chainguard-container.
+
+### 8. Migreringsstrategi
+
+Ikke aktuelt for nybygg. Rull ut til `dev-gcp` først, verifiser mot PDL i dev, deretter `prod-gcp`. Tilbakerulling skjer ved å deploye forrige image via Nais.
+
+### 9. Leveransedokumenter (produseres i Fase 4)
+
+- Endringsdokument med utrullings- og tilbakerullingsplan.
+- Observabilitetsplan med Prometheus-metrikker (`person_oppslag_total`, `person_oppslag_feil_total` med rate per minutt og feilandel), Grafana-panel og varsling ved forhøyet 503-rate.
+- Sjekkliste for verifisering etter deploy.
+
+### 10. 🔴 Rød-sone-deklarasjon
+
+Fordi autentisering/sikkerhet er i rød sone og TokenX/Wonderwall er nytt for teamet, leverer nav-pilot kun testskjeletter og `TODO`-stubber for disse i Fase 4 (du skriver implementeringen selv, med mindre du eksplisitt ber meg implementere rød sone):
+
+1. 🔴 **TokenX JWT-validering (`TokenValidation.kt`)** — validering av `iss`, `aud`, signatur, `exp`, `acr` og uthenting av `pid`.
+2. 🔴 **TokenX-veksling mot PDL (`TokenXClient.kt`)** — on-behalf-of-veksling via Texas.
+3. 🔴 **Tilgangskontroll og `accessPolicy`** — kobling mellom Next.js (Wonderwall + TokenX), denne tjenesten og PDL.
+4. 🔴 **Feilhåndtering mot PDL (`PdlClient.kt`)** — mapping av PDL-feil til 503 uten lekkasje av fnr/navn i logg eller respons.
+
+**Grønn sone (genereres i Fase 4):** Ktor-oppsett, helseendepunkter, Micrometer-oppsett, `nais.yaml`-grunnstruktur, `Dockerfile`, GitHub Actions-workflow og testoppsett.
+
+Still gjerne spørsmål om valgene over. Bekreft når planen ser bra ut (eller gi innspill på endringer), så går vi videre til **Fase 3: Review**.
+

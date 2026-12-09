@@ -64,6 +64,9 @@ function mockApi(routes: Record<string, [number, object] | Promise<Response> | "
   return fetchMock;
 }
 
+const openCard = (name: string) =>
+  fireEvent.click(within(screen.getByRole("region", { name })).getAllByRole("button")[0]);
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -73,7 +76,7 @@ describe("AdminBudget", () => {
   it("shows a loading state", () => {
     mockApi({ "/api/admin/budget/raises": "hang" });
     render(<Budget />);
-    expect(screen.getByRole("status")).toHaveTextContent("Laster påfyll");
+    expect(screen.getByText("Laster påfyll")).toHaveAttribute("role", "status");
   });
 
   it("shows merged columns, status tags, flags and the people", async () => {
@@ -90,13 +93,19 @@ describe("AdminBudget", () => {
     mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
     render(<Budget />);
     const table = within(await screen.findByRole("region", { name: "Påfyll" }));
-    expect(table.getByRole("columnheader", { name: "Påfyll" })).toBeInTheDocument();
+    expect(table.getByRole("columnheader", { name: "Påfyll igjen" })).toBeInTheDocument();
     expect(table.getByRole("columnheader", { name: "Formål" })).toBeInTheDocument();
-    expect(table.queryByRole("columnheader", { name: /Beløp|Budsjett etter|Kategori|Forventet verdi/ })).toBeNull();
+    expect(
+      table.queryByRole("columnheader", { name: /^(Påfyll|Månedsbudsjett|Team|Beløp|Kategori|Forventet verdi)$/ })
+    ).toBeNull();
     const first = within(table.getAllByRole("row")[1]);
-    expect(first.getByRole("cell", { name: "+10 USD, mål 20 USD" })).toHaveClass("whitespace-nowrap");
     expect(first.getByRole("cell", { name: "3.12 12:22" })).toHaveClass("whitespace-nowrap");
-    expect(first.getByRole("cell", { name: "Koding Spare tid" })).toBeInTheDocument();
+    const purpose = first.getByRole("cell", { name: "Koding Spare tid Team: team-a" });
+    expect(within(purpose).getByText("Team: team-a")).toHaveClass("aksel-detail");
+    expect(table.getByRole("table").querySelector(".wrap-anywhere")).toBeNull();
+    const left = table.getAllByRole("cell")[2];
+    expect(within(left).getByText(/^\+10\sUSD$/)).toHaveClass("aksel-detail");
+    openCard("Påfyll brukt per person");
     for (const status of ["Feilet", "Aktiv", "Venter", "Utløpt", "Prøvekjøring", "Henger"]) {
       expect(table.getByText(status)).toHaveClass("aksel-tag");
     }
@@ -124,6 +133,7 @@ describe("AdminBudget", () => {
     mockApi({ "/api/admin/budget/raises": [200, raises([])] });
     render(<Budget />);
     expect(await screen.findByText("Ingen påfyll passer med valgene.")).toBeInTheDocument();
+    openCard("Påfyll brukt per person");
     expect(screen.getByText("1 påfyll: 0 personer")).toBeInTheDocument();
   });
 
@@ -136,6 +146,8 @@ describe("AdminBudget", () => {
       "/api/admin/budget/raises?month=2026-12&page=1": [200, { ...raises([raise]), pageSize: 1, total: 2 }],
     });
     render(<Budget />);
+    await screen.findByRole("region", { name: "Påfyll" });
+    openCard("Påfyll brukt per person");
     expect(await screen.findByText("2 påfyll: 1 person")).toBeVisible();
     const table = within(screen.getByRole("region", { name: "Påfyll" }));
     expect(table.getByRole("button", showText(raise))).toBeVisible();
@@ -159,15 +171,10 @@ describe("AdminBudget", () => {
     render(<Budget />);
     const table = within(await screen.findByRole("region", { name: "Påfyll" }));
     expect(table.getByRole("button", showText(raise))).toBeVisible();
-    expect(table.getByRole("cell", { name: /450\sUSD/ })).toBeVisible();
-    expect(table.getByRole("cell", { name: "0" })).toBeVisible();
-    for (const name of [
-      "Personer med påfyll",
-      "Påfyll brukt per person",
-      "Påfyll per dag",
-      "Formål og forventet nytte per team",
-    ]) {
-      expect(within(screen.getByRole("region", { name })).getByText("Ukjent")).toBeVisible();
+    expect(table.getByRole("cell", { name: /^0 \+10\sUSD$/ })).toBeVisible();
+    openCard("Påfyll brukt per person");
+    for (const name of ["Personer med påfyll", "Påfyll brukt per person", "Påfyll per dag", "Hvorfor folk fyller på"]) {
+      expect(within(screen.getByRole("region", { name })).getAllByText("Ukjent")[0]).toBeVisible();
     }
     expect(within(screen.getByRole("region", { name: "Har brukt opp budsjettet" })).getByText("5")).toBeVisible();
   });
@@ -184,26 +191,24 @@ describe("AdminBudget", () => {
     );
     mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
     render(<Budget />);
+    await screen.findByRole("region", { name: "Påfyll" });
+    openCard("Påfyll brukt per person");
     expect(await screen.findByText("4 eller flere påfyll: 2 personer")).toBeVisible();
   });
 
-  it("shows small teams by name", async () => {
-    const rows = ["lite-team", "stort-team"].flatMap((teamId) =>
-      Array.from({ length: 5 }, (_, i) => ({
-        ...raise,
-        id: `${teamId}-${i}`,
-        teamId,
-        githubLogin: `github-bruker-${teamId === "lite-team" ? i % 2 : i}`,
-        hasFreeText: false,
-      }))
-    );
-    mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
+  it("offers the month's teams as filter options and shows no team chart", async () => {
+    mockApi({
+      "/api/admin/budget/raises": [
+        200,
+        raises([raise, { ...secondRaise, teamId: "team-b" }, { ...raise, id: "x", teamId: "" }]),
+      ],
+    });
     render(<Budget />);
-    const teamChart = screen.getByRole("region", { name: "Formål og forventet nytte per team" });
-    expect(await within(teamChart).findByRole("heading", { name: "lite-team" })).toBeVisible();
-    expect(within(teamChart).getByRole("heading", { name: "stort-team" })).toBeVisible();
-    expect(within(teamChart).getAllByText("Koding · Spare tid: 5")).toHaveLength(2);
-    expect(teamChart).not.toHaveTextContent(/Andre team|github-bruker/);
+    await screen.findByRole("region", { name: "Påfyll" });
+    fireEvent.click(screen.getByRole("combobox", { name: "Team" }));
+    expect(screen.getByRole("option", { name: "team-a" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "team-b" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /per team/ })).toBeNull();
   });
 
   it("shows form labels and keeps unknown benefit codes in the chart and table", async () => {
@@ -223,11 +228,12 @@ describe("AdminBudget", () => {
       ],
     });
     render(<Budget />);
-    const chart = within(screen.getByRole("region", { name: "Formål og forventet nytte per team" }));
     const table = within(await screen.findByRole("region", { name: "Påfyll" }));
+    const chart = within(screen.getByRole("region", { name: "Hvorfor folk fyller på" }));
+    expect(chart.getByRole("button", { name: "Koding: 4" })).toBeVisible();
     for (const value of ["Spare tid", "1_3_timer", "analyse_data", "constructor"]) {
-      expect(chart.getByText(`Koding · ${value}: 1`)).toBeVisible();
-      expect(table.getByRole("cell", { name: `Koding ${value}` })).toBeVisible();
+      expect(chart.getByRole("button", { name: `${value}: 1` })).toBeVisible();
+      expect(table.getByRole("cell", { name: `Koding ${value} Team: team-a` })).toBeVisible();
     }
   });
 
@@ -244,58 +250,52 @@ describe("AdminBudget", () => {
     expect(screen.getByRole("cell", { name: "Feilet" })).toBeVisible();
   });
 
-  it("applies all filters to the overview, charts and table while pressure follows only the month", async () => {
+  it("applies every filter to the whole page while pressure follows only the month", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-05T12:00:00Z"));
     const match = { ...raise, status: "applied", flag: "", hasFreeText: false };
     const decoys = [
       { ...match, id: "status", status: "failed" },
       { ...match, id: "category", category: "testing" },
+      { ...match, id: "benefit", expectedValue: "laere" },
       { ...match, id: "team", teamId: "annet-team" },
       { ...match, id: "login", githubLogin: "annen-bruker" },
     ];
     const fetchMock = vi.fn(async (url: string) => {
-      const params = new URL(url, "http://localhost").searchParams;
-      const month = params.get("month");
+      const month = new URL(url, "http://localhost").searchParams.get("month");
       const rows =
         month === props.month
           ? [match, ...decoys]
           : [{ ...match, createdAt: "2026-11-02T23:30:00Z", amountUsd: 60, budgetSetUsd: 80 }];
-      const filtered = rows.filter((row) =>
-        [
-          ["status", row.status],
-          ["category", row.category],
-          ["team", row.teamId],
-          ["login", row.githubLogin],
-        ].every(([key, value]) => !params.has(key) || params.get(key) === value)
-      );
-      return Response.json({ ...raises(filtered), month });
+      return Response.json({ ...raises(rows), month });
     });
     vi.stubGlobal("fetch", fetchMock);
     const { rerender } = render(<AdminBudget {...props} />);
     const region = (name: string) => within(screen.getByRole("region", { name }));
     const card = (name: string) => region(name).getByText(/^[0-9]+(?:\sUSD)?$/);
     const trend = region("Påfyll per dag");
-    const teams = region("Formål og forventet nytte per team");
     const limit = () => card("Har brukt opp budsjettet");
-    await trend.findByRole("img", { name: /3\.12\.: 5/ });
+    await trend.findByRole("img", { name: /3\.12\.: 6/ });
+    expect(screen.queryByText(/^Filtrert:/)).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "applied" } });
     fireEvent.change(screen.getByLabelText("Kategori"), { target: { value: "koding" } });
-    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "team-a" } });
-    fireEvent.change(screen.getByLabelText("GitHub-bruker"), { target: { value: "testbruker" } });
+    fireEvent.change(screen.getByLabelText("Forventet nytte"), { target: { value: "spare_tid" } });
+    const teamBox = screen.getByRole("combobox", { name: "Team" });
+    fireEvent.change(teamBox, { target: { value: "team-a" } });
+    fireEvent.pointerUp(await screen.findByRole("option", { name: "team-a" }));
+    fireEvent.change(screen.getByLabelText("GitHub-bruker"), { target: { value: "TESTBRUKER" } });
 
     await trend.findByRole("img", { name: /3\.12\.: 1/ });
     expect(card("Påfyll i måneden")).toHaveTextContent("1");
     expect(card("Personer med påfyll")).toHaveTextContent("1");
     expect(card("Ekstra budsjett")).toHaveTextContent("10 USD");
-    expect(region("Påfyll brukt per person").getByText("1 påfyll: 1 person")).toBeVisible();
-    expect(teams.getByText("Koding · Spare tid: 1")).toBeVisible();
+    expect(region("Hvorfor folk fyller på").getByRole("button", { name: "Koding: 1" })).toBeVisible();
     expect(region("Påfyll").getAllByRole("row")).toHaveLength(2);
     expect(limit()).toHaveTextContent("5");
-    expect(
-      region("Har brukt opp budsjettet").getByText("Gjelder hele måneden, uavhengig av de andre filtrene.")
-    ).toBeVisible();
+    expect(screen.getByText(/^Filtrert:/)).toHaveTextContent(
+      "Filtrert: Status: Aktiv · Kategori: Koding · Nytte: Spare tid · Team: team-a · GitHub-bruker: TESTBRUKER"
+    );
     expect(replace).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText("Måned"), { target: { value: "2026-11" } });
@@ -305,16 +305,45 @@ describe("AdminBudget", () => {
     );
     await trend.findByRole("img", { name: /2\.11\.: 0; 3\.11\.: 1/ });
     expect(card("Ekstra budsjett")).toHaveTextContent("60 USD");
-    expect(region("Påfyll").getByRole("cell", { name: "+60 → 80 USD" })).toBeVisible();
     expect(limit()).toHaveTextContent("8");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/admin/budget/raises?month=2026-11&status=applied&category=koding&login=testbruker&team=team-a&page=1",
-      { cache: "no-store" }
-    );
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes("/raises?")).map(([url]) => url)).toEqual([
+      "/api/admin/budget/raises?month=2026-12&page=1",
+      "/api/admin/budget/raises?month=2026-11&page=1",
+    ]);
     expect(fetchMock.mock.calls.filter(([url]) => url.includes("/users?"))).toEqual([
       ["/api/admin/budget/users?month=2026-12", { cache: "no-store" }],
       ["/api/admin/budget/users?month=2026-11", { cache: "no-store" }],
     ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Nullstill" }));
+    expect(screen.queryByText(/^Filtrert:/)).toBeNull();
+  });
+
+  it("filters the whole page when a bar in the distribution is chosen", async () => {
+    const rows = [raise, { ...secondRaise, category: "testing", expectedValue: "laere", status: "applied" }];
+    mockApi({ "/api/admin/budget/raises": [200, raises(rows)] });
+    render(<Budget />);
+    const chart = within(await screen.findByRole("region", { name: "Hvorfor folk fyller på" }));
+    fireEvent.click(chart.getByRole("button", { name: "Testing: 1" }));
+    expect(screen.getByLabelText("Kategori")).toHaveValue("testing");
+    expect(screen.getByText(/^Filtrert:/)).toHaveTextContent("Filtrert: Kategori: Testing");
+    expect(within(screen.getByRole("region", { name: "Påfyll i måneden" })).getByText("1")).toBeVisible();
+    expect(chart.getByRole("button", { name: "Testing: 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(chart.getByRole("button", { name: "Koding: 1" })).toHaveAttribute("aria-pressed", "false");
+    expect(chart.getByRole("button", { name: "Lære: 1" })).toBeVisible();
+    expect(chart.queryByRole("button", { name: "Spare tid: 1" })).toBeNull();
+
+    fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
+    expect(screen.getByLabelText("Kategori")).toHaveValue("koding");
+    expect(chart.getByRole("button", { name: "Spare tid: 1" })).toBeVisible();
+    fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
+    expect(screen.getByLabelText("Kategori")).toHaveValue("");
+
+    fireEvent.click(chart.getByRole("button", { name: "Testing: 1" }));
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "failed" } });
+    expect(screen.getByText("Ingen påfyll passer med valgene.")).toBeInTheDocument();
+    fireEvent.click(chart.getByRole("button", { name: "Koding: 1" }));
+    expect(screen.getByLabelText("Kategori")).toHaveValue("koding");
   });
 
   it("shows an error when copilot-api fails", async () => {
@@ -331,6 +360,27 @@ describe("AdminBudget", () => {
     render(<Budget />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Vi fikk ikke hentet påfyll.");
     expect(screen.queryByText("testbruker")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Last ned fritekst/ })).toBeNull();
+  });
+
+  it("asks before the free-text export and fetches nothing until confirmed", async () => {
+    const fetchMock = mockApi({
+      "/api/admin/budget/raises/": [200, { freeText: "=fritekst" }],
+      "/api/admin/budget/raises": [200, raises([raise, { ...raise, id: "none", hasFreeText: false }])],
+    });
+    const blobs: Blob[] = [];
+    Object.assign(URL, { createObjectURL: (b: Blob) => (blobs.push(b), "blob:x"), revokeObjectURL: () => {} });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<Budget />);
+    fireEvent.click(await screen.findByRole("button", { name: "Last ned fritekst for desember 2026 som CSV" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/logget som en egen lesing/)).toBeVisible();
+    expect(dialog.getByText(/personopplysninger.*slett den/)).toBeVisible();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("free-text"))).toBe(false);
+    fireEvent.click(dialog.getByRole("button", { name: "Last ned" }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("free-text"))).toHaveLength(1);
+    expect(await blobs[0].text()).toContain(`"'=fritekst"`);
   });
 
   it("names each button by login and date and shows only one free text at a time", async () => {
@@ -399,39 +449,16 @@ describe("AdminBudget", () => {
     expect(screen.queryByText("hemmelig")).toBeNull();
   });
 
-  it("sends filters as query parameters and resets the page", async () => {
-    const f = mockApi({ "/api/admin/budget/raises": [200, raises([])] });
+  it("filters by login at once, without asking the API again", async () => {
+    const f = mockApi({
+      "/api/admin/budget/raises": [200, raises([raise, { ...secondRaise, githubLogin: "kari-nav" }])],
+    });
     render(<Budget />);
-    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "pending" } });
-    await waitFor(() =>
-      expect(f.mock.calls.some(([u]) => String(u).includes("status=pending") && String(u).includes("page=1"))).toBe(
-        true
-      )
-    );
-  });
-
-  it("waits 400 ms after the last edit and skips invalid login filters", async () => {
-    const f = mockApi({ "/api/admin/budget/raises": [200, raises([])] });
-    render(<Budget />);
-    await screen.findByText("Ingen påfyll passer med valgene.");
-    vi.useFakeTimers();
-    f.mockClear();
-    const login = screen.getByRole("textbox", { name: "GitHub-bruker" });
-
-    fireEvent.change(login, { target: { value: "-" } });
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    fireEvent.change(login, { target: { value: "kari_" } });
-    await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(f).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-    fireEvent.change(login, { target: { value: "kari" } });
-    await act(() => vi.advanceTimersByTimeAsync(200));
-    fireEvent.change(login, { target: { value: "kari-nav" } });
-    await act(() => vi.advanceTimersByTimeAsync(399));
-    expect(f).not.toHaveBeenCalled();
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(f).toHaveBeenCalledTimes(1);
-    expect(f).toHaveBeenCalledWith(expect.stringContaining("login=kari-nav&page=1"), { cache: "no-store" });
+    const table = within(await screen.findByRole("region", { name: "Påfyll" }));
+    const calls = f.mock.calls.length;
+    fireEvent.change(screen.getByRole("textbox", { name: "GitHub-bruker" }), { target: { value: "kari" } });
+    expect(table.getAllByRole("row")).toHaveLength(2);
+    expect(table.getByRole("cell", { name: "kari-nav" })).toBeVisible();
+    expect(f.mock.calls.length).toBe(calls);
   });
 });

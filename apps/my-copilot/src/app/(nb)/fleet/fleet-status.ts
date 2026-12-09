@@ -22,7 +22,7 @@ export function agentStatus(p: AgentProfile): { label: string; variant: TagVaria
   if (hasCondition(p, "Revoked")) return { label: "Avpublisert", variant: "neutral" };
   if (hasCondition(p, "Expired")) return { label: "Utløpt", variant: "neutral" };
   if (hasCondition(p, "Published")) return { label: "I bruk", variant: "success" };
-  return { label: "Venter på eierteamene", variant: "warning" };
+  return { label: "Venter på tilgang", variant: "warning" };
 }
 
 export const date = (iso: string) =>
@@ -51,12 +51,15 @@ export const categoryLabel = (c: string) => DATA_LABEL[c]?.[0] ?? c;
 export function agentNextStep(p: AgentProfile): string {
   if (hasCondition(p, "Revoked") || hasCondition(p, "Expired")) return "Ingen.";
   const left = awaiting(p);
-  if (left.length) return `Eierteamet til hver MCP-server må gi tilgang. Venter på: ${left.join(", ")}.`;
+  if (left.length) return `Teamet bak hver MCP-server må godkjenne tilgang. Venter på: ${left.join(", ")}.`;
+  // A published profile can wait for team copilot on its next version.
+  if (p.status.conditions?.some((c) => c.reason === "AwaitingOperatorApproval"))
+    return `Team copilot godkjenner versjon ${p.status.pending?.generation}, fordi agentprofilen blir «På vegne av team» for første gang.`;
   if (hasCondition(p, "Published"))
     return p.status.expiresAt
-      ? `Ingen. Profilen er godkjent til ${date(p.status.expiresAt)}.`
-      : "Ingen. Profilen er godkjent.";
-  return "Ingen. Profilen blir godkjent når alle har gitt tilgang.";
+      ? `Ingenting å gjøre. Godkjenningen gjelder til ${date(p.status.expiresAt)}.`
+      : "Ingenting å gjøre. Profilen er godkjent.";
+  return "Ingenting å gjøre. Profilen blir godkjent når alle team har godkjent tilgangen.";
 }
 
 /** The environment names a person reads; the API's own values are dev-gcp and prod-gcp. */

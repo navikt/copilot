@@ -1,0 +1,4 @@
+Bruk **TokenX** hvis brukerkonteksten er en borger (ID-porten), eller **Entra ID On-Behalf-Of (OBO)** hvis det er en saksbehandler (ansatt). Begge veksler brukerens token mot et nytt token rettet mot tjeneste B slik at brukerkontekst og sporbarhet bevares, mot at tjeneste A må gjøre et token-vekselkall og at begge tjenester må ha eksplisitt `accessPolicy` i `nais.yaml`. Entra ID `client_credentials` er valgt bort fordi det er maskin-til-maskin og mister brukerkonteksten.
+
+Still gjerne spørsmål om valgene over.
+

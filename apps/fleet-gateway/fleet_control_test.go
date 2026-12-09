@@ -103,7 +103,6 @@ func newFakeFleetControl(t *testing.T) *fakeFleetControl {
 func fleetControlGateway(t *testing.T, f *fakeFleetControl) (*Gateway, *fleetControlRoutes) {
 	t.Helper()
 	gw := newTestEnv(t).gw
-	gw.cfg.RoutesSource = routesSourceFleetControl
 	gw.cfg.FleetControlURL = f.srv.URL
 	gw.cfg.TexasTokenEndpoint = f.srv.URL + "/texas"
 	gw.cfg.FleetControlAudience = "api://dev-gcp.copilot.fleet-control/.default"
@@ -354,23 +353,6 @@ func TestRouteSyncNoSnapshotAtStartupFailsClosed(t *testing.T) {
 				t.Fatalf("after snapshot: routes %v, /ready %d", routePaths(gw), rec.Code)
 			}
 		})
-	}
-}
-
-func TestRouteSyncFlagOffMakesNoRequest(t *testing.T) {
-	f := newFakeFleetControl(t)
-	gw := newTestEnv(t).gw // built by newGateway with RoutesSource=git
-	gw.cfg.FleetControlURL = f.srv.URL
-	gw.cfg.TexasTokenEndpoint = f.srv.URL + "/texas"
-	before := gw.table()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	gw.startRouteSync(ctx, fleetControlSyncInterval)
-	if n := f.requests.Load(); n != 0 {
-		t.Fatalf("ROUTES_SOURCE=git sent %d requests to fleet-control", n)
-	}
-	if gw.table() != before {
-		t.Fatal("ROUTES_SOURCE=git changed the route table")
 	}
 }
 

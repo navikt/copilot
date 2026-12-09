@@ -60,7 +60,7 @@ fake-bin copilot
 cd repo
 exits 1 nav-pilot -- -p x
 stderr 'Not launching: cplt is not installed'
-! grep '^-p' $WORK/fake/copilot.log
+! exists $WORK/fake/copilot.log
 cd $WORK
 fake-bin cplt
 cd repo

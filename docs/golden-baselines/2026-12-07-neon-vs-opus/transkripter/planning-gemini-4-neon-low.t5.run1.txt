@@ -1,0 +1,4 @@
+Bruk **TokenX** (`tokenx.enabled: true`) hvis brukeren er innbygger (ID-porten), eller **Entra ID On-Behalf-Of (OBO)** (`azure.application.enabled: true`) hvis brukeren er saksbehandler. Begge bevarer brukerkonteksten og gir revisjonsspor på tvers av tjenestene, mot at tjeneste A må veksle token og begge må ha eksplisitt `accessPolicy`. Unngå Entra ID `client_credentials`, siden maskin-til-maskin mister brukerkonteksten.
+
+Still gjerne spørsmål om valgene over.
+

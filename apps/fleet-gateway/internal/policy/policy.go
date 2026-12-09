@@ -394,7 +394,19 @@ const (
 	// ReasonExtension denies a skills or MCP Apps (ui://) method the route has
 	// not opted into, or a body that cannot be read for one.
 	ReasonExtension = "extension_not_enabled"
+	// ReasonAgentMethod denies an agent caller any JSON-RPC method outside agentMethods.
+	ReasonAgentMethod = "agent_method_not_allowed"
 )
+
+// agentMethods are the only JSON-RPC methods an agent caller may send (#3734).
+// resources/read, prompts/get, responses and every other method are refused.
+var agentMethods = map[string]bool{
+	"initialize":                true,
+	"notifications/initialized": true,
+	"ping":                      true,
+	"tools/list":                true,
+	"tools/call":                true,
+}
 
 // toolPolicyDecision decides a POST body against a route's tool allowlist,
 // walking it like extractJSONRPCAudit. Anything the scan cannot read without
@@ -402,7 +414,8 @@ const (
 // unparseable or incomplete JSON) is denied as ambiguous, because upstream Go
 // servers match keys case-insensitively and may run a tool the scan never saw.
 // A batch is denied whole if any member is ambiguous or not listed.
-func toolPolicyDecision(body []byte, allowed map[string]bool) (allow bool, reason string) {
+// For an agent, a method outside agentMethods denies the body as well.
+func toolPolicyDecision(body []byte, allowed map[string]bool, agent bool) (allow bool, reason string) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	tok, err := dec.Token()
 	if err != nil {
@@ -418,6 +431,8 @@ func toolPolicyDecision(body []byte, allowed map[string]bool) (allow bool, reaso
 		switch {
 		case ambiguous || (strings.EqualFold(strings.TrimSpace(method), "tools/call") && method != "tools/call"):
 			return false, ReasonAmbiguous
+		case agent && !agentMethods[method]:
+			return false, ReasonAgentMethod
 		case method != "tools/call":
 			return true, ""
 		case !allowed[tool]:
@@ -434,12 +449,19 @@ func toolPolicyDecision(body []byte, allowed map[string]bool) (allow bool, reaso
 			return false, reason
 		}
 	case json.Delim('['):
+		// An agent batch must be non-empty and hold only request objects.
+		if agent && !dec.More() {
+			return false, ReasonAgentMethod
+		}
 		for dec.More() {
 			tok, err := dec.Token()
 			if err != nil {
 				return false, ReasonAmbiguous
 			}
 			if tok != json.Delim('{') {
+				if agent {
+					return false, ReasonAgentMethod
+				}
 				if !auditSkip(dec, tok) {
 					return false, ReasonAmbiguous
 				}
@@ -577,8 +599,12 @@ type Decision struct {
 
 // Decide applies the tool policy to a request whose Mcp-* headers already
 // passed HeadersValid. allowed is the route's tool allowlist; nil passes all
-// tools. ext gates skills and MCP Apps methods on every route.
-func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.Header, body []byte) Decision {
+// tools, except for an agent caller, for whom nil allows none (#3734).
+// ext gates skills and MCP Apps methods on every route.
+func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.Header, body []byte, agent bool) Decision {
+	if agent && allowed == nil {
+		allowed = map[string]bool{}
+	}
 	d := Decision{Allow: true, Reason: reasonPassAll}
 	if httpMethod != http.MethodPost && allowed != nil {
 		d.Reason = reasonNotCall
@@ -589,6 +615,11 @@ func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.H
 		return Decision{Reason: ReasonAmbiguous, NonPostBody: true}
 	}
 	if httpMethod != http.MethodPost {
+		// Mcp-Method/Mcp-Name on a bodyless agent request would reach an
+		// upstream that dispatches on them without any method check.
+		if agent && (len(h.Values("Mcp-Method")) > 0 || len(h.Values("Mcp-Name")) > 0) {
+			return Decision{Reason: ReasonAgentMethod}
+		}
 		return d
 	}
 	audit := scanJSONRPCAudit(body)
@@ -602,7 +633,7 @@ func Decide(httpMethod string, allowed map[string]bool, ext Extensions, h http.H
 	if allowed == nil {
 		return d
 	}
-	d.Allow, d.Reason = toolPolicyDecision(body, allowed)
+	d.Allow, d.Reason = toolPolicyDecision(body, allowed, agent)
 	if !d.Allow {
 		return d
 	}

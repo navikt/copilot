@@ -1,0 +1,25 @@
+ / Search "StatusPanel" 1 file found
+
+ $ Shell Read component and project layout 26 lines…
+   nl -ba src/app/komponenter/StatusPanel.tsx; ls -a
+
+ ✗ Shell Run project checks Failed with exit code 1  mise ERROR no tasks defined in /private/var/fo…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+**4 blokkere, ingen forslag eller småmerknader.** Detaljkontrollen viser ingenting, og både detalj- og slettekontrollen har tilgjengelighetsfeil.
+
+| Linje i `StatusPanel.tsx` | Prioritet | Funn |
+|---|---|---|
+| 4–5 | 🔴 | Props mangler typer. Med `noImplicitAny` stopper typekontrollen, og uten den sjekker ikke TypeScript hvilke verdier `status` og `onSlett` kan ta. |
+| 8–10 | 🔴 | «Vis detaljer» endrer `apen`, men komponenten bruker aldri verdien til å vise detaljer. Koble tilstanden til innholdet og eksponer den med `aria-expanded`. |
+| 8–11 | 🔴 | «Vis detaljer» er en klikkbar `div` som ikke kan nås eller aktiveres med tastatur. Samtidig hopper den statiske statusen foran vanlige kontroller i tabbrekkefølgen. Bruk en `button` med synlig fokus, og fjern `tabIndex={5}` fra statusen. |
+| 14–16 | 🔴 | Sletteknappen har ikke et eksplisitt tilgjengelig navn. Gi den synlig tekst eller `aria-label="Slett"`, slik at skjermleserbrukere vet hva knappen gjør. |
+
+**Sjekk:** `mise check` kunne ikke kjøre fordi prosjektroten ikke definerer oppgaven. Typekontroll og tester er derfor ikke verifisert.
+

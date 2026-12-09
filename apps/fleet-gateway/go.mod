@@ -24,3 +24,7 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+require github.com/navikt/copilot/lib/actorjwt v0.0.0
+
+replace github.com/navikt/copilot/lib/actorjwt => ../../lib/actorjwt

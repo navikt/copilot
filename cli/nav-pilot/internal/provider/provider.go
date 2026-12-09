@@ -30,6 +30,9 @@ type ProviderSyncResult struct {
 	// they changed since. Paths are relative to the provider's context dir.
 	Removed []string
 	Kept    []string
+	// Skipped are repo skills not copied because the client reads the
+	// project's own copy.
+	Skipped []string
 }
 
 // ProviderContextStatus holds the data needed to display provider context status.
@@ -398,6 +401,7 @@ func (openCodeProvider) SyncContext(ref, sourceRepo string, apply, jsonOutput, h
 		for _, p := range report.Kept {
 			fmt.Printf("  %s %s %s\n", domain.Dim("⊘"), p, domain.Dim("(deleted in source, changed here: kept)"))
 		}
+		sayOpenCodeProjectSkills(report)
 		if !apply && Verbose {
 			// The mirror of the repo's own .github/ is compared with the repo as
 			// it is now; what the repo scope is about to remove goes here too
@@ -420,7 +424,7 @@ func (openCodeProvider) SyncContext(ref, sourceRepo string, apply, jsonOutput, h
 		}
 	}
 
-	return ProviderSyncResult{Managed: true, Removed: report.Removed, Kept: report.Kept}
+	return ProviderSyncResult{Managed: true, Removed: report.Removed, Kept: report.Kept, Skipped: report.Skipped}
 }
 
 func (openCodeProvider) ContextStatus() *ProviderContextStatus {

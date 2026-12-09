@@ -1,0 +1,36 @@
+Jeg sjekker repoet for eksisterende oppsett og Copilot-konfigurasjon før jeg starter intervjuet (Fase 1).
+
+ / Search ".github/**/*" 18 files found
+
+ / Search "*" 25 files found
+
+Sjekker eksisterende konfigurasjon i repoet (`nais.yaml`, `build.gradle.kts` og `README.md`) før jeg stiller spørsmålene for Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny tjeneste med personopplysninger og autentisering via ID-porten).
+**Fasebudsjett (omtrentlig):** Intervju ~1k, Plan ~3k, Review ~2k, Lever ~5k tokens.
+
+## Fase 1: Intervju
+
+**Funnet i repoet:** Kotlin 2.1 og Ktor 3.0 på Nais (`demo-tjeneste` i namespace `demo`), uten konfigurert auth eller `accessPolicy` i `nais.yaml`. Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å opprette disse.
+
+**Antakelser:** Tjenesten bygges som en Kotlin/Ktor-tjeneste på Nais og retter seg mot innbyggere siden ID-porten brukes.
+
+Svar på spørsmålene under før vi går videre til Fase 2 (Plan):
+
+1. **Formål:** Hva skal tjenesten gjøre etter at den har lest `fnr` (hente data, lagre noe, eller returnere et bestemt svar)?
+2. **Personvern (#1):** Behandler tjenesten andre personopplysninger enn `fnr` (for eksempel navn, helse- eller ytelsesdata)?
+3. **Lagring og dataflyt (#1):** Skal `fnr` eller andre personopplysninger lagres i database eller sendes videre til andre tjenester?
+4. **Tilgangskontroll (#2):** Kalles tjenesten direkte fra innbyggers nettleser via Wonderwall og ID-porten, eller via en frontend/BFF med TokenX?
+5. **Teamgrenser (#5):** Avhenger tjenesten av andre team eller baksystemer (for eksempel PDL)?
+6. **Feilhåndtering (#3):** Hva skal skje hvis en avhengighet er nede (feile raskt til bruker, eller retry/kø)?
+7. **Observabilitet (#4):** Hvilke forretningsmetrikker skal vise at tjenesten fungerer?
+8. **Kompetansebevaring (#11):** Er ID-porten, TokenX eller Ktor nytt for teamet (kandidater for rød sone)?
+
+Blindsoner reist: 6/11 (#1, #2, #3, #4, #5, #11 stilt; #6–#10 ikke relevant for en ny tjeneste uten eksisterende konsumenter eller løsning som skal avvikles)
+

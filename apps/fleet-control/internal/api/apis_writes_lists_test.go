@@ -1,14 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -131,9 +126,9 @@ func TestRealPostgresServerPagination(t *testing.T) {
 			keys = append(keys, item.Metadata.Namespace+"/"+item.Metadata.Name)
 		}
 		if list.Metadata == nil {
-			return keys, "", false
+			t.Fatal("list without metadata")
 		}
-		return keys, list.Metadata.Continue, true
+		return keys, list.Metadata.Continue, list.Metadata.Continue != ""
 	}
 	ns, mine := nsBase+"team-a/mcpservers", apisPrefix+"/mcpservers"
 	for _, path := range []string{ns, mine} {
@@ -142,11 +137,14 @@ func TestRealPostgresServerPagination(t *testing.T) {
 			if len(first) != 50 || cursor == "" {
 				t.Fatalf("default page: %d items, cursor %q", len(first), cursor)
 			}
-			for _, query := range []string{"limit=", "limit=0", "limit=-1", "limit=no", "limit=201", "cursor=", "cursor=!!", "limit=%zz",
-				"cursor=" + cursor + "!", "cursor=" + cursor + "%0A",
-				"cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"server-01"} {}`)),
-				"cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"name":"server-01"}`)),
-				"cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":""}`)),
+			for _, query := range []string{"limit=", "limit=0", "limit=-1", "limit=no", "limit=201", "continue=", "continue=!!", "cursor=x", "limit=%zz",
+				"continue=" + cursor + "!", "continue=" + cursor + "%0A",
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"server-01"} {}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"Team-A","name":"server-01"}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":""}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"ns":"team-a","name":"x","id":3}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"id":3}`)),
+				"continue=" + base64.RawURLEncoding.EncodeToString([]byte(`{"name":"server-01"}`)),
 			} {
 				t.Run(query, func(t *testing.T) {
 					e := &apisEnv{t: t, url: env.url}
@@ -165,7 +163,7 @@ func TestRealPostgresServerPagination(t *testing.T) {
 	}
 	t.Run("namespace continuation", func(t *testing.T) {
 		_, cursor, _ := get(t, ns)
-		last, _, hasMetadata := get(t, ns+"?cursor="+cursor)
+		last, _, hasMetadata := get(t, ns+"?continue="+cursor)
 		if len(last) != 10 || last[0] != "team-a/server-51" || last[9] != "team-a/server-60" || hasMetadata {
 			t.Fatalf("last page = %v, metadata present = %t", last, hasMetadata)
 		}
@@ -185,7 +183,7 @@ func TestRealPostgresServerPagination(t *testing.T) {
 			if len(items) != 15 || (i < 7 && cursor == "") || (i == 7 && hasMetadata) {
 				t.Fatalf("page %d: %d items, cursor %q, metadata present = %t", i+1, len(items), cursor, hasMetadata)
 			}
-			path = mine + "?limit=15&cursor=" + cursor
+			path = mine + "?limit=15&continue=" + cursor
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("paginated keys = %v, want %v", got, want)
@@ -200,63 +198,6 @@ func TestRealPostgresV1RequestBodyLimit(t *testing.T) {
 	body += strings.Repeat(" ", (1<<20)-len(body))
 	e.wantReason(413, ReasonRequestTooLarge, "POST", path, actor, body+" ")
 	e.want(201, "POST", path, actor, body)
-}
-
-func TestRealPostgresV1AuditRequest(t *testing.T) {
-	e := newApisEnv(t)
-	liveProfile(t, e.db, "team-a", "studio", appClientID, "Read")
-	h := e.srv.routes(testAuthz(t), adminID, apisTeams, nil)
-	const actor = "A111111"
-	for _, tc := range []struct {
-		cluster, env, input, path, body, action string
-	}{
-		{"dev-gcp", "dev-gcp", "Fleet.2a_1-2", "mcpservers", serverJSON("team-a", "audit", "", "lookup"), "draft_submitted"},
-		{"prod-gcp", "prod-gcp", "not valid", "agentjobs", jobJSON("team-a", "first", studioRef), "job_created"},
-		{"other", "", "", "mcpservers", readServerJSON("team-a", "other", "", "", "lookup"), "draft_submitted"},
-	} {
-		t.Run(tc.cluster, func(t *testing.T) {
-			e.srv.cluster = tc.cluster
-			r := httptest.NewRequest(http.MethodPost, nsBase+"team-a/"+tc.path, strings.NewReader(tc.body))
-			r.Header.Set("Authorization", "Bearer "+person(actor))
-			r.Header.Set("X-Correlation-ID", tc.input)
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
-			if w.Code != 201 {
-				t.Fatalf("POST = %d: %s", w.Code, w.Body)
-			}
-			id := w.Header().Get("X-Correlation-ID")
-			if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) || id == tc.input {
-				t.Fatalf("unexpected response correlation ID %q", id)
-			}
-			var detail, oid string
-			err := e.db.pool.QueryRow(t.Context(), `SELECT detail::text, actor_oid::text FROM audit_events WHERE action = $1 AND detail->>'correlationId' = $2`, tc.action, id).Scan(&detail, &oid)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(detail), &fields); err != nil {
-				t.Fatal(err)
-			}
-			if tc.env == "" && fields["environment"] != nil || tc.env != "" && string(fields["environment"]) != fmt.Sprintf("%q", tc.env) {
-				t.Fatalf("unexpected audit environment: %s", fields["environment"])
-			}
-			if oid != testOid(actor) || strings.Contains(detail, oid) {
-				t.Fatal("actor oid must appear only in its dedicated column")
-			}
-		})
-	}
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	r := httptest.NewRequest(http.MethodPut, nsBase+"team-a/mcpservers/other", strings.NewReader(readServerJSON("team-a", "other", "", "", "lookup")))
-	r.Header.Set("Authorization", "Bearer "+person(actor))
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	id := w.Header().Get("X-Correlation-ID")
-	if w.Code != 409 || id == "" || !strings.Contains(logs.String(), `"msg":"v1alpha1 write rejected"`) || !strings.Contains(logs.String(), `"correlationId":"`+id+`"`) {
-		t.Fatalf("rejected PUT = %d, correlation ID %q, logs %s", w.Code, id, &logs)
-	}
 }
 
 func TestRealPostgresServerPageByteBudget(t *testing.T) {
@@ -288,13 +229,13 @@ func TestRealPostgresServerPageByteBudget(t *testing.T) {
 		for _, item := range list.Items {
 			names = append(names, item.Metadata.Name)
 		}
-		if list.Metadata == nil {
+		if list.Metadata == nil || list.Metadata.Continue == "" {
 			if !slices.Equal(names, []string{"big-1", "big-2", "big-3", "big-4", "big-5"}) {
 				t.Fatalf("names = %v", names)
 			}
 			return
 		}
-		path = nsBase + "team-a/mcpservers?cursor=" + list.Metadata.Continue
+		path = nsBase + "team-a/mcpservers?continue=" + list.Metadata.Continue
 	}
 	t.Fatal("no last page")
 }

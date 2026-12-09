@@ -1,0 +1,28 @@
+ $ Shell Inspect repo signals 14 lines…
+   ls -a; ls .github 2>/dev/null; ls AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md nais* .nais 2>&1 | head
+
+ $ Shell Read manifest and build 32 lines…
+   cat nais.yaml build.gradle.kts README.md | head -80; find src -type f | head
+
+**Omfang: Full**, fordi dette er en ny tjeneste med ny auth og fnr. Vi er i Fase 1 (Intervju), og jeg stopper etter denne fasen.
+
+**Det jeg leste i repoet**
+- Repoet er `demo-tjeneste`: Kotlin og Ktor 3.0.0 på Nais.
+- `nais.yaml` har prober, men ingen auth og ingen `accessPolicy`.
+- Kildekoden har ingen fnr- eller PDL-typer.
+- `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør gjerne `nav-pilot init`.
+
+**Antakelse:** Borgeren logger inn med ID-porten, og fnr er `pid`-claimet i tokenet. Det betyr Wonderwall, eller TokenX hvis en frontend kaller tjenesten.
+
+**Spørsmål**
+1. **Personvern ⚠️:** Hva gjør tjenesten med fnr? Brukes det bare til oppslag, lagres det, eller sendes det videre? Hvilke andre kategorier behandler dere, for eksempel navn, helse eller ytelser?
+2. **Tilgang ⚠️:** Hvem kaller tjenesten? Er det borgeren direkte fra nettleser (Wonderwall), eller en frontend eller BFF via TokenX?
+3. **Feilhåndtering:** Hvilke avhengigheter har tjenesten, for eksempel PDL eller en database? Hva skal skje når de er nede?
+4. **Observerbarhet:** Hvilken forretningsmetrikk viser at tjenesten virker?
+5. **Teamgrenser:** Eier dere hele flyten, eller lager et annet team frontend?
+6. **Endringspåvirkning:** Hvem skal konsumere API-et eller hendelsene?
+7. **Ferdighet:** Er ID-porten eller TokenX nytt for teamet? Da blir token-validering 🔴 rød sone.
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt). #7–#10 er ikke relevante, fordi tjenesten er ny og ikke endrer noe som finnes.
+

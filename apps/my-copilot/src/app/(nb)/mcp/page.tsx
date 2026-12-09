@@ -3,10 +3,10 @@ import type { Metadata } from "next";
 import { Accordion, AccordionContent, AccordionHeader, AccordionItem } from "@/components/aksel-accordion";
 import NextLink from "next/link";
 import type { ReactNode } from "react";
-import { EntryCard, PilotServerCards, WhyGateway } from "@/components/mcp/blocks";
+import { PilotServerCards, WhyGateway } from "@/components/mcp/blocks";
 import { enableCommand } from "@/components/mcp/servers";
 import { McpHeroDiagram } from "@/components/mcp-hero-diagram";
-import { Bullets, code, linkClass } from "@/components/nav-pilot/doc-page";
+import { code, linkClass } from "@/components/nav-pilot/doc-page";
 import { getMcpServers } from "@/lib/mcp-registry";
 
 export const metadata: Metadata = {
@@ -52,15 +52,15 @@ const SECURITY: { title: string; text: string }[] = [
   },
   {
     title: "Godkjente verktøy",
-    text: "Bare verktøy eierteamet har godkjent, slipper gjennom. Andre kall stoppes i gatewayen.",
+    text: "Bare verktøy teamet som eier serveren har godkjent, slipper gjennom. Andre kall stoppes i gatewayen.",
   },
   {
     title: "Ratelimit",
     text: "Gatewayen stopper kall når for mange kjører samtidig for én bruker. Grensen for kall per minutt setter serveren selv.",
   },
-  { title: "Nødstopp", text: "Vi kan stenge en server med en gang hvis noe går galt." },
+  { title: "Pause", text: "Vi kan stenge en server med en gang hvis noe går galt." },
   {
-    title: "Revisjonslogg",
+    title: "Logg",
     text: "Hvert kall logges med Nav-ident, klient, rute, MCP-metode, verktøy, utfall og avgjørelse.",
   },
   {
@@ -87,14 +87,14 @@ const FLEET: { name: string; status: string; variant: "success" | "info" | "neut
     name: "fleet-runtime",
     status: "Ikke bygget",
     variant: "neutral",
-    text: "Sandkasse per agentjobb, stengt for trafikk ut. Prøves ut først.",
+    text: "Sandkasse per agentøkt, stengt for trafikk ut. Prøves ut først.",
   },
 ];
 
 const VISION: { title: string; text: string }[] = [
   {
-    title: "Ola starter en jobb i appen",
-    text: "Appen starter en agentjobb gjennom jobb-API-et i fleet-control og får en jobb-ID. Jobben kjører i en egen sandkasse i fleet-runtime.",
+    title: "Ola starter en agentøkt i appen",
+    text: "Appen starter en agentøkt gjennom jobb-API-et i fleet-control og får en jobb-ID. Agentøkten kjører i en egen sandkasse i fleet-runtime.",
   },
   {
     title: "Agenten spør teamets egen modell",
@@ -104,10 +104,35 @@ const VISION: { title: string; text: string }[] = [
     title: "Agenten søker i Dolly gjennom fleet-gateway",
     text: "fleet-control sier hva agentprofilen har lov til. Dolly lager bare syntetiske testpersoner.",
   },
-  { title: "Ola godkjenner bestillingen", text: "Å bestille er skriving. Appen spør Ola, og jobben venter." },
+  { title: "Ola godkjenner bestillingen", text: "Å bestille er skriving. Appen spør Ola, og agentøkten venter." },
   {
     title: "Agenten bestiller gjennom fleet-gateway",
-    text: "fleet-gateway sjekker godkjenningen. Jobben avsluttes, og resultatet kommer som et artefakt.",
+    text: "fleet-gateway sjekker godkjenningen. Agentøkten avsluttes, og resultatet kommer som et artefakt.",
+  },
+];
+
+// Source: modelcontextprotocol.io/extensions/overview, read 9 December 2026.
+const EXTENSIONS_SOURCE = "https://modelcontextprotocol.io/extensions/overview";
+const EXTENSIONS: { name: string; text: string; fleet: string }[] = [
+  {
+    name: "MCP Tasks",
+    text: "Lange jobber som kjører i bakgrunnen. Agenten kan sjekke status, gi svar underveis og hente resultatet senere. Planlagt inn i selve MCP.",
+    fleet: "Støttes ikke ennå",
+  },
+  {
+    name: "Skills over MCP",
+    text: "En MCP-server kan dele ferdige arbeidsbeskrivelser (skills) med agenten, med filene som hører til.",
+    fleet: "Av i fleet-gateway",
+  },
+  {
+    name: "Events",
+    text: "Agenten kan abonnere på hendelser i et system, for eksempel at en sak endrer seg, i stedet for å spørre igjen og igjen.",
+    fleet: "Støttes ikke ennå",
+  },
+  {
+    name: "Server Cards",
+    text: "Klienten kan lese hva en MCP-server tilbyr før den kobler seg til.",
+    fleet: "Støttes ikke ennå",
   },
 ];
 
@@ -128,22 +153,23 @@ export default async function McpPage() {
     <main id="hovedinnhold" tabIndex={-1}>
       <Box
         className="max-w-6xl mx-auto"
-        paddingBlock={{ xs: "space-24", md: "space-48" }}
+        paddingBlock={{ xs: "space-24", md: "space-32" }}
         paddingInline={{ xs: "space-16", sm: "space-20", md: "space-32" }}
       >
-        <VStack gap={{ xs: "space-40", md: "space-64" }}>
+        <VStack gap={{ xs: "space-32", md: "space-48" }}>
           <VStack as="section" gap="space-24">
             <Tag variant="alt1" size="small" className="self-start">
               Pilot
             </Tag>
-            <HGrid columns={{ xs: 1, lg: "3fr 2fr" }} gap="space-40" align="start">
+            <HGrid columns={{ xs: 1, lg: "3fr 2fr" }} gap={{ xs: "space-24", lg: "space-40" }} align="start">
               <VStack gap="space-16" align="start">
                 <Heading size="large" level="1">
                   Navs MCP-servere, én innlogging
                 </Heading>
                 <BodyLong size="large">
-                  Koble KI-assistenten din til verktøyene i Nav. Du logger inn én gang med Nav-kontoen. MCP er en åpen
-                  standard for hvordan en KI-assistent kaller verktøy og henter data.
+                  MCP (Model Context Protocol) er en åpen standard for hvordan en KI-assistent kaller verktøy og henter
+                  data i andre systemer. Spør du GitHub Copilot om en kode i kodeverket, slår assistenten den opp i Navs
+                  kodeverk, så du slipper å lime inn svaret selv. Du logger inn én gang med Nav-kontoen.
                 </BodyLong>
                 <HStack gap="space-12">
                   <Button as="a" href="/mcp/bruke">
@@ -184,14 +210,13 @@ export default async function McpPage() {
                 <Box background="neutral-soft" borderRadius="12" padding="space-16">
                   <VStack gap="space-8">
                     <Heading size="xsmall" level="2">
-                      Kort fortalt
+                      Sikkerhet i korte trekk
                     </Heading>
-                    <Bullets>
-                      <li>Kall til serverne i piloten går gjennom fleet-gateway.</li>
-                      <li>Serveren får et token laget for akkurat den serveren, aldri ditt eget.</li>
-                      <li>Agenten kan aldri mer enn brukeren, og modellen ser aldri tokenet.</li>
-                      <li>Hvert kall logges.</li>
-                    </Bullets>
+                    <BodyShort>
+                      Kall til serverne i piloten går gjennom fleet-gateway. Serveren får et token laget for akkurat den
+                      serveren, aldri ditt eget. Agenten kan aldri mer enn brukeren, modellen ser aldri tokenet, og
+                      hvert kall logges.
+                    </BodyShort>
                   </VStack>
                 </Box>
               </VStack>
@@ -199,149 +224,213 @@ export default async function McpPage() {
             <McpHeroDiagram />
           </VStack>
 
-          <Section title="Hva du kan gjøre">
-            <HGrid columns={{ xs: 1, md: 2 }} gap="space-24">
-              <EntryCard
-                title="Bruke MCP"
-                intro="Bruk Navs MCP-servere fra klienten din."
-                href="/mcp/bruke"
-                cta="Koble til en klient"
-                level="3"
-              >
-                <ol className="mcp-steps">
-                  <li>
-                    Koble til naisdevice, og velg en server i{" "}
-                    <NextLink href="/verktoy" className={linkClass}>
-                      verktøykatalogen
-                    </NextLink>
-                    .
-                  </li>
-                  <li>
-                    Legg inn adressen i Copilot CLI eller OpenCode, så starter innloggingen selv. Eller kjør{" "}
-                    <code className={code}>{enableCommand("kodeverk")}</code>.
-                  </li>
-                  <li>
-                    Logg inn med Nav-kontoen i Entra ID og godkjenn klienten. Agenten ser verktøyene til serveren og
-                    bruker dem med din tilgang.
-                  </li>
-                </ol>
+          <Section title="Hvorfor det betyr noe" id="hvorfor">
+            <BodyLong className="max-w-2xl">
+              Uten MCP kopierer du data mellom systemer og KI-assistenten. Med MCP får agenten kontrollert tilgang til
+              Navs verktøy og data, med din tilgang, og kan aldri mer enn du kan. Team copilot og fleet-gateway står for
+              godkjenning, logg og tilgang, og teamet som eier MCP-serveren, bestemmer hvilke verktøy som slippes
+              gjennom.
+            </BodyLong>
+          </Section>
+
+          <Section title="Slik virker det" id="slik-virker-det">
+            <BodyLong className="max-w-2xl">
+              Du ber KI-assistenten om noe, for eksempel i GitHub Copilot, OpenCode eller Copilot CLI. Assistenten
+              sender et verktøykall til fleet-gateway, som sjekker hvem du er og om verktøyet er godkjent, logger kallet
+              og sender det videre. MCP-serveren gjør kallet mot teamets system og sender svaret tilbake. Animasjonen
+              øverst viser denne flyten.
+            </BodyLong>
+          </Section>
+
+          <Section title="Gjør dette" id="gjor-dette">
+            <VStack gap="space-8" className="max-w-2xl">
+              <Heading size="small" level="3">
+                Bruke en MCP-server
+              </Heading>
+              <BodyLong>
+                Koble til naisdevice, og velg en server i{" "}
+                <NextLink href="/verktoy" className={linkClass}>
+                  verktøykatalogen
+                </NextLink>
+                . Legg inn adressen i Copilot CLI eller OpenCode, så starter innloggingen selv. Eller kjør{" "}
+                <code className={code}>{enableCommand("kodeverk")}</code>. Første gang logger du inn med Nav-kontoen i
+                Entra ID og godkjenner klienten. Deretter ser agenten verktøyene til serveren og bruker dem med din
+                tilgang. Les mer i{" "}
+                <NextLink href="/mcp/bruke" className={linkClass}>
+                  Bruke MCP
+                </NextLink>{" "}
+                og se{" "}
                 <NextLink href="/mcp/fleet-gateway" className={linkClass}>
-                  Serverne i piloten
+                  serverne i piloten
                 </NextLink>
-              </EntryCard>
-              <EntryCard
-                title="Tilby en MCP-server"
-                intro="La resten av Nav bruke MCP-serveren til teamet ditt. Dere slipper å bygge innlogging selv."
-                href="/mcp/tilby-server"
-                cta="Les veiledningen"
-                level="3"
-              >
-                <ol className="mcp-steps">
-                  <li>
-                    Følg{" "}
-                    <NextLink href="/mcp/tilby-server/retningslinjer" className={linkClass}>
-                      retningslinjene for MCP-servere
-                    </NextLink>
-                    : protokoll 2026-07-28, sjekk av tokenet med Texas.
-                  </li>
-                  <li>
-                    Slipp inn fleet-gateway i <code className={code}>accessPolicy.inbound</code>.
-                  </li>
-                  <li>
-                    Be om en rute i fleet-gateway, og test i dev før prod. Bruk{" "}
-                    <NextLink href="/mcp/tilby-server#sjekkliste" className={linkClass}>
-                      sjekklisten før dere ber om en rute
-                    </NextLink>
-                    .
-                  </li>
-                </ol>
+                .
+              </BodyLong>
+            </VStack>
+            <VStack gap="space-8" className="max-w-2xl">
+              <Heading size="small" level="3">
+                Tilby en MCP-server
+              </Heading>
+              <BodyLong>
+                La resten av Nav bruke MCP-serveren til teamet ditt, uten å bygge innlogging selv. Serveren følger{" "}
+                <NextLink href="/mcp/tilby-server/retningslinjer" className={linkClass}>
+                  retningslinjene for MCP-servere
+                </NextLink>
+                : protokoll 2026-07-28 og sjekk av tokenet med Texas. Dere slipper inn fleet-gateway i{" "}
+                <code className={code}>accessPolicy.inbound</code>, ber om en rute i fleet-gateway og tester i dev før
+                prod. Bruk{" "}
+                <NextLink href="/mcp/tilby-server#sjekkliste" className={linkClass}>
+                  sjekklisten før dere ber om en rute
+                </NextLink>
+                . Veiledningen står i{" "}
+                <NextLink href="/mcp/tilby-server" className={linkClass}>
+                  Tilby en MCP-server
+                </NextLink>
+                , og{" "}
                 <NextLink href="/mcp/tilby-server/retningslinjer#eksempler" className={linkClass}>
-                  Maler, samsvarstesten mcp-compliance og GitHub Action-en
-                </NextLink>
-              </EntryCard>
-            </HGrid>
+                  maler, samsvarstesten mcp-compliance og GitHub Action-en
+                </NextLink>{" "}
+                ligger i retningslinjene.
+              </BodyLong>
+            </VStack>
           </Section>
 
-          <Section title="Hvorfor gateway">
-            <WhyGateway />
-          </Section>
-
-          <Section title="MCP-servere i Nav">
-            <PilotServerCards compact tools={stats?.toolsPerServer} />
-            <BodyShort>
-              <NextLink href="/mcp/fleet-gateway#servere-i-piloten" className={linkClass}>
-                Oppsett for hver server
-              </NextLink>{" "}
-              ·{" "}
-              <NextLink href="/verktoy" className={linkClass}>
-                Alle MCP-servere i verktøykatalogen
-              </NextLink>
-            </BodyShort>
-          </Section>
-
-          <Section title="Slik er det sikret">
+          <Section title="Slik er det sikret" id="sikret">
             <BodyLong className="max-w-2xl">
-              Dette kjører i dag. Agenten kan aldri mer enn brukeren, og modellen ser aldri tokenet.
+              Dette kjører i dag. Agenten kan aldri mer enn brukeren, og modellen ser aldri tokenet.{" "}
+              {SECURITY.slice(0, 3)
+                .map((x) => x.text)
+                .join(" ")}
             </BodyLong>
-            <Accordion>
-              {SECURITY.map((s) => (
-                <AccordionItem key={s.title}>
-                  <AccordionHeader>{s.title}</AccordionHeader>
-                  <AccordionContent>{s.text}</AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
+            <BodyLong className="max-w-2xl">
+              {SECURITY.slice(3)
+                .map((x) => x.text)
+                .join(" ")}
+            </BodyLong>
           </Section>
 
-          <Section title="Status for Fleet">
+          <Section title="Et blikk fremover: MCP-utvidelser" id="utvidelser">
             <BodyLong className="max-w-2xl">
-              Fleet er modulene Nav bygger for å kjøre og styre KI-agenter og verktøykall trygt.
+              Utvidelser er valgfrie tillegg til MCP. Disse er under arbeid i MCP. Vi lover ingenting om når eller om
+              Fleet tar dem i bruk.
             </BodyLong>
-            <HGrid columns={{ xs: 1, md: 3 }} gap="space-16">
-              {FLEET.map((f) => (
-                <Box key={f.name} borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-20">
+            <HGrid columns={{ xs: 1, md: 2 }} gap="space-16">
+              {EXTENSIONS.map((e) => (
+                <Box key={e.name} borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-20">
                   <VStack gap="space-8" align="start">
-                    <Tag variant={f.variant} size="small">
-                      {f.status}
-                    </Tag>
-                    <Heading size="small" level="3">
-                      {f.name}
-                    </Heading>
-                    <BodyShort>{f.text}</BodyShort>
+                    <HStack gap="space-8" align="center">
+                      <Heading size="small" level="3">
+                        {e.name}
+                      </Heading>
+                      <Tag variant="warning" size="small">
+                        Beta
+                      </Tag>
+                    </HStack>
+                    <BodyShort>{e.text}</BodyShort>
+                    <BodyShort size="small" textColor="subtle">
+                      Fleet: {e.fleet}
+                    </BodyShort>
                   </VStack>
                 </Box>
               ))}
             </HGrid>
+            <BodyShort size="small" textColor="subtle">
+              Kilde:{" "}
+              <a href={EXTENSIONS_SOURCE} className={linkClass}>
+                modelcontextprotocol.io/extensions/overview
+              </a>
+              , lest 9. desember 2026.
+            </BodyShort>
           </Section>
 
-          <Section title="Dit vi vil">
-            <HStack gap="space-8" align="center">
-              <BodyShort>Ett spørsmål, fem steg.</BodyShort>
-              <Tag variant="warning" size="small">
-                Eksempel · forslag
-              </Tag>
-            </HStack>
+          <Section title="Mer detaljer" id="detaljer">
             <Accordion>
-              {VISION.map((v, i) => (
-                <AccordionItem key={v.title}>
-                  <AccordionHeader>{`${i + 1}. ${v.title}`}</AccordionHeader>
-                  <AccordionContent>{v.text}</AccordionContent>
-                </AccordionItem>
-              ))}
+              <AccordionItem>
+                <AccordionHeader>Hvorfor gateway</AccordionHeader>
+                <AccordionContent>
+                  <WhyGateway />
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem>
+                <AccordionHeader>MCP-servere i Nav</AccordionHeader>
+                <AccordionContent>
+                  <VStack gap="space-16">
+                    <PilotServerCards compact tools={stats?.toolsPerServer} />
+                    <BodyShort>
+                      <NextLink href="/mcp/fleet-gateway#servere-i-piloten" className={linkClass}>
+                        Oppsett for hver server
+                      </NextLink>{" "}
+                      ·{" "}
+                      <NextLink href="/verktoy" className={linkClass}>
+                        Alle MCP-servere i verktøykatalogen
+                      </NextLink>
+                    </BodyShort>
+                  </VStack>
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem>
+                <AccordionHeader>Status for Fleet</AccordionHeader>
+                <AccordionContent>
+                  <VStack gap="space-16">
+                    <BodyLong>
+                      Fleet er modulene Nav bygger for å kjøre og styre KI-agenter og verktøykall trygt.
+                    </BodyLong>
+                    <HGrid columns={{ xs: 1, md: 3 }} gap="space-16">
+                      {FLEET.map((f) => (
+                        <Box
+                          key={f.name}
+                          borderWidth="1"
+                          borderColor="neutral-subtle"
+                          borderRadius="12"
+                          padding="space-20"
+                        >
+                          <VStack gap="space-8" align="start">
+                            <Tag variant={f.variant} size="small">
+                              {f.status}
+                            </Tag>
+                            <Heading size="small" level="3">
+                              {f.name}
+                            </Heading>
+                            <BodyShort>{f.text}</BodyShort>
+                          </VStack>
+                        </Box>
+                      ))}
+                    </HGrid>
+                  </VStack>
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem>
+                <AccordionHeader>Dit vi vil</AccordionHeader>
+                <AccordionContent>
+                  <VStack gap="space-16">
+                    <HStack gap="space-8" align="center">
+                      <BodyShort>Ett spørsmål, fem steg.</BodyShort>
+                      <Tag variant="warning" size="small">
+                        Eksempel · forslag
+                      </Tag>
+                    </HStack>
+                    <ol className="mcp-steps">
+                      {VISION.map((v) => (
+                        <li key={v.title}>
+                          <strong>{v.title}.</strong> {v.text}
+                        </li>
+                      ))}
+                    </ol>
+                  </VStack>
+                </AccordionContent>
+              </AccordionItem>
             </Accordion>
+            <BodyShort textColor="subtle">
+              Adresser, protokollversjoner og feilkoder står i{" "}
+              <NextLink href="/mcp/referanse" className={linkClass}>
+                referansen
+              </NextLink>
+              . Mer om gatewayen:{" "}
+              <NextLink href="/mcp/fleet-gateway" className={linkClass}>
+                fleet-gateway
+              </NextLink>
+              .
+            </BodyShort>
           </Section>
-
-          <BodyShort textColor="subtle">
-            Adresser, protokollversjoner og feilkoder står i{" "}
-            <NextLink href="/mcp/referanse" className={linkClass}>
-              referansen
-            </NextLink>
-            . Mer om gatewayen:{" "}
-            <NextLink href="/mcp/fleet-gateway" className={linkClass}>
-              fleet-gateway
-            </NextLink>
-            .
-          </BodyShort>
         </VStack>
       </Box>
     </main>

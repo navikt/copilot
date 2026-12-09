@@ -1,0 +1,60 @@
+### Fase 2: Plan
+
+#### 1. Arkitekturbeslutninger
+- **Autentisering:** Eksisterende Next.js-frontend autentiserer innbygger med ID-porten + Wonderwall, og veksler tokenet med **TokenX** før kall til `demo-tjeneste`. `demo-tjeneste` validerer TokenX-tokenet, henter `pid` (`fnr`) fra tokenet, og bruker TokenX (OBO) videre mot `pdl-api`.
+  - *Valg og avveining:* TokenX bevarer innbyggers identitet gjennom hele kjeden (audit trail og tilgangskontroll mot PDL), på bekostning av litt ekstra oppsett for token-veksling sammenlignet med direktekall uten BFF. Entra ID `client_credentials` er valgt bort fordi brukerkontekst finnes.
+- **Kommunikasjon:** Synkron REST-API (Kotlin + Ktor) inn, GraphQL over HTTPS mot PDL ut. Ved PDL-feil returneres `503 Service Unavailable` og feilen logges uten PII.
+- **Lagring:** Ingen database. `fnr` og navn behandles kun i minnet under forespørselen.
+
+#### 2. Prosjektstruktur
+- `src/main/kotlin/no/nav/demo/Application.kt` — Ktor-oppsett, ruter, prober (`/internal/isalive`, `/internal/isready`) og `/metrics`
+- `src/main/kotlin/no/nav/demo/auth/TokenXAuth.kt` — JWT-validering og uthenting av `pid`
+- `src/main/kotlin/no/nav/demo/pdl/PdlClient.kt` — TokenX OBO-veksling og GraphQL-oppslag mot PDL
+- `src/main/kotlin/no/nav/demo/metrics/Metrics.kt` — Prometheus-tellere for oppslag og feilrate
+- `src/test/kotlin/no/nav/demo/...` — Integrasjons- og enhetstester med `MockOAuth2Server`
+- `nais.yaml` og `.github/workflows/deploy.yaml`
+
+#### 3. Nais-manifest (`nais.yaml`)
+- **Auth:** `tokenx.enabled: true`
+- **AccessPolicy:**
+  - `inbound.rules`: kun deres eksisterende Next.js-frontend-app
+  - `outbound.rules`: `pdl-api` i namespace `pdl`
+- **Ressurser:** `requests` (`cpu: 15m`, `memory: 256Mi`), `limits` kun på minne (`memory: 512Mi`), **ingen CPU-limit**.
+- **Observabilitet:** `prometheus.enabled: true` på `/metrics`, liveness/readiness på `/internal/isalive` og `/internal/isready`.
+
+#### 4. CI/CD-workflow
+- GitHub Actions med SHA-pinnede actions og minimale `permissions`.
+- Steg: `./gradlew test` → bygg container-image (Chainguard non-root) → deploy til Nais (`dev-gcp` / `prod-gcp`).
+
+#### 5. Databasestrategi
+- Ikke relevant. Tjenesten er tilstandsløs og lagrer ingen personopplysninger.
+
+#### 6. Teststrategi
+- Ktor `testApplication` + `MockOAuth2Server` for å verifisere gyldig/ugyldig/manglende TokenX-token (`200` / `401`).
+- Mock av PDL-klient for å verifisere oppslag på `pid` fra token, korrekt mapping av navn, og `503` + metrikkøkning når PDL feiler.
+
+#### 7. Sikkerhetssjekkliste (personopplysninger: `fnr`, navn)
+- Ingen `fnr`, navn eller tokens i logger eller feilmeldinger.
+- Valider `iss`, `aud`, signatur, utløpstid (`exp`) og `pid` på alle innkommende tokens.
+- Slå alltid opp `pid` fra validert token, aldri fra request-parametere eller body.
+- Eksplisitt `accessPolicy` (inbound og outbound).
+- TLS 1.2+ og konfigurasjon via miljøvariabler fra Nais.
+
+#### 8. Migreringsstrategi
+- Ikke relevant (nybygg).
+
+#### 9. Leveransedokumenter og observabilitet
+- Endringsdokument, utrullingsplan og sjekkliste for verifisering etter deploy.
+- Metrikker (Prometheus/Micrometer): `pdl_oppslag_total{status="ok|feil"}` for oppslag per minutt og andel feilende kall.
+
+#### 10. 🔴 Rød-sone-deklarasjon
+Følgende deler er rød sone (sikkerhetskritisk kode og ny teknologi for teamet) og leveres som testskjeletter og `TODO`-stubs som dere implementerer selv:
+- 🔴 **TokenX JWT-validering og uthenting av `pid` (`TokenXAuth.kt`)** — gå gjennom denne nøye.
+- 🔴 **TokenX OBO-veksling og PDL-oppslag med 503-feilhåndtering (`PdlClient.kt`)** — gå gjennom denne nøye.
+
+Grønn sone (leveres ferdig i Fase 4): Ktor-oppsett, helseprober, metrikker, `nais.yaml`, Dockerfile, CI/CD-workflow og testoppsett.
+
+---
+
+Still gjerne spørsmål om valgene over. Bekreft hvis planen ser riktig ut, så går vi videre til Fase 3 (Review).
+

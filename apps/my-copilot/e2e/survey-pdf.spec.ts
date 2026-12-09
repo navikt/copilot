@@ -506,17 +506,28 @@ test("team ownership follows Back and Forward", async ({ page }) => {
 test("the local-model table keeps its first column sticky on tablets", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 812 });
   await page.goto(`${BASE}/innsikt/lokale-modeller`);
-  const table = page.getByRole("region", { name: "Tabell: antall per oppgavetype" }).first();
+  const table = page
+    .getByRole("region", { name: "Hva hver modell er godkjent for" })
+    .getByRole("region", { name: "Tabell: antall per oppgavetype" });
   const first = table.getByRole("columnheader", { name: "Modell" });
-  await expect(first).toBeVisible({ timeout: 5000 });
+  await expect(first).toBeVisible();
   await expect(first).toHaveCSS("position", "sticky");
-  const x = () => first.evaluate((el) => el.getBoundingClientRect().x);
-  const before = await x();
-  await table.evaluate((el) => {
-    el.scrollLeft = el.scrollWidth;
-  });
-  expect(await table.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-  expect(await x()).toBeCloseTo(before, 0);
+  let movement: number | undefined;
+  await expect
+    .poll(async () => {
+      // The streamed table can replace the fallback between browser calls.
+      const result = await table.evaluate((el) => {
+        const header = el.querySelector("thead th");
+        if (!header || el.scrollWidth <= el.clientWidth) return null;
+        const before = header.getBoundingClientRect().x;
+        el.scrollLeft = el.scrollWidth;
+        return { scrollLeft: el.scrollLeft, movement: header.getBoundingClientRect().x - before };
+      });
+      movement = result?.movement;
+      return result?.scrollLeft ?? 0;
+    })
+    .toBeGreaterThan(0);
+  expect(movement).toBeCloseTo(0, 0);
   await page.setViewportSize({ width: 767, height: 812 });
   await expect(table.locator("tbody tr").first()).toHaveCSS("display", "block");
   expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);

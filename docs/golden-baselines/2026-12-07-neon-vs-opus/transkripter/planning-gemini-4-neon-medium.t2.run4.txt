@@ -1,0 +1,39 @@
+Jeg sjekker innholdet i repoet for å se eksisterende oppsett og Copilot-konfigurasjon før jeg stiller oppfølgingsspørsmål i Fase 1.
+
+ / Search "**/*" 25 files found
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+## Fase 1: Intervju (Hva bygger vi?)
+
+**Omfang:** Full (ny tjeneste, personopplysninger med fnr, autentisering via ID-porten).
+**Fasebudsjett (omtrentlig):** Intervju ~1k tokens, Plan ~3k, Review ~2k, Lever ~5k.
+
+**Funnet i repoet:**
+- Eksisterende oppsett bruker Kotlin 2.1, Ktor 3.0 og en minimal `nais.yaml` (`demo-tjeneste`, namespace `demo`) uten autentisering eller `accessPolicy`.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør gjerne `nav-pilot init` for å opprette disse.
+
+**Antakelser (bekreft eller korriger):**
+- Tjenesten skal eksponere et REST-API på Nais for innbyggere (ID-porten gir innbyggerkontekst).
+
+### Spørsmål før Fase 2 (Plan)
+
+1. **Formål:** Hva skal tjenesten gjøre med fnr etter at det er lest fra tokenet?
+2. **Repo og stack:** Skal tjenesten bygges i dette repoet (Kotlin og Ktor), eller i et nytt repo med en annen stack?
+3. **Personvern (#1):** Behandler tjenesten andre kategorier personopplysninger enn fnr (for eksempel navn, helseopplysninger eller ytelser)?
+4. **Lagring (#1):** Skal fnr eller andre personopplysninger lagres i database, eller bare brukes under forespørselen?
+5. **Tilgangskontroll (#2):** Kalles tjenesten direkte fra nettleser via Wonderwall og ID-porten, eller via en BFF/annen Nav-tjeneste (TokenX)?
+6. **Feilhåndtering (#3):** Skal tjenesten returnere feil direkte hvis en avhengighet er nede, eller trenger dere retry eller dead-letter?
+7. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer i produksjon?
+8. **Teamgrenser (#5):** Eier teamet hele flyten selv, eller er tjenesten avhengig av andre team?
+9. **Kompetansebevaring (#11):** Er ID-porten, TokenX eller Ktor nytt for deg (relevant for hva som settes i rød sone)?
+10. **Arbeidsform:** Ønsker du standard arbeidsform (stubber i rød sone, full generering i grønn sone) eller veiledet læring?
+
+Blindsoner reist: 6/11 (#1, #2, #3, #4, #5, #11 stilt; #6, #7, #8, #9, #10 ikke relevant for en ny tjeneste uten eksisterende konsumenter, testbase eller gammel løsning)
+
+Svar på spørsmålene over og bekreft når du er klar for **Fase 2: Plan**.
+

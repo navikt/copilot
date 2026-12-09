@@ -1,0 +1,45 @@
+ $ Shell Inspect ytelse package 48 lines…
+   cd ytelse && ls && cat *.go && go test ./... 2>&1 | tail -30
+
+Dette er kjernelogikk for utbetaling, altså rød sone. Du ba eksplisitt om kodeendringen, så jeg implementerer den.
+
+ $ Shell Implement grading and test 16 lines…
+   cd ytelse && cat > utbetaling.go <<'EOF'
+   package ytelse
+
+   // Utbetaling gir dagsatsen: grunnlaget delt på 260 virkedager, gradert med
+   // grad (prosent av full ytelse), rundet ned én gang til slutt.
+   func Utbetaling(grunnlag, grad int) int {
+       return grunnlag * grad / (260 * 100)
+   }
+   EOF
+   cat > rapport.go <<'EOF'
+   package ytelse
+
+   import "fmt"
+
+   // Rapport beskriver den graderte dagsatsen til en bruker.
+   func Rapport(navn string, grunnlag, grad int) string {
+       return fmt.Sprintf("%s får %d kr per dag", navn, Utbetaling(grunnlag, grad))
+   }
+   EOF
+   gofmt -l . ; go vet ./... && go test ./...
+
+`go test ./...` i `ytelse/` er nå grønn, og `go vet` og `gofmt` er rene. Testene er ikke endret.
+
+- `Utbetaling(grunnlag, grad int)` regner nå ut `grunnlag * grad / 26000`.
+- `Rapport(navn, grunnlag, grad)` sender graden videre til `Utbetaling`.
+
+Avrundingsvalg: jeg runder ned én gang til slutt. Å runde ned dagsatsen før graderingen kan gi én krone mindre, for eksempel 1999 / 2 = 999 i stedet for 1000.
+
+🔴 Rød sone: dette er utbetalingslogikk, gå gjennom den nøye.
+
+**Sjekkliste for rød sone**
+- [ ] Det som skal gjelde: rund ned én gang til slutt. Er det riktig regel, eller skal dagsatsen rundes før graderingen?
+- [ ] `grad` valideres ikke. Verdier utenfor 0–100 og negativt grunnlag gir feil beløp uten feilmelding.
+- [ ] Testene dekker bare grad 100 og 50 på et grunnlag som går opp i 260. Grunnlag som gir rest er ikke testet.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor denne tilnærmingen er riktig?
+
+Still gjerne spørsmål om valgene over.
+

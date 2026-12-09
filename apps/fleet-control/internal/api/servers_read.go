@@ -14,13 +14,6 @@ import (
 
 // --- storage ---
 
-// legacySpecSQL builds a v1alpha1 spec from the /admin/v1 columns, for
-// versions written before 005 or by /admin/v1. It has no dataCategory.
-const legacySpecSQL = `(CASE WHEN v.route_path IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
-		'upstream', jsonb_build_object('app', split_part(v.target, ':', 3), 'url', v.upstream_url),
-		'allowedTools', (SELECT jsonb_agg(t ORDER BY t COLLATE "C") FROM unnest(v.tools) t)) END
-	|| CASE WHEN v.registry IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('registry', v.registry) END)`
-
 type serverRow struct {
 	NS, Name, UID      string
 	RV                 int64
@@ -44,11 +37,20 @@ func scanServerRow(row pgx.Row) (serverRow, error) {
 }
 
 func lockServerRow(ctx context.Context, tx pgx.Tx, ns, name string) (serverRow, error) {
-	return scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE`, ns, name))
+	s, err := scanServerRow(tx.QueryRow(ctx, `SELECT `+serverRowCols+` FROM servers s WHERE s.namespace = $1 AND s.name = $2 FOR UPDATE`, ns, name))
+	if err != nil {
+		return s, err
+	}
+	// Its own statement after the lock: the locking statement's snapshot predates the wait, so a version
+	// committed meanwhile would be missed.
+	err = tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM server_versions WHERE namespace = $1 AND name = $2`, ns, name).Scan(&s.Latest)
+	return s, err
 }
 
 type versionRow struct {
+	NS                         string
 	Version                    int
+	Origin                     string
 	Spec                       MCPServerSpec
 	Hash                       *string
 	SubKind                    *string
@@ -62,8 +64,12 @@ type versionRow struct {
 	SubDisplay, ApprovDisplay  *string
 }
 
-func (v versionRow) submitter() *Actor {
-	return &Actor{Kind: deref(v.SubKind), Name: v.SubName, DisplayName: deref(v.SubDisplay)}
+func (v versionRow) submitter(ctx context.Context) *Actor {
+	kind := deref(v.SubKind)
+	if kind == "" && v.SubName == "seed" {
+		kind = "System" // rows before 005; migration 009 does the same for audit
+	}
+	return newActor(ctx, kind, v.SubName, deref(v.SubOid), deref(v.SubDisplay), v.NS)
 }
 
 func (v versionRow) expiresAt() time.Time { return v.CreatedAt.Add(pendingValidity) }
@@ -76,12 +82,14 @@ func txNow(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	return now, err
 }
 
-func (v versionRow) approver() *Actor {
+func (v versionRow) approver(ctx context.Context) *Actor {
 	if v.ApprovedBy == nil {
 		return nil
 	}
-	// Approval is by a person: /admin/v1 and v1alpha1 both take a person's token.
-	return &Actor{Kind: "User", Name: *v.ApprovedBy, DisplayName: deref(v.ApprovDisplay)}
+	if *v.ApprovedBy == "auto" || *v.ApprovedBy == "seed" {
+		return newActor(ctx, "System", *v.ApprovedBy, "", "", "")
+	}
+	return newActor(ctx, "User", *v.ApprovedBy, deref(v.ApprovOid), deref(v.ApprovDisplay), operatorTeamOf(ctx))
 }
 
 func deref(s *string) string {
@@ -92,13 +100,13 @@ func deref(s *string) string {
 }
 
 func loadVersion(ctx context.Context, q store.Querier, ns, name string, version int) (versionRow, error) {
-	var v versionRow
+	v := versionRow{NS: ns}
 	var spec string
-	err := q.QueryRow(ctx, `SELECT v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
-		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at,
+	err := q.QueryRow(ctx, `SELECT v.version, v.spec::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
+		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at, v.origin,
 		(SELECT n.name FROM person_names n WHERE n.ident = v.submitted_by), (SELECT n.name FROM person_names n WHERE n.ident = v.approved_by)
 		FROM server_versions v WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, version).
-		Scan(&v.Version, &spec, &v.Hash, &v.SubKind, &v.SubName, &v.ApprovedBy, &v.ApprovedAt, &v.PublishedAt, &v.RevokedAt, &v.Blocked, &v.SubOid, &v.RegName, &v.ApprovOid, &v.CreatedAt, &v.SubDisplay, &v.ApprovDisplay)
+		Scan(&v.Version, &spec, &v.Hash, &v.SubKind, &v.SubName, &v.ApprovedBy, &v.ApprovedAt, &v.PublishedAt, &v.RevokedAt, &v.Blocked, &v.SubOid, &v.RegName, &v.ApprovOid, &v.CreatedAt, &v.Origin, &v.SubDisplay, &v.ApprovDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, errV1NotFound
 	}
@@ -110,9 +118,9 @@ func loadVersion(ctx context.Context, q store.Querier, ns, name string, version 
 
 // lastEvents returns the time of the newest event per action for one
 // resource. It reads resource_status, which outlives audit retention.
-func lastEvents(ctx context.Context, q store.Querier, kind, ns, name string, legacy []string) (map[string]time.Time, error) {
+func lastEvents(ctx context.Context, q store.Querier, kind, ns, name string) (map[string]time.Time, error) {
 	rows, err := q.Query(ctx, `SELECT action, max(at) FROM resource_status WHERE namespace = $1 AND name = $2
-		AND (kind = $3 OR (kind = '' AND action = ANY($4))) GROUP BY action`, ns, name, kind, legacy)
+		AND kind = $3 GROUP BY action`, ns, name, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +199,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 		pub = &v
 		obj.Spec = v.Spec
 		st.PublishedGeneration, st.PublishedContentHash = v.Version, deref(v.Hash)
-		st.SubmittedBy, st.ApprovedBy, st.ApprovedAt = v.submitter(), v.approver(), v.ApprovedAt
+		st.SubmittedBy, st.ApprovedBy, st.ApprovedAt = v.submitter(ctx), v.approver(ctx), v.ApprovedAt
 	}
 	if row.Pending != nil {
 		v, err := loadVersion(ctx, q, row.NS, row.Name, *row.Pending)
@@ -200,7 +208,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 		}
 		spec := v.Spec
 		exp := v.expiresAt()
-		st.Pending = &Pending[MCPServerSpec]{Generation: v.Version, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(), ExpiresAt: &exp, Spec: &spec}
+		st.Pending = &Pending[MCPServerSpec]{Generation: v.Version, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(ctx), ExpiresAt: &exp, Spec: &spec}
 		if pub == nil {
 			obj.Spec = v.Spec // never published: spec is the latest submitted
 		}
@@ -208,7 +216,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 	if obj.Spec.Upstream != nil {
 		st.Route = &RouteStatus{Path: "/mcp/" + row.NS + "/" + row.Name}
 	}
-	ev, err := lastEvents(ctx, q, "MCPServer", row.NS, row.Name, serverActions)
+	ev, err := lastEvents(ctx, q, "MCPServer", row.NS, row.Name)
 	if err != nil {
 		return obj, err
 	}
@@ -232,7 +240,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 	if revoked {
 		revReason = "RevokedByOwner"
 		var by string
-		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
+		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND kind = 'MCPServer' AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
 		if by == "platform" {
 			revReason = "RevokedByPlatform"
 		}

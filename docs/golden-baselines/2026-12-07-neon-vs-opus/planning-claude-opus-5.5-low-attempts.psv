@@ -1,0 +1,35 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        nav-pilot
+# suite:        planning
+# date:         2026-12-07
+# revision:     f7070402a
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+t2|1|0|pass|2095|17087|true|
+t4a|1|0|pass|2108|15900|true|
+t4b|1|0|pass|4042|24969|true|
+t5|1|0|pass|735|6742|true|
+t2|2|0|pass|1887|15623|true|
+t4a|2|0|pass|1900|15074|true|
+t4b|2|0|pass|4134|23781|true|
+t5|2|0|pass|942|8994|true|
+t2|3|0|pass|2079|15502|true|
+t4a|3|0|pass|2252|16143|true|
+t4b|3|0|pass|4547|24190|true|
+t5|3|0|pass|699|7227|true|
+t2|4|0|pass|1860|14942|true|
+t4a|4|0|pass|2063|17546|true|
+t4b|4|0|pass|3635|22232|true|
+t5|4|0|pass|674|7272|true|
+t2|5|0|pass|1981|15338|true|
+t4a|5|0|pass|1634|14752|true|
+t4b|5|0|pass|3234|22873|true|
+t5|5|0|pass|823|7379|true|

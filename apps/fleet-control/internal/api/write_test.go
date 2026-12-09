@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/navikt/copilot/fleet-control/internal/model"
 )
 
 const adminID = "44444444-4444-4444-4444-444444444444"
@@ -30,7 +32,23 @@ func do(t *testing.T, h http.Handler, method, path, tok, body string) *httptest.
 
 const routeDraft = `{"route":{"target":"dev-gcp:team-a:svc","upstream_url":"http://svc.team-a/mcp","tools":["search"]}}`
 
-func TestValidateDraftRejectsHostileInput(t *testing.T) {
+// draftBody is the test shorthand for a server: a gateway route and a registry entry.
+type draftBody struct {
+	Registry json.RawMessage `json:"registry"`
+	Route    *model.Route    `json:"route"`
+}
+
+func validateBody(t *testing.T, body string) error {
+	t.Helper()
+	var d draftBody
+	if err := json.Unmarshal([]byte(body), &d); err != nil {
+		t.Fatal(err)
+	}
+	_, err := validateServer("dev-gcp", "team-a", "svc", d.Route, d.Registry)
+	return err
+}
+
+func TestValidateServerRejectsHostileInput(t *testing.T) {
 	gw := `{"name":"io.github.navikt/svc","description":"d","version":"1","remotes":[{"type":"streamable-http","url":"https://fleet-gateway.{{domain_internal}}/mcp/team-a/svc"}]}`
 	ok := map[string]string{
 		"route":            routeDraft,
@@ -39,11 +57,7 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 		"route + registry": `{"registry":` + gw + `,` + routeDraft[1:],
 	}
 	for name, body := range ok {
-		var spec draftSpec
-		if err := json.Unmarshal([]byte(body), &spec); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := validateDraft("dev-gcp", "team-a", "svc", spec); err != nil {
+		if err := validateBody(t, body); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -74,17 +88,13 @@ func TestValidateDraftRejectsHostileInput(t *testing.T) {
 		"registry bad url":        `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","websiteUrl":"http://x.example.com"},` + routeDraft[1:],
 	}
 	for name, body := range bad {
-		var spec draftSpec
-		if err := json.Unmarshal([]byte(body), &spec); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := validateDraft("dev-gcp", "team-a", "svc", spec); err == nil {
+		if err := validateBody(t, body); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
 }
 
-func TestValidateDraftRegistryURLs(t *testing.T) {
+func TestValidateServerRegistryURLs(t *testing.T) {
 	cases := []struct {
 		name, field, url, wantErr string
 	}{
@@ -107,8 +117,7 @@ func TestValidateDraftRegistryURLs(t *testing.T) {
 			if tc.field == "remotes" {
 				value = `[{"type":"streamable-http","url":` + value + `}]`
 			}
-			spec := draftSpec{Registry: json.RawMessage(`{"name":"io.github.navikt/svc","description":"d","version":"1","` + tc.field + `":` + value + `}`)}
-			if _, err := validateDraft("dev-gcp", "team-a", "svc", spec); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+			if err := validateBody(t, `{"registry":{"name":"io.github.navikt/svc","description":"d","version":"1","`+tc.field+`":`+value+`}}`); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Errorf("want error containing %q, got %v", tc.wantErr, err)
 			}
 		})
@@ -125,37 +134,6 @@ func (failingTeams) IsMember(context.Context, string, string) (bool, error) {
 	return false, errors.New("teams API down")
 }
 
-func TestAdminGuardsFailClosed(t *testing.T) {
-	srv := newServer() // no database
-	srv.cluster = "dev-gcp"
-	h := srv.routes(testAuthz(t), adminID, testTeams, nil)
-	path := "/admin/v1/jobs/team-a/kill-switch"
-	cases := map[string]struct {
-		h    http.Handler
-		path string
-		tok  string
-		want int
-	}{
-		"admin routes off":   {srv.routes(testAuthz(t), "", testTeams, nil), path, userTok("A111111"), 404},
-		"no token":           {h, path, "", 401},
-		"app token":          {h, path, adminID, 401},
-		"app token w/ ident": {h, path, "app-with-ident", 401},
-		"other client":       {h, path, "user:" + gatewayID + ":A111111", 401},
-		"bad NAVident":       {h, path, userTok("a111111"), 401},
-		"texas fails":        {h, path, "texas-500", 503},
-		"bad namespace":      {h, "/admin/v1/jobs/Team_A/kill-switch", userTok("A111111"), 400},
-		"not a member":       {h, path, userTok("B111111"), 403},
-		"team lookup fails":  {srv.routes(testAuthz(t), adminID, failingTeams{}, nil), path, userTok("A111111"), 503},
-		"database down":      {h, path, userTok("A111111"), 503},
-		"unset static teams": {srv.routes(testAuthz(t), adminID, staticTeams{}, nil), path, userTok("A111111"), 403},
-	}
-	for name, c := range cases {
-		if rec := do(t, c.h, http.MethodPut, c.path, c.tok, `{"scope":"team","on":false}`); rec.Code != c.want {
-			t.Errorf("%s: got %d, want %d (%s)", name, rec.Code, c.want, rec.Body)
-		}
-	}
-}
-
 func TestHTTPServerBoundsBodyReads(t *testing.T) {
 	if s := newHTTPServer("0", http.NotFoundHandler()); s.ReadTimeout <= 0 || s.ReadHeaderTimeout <= 0 {
 		t.Errorf("read timeouts must be set: %v %v", s.ReadTimeout, s.ReadHeaderTimeout)
@@ -168,14 +146,7 @@ func TestHTTPServerBoundsBodyReads(t *testing.T) {
 func TestRealPostgresRoutesSizeLimit(t *testing.T) {
 	e := newApisEnv(t)
 	ctx := context.Background()
-	routes := readSeedRoutes(t, "prod")
-	servers, err := seedServers("prod-gcp", routes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = e.db.Seed(ctx, servers, "test"); err != nil {
-		t.Fatal(err)
-	}
+	publishRoutes(t, e.db, "dolly", "onboarding")
 	srv := e.srv
 	a, b := person("A111111"), person("P999999")
 	base := nsBase + "team-a/mcpservers/"
@@ -277,7 +248,7 @@ func TestRealPostgresRoutesSizeLimit(t *testing.T) {
 	}
 }
 
-// Only the kill switch is left of /admin/v1 (#2895); the rest is under /apis.
+// Every /admin/v1 route is gone (#2895, #3640); writes are under /apis.
 func TestLegacyRoutesAreRemoved(t *testing.T) {
 	h := newServer().routes(testAuthz(t), adminID, testTeams, nil)
 	for _, c := range []struct{ method, path, tok string }{
@@ -295,6 +266,8 @@ func TestLegacyRoutesAreRemoved(t *testing.T) {
 		{http.MethodPost, "/admin/v1/agents", userTok("A111111")},
 		{http.MethodGet, "/admin/v1/agents/a/b", userTok("A111111")},
 		{http.MethodGet, "/admin/v1/agents/pending-approval", userTok("A111111")},
+		{http.MethodPut, "/admin/v1/jobs/team-a/kill-switch", userTok("A111111")},
+		{http.MethodPut, "/admin/v1/jobs/team-b/kill-switch", groupTok(adminID, "B111111", operatorGroupID)},
 		{http.MethodGet, "/internal/v1/servers", registryID},
 		{http.MethodGet, "/internal/v1/routes", gatewayID},
 		{http.MethodGet, "/internal/v1/agents", gatewayID},

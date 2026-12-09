@@ -5,40 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
-	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/navikt/copilot/fleet-control/internal/model"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 const testIssuer = "https://login.microsoftonline.com/test-tenant/v2.0"
-
-func waitForBlockedBackend(t *testing.T, db *DB, blocker uint32, done <-chan struct{}) uint32 {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var pid uint32
-		if err := db.pool.QueryRow(ctx, `SELECT COALESCE(min(pid), 0) FROM pg_stat_activity
-			WHERE wait_event_type = 'Lock' AND $1::bigint = ANY(pg_blocking_pids(pid))`, int64(blocker)).Scan(&pid); err != nil {
-			t.Fatal(err)
-		}
-		if pid != 0 {
-			return pid
-		}
-		select {
-		case <-done:
-			return 0
-		case <-ctx.Done():
-			t.Fatal("request never reached the expected PostgreSQL lock")
-		case <-ticker.C:
-		}
-	}
-}
 
 // openTestDB connects to TEST_DATABASE_URL on a clean schema. Skips when unset.
 func openTestDB(t *testing.T) *DB {
@@ -56,6 +33,7 @@ func openTestDB(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
+	db.Cluster = "dev-gcp"
 	entraIssuer = testIssuer
 	if _, err := db.pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
 		t.Fatal(err)
@@ -63,7 +41,26 @@ func openTestDB(t *testing.T) *DB {
 	return db
 }
 
-func TestRealPostgresSeedAndSnapshot(t *testing.T) {
+// publishRoutes inserts route-only copilot servers as published version 1 and returns them sorted by key.
+func publishRoutes(t *testing.T, db *DB, names ...string) []model.Server {
+	t.Helper()
+	slices.Sort(names)
+	out := make([]model.Server, 0, len(names))
+	for _, n := range names {
+		r := model.Route{Path: "/mcp/copilot/" + n, Target: "dev-gcp:copilot:" + n, UpstreamURL: "http://" + n + ".copilot/", Enabled: true, Tools: []string{"t"}}
+		if _, err := db.pool.Exec(t.Context(), `INSERT INTO servers (namespace, name, published_version, status) VALUES ('copilot', $1, 1, 'published')`, n); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(t.Context(), `INSERT INTO server_versions (namespace, name, version, spec, submitted_by, published_at)
+			VALUES ('copilot', $1, 1, jsonb_build_object('upstream', jsonb_build_object('app', $1::text, 'url', $2::text), 'allowedTools', to_jsonb($3::text[])), 'test', now())`, n, r.UpstreamURL, r.Tools); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, model.Server{Namespace: "copilot", Name: n, Status: "published", Route: &r})
+	}
+	return out
+}
+
+func TestRealPostgresSnapshot(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 	for range 2 {
@@ -71,22 +68,7 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	routes := readSeedRoutes(t, "prod")
-	servers, err := seedServers("prod-gcp", routes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	routesPath := filepath.Join(t.TempDir(), "routes.yaml")
-	if writeErr := os.WriteFile(routesPath, routes, 0o600); writeErr != nil {
-		t.Fatal(writeErr)
-	}
-	t.Setenv("SEED_ROUTES_FILE", routesPath)
-	if seedErr := seedFromEnv(ctx, db, "prod-gcp"); seedErr != nil {
-		t.Fatalf("first seed: %v", seedErr)
-	}
-	if seeded, seedErr := db.Seed(ctx, servers[:1], "test"); seedErr != nil || seeded {
-		t.Fatalf("second seed must be a no-op: %v %v", seeded, seedErr)
-	}
+	servers := publishRoutes(t, db, "dolly", "kodeverk", "onboarding")
 	got, err := db.Servers(ctx)
 	if err != nil || len(got) != len(servers) {
 		t.Fatalf("servers: %d %v", len(got), err)
@@ -109,7 +91,7 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 		t.Errorf("routes rebuilt from the database must keep their generation: %v %+v", err, b)
 	}
 	if _, registryErr := srv.resolve(ctx, "registry"); !errors.Is(registryErr, errEmptySnapshot) {
-		t.Errorf("route seed must leave the registry empty: %v", registryErr)
+		t.Errorf("routes alone must leave the registry empty: %v", registryErr)
 	}
 
 	if _, err = db.pool.Exec(ctx, "UPDATE servers SET status = 'revoked' WHERE name = 'dolly'"); err != nil {
@@ -118,12 +100,6 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 	next, err := srv.resolve(ctx, "routes")
 	if err != nil || next.Generation != 2 {
 		t.Errorf("revoke must publish generation 2: %v %+v", err, next)
-	}
-
-	// A running instance does not read the seed files again.
-	t.Setenv("SEED_ROUTES_FILE", "/nonexistent/routes.yaml")
-	if err = seedFromEnv(ctx, db, "prod-gcp"); err != nil {
-		t.Errorf("seed with a populated database must not read the files: %v", err)
 	}
 
 	// Concurrent publishes are serialised: each gets its own generation.
@@ -152,6 +128,12 @@ func TestRealPostgresSeedAndSnapshot(t *testing.T) {
 		t.Errorf("want generation 12 after 10 publishes, got %+v", latest)
 	}
 
+	// Row triggers guard audit_events, so the table needs a row.
+	if err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		return store.InsertAudit(ctx, tx, store.AuditRow{Actor: "test", ActorKind: "System", Action: "test"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for _, stmt := range []string{"UPDATE audit_events SET actor = 'x'", "DELETE FROM audit_events", "TRUNCATE audit_events"} {
 		if _, err = db.pool.Exec(ctx, stmt); err == nil {
 			t.Errorf("audit_events must be append-only: %s succeeded", stmt)

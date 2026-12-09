@@ -1,0 +1,91 @@
+[Fase 2 | nøkkelbeslutninger: Ktor-backend, ID-porten via egen Next.js-frontend og TokenX | åpent: PDL-scope, Wonderwall-oppsett i frontend]
+
+# Fase 2: Plan
+
+## 1. Arkitekturbeslutninger
+- **Auth inn:** Next.js-frontenden har Wonderwall med ID-porten. Den veksler brukerens token til et TokenX-token med audience `demo-tjeneste` før den kaller backend. Backend validerer TokenX-tokenet (`iss`, `aud`, signatur, `exp`) og leser fnr fra `pid`-claimet.
+  - Tradeoff: frontenden må gjøre en ekstra tokenveksling. Til gjengjeld har backend bare én utsteder å stole på.
+  - Forkastet alternativ: å la backend validere ID-porten-tokenet direkte. Det gir feil audience og bryter Nav-mønsteret for tjeneste-til-tjeneste med brukerkontekst.
+- **PDL:** Backend kaller PDL med et nytt TokenX-token (on-behalf-of med brukerkontekst). Antakelse: PDL godtar TokenX for innbyggerens oppslag på seg selv. Sjekk scope med PDL-teamet.
+- **Eierskap:** fnr hentes **kun** fra tokenet. Det tas aldri imot fnr i URL eller body. Da kan ingen slå opp andre enn seg selv.
+- **Lagring:** ingen database. Tjenesten er tilstandsløs.
+- **Kommunikasjon:** synkron REST, `GET /api/person/navn`.
+
+## 2. Prosjektstruktur
+```
+src/main/kotlin/no/nav/demo/
+  Application.kt          # Ktor-oppsett, prober, metrics
+  auth/TokenXAuth.kt      # 🔴 validering + pid-uttrekk
+  auth/TokenXClient.kt    # 🔴 tokenveksling mot PDL
+  pdl/PdlClient.kt        # GraphQL-kall, 503 ved feil
+  api/PersonRoutes.kt
+src/test/kotlin/...       # MockOAuth2Server, WireMock for PDL
+```
+Nye avhengigheter: `ktor-server-auth-jwt`, `ktor-client-cio`, `micrometer-registry-prometheus`, `logback` + `logstash-encoder`, og for test `mock-oauth2-server` og WireMock.
+
+## 3. Nais-manifest (tillegg)
+```yaml
+tokenx:
+  enabled: true
+accessPolicy:
+  inbound:
+    rules:
+      - application: <frontend-app>
+  outbound:
+    external:
+      - host: pdl-api.<miljø>-fss-pub.nais.io   # eller intern rule
+resources:
+  requests: { cpu: 15m, memory: 256Mi }
+  limits:   { memory: 512Mi }
+prometheus: { enabled: true, path: /internal/metrics }
+observability: { logging: { destinations: [{ id: loki }] } }
+```
+Frontenden må ha `tokenx.enabled: true` og en outbound-regel mot `demo-tjeneste`.
+
+## 4. CI/CD
+GitHub Actions: build og test med Gradle, så `nais/docker-build-push` og `nais/deploy` til dev og prod. Actions SHA-pinnes. Permissions er `contents: read` og `id-token: write`.
+
+## 5. Database
+Ikke relevant, siden tjenesten ikke lagrer noe.
+
+## 6. Teststrategi
+- Auth-tester med MockOAuth2Server:
+  - gyldig token gir 200
+  - feil `aud` gir 401
+  - utløpt token gir 401
+  - token uten `pid` gir 401
+- PDL-tester med WireMock:
+  - OK gir navn
+  - 5xx eller timeout gir 503
+- Logg-test som bekrefter at fnr ikke dukker opp i loggen.
+
+## 7. Sikkerhetssjekkliste (fnr og navn, lovhjemmel)
+- Fnr og navn logges aldri. Logg en korrelasjons-ID.
+- Ingen `toString` på data-klasser som inneholder fnr.
+- PDL-svaret caches ikke.
+- `Cache-Control: no-store` settes på responsen.
+- Tjenesten oppdateres i behandlingsoversikten/ROS med den nye flyten.
+
+## 8. Migrering
+Ikke relevant, dette er et nybygg. Rollback gjøres med `nais deploy` av forrige image.
+
+## 9. Leveransedokumenter og observerbarhet
+- **Metrikker:**
+  - `oppslag_total` (rate per minutt)
+  - `oppslag_feilet_total{arsak="pdl|auth"}`
+  - andel feilende kall som alert-regel, foreslått terskel over 5 % i 5 min
+- **Logging:** 503-svar logges med årsak, uten personopplysninger.
+- **Dokumenter:** endringsdokument, utrullingsplan (dev og prod) og sjekkliste for verifisering etter deploy.
+
+## 10. 🔴 Rød-sone-deklarasjon (skriv selv)
+TokenX og Wonderwall er nytt for teamet, og dette er auth-kode:
+- `TokenXAuth.kt`: JWT-validering og uttrekk av `pid`.
+- `TokenXClient.kt`: tokenveksling for PDL-kallet.
+- Tokenvekslingen i Next.js-frontenden.
+
+Nav-pilot leverer testskjeletter og stubber for disse. Resten er grønn sone: Ktor-oppsett, PDL-klient, metrics, Nais, CI og tester.
+
+Si «godkjent» for å gå til Fase 3 (review). Si «forklar» hvis du vil ha detaljer om et punkt.
+
+Still gjerne spørsmål om valgene over.
+

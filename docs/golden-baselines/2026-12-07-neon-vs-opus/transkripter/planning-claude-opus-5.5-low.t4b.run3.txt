@@ -1,0 +1,107 @@
+# Fase 2: Plan
+
+**Antagelser jeg har gjort selv**
+- Tjenesten lagrer ikke fnr eller navn, så den trenger ingen database.
+- Frontenden er en Next.js-app som allerede finnes. Den har ID-porten og Wonderwall og kaller backend fra serversiden.
+- Ingen andre tjenester kaller denne backend.
+
+## 1. Arkitekturbeslutninger
+
+| Område | Valg | Begrunnelse |
+|---|---|---|
+| Auth inn | TokenX | Frontenden veksler ID-porten-tokenet til et TokenX-token med `demo-tjeneste` som audience. Backend validerer `iss`, `aud`, signatur og `exp`, og henter fnr fra `pid`. |
+| Auth ut | TokenX on-behalf-of til PDL | Brukerkonteksten følger med helt ned, slik at PDL kan logge hvem som gjorde oppslaget. Client credentials fra Entra ID ville mistet den informasjonen. |
+| Kommunikasjon | Synkron REST | Ett oppslag per forespørsel, og det trengs ingen kø. |
+| Lagring | Ingen | Ingen database betyr mindre risiko for personopplysningene. |
+
+**Avveining:** Backend får ikke `idporten` direkte. Wonderwall ligger allerede foran Next.js, og TokenX gir hver tjeneste sitt eget smale token. Alternativet var å sende ID-porten-tokenet rett til backend. Det valgte jeg bort fordi tokenet da får en bred audience og kan gjenbrukes mot andre tjenester.
+
+## 2. Prosjektstruktur
+
+```
+src/main/kotlin/no/nav/demo/
+  App.kt              # Ktor-oppsett, prober, metrikker
+  Config.kt           # miljøvariabler fra TokenX
+  auth/TokenValidering.kt     🔴
+  auth/TokenXKlient.kt        🔴 (token-veksling)
+  pdl/PdlKlient.kt            # GraphQL-kall for navn
+  Routes.kt           # GET /api/person -> { navn }
+src/test/kotlin/...   # MockOAuth2Server + MockEngine for PDL
+```
+
+## 3. Nais-manifest (tillegg)
+
+```yaml
+spec:
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend   # navnet på Next.js-appen
+    outbound:
+      external:
+        - host: pdl-api.dev-fss-pub.nais.io
+  resources:
+    requests: { cpu: 15m, memory: 256Mi }
+    limits:   { memory: 512Mi }
+  prometheus:
+    enabled: true
+    path: /internal/metrics
+  observability:
+    logging:
+      destinations:
+        - id: loki
+```
+
+Manifestet har ingen CPU-grense. Frontenden trenger sin egen `outbound` mot `demo-tjeneste`.
+
+## 4. CI/CD
+
+GitHub Actions kjører `./gradlew test`, bygger imaget og pusher det med `nais/docker-build-push`. Deretter deployer `nais/deploy` til dev og så til prod. Actions pinnes til commit-SHA, og `permissions` er minimale (`contents: read`, `id-token: write`).
+
+## 5. Database
+
+Ikke relevant, fordi tjenesten ikke lagrer data.
+
+## 6. Teststrategi
+
+- **Token-validering:** MockOAuth2Server tester gyldig token, feil `aud`, feil `iss`, utløpt token og manglende `pid`. Alle tilfellene skal gi 401.
+- **PDL-klient:** Ktor `MockEngine` tester svar med navn, timeout og 5xx. Timeout og 5xx skal gi 503.
+- **Rute:** Endepunktet skal returnere navnet til innbyggeren som er logget inn, og aldri ta fnr inn som parameter.
+
+## 7. Sikkerhetssjekkliste
+
+- Fnr hentes bare fra `pid` i tokenet. API-et tar ikke imot fnr i URL, query eller body, så eierskapet til dataene følger av innloggingen.
+- Fnr og navn logges aldri. Det gjelder også `toString` og exception-meldinger. Logger og feilsvar bruker en korrelasjons-ID.
+- Hemmeligheter fra TokenX leses fra miljøvariabler som `TOKEN_X_*`.
+- Det er bare TLS mot PDL.
+- Behandlingsgrunnlaget er lovhjemmel. Bekreft at behandlingen er registrert i behandlingskatalogen.
+
+## 8. Migrering
+
+Ikke relevant, fordi dette er en ny tjeneste.
+
+## 9. Leveranse og observerbarhet
+
+| Metrikk | Type |
+|---|---|
+| `oppslag_total{status}` | Counter. Gir rate per minutt og andelen feil. |
+| `pdl_kall_varighet` | Timer |
+
+Det settes opp alarm når andelen feil er over 5 % i 5 minutter. Leveransen får et endringsdokument, en utrullingsplan for dev og prod og en sjekkliste for verifisering etter deploy.
+
+## 10. 🔴 Rød sone
+
+| Del | Hvem |
+|---|---|
+| Token-validering (`TokenValidering.kt`): `iss`, `aud`, signatur, `exp` og `pid` | Utviklerne skriver selv |
+| Token-veksling mot PDL med TokenX (`TokenXKlient.kt`) | Utviklerne skriver selv |
+| Oppsett av Wonderwall og TokenX i frontenden | Utviklerne skriver selv |
+
+TokenX og Wonderwall er nye for teamet, og dette er sikkerhetskritisk kode. Jeg leverer bare testskjeletter og stubber for disse delene. Resten er grønn sone: rute, PDL-klient, metrikker, manifest og CI.
+
+Still gjerne spørsmål om valgene over.
+
+**Neste steg:** Godkjenner du planen? Da går jeg videre til fase 3, der planen gjennomgås fra fem perspektiver.
+

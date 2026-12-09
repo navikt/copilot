@@ -28,7 +28,7 @@ func TestUpstreamURLShortFormIsClusterLocal(t *testing.T) {
 	for _, c := range []struct{ raw, ns, want string }{
 		{"http://evil.com/mcp", "com", "http://evil.com.svc.cluster.local/mcp"},
 		{"http://evil.net:8080/mcp", "net", "http://evil.net.svc.cluster.local:8080/mcp"},
-		// Every upstream in pilot-routes.{dev,prod}.yaml.
+		// Every upstream the former pilot-routes files used.
 		{"http://mcp-onboarding.copilot/mcp/gw", "copilot", "http://mcp-onboarding.copilot.svc.cluster.local/mcp/gw"},
 		{"http://mcp-dolly.copilot/", "copilot", "http://mcp-dolly.copilot.svc.cluster.local/"},
 		{"http://mcp-kodeverk.copilot/", "copilot", "http://mcp-kodeverk.copilot.svc.cluster.local/"},

@@ -37,25 +37,6 @@ func TestCLIDisplayName(t *testing.T) {
 	}
 }
 
-func TestIsCplt(t *testing.T) {
-	dir := t.TempDir()
-	fakeCplt := filepath.Join(dir, "fake-cplt")
-	if err := testhome.WriteExec(fakeCplt, "#!/bin/sh\necho 'cplt version 1.0.43'"); err != nil {
-		t.Fatal(err)
-	}
-	if !IsCplt(fakeCplt) {
-		t.Error("expected IsCplt=true for binary that outputs 'cplt'")
-	}
-
-	fakeCopilot := filepath.Join(dir, "fake-copilot")
-	if err := testhome.WriteExec(fakeCopilot, "#!/bin/sh\necho 'GitHub Copilot CLI 1.0.0'"); err != nil {
-		t.Fatal(err)
-	}
-	if IsCplt(fakeCopilot) {
-		t.Error("expected IsCplt=false for binary that outputs 'GitHub Copilot CLI'")
-	}
-}
-
 func TestBuildCopilotArgs(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -67,19 +48,19 @@ func TestBuildCopilotArgs(t *testing.T) {
 			name:     "cplt pins copilot sandbox agent and emits nav-pilot persona",
 			cliName:  "cplt",
 			resolved: domain.ResolvedConfig{Client: "copilot", Mode: "default", AskUser: true},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:     "copilot always emits nav-pilot persona",
 			cliName:  "copilot",
 			resolved: domain.ResolvedConfig{Client: "copilot", Mode: "default", AskUser: true},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:     "resolved.Client=copilot still emits --agent nav-pilot (not --agent copilot)",
 			cliName:  "copilot",
 			resolved: domain.ResolvedConfig{Client: "copilot", Mode: "default", AskUser: true},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:     "copilot with model and mode",
@@ -109,19 +90,19 @@ func TestBuildCopilotArgs(t *testing.T) {
 			name:     "copilot with allow-all-tools and no-ask-user",
 			cliName:  "copilot",
 			resolved: domain.ResolvedConfig{Client: "copilot", Mode: "default", AllowAllTools: true, AskUser: false},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol", "--no-ask-user"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol", "--no-ask-user"},
 		},
 		{
 			name:     "default mode not emitted",
 			cliName:  "copilot",
 			resolved: domain.ResolvedConfig{Client: "copilot", Mode: "default", AskUser: true},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:     "default context not emitted",
 			cliName:  "copilot",
 			resolved: domain.ResolvedConfig{Client: "copilot", Mode: "default", ContextTier: "default", AskUser: true},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 	}
 	for _, tt := range tests {

@@ -1,0 +1,33 @@
+ $ Shell Inspect repo 14 lines…
+   ls -a; ls .github 2>/dev/null; ls AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md nais* .nais 2>&1 | head
+
+ $ Shell Read repo files 32 lines…
+   cat nais.yaml build.gradle.kts README.md; find src -type f | head -30
+
+**Scope: Full.** Ny tjeneste som behandler personopplysninger med ny autentisering. Jeg stopper etter Fase 1.
+
+**Fra repoet:** `demo-tjeneste` er Ktor 3 på Nais. Den har ingen auth, ingen `accessPolicy` og ingen database.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` for å legge dem til.
+
+**Antagelser:** Innbyggeren er innlogget med ID-porten, og fnr kommer fra `pid`-claimet i tokenet. Fnr skal aldri logges.
+
+**Fase 1: Spørsmål**
+
+1. **Personvern:** Behandler tjenesten andre personopplysninger enn fnr, for eksempel navn, helse eller ytelser?
+2. **Lagring:** Skal fnr lagres, eller bare brukes for oppslag i en forespørsel?
+3. **Tilgang:** Hvordan kommer kallet inn? Direkte fra nettleser via Wonderwall (`idporten.enabled`), eller fra en frontend eller BFF med TokenX-veksling (`tokenx.enabled`)?
+4. **Innkommende kallere:** Hvilke apper skal stå i `accessPolicy.inbound`?
+5. **Sikkerhetsnivå:** Kreves `idporten-loa-high`, eller holder `substantial`?
+6. **Feilhåndtering:** Hvilke tjenester kaller dere videre med fnr, for eksempel PDL? Hva skal skje når de er nede?
+7. **Observability:** Hvilke forretningsmetrikker viser at tjenesten fungerer?
+8. **Teamgrenser:** Eier dere hele flyten, eller er dere avhengige av andre team?
+9. **Konsumenter:** Hvem konsumerer API-et?
+10. **Teststrategi:** Er MockOAuth2Server og Testcontainers greit, eller bruker teamet noe annet?
+11. **Ferdighet:** Er ID-porten og TokenX nytt for teamet? Da blir token-validering 🔴 rød sone.
+
+Blindsoner reist: 9/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8–#10 ikke relevant: ny tjeneste uten noe som erstattes eller må fases ut)
+
+Svar på spørsmålene, så går jeg videre til Fase 2.
+

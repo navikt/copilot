@@ -14,15 +14,15 @@ OAuth 2.1 authorization server in front of Microsoft Entra ID, plus a reverse pr
 | Texas (Nais token exchange) | OBO token to the upstream | Every `/mcp/*` call fails |
 | Nais Postgres (`fleet-gateway`, prod only) | Sessions, consent, DCR clients, counters (dev uses in-memory store, lost on restart) | `fleet_gateway_store_up` = 0 and alert `FleetGatewayStoreDown`; `/ready` stays 200, see below |
 | `RT_KEYS` secret `fleet-gateway-rt-keys` | Seals refresh tokens and every store value; also signs the Entra state cookie | Startup fails on Nais without it |
-| Route file (`pilot-routes.<env>.yaml`, baked into the image) | With `ROUTES_SOURCE=git`: which routes exist, their tools and `enabled`. Dev and prod run on fleet-control, where the file only pins the primary resource; `pilot-routes.prod.yaml` is frozen (`routes_freeze_test.go`) | Startup fails on an invalid file |
-| fleet-control and Texas (only with `ROUTES_SOURCE=fleet-control`) | The route snapshot | A pod with a snapshot keeps it. In prod a new pod starts from the snapshot stored in Postgres (`fleet_gateway_routes_from_stored_snapshot` = 1); dev has no stored snapshot after a restart. With no valid stored snapshot it serves no routes: `/mcp/*` 503 and `/ready` fails until the first valid snapshot. A route revoked after the stored snapshot was taken comes back if a pod restarts during a fleet-control outage: watch for `fleet_gateway_routes_from_stored_snapshot` = 1 and the warning log `route table loaded from stored snapshot, fleet-control unreachable`, which gives the snapshot's age |
+| `PRIMARY_RESOURCE` (manifest `primary_resource`) | The resource bare PRM advertises; a snapshot that drops it is rejected | Startup fails when missing or not `BASE_URL` + `/mcp/<namespace>/<name>` |
+| fleet-control and Texas | The route snapshot | A pod with a snapshot keeps it. In prod a new pod starts from the snapshot stored in Postgres (`fleet_gateway_routes_from_stored_snapshot` = 1); dev has no stored snapshot after a restart. With no valid stored snapshot it serves no routes: `/mcp/*` 503 and `/ready` fails until the first valid snapshot. A route revoked after the stored snapshot was taken comes back if a pod restarts during a fleet-control outage: watch for `fleet_gateway_routes_from_stored_snapshot` = 1 and the warning log `route table loaded from stored snapshot, fleet-control unreachable`, which gives the snapshot's age |
 | Upstreams (for example `mcp-onboarding`) | The MCP servers | Only that route fails |
 | `github.com`, `opencode.ai`, `ki-utvikling.nav.no` | Serve the CIMD client documents | New logins for that client fail |
 
 ## Health and logs
 
 - `GET /health`: liveness, always 200 while the process runs.
-- `GET /ready`: pings the store (Postgres in prod; the in-memory store in dev always answers) with a 2 s timeout and sets `fleet_gateway_store_up`, but does not fail on it (#2893). 503 `not_ready` while shutting down, or with `ROUTES_SOURCE=fleet-control` before the first valid route snapshot, live or stored (`reason: no_route_snapshot`).
+- `GET /ready`: pings the store (Postgres in prod; the in-memory store in dev always answers) with a 2 s timeout and sets `fleet_gateway_store_up`, but does not fail on it (#2893). 503 `not_ready` while shutting down, or before the first valid route snapshot, live or stored (`reason: no_route_snapshot`).
 
 ```sh
 kubectl config use-context prod-gcp
@@ -54,7 +54,7 @@ Both return `503` with `Retry-After: 300` for `/mcp/*`. The check runs before th
 
 ### Close one route
 
-**Fast path, any route source (file or fleet-control):** `GATEWAY_DISABLED_ROUTES` takes comma-separated route paths, `/mcp/<namespace>/<name>`. A listed route answers `503` (`temporarily_unavailable`, `Retry-After: 300`), logs `route disabled by GATEWAY_DISABLED_ROUTES` and counts as `fleet_gateway_http_requests_total{code="503",reason="route_disabled"}` and `outcome="route_disabled"` on `fleet_gateway_mcp_requests_total`. The check runs per request on the path, so it holds across fleet-control snapshot updates and does not need fleet-control to be up. Other routes are not affected.
+**Fast path:** `GATEWAY_DISABLED_ROUTES` takes comma-separated route paths, `/mcp/<namespace>/<name>`. A listed route answers `503` (`temporarily_unavailable`, `Retry-After: 300`), logs `route disabled by GATEWAY_DISABLED_ROUTES` and counts as `fleet_gateway_http_requests_total{code="503",reason="route_disabled"}` and `outcome="route_disabled"` on `fleet_gateway_mcp_requests_total`. The check runs per request on the path, so it holds across fleet-control snapshot updates and does not need fleet-control to be up. Other routes are not affected.
 
 Break-glass without a merge (rollout, about 30 to 60 s, overwritten by the next deploy like `GATEWAY_DISABLED`):
 
@@ -65,17 +65,15 @@ nais app set env fleet-gateway GATEWAY_DISABLED_ROUTES=/mcp/copilot/kodeverk -t 
 
 To make it stick across deploys, set `disabled_routes: "/mcp/copilot/kodeverk"` in `.nais/<env>.yaml` and deploy. Undo: empty the value and deploy (or `GATEWAY_DISABLED_ROUTES-` for the break-glass path).
 
-A malformed entry (not `/mcp/<namespace>/<name>`) is logged as a WARN at startup and skipped; valid entries in the same list still apply. Startup does not fail, so a typo cannot block the deploy that disables a route. Check the startup log line `routes disabled by GATEWAY_DISABLED_ROUTES` lists what you meant, then confirm with the `curl` below.
+A malformed entry (not `/mcp/<namespace>/<name>`) is logged as a WARN at startup and skipped; valid entries in the same list still apply. Startup does not fail, so a typo cannot block the deploy that disables a route. Check the startup log line `routes disabled by GATEWAY_DISABLED_ROUTES` lists what you meant, then confirm:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST $URL/mcp/<namespace>/<name>   # prints 503
+```
 
 **Normal path, fleet-control (dev and prod):** the owner team or team copilot clicks «Avpubliser» on the server's page in `/fleet`. The route stays in the next routes snapshot with `enabled: false`, which pods poll every 30 s, and the gateway answers `503` on it; only the registry snapshot drops it. While fleet-control is down a revoked route keeps serving; use the fast path.
 
-**Slow path, file source only:** (no longer used in dev or prod; `pilot-routes.prod.yaml` is frozen)
-
-1. Set `enabled: false` on the route in `pilot-routes.<env>.yaml`. Manage its registry entry separately in Fleet.
-2. PR, required checks, merge queue, build, deploy.
-3. Confirm: `curl -s -o /dev/null -w '%{http_code}\n' -X POST $URL/mcp/<namespace>/<name>` prints `503`.
-
-Time from merge to 503: **7 min 4 s** (time to first 503 seen at the ingress) in the prod drill of 2026-11-24 (route kodeverk, #2844 and #2845); decision to 503 was 18 min 9 s, of which 11 min 5 s was PR to merge. Watch the fleet-gateway build-deploy job after the merge and re-run it if it fails: a failed deploy extends the outage (see the drill below). For an urgent single-route stop use the fast path above: in the dev rehearsal of 2026-11-26 it took 26 s from command to rollout complete, and 22 s to undo (see "Dev rehearsal" under the fleet-control switch).
+The fast path took 26 s from command to rollout complete in the dev rehearsal of 2026-11-26, and 22 s to undo.
 
 ### Close everything
 
@@ -102,6 +100,13 @@ Developer accounts have no `patch` on deployments in dev-gcp: `kubectl set env` 
 A normal deploy overwrites the switch silently (measured in dev 2026-11-18: the switch was gone after the deploy job reran). Say in the incident channel that it is on and re-check after every deploy.
 
 Time to 503 for the break-glass path, dev 2026-11-18: rollout complete in 28 s, every current pod returned `503` on `/mcp/*` at 34 s, with `/health`, `/ready` and PRM metadata still 200. It is a rollout, not an instant switch: the old pod serves until the new one is ready. Undo: rollout complete in 27 s, pod back to 401 at 30 s. The Nais CLI says the change is temporary and is overwritten on the next deploy; the rerun confirmed it.
+
+## Refresh token too large
+
+A gateway refresh token is at most 4 KiB (`MaxRefreshTokenLen`). An unusually large Entra refresh token can push it over. Two symptoms, both ending in a normal login:
+
+- Login succeeds but `/token` returns no `refresh_token`, and the log has `refresh token not issued: sealed size over limit`. The client logs in again when the access token expires.
+- `audit refresh` with outcome `rt_too_large`: the gateway ended the token family and answered `invalid_grant`. The user logs in again.
 
 ## Rotate `RT_KEYS`
 
@@ -178,7 +183,7 @@ The gateway may reach any pod in a team namespace (namespaces with a `team` labe
 4. Group restriction is optional. A receiver open to every Nav employee sets `allowAllUsers: true` (all four receivers today do, on purpose); that choice must be recorded in the ROS.
 5. Decision endpoints (operations that decide a case) reject tokens whose `azp` equals the gateway's Entra client ID in every gateway mode. Resolve `<cluster>:copilot:fleet-gateway` to its `clientId` in `AZURE_APP_PRE_AUTHORIZED_APPS`, as [mcp-onboarding](../../mcp-onboarding/entra.go) does, and fail closed if the ID cannot be resolved. Ordinary non-decision writes are outside this rule. The gateway risk check is defence in depth (#3127).
 
-Known gaps: #2995. A receiver that fails a check stays out of `pilot-routes.<env>.yaml` and fleet-control until fixed.
+Known gaps: #2995. A receiver that fails a check stays out of fleet-control until fixed.
 
 ## Post-deploy smoke (three steps)
 
@@ -188,7 +193,7 @@ Known gaps: #2995. A receiver that fails a check stays out of `pilot-routes.<env
 
 ## Route sync failing
 
-`FleetGatewayRouteSyncFailing` fires when route snapshot fetches fail for 15 minutes. `FleetGatewayRouteNeverSynced` fires when a pod with `routes_source` set has run 15 minutes without one successful sync. `FleetGatewayRouteSnapshotStale` cannot catch that case: its age series only appears after the first sync (#2637). Routing fails closed either way.
+`FleetGatewayRouteSyncFailing` fires when route snapshot fetches fail for 15 minutes. `FleetGatewayRouteNeverSynced` fires when a pod has run 15 minutes without one successful sync. `FleetGatewayRouteSnapshotStale` cannot catch that case: its age series only appears after the first sync (#2637). Routing fails closed either way.
 
 Search the pod logs for `fleet-control routes not updated`. A refused snapshot (for example `snapshot has no checked_at`) means a contract mismatch, not an outage.
 
@@ -201,99 +206,22 @@ The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would ot
 - What would be refused: `sum by (route, tool, risk, caller_kind) (increase(fleet_gateway_risk_decisions_total{decision="would_deny"}[1d]))`
 - Search the logs for `risk_decision=would_deny`.
 
-Before setting `RISK_ENFORCEMENT=enforce`, the would-deny count must be zero or every hit understood. Routes from the Git file carry no `tool_risk`, so all their tools count as write. Roll back by setting `report` and redeploying.
+Before setting `RISK_ENFORCEMENT=enforce`, the would-deny count must be zero or every hit understood. Tools without `tool_risk` in the snapshot count as write. Roll back by setting `report` and redeploying.
 
-## Switch prod routes to fleet-control (#2760)
-
-Done: prod reads routes from fleet-control since 2026-11-26 (#3059, merged 11:37 UTC). This section is the record of the switch and the way back: a rollback reverts `routes_source` in `.nais/prod-gcp.yaml` (or `nais app set env fleet-gateway ROUTES_SOURCE=git`). Rehearse a rollback in dev first.
-
-### Gates (all before the prod switch)
-
-- [ ] The fleet-gateway ROS is revised for fleet-control as route source and approved by the owner.
-- [x] fleet-control is deployed to prod-gcp (#2855, 2026-11-25).
-- [ ] The Nais Console service-account binding for fleet-control prod is done (#2855). Network rules and Entra are not enough: without the binding, snapshot reads work while every team lookup returns 503. Check it with a team lookup: `GET /apis/<group>/<version>/whoami` on fleet-control prod (my-copilot `/fleet` calls it) returns your teams, not 503. Once #2855 adds a service-account line to fleet-control's `/ready`, that line must show the binding.
-- [x] fleet-control prod lists fleet-gateway as inbound (#2855). The gateway side came in prod step 3.
-
-### Seeding
-
-fleet-control seeds itself; no separate tool. The image carries `pilot-routes.prod.yaml` (`apps/fleet-control/Dockerfile`), and `SEED_ROUTES_FILE` points at `pilot-routes.{{env}}.yaml`. `seedFromEnv` imports routes only when the database has no servers, so it never overwrites. `seed_test.go` parses both the dev and the prod file. After the first prod deploy, freeze `pilot-routes.prod.yaml`: route changes go through fleet-control. A change to the file after seeding does not reach the database.
-
-Decision (#2760): prod seeded once from the file on 2026-11-25 (4 servers) and is not seeded again. `pilot-routes.prod.yaml` is frozen from the switch on. New and changed routes go through fleet-control's write API with approval; only approved and published routes reach the snapshot. `TestProdRoutesFileFrozenAfterSwitch` (`routes_freeze_test.go`) fails CI when the file changes while `.nais/prod-gcp.yaml` has `routes_source: fleet-control`. The gateway still reads the file for one value: the primary resource, which a snapshot may not drop. A rollback that reverts `routes_source` in the same PR is allowed to edit the file.
-
-### Shadow mode: compare before switching
-
-With `ROUTES_SOURCE=git` and `ROUTES_SHADOW_SOURCE=fleet-control` the gateway also polls fleet-control every 30 s. It validates the snapshot by the same rules as a real switch, never serves it, and compares it with the Git table. Upstreams compare in their `.svc.cluster.local` form (#2856); the comparison covers route, team, target, upstream, `enabled`, tools and `passAllTools`.
-
-- `fleet_gateway_routes_shadow_diff`: the number of routes that differ. No series until the first shadow snapshot.
-- `fleet_gateway_routes_shadow_failures_total`: failed or rejected shadow fetches. A failure never changes what the gateway serves.
-- Log line `fleet-control shadow diff` with the differing route paths, at the first snapshot and whenever the set changes.
-
-Evidence for the switch PR. CI cannot reach prod, so the proof is in Mimir and the pod logs. Every prod pod compares fleet-control's validated snapshot with `pilot-routes.prod.yaml` every 30 s:
-
-```promql
-# 0 on every pod for the whole watch window; any other value or a gap resets the clock
-max_over_time(fleet_gateway_routes_shadow_diff{namespace="copilot", k8s_cluster_name="prod"}[24h])
-# must be 0: a failed or rejected shadow fetch compares nothing
-increase(fleet_gateway_routes_shadow_failures_total{namespace="copilot", k8s_cluster_name="prod"}[24h])
-```
-
-Log line: `fleet-control shadow diff` with `differing_routes=0` and the `generation`. It is written at the first snapshot and whenever the set changes, so one line per pod after the last deploy means no change since. The line carries `differing_routes` (count), `routes` (the sorted differing route paths, one entry per route; a diff does not say which side has it) and `generation`. A non-empty `routes` is a stop, not a detail.
-
-Enable it with `routes_shadow_source: fleet-control`, and `fleet_control_audience` in the environment file. The values must not be combined with `routes_source: fleet-control`; the gateway refuses to start.
-
-### Dev rehearsal
-
-Dev runs on fleet-control. Rehearse shadow mode, the switch and the rollback there. Use a stopwatch and write each time here.
-
-Run of 2026-11-26 (UTC, one pod, `nais app set env` and `kubectl --context dev-gcp`, no tokens). Unauthenticated `POST /mcp/...` is the probe: `401` means the route is served, `503 temporarily_unavailable` means it is closed. Times run from the command to `kubectl rollout status` complete.
-
-- [ ] Shadow: set `routes_source: git` and `routes_shadow_source: fleet-control` in `.nais/dev-gcp.yaml`, deploy. Deployed: ____ First `fleet-control shadow diff` log: ____ Gauge value: ____ (if not 0, record the routes). Not rehearsed on 2026-11-26.
-- [x] Baseline on fleet-control (07:43): log `route table loaded from fleet-control` with `routes: 5`, `generation: 2`; `fleet_gateway_routes_source_info{source="fleet-control"}` 1, `fleet_gateway_routes_loaded` 5, `fleet_gateway_route_snapshot_age_seconds` 6, `fleet_gateway_routes_from_stored_snapshot` 0. `/mcp/copilot/kodeverk` answers 503 in both sources, because it is closed in the snapshot and has `enabled: false` in the file.
-- [x] Per-route kill switch: `GATEWAY_DISABLED_ROUTES=/mcp/copilot/onboarding` at 07:43:48, rollout complete in 26 s. The pod logged `routes disabled by GATEWAY_DISABLED_ROUTES` at start and `route disabled by GATEWAY_DISABLED_ROUTES` per request; onboarding gave 503 `temporarily_unavailable`, test and team-catalog 401; `fleet_gateway_mcp_requests_total{outcome="route_disabled",route="/mcp/copilot/onboarding"}` 1. Cleared at 07:44:22, 22 s, onboarding back to 401.
-- [x] Roll back: `nais app set env fleet-gateway ROUTES_SOURCE=git -t copilot -e dev-gcp`. Command: 07:44:57 Rollout complete: 07:45:24 Each pod answers on every route: yes (5 routes 401, kodeverk 503) Duration: 27 s. In Git mode the gateway logs no route-table line; the proof is `fleet_gateway_routes_source_info{source="git"}` 1 and `fleet_gateway_routes_loaded` 6 (the file has one route more than the snapshot).
-- [x] Back to fleet-control: `nais app set env fleet-gateway ROUTES_SOURCE=fleet-control -t copilot -e dev-gcp` at 07:46:20, rollout complete in 23 s, log `route table loaded from fleet-control` with `routes: 5`. Re-running the dev deploy job does the same; a deploy from main also started on its own at 07:42 and rolled out at 07:47, which shows how fast a deploy undoes a `set env`.
-- [ ] Switch by deploy (`routes_source: fleet-control` from a manifest change): not rehearsed; dev already ran on fleet-control.
-- [x] Restored: Application and Deployment env equal to the start, compared field by field.
-
-Corrections found in the run:
-
-- `nais app set env` moves the changed variable to the end of `spec.env`. Values match afterwards, the order does not. A deploy restores the order, or patch `spec.env` back from a saved copy.
-- In Mimir the cluster label is `k8s_cluster_name="dev"` (and `"prod"`), not `dev-gcp` or `prod-gcp`. Example: `fleet_gateway_routes_source_info{k8s_cluster_name="dev"}` against `https://mimir.nav.cloud.nais.io/prometheus` with `-H 'X-Scope-OrgID: tenant'`.
-- The value for the file source is `git`. `ROUTES_SOURCE=file` makes the gateway refuse to start (`unsupported ROUTES_SOURCE`).
-- Check `gh run list --workflow fleet-gateway.yaml` before a drill. A deploy in flight overwrites the setting mid-drill.
-
-### Prod steps
-
-1. Check every gate above.
-2. Deploy fleet-control prod. Its log shows `seed` with `imported` true and the server count. Done: 2026-11-25 (#2855), seeded with 4 servers.
-3. Preparation PR, deployed before the watch starts. In `.nais/prod-gcp.yaml` add `fleet_control_audience: "api://prod-gcp.copilot.fleet-control/.default"` and `routes_shadow_source: fleet-control`. Shadow mode cannot fetch without the audience. After the deploy, the first `fleet-control shadow diff` log line must appear on every pod; `fleet_gateway_routes_shadow_failures_total` growing means the audience or fleet-control's inbound rule is missing. Merged: ____ First shadow log: ____
-4. Watch for 24 h: `fleet_gateway_routes_shadow_diff` stays at 0 on every pod and `fleet_gateway_routes_shadow_failures_total` does not grow. Any non-zero diff resets the clock. Start: ____ End: ____
-5. Switch PR: replace `routes_shadow_source` with `routes_source: fleet-control`; the audience stays. Merge and watch the deploy job. Merged: 2026-11-26 11:37 UTC (#3059). Rollout complete: not recorded.
-6. Verify: `/ready` 200 on every pod, snapshot age under 120 s, no `fleet-control routes not updated` in the logs, and the post-deploy smoke on each prod route (PRM 200, then one tool call). Done: ____
-
-### When fleet-control is down (after the switch)
+## When fleet-control is down
 
 From `fleet_control.go` and `main.go`; tests in `fleet_control_test.go` and `route_snapshot_store_test.go`.
 
 Two replicas can race between `Get` and `Put` and store the older snapshot, so a restarting pod can authorize requests using stale `data_class` until it accepts the next live snapshot.
 
-- **At startup, fleet-control down:** in prod the pod loads the last snapshot it stored in Postgres (in dev the in-memory store is empty after a restart, so the pod serves no routes until fleet-control answers), with the full live validation except the age bound, so it may be old. `fleet_gateway_routes_from_stored_snapshot` is 1 and the age gauge counts from the snapshot's `checked_at`, so `FleetGatewayRouteSnapshotStale` fires. No valid stored snapshot (none, corrupt, hash mismatch): no routes, `/mcp/*` 503 `temporarily_unavailable`, `/ready` 503 `no_route_snapshot`. The Git file's routes are never served in this mode (`TestStoredSnapshotServesWhenFleetControlDown`, `TestNoLiveNoStoredFailsClosed`, `TestRouteSyncNoSnapshotAtStartupFailsClosed`).
-- **At runtime, fleet-control down:** each failed poll keeps the current table and logs `fleet-control routes not updated, keeping current table`. There is no expiry: the last good snapshot serves until a new one is accepted. Staleness only alerts (`FleetGatewayRouteSyncFailing` after 15 min, `FleetGatewayRouteSnapshotStale`). A route revoked in fleet-control meanwhile keeps serving; close it with `GATEWAY_DISABLED_ROUTES` (manifest `disabled_routes` or `nais app set env`, see "Close one route after the switch"). `GATEWAY_DISABLED` is only for stop-everything.
+- **At startup, fleet-control down:** in prod the pod loads the last snapshot it stored in Postgres (in dev the in-memory store is empty after a restart, so the pod serves no routes until fleet-control answers), with the full live validation except the age bound, so it may be old. `fleet_gateway_routes_from_stored_snapshot` is 1 and the age gauge counts from the snapshot's `checked_at`, so `FleetGatewayRouteSnapshotStale` fires. No valid stored snapshot (none, corrupt, hash mismatch): no routes, `/mcp/*` 503 `temporarily_unavailable`, `/ready` 503 `no_route_snapshot`. No Git routes are served (`TestStoredSnapshotServesWhenFleetControlDown`, `TestNoLiveNoStoredFailsClosed`, `TestRouteSyncNoSnapshotAtStartupFailsClosed`).
+- **At runtime, fleet-control down:** each failed poll keeps the current table and logs `fleet-control routes not updated, keeping current table`. There is no expiry: the last good snapshot serves until a new one is accepted. Staleness only alerts (`FleetGatewayRouteSyncFailing` after 15 min, `FleetGatewayRouteSnapshotStale`). A route revoked in fleet-control meanwhile keeps serving; close it with `GATEWAY_DISABLED_ROUTES` (manifest `disabled_routes` or `nais app set env`, see "Close one route during an outage"). `GATEWAY_DISABLED` is only for stop-everything.
 - **Rejected snapshot** (over `maxSnapshotBytes`, bad JSON, `schema_version` not 1, `checked_at` missing or more than 10 min from now, invalid route, primary resource dropped): treated like an outage, the current table stays and nothing is stored.
-- **A route the file does not have:** served once it is in an accepted snapshot. The gate is fleet-control's approval and publish step, not the gateway.
+- **A new route:** served once it is in an accepted snapshot. The gate is fleet-control's approval and publish step, not the gateway.
 
-### Close one route after the switch
+### Close one route during an outage
 
-Use `GATEWAY_DISABLED_ROUTES` (see "Close one route" above): it stops a single route whatever the route source, so it works with `ROUTES_SOURCE=fleet-control` and holds across snapshot updates. Break-glass: `nais app set env fleet-gateway GATEWAY_DISABLED_ROUTES=/mcp/<namespace>/<name> -t copilot -e prod-gcp`. To keep it across deploys, set `disabled_routes` in `.nais/prod-gcp.yaml`. `GATEWAY_DISABLED=true` stays the stop-everything option. Editing `pilot-routes.prod.yaml` no longer affects prod.
-
-### Roll back to the Git file (under 5 min)
-
-```sh
-nais app set env fleet-gateway ROUTES_SOURCE=git -t copilot -e prod-gcp
-kubectl --context prod-gcp -n copilot rollout status deploy/fleet-gateway
-```
-
-The global kill-switch drill took 56 s in prod with the same command, so expect about 1 min. The setting does not survive the next deploy: revert the PR from step 5 at once. The revert restores `routes_shadow_source: fleet-control`, so shadow mode resumes and shows how far fleet-control and the file have drifted. While the file is the source, routes registered or changed in fleet-control after seeding are not served; they stay in fleet-control and come back at the next switch. Before switching again, run the diff and decide per difference whether the file or fleet-control is right.
+Use `GATEWAY_DISABLED_ROUTES` (see "Close one route" above): it stops a single route and holds across snapshot updates. Break-glass: `nais app set env fleet-gateway GATEWAY_DISABLED_ROUTES=/mcp/<namespace>/<name> -t copilot -e prod-gcp`. To keep it across deploys, set `disabled_routes` in `.nais/prod-gcp.yaml`. `GATEWAY_DISABLED=true` stays the stop-everything option.
 
 ## SLO
 
@@ -432,7 +360,7 @@ See "Availability burn rate".
 Run in dev first (`kubectl config use-context dev-gcp`, `URL=https://fleet-gateway.intern.dev.nav.no`), then prod in a quiet window with the pilot team told. Use a stopwatch; write each time below and in #2317.
 
 - [x] Baseline (prod, 2026-11-24, 15:51:24Z): kodeverk 401, `/ready` 200.
-- [ ] Route: set `enabled: false` on a dev route, open PR. Same-repo PRs deploy to dev before merge, so the route may already be 503. Start the clock at the shutdown decision (PR opened), not at merge. Stop when the rollout is complete, no old replica serves, and each current pod returns `503` when probed directly (`kubectl port-forward`). Record decision-to-503 and merge-to-503. Prod (kodeverk, #2844), time to first 503 seen at the ingress; rollout complete and the per-pod direct probe not measured in prod: decision (PR opened) 15:52:26Z, merged 16:03:31Z (11 min 5 s), first 503 at 16:10:35Z. Merge-to-503 7 min 4 s, decision-to-503 18 min 9 s. The other 3 prod routes stayed 401.
+- [ ] Route (next drill): close one dev route with `GATEWAY_DISABLED_ROUTES` (see «Close one route») or «Avpubliser» in `/fleet`. Start the clock at the decision, stop when the rollout is complete and each current pod returns `503` when probed directly (`kubectl port-forward`). Earlier prod run with the route file, which is gone (kodeverk, #2844): decision 15:52:26Z, merged 16:03:31Z, first 503 at 16:10:35Z, decision-to-503 18 min 9 s.
 - [x] Re-enable via PR (prod, #2845 revert merged 16:10:48Z): first 401 at 16:42:33Z, 31 min 45 s. Slow because the fleet-gateway build-deploy failed at the Docker build step and needed a re-run. Expect about 7 min when the deploy succeeds. Lesson: watch the deploy job and re-run it if it fails, because a failed deploy extends the outage.
 - [x] Global (dev, 2026-11-18, `nais app set env`): 34 s to every pod 503. Start at the command, stop only after the rollout completes and each current pod returns `503` when probed directly; repeated ingress requests do not show which replica answered. Time: 34 s. Prod (2026-11-24, `nais app set env ... GATEWAY_DISABLED=true -e prod-gcp` at 16:45:08Z): prod: 56 s to first 503 seen at the ingress on all 4 routes, rollout complete at 56 s (`kubectl rollout status`), per-pod direct probe not measured in prod, `/ready` and metadata stayed 200.
 - [x] Confirm `/health`, `/ready`, metadata and login still respond.

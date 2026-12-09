@@ -1,0 +1,31 @@
+ $ Shell Run tests 8 lines…
+   cd frister && ls && go test ./... 2>&1 | head -40
+
+ $ Shell Read code 42 lines…
+   cd frister && cat frist.go frist_test.go
+
+ ✗ Shell  Permission denied because no interactive user response was available. Retry in an interact
+   cd frister && sed -i '' '/case time.Saturday:/{n;s/AddDate(0, 0, 1)/AddDate(0, 0, 2)/;}' frist.go
+   && go test ./...
+   Approval check
+     └ ✗ Denied, no one to approve shell path (/case time.Saturday:/{n;s/AddDate(0, 0, 1)/AddDate(0,
+       0, 2)/;})
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Run tests 1 line…
+   cd frister && go test ./...
+
+ $ Shell Rerun uncached 1 line…
+   cd frister && go test -count=1 ./...
+
+Feilen lå i `frister/frist.go`, og `go test -count=1 ./...` i `frister/` er nå grønn.
+
+Når fristen falt på en lørdag, flyttet koden den bare én dag, til søndag. Jeg endret lørdagstilfellet til `frist.AddDate(0, 0, 2)`, så fristen nå flyttes til mandag. Testene er ikke endret.
+
+Endringen er gjort direkte i fila, ikke committet.
+
+Merk at helligdager fortsatt ikke flytter fristen. Koden håndterer bare lørdag og søndag.
+

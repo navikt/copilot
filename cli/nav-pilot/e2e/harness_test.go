@@ -60,6 +60,10 @@ func binary(t *testing.T) string {
 			buildOut = string(out)
 			return
 		}
+		if err := buildFakeCplt(dir); err != nil {
+			buildErr = err
+			return
+		}
 		// pty-run beside nav-pilot: this test binary, which runs a command on
 		// a terminal when called by that name (ptyRun).
 		self, err := os.Executable()
@@ -266,4 +270,40 @@ func (e *env) commit(dir, msg string) {
 			e.t.Fatalf("git %v i %s: %v\n%s", args, dir, err, out)
 		}
 	}
+}
+
+// fakeCpltSource is a compiled cplt stand-in that runs the shell script beside
+// it. nav-pilot passes --supervisor-fd only to a cplt that is not a script.
+const fakeCpltSource = `package main
+
+import (
+	"os"
+	"syscall"
+)
+
+func main() {
+	argv := append([]string{"sh", os.Args[0] + ".script"}, os.Args[1:]...)
+	_ = syscall.Exec("/bin/sh", argv, os.Environ())
+	os.Exit(127)
+}
+`
+
+func buildFakeCplt(dir string) error {
+	src := filepath.Join(dir, "fakecplt")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(src, "main.go"), []byte(fakeCpltSource), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(src, "go.mod"), []byte("module fakecplt\n"), 0o644); err != nil {
+		return err
+	}
+	cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "fake-cplt"), ".")
+	cmd.Dir = src
+	cmd.Env = append(testhome.OriginalEnv(), "GOFLAGS=", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("building fake cplt: %w\n%s", err, out)
+	}
+	return nil
 }

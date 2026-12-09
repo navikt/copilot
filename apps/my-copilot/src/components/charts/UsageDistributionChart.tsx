@@ -14,6 +14,8 @@ interface UsageDistributionChartProps {
   distribution: UsageDistribution | null;
   /** Current logged-in user's total credits consumed this month, if known. */
   currentUserCredits?: number | null;
+  /** The user's own monthly limit in USD including påfyll; set only when it is above the standard limit. */
+  ownLimitUsd?: number | null;
 }
 
 // Same bucket order used server-side (copilot-api bigquery_stats.go getCreditsHistogram).
@@ -98,7 +100,11 @@ const barLabels: Plugin<"bar", BarLabelOptions> = {
   },
 };
 
-const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({ distribution, currentUserCredits }) => {
+const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({
+  distribution,
+  currentUserCredits,
+  ownLimitUsd,
+}) => {
   if (!distribution || distribution.num_users === 0) {
     return <BodyShort className="text-gray-500">Ingen fordelingsdata tilgjengelig ennå.</BodyShort>;
   }
@@ -174,7 +180,7 @@ const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({ distrib
         callbacks: {
           label: (ctx: TooltipItem<"bar">) => {
             const b = histogram[ctx.dataIndex];
-            const you = ctx.dataIndex === currentUserBucketIndex ? ", du er en av dem" : "";
+            const you = ctx.dataIndex === currentUserBucketIndex ? ", her er du" : "";
             if (b.suppressed) return ` Færre enn fem brukere${you}`;
             const pct = ((b.num_users / totalUsers) * 100).toFixed(0);
             return ` ${formatNumber(b.num_users)} brukere (${pct} %)${you}`;
@@ -187,7 +193,7 @@ const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({ distrib
         grid: { display: false },
         title: {
           display: true,
-          text: "Andel av eget AI Credits-budsjett som er brukt",
+          text: "Andel av AI Credits-grensen som er brukt",
           color: "#6B7280",
           font: { size: 10 },
         },
@@ -211,16 +217,21 @@ const UsageDistributionChart: React.FC<UsageDistributionChartProps> = ({ distrib
       </Heading>
       <BodyShort size="small" className="text-gray-600" style={{ marginBottom: "var(--ax-space-32)" }}>
         {populationText(distribution)}{" "}
-        {`Hver bruker har ${formatNumber(distribution.budget_credits)} AI Credits (${formatNumber(budgetUsd)} dollar) i måneden.`}{" "}
-        Søylene viser hvor mange brukere som ligger i hvert intervall. Intervaller med færre enn fem brukere er merket
-        &lt;{MIN_USERS}. Bare du ser hvor du selv ligger.
+        {`Søylene viser hvor mange brukere som ligger i hvert intervall. 100 % er standardgrensen på ${formatNumber(distribution.budget_credits)} AI Credits (${formatNumber(budgetUsd)} dollar) i måneden. Over 100 % betyr at brukeren har fått påfyll eller høyere grense.`}{" "}
+        Intervaller med færre enn fem brukere er merket &lt;{MIN_USERS}. Bare du ser hvor du selv ligger.
         {currentUserBucket && (
           <>
             {" "}
-            Du er i intervallet <strong>{BUCKET_LABELS[currentUserBucket] ?? currentUserBucket}</strong>.
+            Du er i intervallet <strong>{BUCKET_LABELS[currentUserBucket] ?? currentUserBucket}</strong>, målt mot
+            standardgrensen.
           </>
         )}
       </BodyShort>
+      {ownLimitUsd != null && (
+        <BodyShort size="small" className="text-gray-600" style={{ marginBottom: "var(--ax-space-16)" }}>
+          Din grense denne måneden: {formatNumber(ownLimitUsd)} USD (inkludert påfyll)
+        </BodyShort>
+      )}
       <div className="h-64">
         <Bar
           data={chartData as Parameters<typeof Bar>[0]["data"]}

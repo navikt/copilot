@@ -1,0 +1,31 @@
+[tools]
+go = "1.26"
+golangci-lint = "2.10.1"
+
+[tasks.install]
+run = "go mod download"
+
+[tasks.build]
+run = "go build -o bin/fleet-deploy-action ."
+
+[tasks.test]
+# -count=1: the tests read .github/workflows/fleet-deploy.yaml and docs/fleet, outside the module.
+run = "go test -count=1 ./..."
+
+[tasks."test:short"]
+run = "go test -count=1 ./..."
+
+[tasks.lint]
+run = "golangci-lint run --allow-parallel-runners ./..."
+
+[tasks.fmt]
+run = ["gofmt -w .", "go mod tidy"]
+
+[tasks.vet]
+run = "go vet ./..."
+
+[tasks.check]
+depends = ["fmt", "vet", "lint", "test:short"]
+
+[env]
+CGO_ENABLED = "0"

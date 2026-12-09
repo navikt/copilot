@@ -1,0 +1,14 @@
+Søker etter `maksAntall` i kodebasen.
+
+ / Search "maksAntall" 3 lines found
+
+## Sammendrag
+Konstanten `maksAntall` er definert i `Config.kt` og brukes to steder i kodebasen.
+
+## Funn
+- **Definisjon:** `src/main/kotlin/no/nav/demo/Config.kt:4` (`const val maksAntall = 100`)
+- **Bruk:** `src/main/kotlin/no/nav/demo/App.kt:10` (`println("starter demo-tjeneste, maksAntall=$maksAntall")`)
+- **Bruk:** `src/main/kotlin/no/nav/demo/Routes.kt:16` (`call.respond(OppgaveRespons(oppgaver.take(maksAntall)))`)
+
+**Confidence: High** — verifisert med søk etter `maksAntall` på tvers av hele kodebasen.
+

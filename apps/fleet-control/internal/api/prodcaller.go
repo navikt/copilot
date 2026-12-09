@@ -17,7 +17,7 @@ import (
 const prodRoutesServers = "v1-servers"
 
 // maxListLimit is the largest page the prod caller may ask for.
-const maxListLimit = 200
+const maxListLimit = maxPageSize
 
 // prodCallerRoutes maps each mux pattern the prod my-copilot client may call
 // in dev to the query keys that route accepts. Exact patterns, never a prefix
@@ -30,15 +30,15 @@ func prodCallerRoutes(mode string) map[string][]string {
 	case "":
 	case prodRoutesServers:
 		for pattern, keys := range map[string][]string{
-			"GET " + apisPrefix + "/mcpservers":               {"limit", "cursor"},
-			"GET " + ns + "mcpservers":                        nil,
+			"GET " + apisPrefix + "/mcpservers":               {"limit", "continue"},
+			"GET " + ns + "mcpservers":                        {"limit", "continue"},
 			"POST " + ns + "mcpservers":                       nil,
 			"GET " + ns + "mcpservers/{name}":                 nil,
 			"PUT " + ns + "mcpservers/{name}":                 nil,
-			"GET " + ns + "mcpservers/{name}/history":         nil,
+			"GET " + ns + "mcpservers/{name}/history":         {"limit", "continue"},
 			"GET " + ns + "mcpservers/{name}/generations/{n}": nil,
 			"GET " + ns + "mcpservercatalogentries/{name}":    nil,
-			"GET " + ns + "apps":                              nil,
+			"GET " + ns + "apps":                              {"limit", "continue"},
 		} {
 			rules[pattern] = keys
 		}
@@ -119,7 +119,7 @@ func validProdQuery(keys []string, k, v string) bool {
 	case k == "limit" && slices.Contains(keys, k):
 		n, err := strconv.Atoi(v)
 		return err == nil && n >= 1 && n <= maxListLimit
-	case k == "cursor" && slices.Contains(keys, k):
+	case k == "continue" && slices.Contains(keys, k):
 		return v != "" && len(v) <= 2048
 	}
 	return false

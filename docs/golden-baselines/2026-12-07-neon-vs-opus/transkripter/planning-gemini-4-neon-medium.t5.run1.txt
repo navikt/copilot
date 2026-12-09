@@ -1,0 +1,6 @@
+**TokenX** for innbygger (ID-porten-kontekst) eller **Entra ID On-Behalf-Of (OBO)** for saksbehandler (Entra ID-kontekst).
+
+Begge veksler innkommende token til et nytt token med tjeneste B som mottaker (krever `accessPolicy` mellom A og B), slik at brukeridentitet og tilgangskontroll bevares. Ulempen er et ekstra kall for token-veksling (via Nais Texas), men alternativet `client_credentials` må velges bort fordi det mister brukerkonteksten og ødelegger sporbarheten.
+
+Still gjerne spørsmål om valgene over.
+

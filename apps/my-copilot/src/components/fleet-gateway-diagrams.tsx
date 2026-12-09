@@ -82,16 +82,16 @@ export function FleetGatewayAccessDiagram() {
       titleId="fg-access-title"
       label="Diagram: hvem slipper inn"
       viewBox="0 0 970 370"
-      title="Hvem slipper inn: teamet lager en PR med ruten, team copilot godkjenner, fleet-gateway åpner bare ruter i rutefilen og logger hvem som kaller, teamets server bestemmer tilgangen, Nais accessPolicy åpner nettverket, og Texas utsteder tokenene."
+      title="Hvem slipper inn: teamet registrerer ruten i Fleet, team copilot godkjenner, fleet-gateway åpner bare godkjente ruter og logger hvem som kaller, teamets server bestemmer tilgangen, Nais accessPolicy åpner nettverket, og Texas utsteder tokenene."
     >
       <Defs id={m} />
-      <Box x={10} y={70} w={150} h={100} title="Teamet" sub={["PR med", "ruten"]} />
+      <Box x={10} y={70} w={150} h={100} title="Teamet" sub={["registrerer", "ruten"]} />
 
       <rect x={190} y={20} width={500} height={180} rx="14" className="fg-fleet" />
       <text x={210} y={50} className="fg-group">
         nav-fleet
       </text>
-      <Box x={205} y={65} w={235} h={110} title="Rutefilen" sub={["pilot-routes.*.yaml", "team copilot godkjenner"]} />
+      <Box x={205} y={65} w={235} h={110} title="Fleet" sub={["ruteregisteret", "team copilot godkjenner"]} />
       <Box
         x={460}
         y={65}

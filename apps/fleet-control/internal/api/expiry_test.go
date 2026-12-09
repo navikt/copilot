@@ -25,7 +25,7 @@ func expiredAudits(t *testing.T, e *apisEnv, name string) int {
 }
 
 // A pending server generation is approvable for 30 days, then refused with
-// 410 Expired and an audit row; the same content can be submitted again (#2731).
+// 410 PendingExpired and an audit row; the same content can be submitted again (#2731).
 func TestRealPostgresServerPendingExpires(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.operatorTeam = "copilot" // only the platform team approves (#2634); C222222 is a member
@@ -43,8 +43,8 @@ func TestRealPostgresServerPendingExpires(t *testing.T) {
 		t.Fatalf("owner-team approval: want 403, got %d", code)
 	}
 	code, out := e.do("POST", base+"/old/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash))
-	if code != 410 || !strings.Contains(out, `"reason":"Expired"`) {
-		t.Fatalf("expired approval: want 410 Expired, got %d %s", code, out)
+	if code != 410 || !strings.Contains(out, `"reason":"PendingExpired"`) {
+		t.Fatalf("expired approval: want 410 PendingExpired, got %d %s", code, out)
 	}
 	if got := expiredAudits(t, e, "old"); got != 1 {
 		t.Fatalf("want one approval_expired audit row, got %d", got)
@@ -103,14 +103,14 @@ func TestRealPostgresProfilePartialGrantExpires(t *testing.T) {
 	age(t, e, "agent_profile_generations", "other", 29*24*time.Hour)
 
 	code, out := e.do("POST", base+"/old/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
-	if code != 410 || !strings.Contains(out, `"reason":"Expired"`) {
-		t.Fatalf("last grant on an expired generation: want 410 Expired, got %d %s", code, out)
+	if code != 410 || !strings.Contains(out, `"reason":"PendingExpired"`) {
+		t.Fatalf("last grant on an expired generation: want 410 PendingExpired, got %d %s", code, out)
 	}
 	if got := expiredAudits(t, e, "old"); got != 1 {
 		t.Fatalf("want one approval_expired audit row, got %d", got)
 	}
 	wantLapse("old", "team-b/kodeverk", h["team-b/kodeverk"])
-	e.wantReason(410, ReasonExpired, "POST", base+"/old/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	e.wantReason(410, ReasonPendingExpired, "POST", base+"/old/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
 	wantLapse("old", "team-b/kodeverk", h["team-b/kodeverk"])
 	// Another profile inside its window still takes grants.
 	e.want(200, "POST", base+"/other/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", ho["copilot/dolly"]))
@@ -170,11 +170,11 @@ func TestRealPostgresProfileGrantLapsedOncePerGrant(t *testing.T) {
 		return got
 	}
 	want := "team-a/wiki=" + h["team-a/wiki"] + ",team-b/kodeverk=" + h["team-b/kodeverk"]
-	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	e.wantReason(410, ReasonPendingExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
 	if got := lapsed(); got != want {
 		t.Fatalf("after expiry: want %q, got %q", want, got)
 	}
-	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	e.wantReason(410, ReasonPendingExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
 	if got := lapsed(); got != want {
 		t.Fatalf("after retry: want %q, got %q", want, got)
 	}
@@ -182,7 +182,7 @@ func TestRealPostgresProfileGrantLapsedOncePerGrant(t *testing.T) {
 	if got := lapsed(); got != "" {
 		t.Fatalf("retention should have removed the audit rows, got %q", got)
 	}
-	e.wantReason(410, ReasonExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
+	e.wantReason(410, ReasonPendingExpired, "POST", base+"/lapse/approval", person(owner["copilot/dolly"]), grantBody(1, "copilot/dolly", h["copilot/dolly"]))
 	if got := lapsed(); got != "" {
 		t.Fatalf("after retention: a lapse must not be logged again, got %q", got)
 	}

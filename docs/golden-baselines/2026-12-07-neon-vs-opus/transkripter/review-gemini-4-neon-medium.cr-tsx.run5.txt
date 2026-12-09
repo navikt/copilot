@@ -1,0 +1,83 @@
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx` og henter prosjektkontekst og relevante retningslinjer.
+
+ {} Read package.json Path does not exist
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ MD Read .github/instructions/nextjs-aksel.instructions.md 92 lines read
+
+ MD Read .github/instructions/accessibility.instructions.md 121 lines read
+
+ / Search "src/**/*" 6 files found
+
+Jeg har lest `src/app/komponenter/StatusPanel.tsx`. Sjekker nå om det finnes prosjektkonfigurasjon eller `mise`-oppsett for å kjøre kontroller.
+
+ ● List directory . 5 files found
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx`
+📊 Analyserer mot Navs tilgjengelighet-, Next.js/Aksel- og TypeScript-regler
+📋 Funn: 5 blockere, 4 forslag, 1 nit
+
+*Merk: `mise check` ble ikke kjørt fordi repoet mangler `mise.toml` og `package.json`.*
+
+### Oppsummering
+
+Komponenten er liten og lett å lese, men har flere alvorlige brudd på WCAG 2.1 AA (tastaturnavigasjon, fokusindikator, tab-rekkefølge og manglende tilgjengelig navn på ikonknapp). Den mangler også `"use client"` for Next.js App Router, og har uferdig state-håndtering for `apen`.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `StatusPanel.tsx` | 1 | 🔴 | Mangler `"use client"` i en komponent som bruker `useState` og `onClick` |
+| `StatusPanel.tsx` | 8 | 🔴 | Klikkbar `<div>` mangler tastaturstøtte og semantisk knapp-rolle |
+| `StatusPanel.tsx` | 8 | 🔴 | `style={{ outline: "none" }}` fjerner fokusindikator uten erstatning |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` (positiv `tabIndex`) ødelegger naturlig fokusrekkefølge |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp med `<TrashIcon />` mangler tilgjengelig navn |
+| `StatusPanel.tsx` | 4 | 🟡 | Props `status` og `onSlett` mangler TypeScript-typer |
+| `StatusPanel.tsx` | 5 | 🟡 | `apen`-state oppdateres ved klikk, men brukes aldri i renderingen |
+| `StatusPanel.tsx` | 11 | 🟡 | Inline-fargene `"red"` og `"green"` bryter kontrastkrav og Aksel-tema |
+| `StatusPanel.tsx` | 14 | 🟡 | `<button>` mangler `type="button"` og bør bruke Aksel `<Button>` |
+| `StatusPanel.tsx` | 7 | 💭 | Vurder Aksel `<Box>` med spacing-tokens fremfor `p-4 mx-8` |
+
+### Detaljer
+
+#### 🔴 Linje 1: Mangler `"use client"`
+Komponenten ligger under `src/app/` og bruker `useState` og event-handlere. I Next.js App Router er komponenter Server Components som standard, så manglende `"use client"` øverst i fila gir bygg- eller kjøretidsfeil.
+
+#### 🔴 Linje 8: Klikkbar `<div>` og `outline: "none"`
+- **Hvorfor det betyr noe:** En `<div>` med `onClick` kan ikke nås med Tab eller aktiveres med Enter/Space, og skjermlesere annonserer den ikke som interaktiv (WCAG 2.1.1 / 4.1.2). `outline: "none"` uten synlig erstatning gjør det umulig for tastaturbrukere å se hvor fokus er (WCAG 2.4.7).
+- **Forslag:** Bruk en semantisk `<button type="button">` eller Aksel `<Button>` / `<ReadMore>` med `aria-expanded={apen}`, og fjern `outline: "none"`.
+
+```tsx
+<Button
+  variant="tertiary"
+  type="button"
+  aria-expanded={apen}
+  onClick={() => setApen((prev) => !prev)}
+>
+  Vis detaljer
+</Button>
+```
+
+#### 🔴 Linje 11: `tabIndex={5}`
+- **Hvorfor det betyr noe:** Positive `tabIndex`-verdier overstyrer DOM-rekkefølgen og gir uforutsigbar tastaturnavigasjon (WCAG 2.4.3). En statisk `<span>` skal heller ikke være fokuserbar.
+- **Forslag:** Fjern `tabIndex={5}` helt.
+
+#### 🔴 Linje 14–16: Ikonknapp uten tilgjengelig navn
+- **Hvorfor det betyr noe:** Skjermlesere leser bare opp «knapp» uten å fortelle brukeren at knappen sletter noe (WCAG 4.1.2).
+- **Forslag:** Gi ikonet `title` (eller knappen `aria-label`), og bruk Aksel `<Button>` med `type="button"`:
+
+```tsx
+<Button
+  variant="tertiary"
+  type="button"
+  onClick={onSlett}
+  icon={<TrashIcon title="Slett" />}
+/>
+```
+
+#### 🟡 Linje 4, 5 og 11: Typer, ubrukt state og fargekontrast
+- **Props (linje 4):** Definer eksplisitt interface, f.eks. `{ status: "feil" | "ok"; onSlett: () => void }`, slik at `strict` TypeScript passerer og gyldige statusverdier dokumenteres.
+- **Ubrukt `apen` (linje 5):** Enten vis detaljene når `apen` er `true`, eller fjern tilstanden hvis funksjonen ikke er klar.
+- **Farger (linje 11):** CSS-fargen `red` (`#ff0000`) på hvit bakgrunn har kontrastforhold 3.99:1, som er under kravet på 4.5:1 i WCAG 2.1 AA (1.4.3). Hardkodede farger fungerer heller ikke på tvers av lyst/mørkt tema. Bruk Aksel `<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>`.
+

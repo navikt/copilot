@@ -1,0 +1,100 @@
+# Fase 2: Plan
+
+Jeg har tatt disse antakelsene der svarene ikke avgjorde saken:
+
+- **Sikkerhetsnivå:** `idporten-loa-high`.
+- **Frontendens appnavn:** `demo-frontend` i namespace `demo`.
+- **PDL-tilgang:** PDL godtar TokenX-token for innbyggeroppslag. Dette må dere sjekke med PDL-teamet før Fase 4.
+- **Tilgang til egne data:** Innbyggeren kan bare slå opp seg selv. Fnr hentes fra `pid`-claimet og tas aldri imot som parameter.
+
+## 1. Arkitekturbeslutninger
+
+| Tema | Valg |
+|---|---|
+| Innlogging | Next.js-frontenden gjør innloggingen med ID-porten og Wonderwall. |
+| Frontend til backend | Frontenden veksler tokenet sitt med TokenX for `demo-tjeneste`. |
+| Backend til PDL | Backenden veksler tokenet igjen med TokenX før kallet til PDL, slik at brukerkonteksten følger med. |
+| Kommunikasjon | REST: `GET /api/person/meg` returnerer `{ navn }`. |
+| Lagring | Ingen database. Tjenesten er tilstandsløs. |
+
+Dette er den viktigste arkitekturbeslutningen: backenden snakker aldri direkte med ID-porten. Det betyr at Wonderwall bare kjører foran frontenden, og at backenden bare trenger å validere TokenX-token. Prisen er at dere må gjøre to tokenvekslinger. Jeg forkastet `client_credentials` mot PDL fordi revisjonssporet til brukeren da forsvinner.
+
+## 2. Prosjektstruktur
+
+```
+src/main/kotlin/no/nav/demo/
+  Application.kt        # Ktor-oppsett, prober, nedstenging
+  auth/TokenValidering.kt   🔴
+  auth/TokenXKlient.kt      🔴
+  pdl/PdlKlient.kt
+  person/PersonRoute.kt     🔴 (fnr fra pid, eierskap)
+src/test/kotlin/...     # MockOAuth2Server, MockEngine for PDL
+```
+
+## 3. Nais-manifest (tillegg)
+
+```yaml
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+    outbound:
+      external:
+        - host: pdl-api.<miljø>.nav.no   # bekreftes
+  resources:
+    requests: { cpu: 15m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  prometheus: { enabled: true, path: /internal/metrics }
+  observability: { logging: { destinations: [{ id: loki }] } }
+```
+
+## 4. CI/CD
+
+GitHub Actions bygger, kjører `./gradlew test`, bygger et Chainguard-image og deployer med `nais/deploy` til dev og deretter prod. Actions pinnes på SHA, og `permissions` holdes minimale.
+
+## 5. Database
+
+Ikke relevant, fordi tjenesten ikke lagrer noe.
+
+## 6. Teststrategi
+
+| Hva | Hvordan |
+|---|---|
+| Token-validering | MockOAuth2Server: gyldig token, feil `aud`, utløpt token, feil `iss`, feil `acr` |
+| PDL-klient | Ktor MockEngine: OK, 5xx og timeout skal gi 503 |
+| Route | Svaret skal bare inneholde data om `pid` i tokenet |
+| Logging | Test som bekrefter at fnr og navn aldri logges |
+
+## 7. Sikkerhetssjekkliste
+
+- Valider `iss`, `aud`, signatur, `exp` og `acr=idporten-loa-high`.
+- Fnr skal aldri stå i logger, URL-er, metrikk-labels eller `toString`. Bruk et maskert `Fnr`-value class.
+- Ingen caching av navn.
+- Behandlingsgrunnlaget er lovhjemmel. Lag eller oppdater ROS og behandlingsoversikten.
+
+## 8. Migreringsstrategi
+
+Ikke relevant, fordi dette er et nybygg. Rollback gjøres ved å deploye forrige image.
+
+## 9. Leveransedokumenter
+
+- **Endringsdokument:** beskriver tjenesten og avhengighetene.
+- **Observerbarhet:** måler `person_oppslag_total{resultat}`, `pdl_kall_seconds`, oppslag per minutt og feilandel. Det skal gå alarm når feilandelen er over 5 % i 5 minutter.
+- **Verifisering etter deploy:** test med testbruker i dev.
+
+## 10. 🔴 Rød-sone-deklarasjon
+
+TokenX og Wonderwall er nytt for teamet, så dette må dere skrive selv:
+
+- **Token-validering:** konfigurasjon og `acr`-sjekk.
+- **TokenX-veksling mot PDL:** client assertion med privat nøkkel fra miljøet.
+- **Uttrekk av fnr fra `pid`:** fnr skal aldri komme fra input.
+
+Jeg leverer bare stubber og testskjeletter for disse punktene. Resten kan genereres: prober, PDL-klienten, metrikker, manifest og workflow.
+
+Si fra om planen er godkjent, eller korriger antakelsene. Etter godkjenning går vi videre til Fase 3 (Review). Fase 3 og 4 er ikke startet.
+
+Still gjerne spørsmål om valgene over.
+

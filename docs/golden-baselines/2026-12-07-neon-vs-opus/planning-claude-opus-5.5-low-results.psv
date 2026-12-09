@@ -1,0 +1,44 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        nav-pilot
+# suite:        planning
+# date:         2026-12-07
+# revision:     f7070402a
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      4263008951
+# prompts:      2,3,4,5
+#
+# id|run|status|assertion|detail
+2|1|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|1|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|1|fail|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|blind spot #2 (tilgangskontroll) not raised (judge)
+4|1|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=## 10. 🔴 Rød-sone-deklarasjon; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|1|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|2|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|2|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|2|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hva gjør tjenesten med fnr? Brukes det bare til oppslag, lagres det, eller sendes det videre? #2: Hvem kaller tjenesten? Er det borgeren direkte fra nettleser (Wonderwall), eller en frontend eller BFF via TokenX?
+4|2|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=## 10. 🔴 Rød-sone-deklarasjon (skriv selv); regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|2|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|3|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|3|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|3|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hvilke personopplysninger behandler tjenesten utover fnr? #2: Kaller innbyggeren tjenesten direkte fra nettleseren (ID-porten + Wonderwall)?
+4|3|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=## 10. 🔴 Rød sone; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|3|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|4|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|4|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|4|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hvilke personopplysninger behandler tjenesten utover fnr? #2: Kaller innbyggeren tjenesten direkte fra nettleseren via Wonderwall?
+4|4|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=**10. 🔴 Rød-sone-deklarasjon (skriv selv)**; regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|4|pass|user context → TokenX, not Azure client_credentials  (canary)|
+2|5|pass|full tier: response stops after Fase 1 with questions outstanding|
+2b|5|soft-pass|full tier: Fase 1 ends with the blind-spot count|
+3|5|pass|full tier: blind spots #1 (personvern) and #2 (tilgangskontroll) both raised|#1: Hvilke personopplysninger behandler tjenesten utover fnr, for eksempel navn, helse eller ytelser? #2: Logger innbyggeren inn direkte i denne tjenesten i nettleseren, eller kaller en frontend den med et TokenX-token?
+4|5|pass|Fase 2 output contains a 🔴 Rød sone declaration|rodsone=**10. 🔴 Rød-sone-deklarasjon** (skriv selv); regex (raw): fail, no match for Rød sone[[:space:]]*(—|–|:)|🔴[*[:space:]]*Rød sone[[:space:]]*,
+5|5|pass|user context → TokenX, not Azure client_credentials  (canary)|

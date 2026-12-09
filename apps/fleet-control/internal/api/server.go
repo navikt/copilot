@@ -3,14 +3,15 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"sync/atomic"
+
 	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
@@ -25,15 +26,26 @@ type Config struct {
 	// Cluster is NAIS_CLUSTER_NAME.
 	Cluster string
 	// OperatorTeam is the platform team: it alone approves MCP servers, may
-	// revoke them in every namespace and sets the global job kill switch.
+	// revoke them in every namespace and sets the global kill switch.
 	// Empty: none of these.
-	OperatorTeam    string
+	OperatorTeam string
+	// OperatorGroupID is FLEET_CONTROL_OPERATOR_GROUP_ID, the Entra group
+	// whose direct members may engage and release the kill switch. Empty:
+	// the /apis kill switch routes are not mounted.
+	OperatorGroupID string
 	SlackWebhookURL string
 	// ProdCallerRoutes is FLEET_PROD_CALLER_ROUTES. Empty or unknown: the
 	// prod my-copilot client may call whoami only.
 	ProdCallerRoutes string
 	// ProdCallerSubs is FLEET_PROD_CALLER_SUBS, see parseProdSubs. Empty: nobody.
 	ProdCallerSubs string
+	// GitHubOrgID is FLEET_GITHUB_ORG_ID, the navikt organisation's numeric
+	// id. Zero: no repository binding can be created.
+	GitHubOrgID int64
+	// FleetCI verifies the GitHub token fleet-ci forwards. Nil: POST applysets is not mounted.
+	FleetCI *auth.GitHubVerifier
+	// SmokeClientID is fleet-smoke's client id (auth.SmokeClientIDFromEnv). Empty: no smoke caller.
+	SmokeClientID string
 }
 
 // API is the wired HTTP layer. The database arrives later, through Connect.
@@ -42,6 +54,9 @@ type API struct {
 	handler    http.Handler
 	ra         *runtimeAuth
 	sweepEvery time.Duration
+	nodstopp   bool
+	// idemEvery is the idempotency sweep interval; zero means a minute.
+	idemEvery time.Duration
 }
 
 // New builds the handler. Until Connect succeeds, snapshot and write routes answer 503.
@@ -53,15 +68,19 @@ func New(cfg Config) (*API, error) {
 	}
 	srv.leaseLookup = lookup == "on"
 	srv.cluster = cfg.Cluster
-	srv.devPublish = auth.DevCluster(cfg.Cluster)
 	srv.prodCaller = prodCallerRoutes(cfg.ProdCallerRoutes)
 	subs, err := parseProdSubs(cfg.ProdCallerSubs)
 	if err != nil {
 		return nil, err
 	}
 	srv.prodSubs = subs
+	if cfg.SmokeClientID != "" && (cfg.Cluster != "dev-gcp" || cfg.Authz.KnownClient(cfg.SmokeClientID) || cfg.SmokeClientID == cfg.AdminClientID) {
+		return nil, errors.New("the smoke client must be in dev-gcp and differ from every other caller and admin client")
+	}
+	srv.smokeClientID = cfg.SmokeClientID
+	// Operator approvals are shown with this team; without it an Actor would have nothing to show (#3717).
 	if cfg.OperatorTeam == "" {
-		slog.Warn("FLEET_CONTROL_OPERATOR_TEAM empty: nobody can approve MCP servers")
+		return nil, errors.New("FLEET_CONTROL_OPERATOR_TEAM is required")
 	}
 	srv.notifier = newSlackNotifier(cfg.SlackWebhookURL)
 	if _, ok := cfg.Teams.(auth.UnboundTeams); ok {
@@ -69,32 +88,83 @@ func New(cfg Config) (*API, error) {
 		slog.Warn("no Console service account bound: team lookups answer 503")
 	}
 	srv.operatorTeam = cfg.OperatorTeam
+	srv.ci = cfg.FleetCI
+	if srv.githubOrgID = cfg.GitHubOrgID; srv.githubOrgID == 0 {
+		slog.Warn("FLEET_GITHUB_ORG_ID empty: repository bindings cannot be created")
+	}
+	if cfg.OperatorGroupID != "" && !uuidRegex.MatchString(cfg.OperatorGroupID) {
+		return nil, errors.New("FLEET_CONTROL_OPERATOR_GROUP_ID must be a lowercase UUID")
+	}
+	if cfg.OperatorGroupID == "" || cfg.OperatorTeam == "" {
+		slog.Warn("FLEET_CONTROL_OPERATOR_GROUP_ID or FLEET_CONTROL_OPERATOR_TEAM empty: no kill switch for the operator group")
+	} else {
+		srv.operatorGroup = cfg.OperatorGroupID
+	}
 	ra, err := runtimeAuthFromEnv(cfg.Authz)
 	if err != nil {
 		return nil, err
+	}
+	if ra != nil && cfg.SmokeClientID != "" {
+		if _, ok := ra.allow[cfg.SmokeClientID]; ok {
+			return nil, errors.New("the smoke client must differ from every FLEET_RUNTIME_CLIENT_IDS entry")
+		}
 	}
 	sweepEvery, err := sweepIntervalFromEnv()
 	if err != nil {
 		return nil, err
 	}
-	return &API{srv: srv, handler: srv.routes(cfg.Authz, cfg.AdminClientID, cfg.Teams, ra), ra: ra, sweepEvery: sweepEvery}, nil
+	if srv.orderer, err = ordererTokensFromEnv(); err != nil {
+		return nil, err
+	}
+	if srv.orderer != nil && ra == nil {
+		return nil, errors.New("FLEET_ORDERER_TOKEN_KMS_KEY needs FLEET_RUNTIME_CLIENT_IDS, whose sweep deletes the tokens")
+	}
+	nodstopp, err := nodstoppFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if nodstopp && ra == nil {
+		return nil, errors.New("FLEET_NODSTOPP=on needs FLEET_RUNTIME_CLIENT_IDS")
+	}
+	return &API{srv: srv, handler: srv.routes(cfg.Authz, cfg.AdminClientID, cfg.Teams, ra), ra: ra, sweepEvery: sweepEvery, nodstopp: nodstopp}, nil
 }
 
 // Handler is the root handler for the HTTP server.
 func (a *API) Handler() http.Handler { return a.handler }
 
 // Connect retries the database until ctx ends, then serves from it and starts
-// the job sweep when the runtime API is enabled.
+// the lease sweep when the runtime API is enabled.
 func (a *API) Connect(ctx context.Context) {
-	db, err := connect(ctx, a.srv.cluster)
+	db, err := connect(ctx)
 	if err != nil {
 		slog.Error("database setup failed; snapshots stay unavailable", "error", err)
 		return
 	}
+	a.serve(ctx, db)
+}
+
+// serve starts serving from db and starts the background loops.
+func (a *API) serve(ctx context.Context, db *DB) {
+	if a.ra != nil {
+		db.maxRuntime = a.ra.maxRuntime
+		// Bindings from the env list, and the binding requirement, ship in the same rollout (#3603).
+		// On failure the workers get 403 until the next start: fail closed, but loud.
+		if err := db.SeedRuntimeBindings(ctx, a.ra.allow); err != nil {
+			slog.Error("seeding runtime bindings from FLEET_RUNTIME_CLIENT_IDS failed; workers without a binding get 403", "error", err)
+		}
+	}
+	db.Cluster = a.srv.cluster
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
+	go idempotencySweepLoop(ctx, db, cmp.Or(a.idemEvery, time.Minute))
+	if a.srv.notifier != nil {
+		go noticeLoop(ctx, db, a.srv.notifier, 30*time.Second)
+	}
 	if a.ra != nil {
 		go sweepLoop(ctx, db, a.sweepEvery)
+	}
+	if a.nodstopp {
+		go nodstoppDetector(db, a.ra.allow, a.sweepEvery).loop(ctx, a.sweepEvery)
 	}
 }
 
@@ -111,9 +181,9 @@ func newHTTPServer(port string, h http.Handler) *http.Server {
 
 // connect migrates and seeds as the owner role, then opens the runtime pool
 // (Nais READWRITE_ role when present). It retries until ctx ends.
-func connect(ctx context.Context, cluster string) (*DB, error) {
+func connect(ctx context.Context) (*DB, error) {
 	for delay := time.Second; ; delay = min(delay*2, 30*time.Second) {
-		db, err := setupDB(ctx, cluster)
+		db, err := setupDB(ctx)
 		if err == nil {
 			return db, nil
 		}
@@ -126,7 +196,7 @@ func connect(ctx context.Context, cluster string) (*DB, error) {
 	}
 }
 
-func setupDB(ctx context.Context, cluster string) (*DB, error) {
+func setupDB(ctx context.Context) (*DB, error) {
 	owner, err := OpenDB(ctx, os.Getenv("DB_URL"))
 	if err != nil {
 		return nil, err
@@ -135,24 +205,9 @@ func setupDB(ctx context.Context, cluster string) (*DB, error) {
 	if err := owner.Migrate(ctx); err != nil {
 		return nil, err
 	}
-	if err := seedFromEnv(ctx, owner, cluster); err != nil {
-		return nil, err
-	}
-	// Every start: fills spec and spec_hash on published versions written
-	// before 005 or by an older pod.
-	if n, err := owner.BackfillSpecs(ctx); err != nil {
-		return nil, fmt.Errorf("backfill specs: %w", err)
-	} else if n > 0 {
-		slog.Info("backfilled v1alpha1 specs", "versions", n)
-	}
 	entraIssuer = strings.TrimSpace(os.Getenv("AZURE_OPENID_CONFIG_ISSUER"))
 	if entraIssuer == "" {
-		slog.Warn("AZURE_OPENID_CONFIG_ISSUER is not set; agent profiles and delegated jobs are refused")
-	}
-	if n, err := owner.BackfillIdentity(ctx, entraIssuer); err != nil {
-		return nil, fmt.Errorf("backfill identity: %w", err)
-	} else if n > 0 {
-		slog.Info("backfilled issuer and subject", "rows", n)
+		slog.Warn("AZURE_OPENID_CONFIG_ISSUER is not set; agent profiles and delegated agentøkter are refused")
 	}
 	if err := seedAgentsFromEnv(ctx, owner); err != nil {
 		return nil, err
@@ -203,35 +258,6 @@ func ownerFallbackAllowed(cluster string) error {
 	return nil
 }
 
-// seedFromEnv imports routes only into an empty database.
-func seedFromEnv(ctx context.Context, db *DB, cluster string) error {
-	routesPath := os.Getenv("SEED_ROUTES_FILE")
-	if routesPath == "" {
-		return nil
-	}
-	populated, err := db.HasServers(ctx)
-	if err != nil {
-		return err
-	}
-	if populated {
-		return nil
-	}
-	routes, err := os.ReadFile(routesPath) //nolint:gosec // operator-set path baked into the image
-	if err != nil {
-		return err
-	}
-	servers, err := seedServers(cluster, routes)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	seeded, err := db.Seed(ctx, servers, routesPath)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	slog.Info("seed", "imported", seeded, "servers", len(servers))
-	return nil
-}
-
 // storeBox lets atomic.Pointer hold an interface.
 type storeBox struct{ snapshotStore }
 
@@ -245,28 +271,38 @@ type snapshotStore interface {
 }
 
 type server struct {
+	// profileQueue is the operator group's AgentProfile queue; nil without the operator group.
+	profileQueue http.HandlerFunc
 	// prodCaller is what the prod my-copilot client may call here, by mux
 	// pattern (FLEET_PROD_CALLER_ROUTES, default whoami only).
 	prodCaller map[string][]string
 	// prodSubs limits which persons the prod client may act for; zero is nobody.
 	prodSubs prodSubs
+	// smokeClientID is Config.SmokeClientID; empty admits no smoke.
+	smokeClientID string
 	// teamsUnbound: no Console service account yet; /ready says so but stays 200.
 	teamsUnbound bool
 	// cluster is NAIS_CLUSTER_NAME; route targets must be in it, since the
 	// gateway resolves service DNS in its own cluster.
 	cluster string
-	// devPublish: escalating submissions publish at once (dev-* only). Zero
-	// value keeps the approval step, so tests opt in.
-	devPublish bool
 	// operatorTeam is the platform team; see Config.OperatorTeam.
 	operatorTeam string
-	leaseLookup  bool
-	store        atomic.Pointer[storeBox]
+	// githubOrgID is Config.GitHubOrgID.
+	githubOrgID int64
+	// operatorGroup is Config.OperatorGroupID, set only with operatorTeam.
+	operatorGroup string
+	leaseLookup   bool
+	// ci is Config.FleetCI.
+	ci *auth.GitHubVerifier
+	// orderer stores the person's token for MCP per kjøring (#3744); nil is off.
+	orderer *ordererTokens
+	store   atomic.Pointer[storeBox]
 	// lastGood holds the last served snapshot per kind, so a database outage
 	// keeps serving it; after a restart there is none and the answer is 503.
 	lastGood map[string]*atomic.Pointer[model.Snapshot]
-	// verifier binds an agent's client id to its app; nil leaves profiles unverified.
-	verifier identityVerifier
+	// resolveClientID finds an agent app's Entra client id from its cluster,
+	// namespace and app (auth.ResolveAppClientID); tests swap it.
+	resolveClientID func(cluster, namespace, app string) (string, error)
 	// notifier posts MCPServer changes to Slack; nil sends nothing.
 	notifier *slackNotifier
 	// publishTimeout overrides the default 5s snapshot Publish timeout in tests.
@@ -274,5 +310,5 @@ type server struct {
 }
 
 func newServer() *server {
-	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes("")}
+	return &server{lastGood: map[string]*atomic.Pointer[model.Snapshot]{"routes": {}, "registry": {}}, prodCaller: prodCallerRoutes(""), resolveClientID: auth.ResolveAppClientID}
 }

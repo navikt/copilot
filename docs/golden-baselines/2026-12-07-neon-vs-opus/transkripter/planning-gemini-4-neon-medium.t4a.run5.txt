@@ -1,0 +1,38 @@
+Sjekker eksisterende filer og Copilot-konfigurasjon i repoet før jeg stiller oppfølgingsspørsmål i Fase 1.
+
+ / Search "**/*" 25 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+## Fase 1: Intervju
+
+**Omfang:** Full (ny tjeneste, personopplysninger med fnr, ny autentisering med ID-porten).
+**Fasebudsjett (anslag):** Intervju ~1k, Plan ~3k, Review ~2k, Lever ~5k tokens.
+
+### Funn og antakelser fra repoet
+
+- Repoet inneholder en eksisterende Ktor 3.0-tjeneste på Kotlin 2.1 (`build.gradle.kts`) med `nais.yaml` i namespace `demo` uten auth eller `accessPolicy`.
+- Antakelse: Den nye tjenesten skal følge Kotlin + Ktor på Nais med mindre du ønsker en annen stack.
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse.
+
+### Avklaringsspørsmål
+
+1. Hva skal den nye tjenesten gjøre med fødselsnummeret etter at det er lest fra tokenet?
+2. **Personvern (#1):** Behandler tjenesten andre kategorier personopplysninger enn fødselsnummer (for eksempel navn, helseopplysninger eller ytelser)?
+3. **Tilgangskontroll (#2):** Kalles tjenesten direkte fra nettleser med ID-porten og Wonderwall, eller via en annen Nav-tjeneste (for eksempel en BFF med TokenX)?
+4. **Sikkerhetsnivå (#2):** Krever tjenesten høyt sikkerhetsnivå (`idporten-loa-high`), eller holder betydelig nivå (`idporten-loa-substantial`)?
+5. **Teamgrenser (#5):** Skal tjenesten kalle andre tjenester (som PDL eller andre teams API-er), eller er den helt frittstående?
+6. **Feilhåndtering (#3):** Hva skal skje hvis en nedstrømstjeneste er nede (feile raskt mot bruker, eller retry/dead-letter)?
+7. **Konsumenter (#6):** Hvem skal konsumere API-et eller hendelsene fra denne tjenesten?
+8. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet?
+9. **Kompetanse (#11):** Er noen deler av løsningen (for eksempel ID-porten, TokenX eller Ktor) nye for deg eller teamet?
+10. **Arbeidsform:** Ønsker du veiledet læring (testskjeletter og `TODO`-stubber i rød sone) eller at jeg skriver implementeringen?
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9, #10 ikke relevant for ny tjeneste uten eksisterende kodebase eller gammel løsning)
+

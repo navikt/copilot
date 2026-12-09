@@ -1,0 +1,32 @@
+Jeg sjekker repoet for å se eksisterende oppsett og Copilot-konfigurasjon før jeg stiller intervjuspørsmålene i Fase 1.
+
+ ● List directory . 5 files found
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+**Omfang:** Full (ny tjeneste, autentisering med ID-porten og behandling av `fnr`).
+
+**Lest fra repoet:**
+- `build.gradle.kts`: Kotlin 2.1.0 med Ktor 3.0.0 (`ktor-server-netty`).
+- `nais.yaml`: `demo-tjeneste` i namespace `demo`, uten `idporten`, `tokenx` eller `accessPolicy` konfigurert.
+- Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` for å sette den opp.
+
+### Fase 1: Intervju
+
+1. **Personvern (#1):** Behandler tjenesten andre personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser), og skal `fnr` lagres eller bare brukes i minnet under kallet?
+2. **Tilgangskontroll (#2):** Kaller innbygger tjenesten direkte via nettleser (ID-porten + Wonderwall), eller går kallet via en frontend/BFF som veksler token med TokenX?
+3. **Feilhåndtering (#3):** Hvilke avhengigheter skal tjenesten kalle, og hvordan skal feil håndteres når en avhengighet er nede?
+4. **Observabilitet (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som forventet?
+5. **Teamgrenser (#5):** Eier dere hele flyten selv, eller er tjenesten avhengig av API-er eller data fra andre team?
+6. **Endringspåvirkning (#6):** Hvilke klienter eller tjenester skal konsumere dette API-et?
+7. **Teststrategi (#7):** Hva trenger du av testoppsett (for eksempel `MockOAuth2Server` for ID-porten/TokenX og integrasjonstester)?
+8. **Rød sone og læring (#11):** Token-validering og håndtering av `fnr` er rød sone. Ønsker du standardoppsett med testskjeletter og `TODO`-stubs for rød sone, eller skal jeg implementere rød sone også?
+
+Blindsoner reist: 8/11 (#1, #2, #3, #4, #5, #6, #7, #11 stilt; #8–#10 ikke relevant for ny tjeneste)
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+

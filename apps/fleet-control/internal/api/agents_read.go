@@ -40,15 +40,15 @@ func scanProfileRow(row pgx.Row) (profileRow, error) {
 }
 
 type profileGen struct {
+	NS                    string
 	Gen                   int
 	Spec                  AgentProfileSpec
 	Hash                  string
-	ClientID              string
 	SubName               string
 	SubKind               string
 	SubOid, SubDisplay    *string
 	ApprovedAt, ExpiresAt *time.Time
-	VerifiedAt, RevokedAt *time.Time
+	RevokedAt             *time.Time
 	CreatedAt             time.Time
 	Blocked               bool
 	GrantHashes           map[string]string
@@ -56,27 +56,28 @@ type profileGen struct {
 }
 
 type grantRow struct {
-	By        string
+	By, Oid   string
 	Display   *string
 	Kind      string
 	At        time.Time
 	RevokedAt *time.Time
+	Basis     string
 }
 
-func (g profileGen) submitter() *Actor {
-	return &Actor{Kind: g.SubKind, Name: g.SubName, DisplayName: deref(g.SubDisplay)}
+func (g profileGen) submitter(ctx context.Context) *Actor {
+	return newActor(ctx, g.SubKind, g.SubName, deref(g.SubOid), deref(g.SubDisplay), g.NS)
 }
 
 func (g profileGen) pendingExpiresAt() time.Time { return g.CreatedAt.Add(pendingValidity) }
 
 func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen int) (profileGen, error) {
-	var g profileGen
+	g := profileGen{NS: ns}
 	var spec, hashes string
-	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, entra_client_id::text, submitted_by, submitted_by_kind, submitted_by_oid::text,
-		approved_at, expires_at, identity_verified_at, revoked_at, blocked, grant_hashes::text, created_at,
+	err := q.QueryRow(ctx, `SELECT generation, spec::text, spec_hash, submitted_by, submitted_by_kind, submitted_by_oid::text,
+		approved_at, expires_at, revoked_at, blocked, grant_hashes::text, created_at,
 		(SELECT n.name FROM person_names n WHERE n.ident = submitted_by)
 		FROM agent_profile_generations WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).
-		Scan(&g.Gen, &spec, &g.Hash, &g.ClientID, &g.SubName, &g.SubKind, &g.SubOid, &g.ApprovedAt, &g.ExpiresAt, &g.VerifiedAt, &g.RevokedAt, &g.Blocked, &hashes, &g.CreatedAt, &g.SubDisplay)
+		Scan(&g.Gen, &spec, &g.Hash, &g.SubName, &g.SubKind, &g.SubOid, &g.ApprovedAt, &g.ExpiresAt, &g.RevokedAt, &g.Blocked, &hashes, &g.CreatedAt, &g.SubDisplay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, errV1NotFound
 	}
@@ -89,7 +90,7 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	if err = json.Unmarshal([]byte(hashes), &g.GrantHashes); err != nil {
 		return g, err
 	}
-	rows, err := q.Query(ctx, `SELECT server, granted_by, (SELECT n.name FROM person_names n WHERE n.ident = granted_by), granted_by_kind, granted_at, revoked_at FROM agent_profile_grants
+	rows, err := q.Query(ctx, `SELECT server, granted_by, COALESCE(granted_by_oid::text, ''), (SELECT n.name FROM person_names n WHERE n.ident = granted_by), granted_by_kind, granted_at, revoked_at, basis FROM agent_profile_grants
 		WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen)
 	if err != nil {
 		return g, err
@@ -98,16 +99,19 @@ func loadProfileGen(ctx context.Context, q store.Querier, ns, name string, gen i
 	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var key string
 		var gr grantRow
-		scanErr := row.Scan(&key, &gr.By, &gr.Display, &gr.Kind, &gr.At, &gr.RevokedAt)
+		scanErr := row.Scan(&key, &gr.By, &gr.Oid, &gr.Display, &gr.Kind, &gr.At, &gr.RevokedAt, &gr.Basis)
 		g.grants[key] = gr
 		return struct{}{}, scanErr
 	})
-	return g, err
+	if err != nil {
+		return g, err
+	}
+	return g, nil
 }
 
 // grantStatus is the live state of each grant in g.
 func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, error) {
-	servers, err := store.QueryServers(ctx, d.pool)
+	servers, err := store.QueryServers(ctx, d.pool, d.Cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -118,8 +122,13 @@ func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, erro
 		row, granted := g.grants[key]
 		if granted {
 			at := row.At.UTC()
-			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, &Actor{Kind: row.Kind, Name: row.By, DisplayName: deref(row.Display)}, &at
-			if row.RevokedAt != nil {
+			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, newActor(ctx, row.Kind, row.By, row.Oid, deref(row.Display), gr.ServerRef.Namespace), &at
+			st.Basis = row.Basis
+			switch {
+			case row.RevokedAt != nil && row.Basis == "Level" && g.ApprovedAt == nil:
+				// F183: revoked by a narrowing, the grant waits for the owner team again; the time is in the history.
+				st.GrantedBy, st.GrantedAt = nil, nil
+			case row.RevokedAt != nil:
 				st.Reason = "AccessRevoked"
 			}
 			// A server revoked after the grant stops it; republishing does not bring it back.
@@ -213,7 +222,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		pub = &g
 		obj.Spec = g.Spec
 		st.PublishedGeneration, st.PublishedContentHash = g.Gen, g.Hash
-		st.SubmittedBy, st.ApprovedAt, st.ExpiresAt, st.IdentityVerifiedAt = g.submitter(), g.ApprovedAt, g.ExpiresAt, g.VerifiedAt
+		st.SubmittedBy, st.ApprovedAt, st.ExpiresAt = g.submitter(ctx), g.ApprovedAt, g.ExpiresAt
 	}
 	if row.Pending != nil {
 		g, err := loadProfileGen(ctx, d.pool, row.NS, row.Name, *row.Pending)
@@ -223,11 +232,16 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		pend = &g
 		spec := g.Spec
 		exp := g.pendingExpiresAt()
-		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(), ExpiresAt: &exp, Spec: &spec}
-		st.NeedsResubmit = g.SubKind != "User" || g.SubOid == nil
+		st.Pending = &Pending[AgentProfileSpec]{Generation: g.Gen, ContentHash: g.Hash, SubmittedBy: g.submitter(ctx), ExpiresAt: &exp, Spec: &spec}
+		st.needsResubmit = g.SubKind != "User" || g.SubOid == nil
+		var approved bool
+		if err := d.pool.QueryRow(ctx, `SELECT agent_profile_needs_operator($1, $2, $3), EXISTS (SELECT 1 FROM agent_profile_operator_approvals
+			WHERE namespace = $1 AND name = $2 AND generation = $3 AND content_hash = $4)`, row.NS, row.Name, g.Gen, g.Hash).Scan(&st.AwaitingOperatorApproval, &approved); err != nil {
+			return obj, err
+		}
+		st.AwaitingOperatorApproval = st.AwaitingOperatorApproval && !approved && row.Now.Before(exp)
 		if pub == nil {
 			obj.Spec = g.Spec
-			st.IdentityVerifiedAt = g.VerifiedAt
 		}
 	}
 	shown := pend
@@ -240,8 +254,16 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			return obj, err
 		}
 		st.Grants = grants
+		var opBy, opOid, opName *string
+		if err := d.pool.QueryRow(ctx, `SELECT o.approved_by, o.approved_by_oid::text, (SELECT n.name FROM person_names n WHERE n.ident = o.approved_by) FROM agent_profile_operator_approvals o
+			WHERE o.namespace = $1 AND o.name = $2 AND o.generation = $3 AND o.content_hash = $4`, row.NS, row.Name, shown.Gen, shown.Hash).Scan(&opBy, &opOid, &opName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return obj, err
+		}
+		if opBy != nil {
+			st.OperatorApprovedBy = newActor(ctx, "User", *opBy, deref(opOid), deref(opName), operatorTeamOf(ctx))
+		}
 	}
-	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name, nil)
+	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name)
 	if err != nil {
 		return obj, err
 	}
@@ -249,7 +271,6 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	published := pub != nil && !row.Revoked
 	// DB time from the row read, like enforcement (txNow), so status and refusals agree under pod clock drift.
 	expired := published && pub.ExpiresAt != nil && !pub.ExpiresAt.After(row.Now)
-	verified := st.IdentityVerifiedAt != nil
 	pubReason := "NeverApproved"
 	switch {
 	case row.Revoked:
@@ -260,6 +281,9 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pendReason := "NothingPending"
 	if pend != nil {
 		pendReason = "AwaitingGrant"
+		if !slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }) && st.AwaitingOperatorApproval {
+			pendReason = "AwaitingOperatorApproval"
+		}
 	}
 	revReason := "NotRevoked"
 	if row.Revoked {
@@ -270,18 +294,12 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			revReason = "RevokedByPlatform"
 		}
 	}
-	verReason := "NotVerified"
-	if verified {
-		verReason = "ClientIDMatchesApp"
-	}
 	ready, readyReason := false, "PendingApproval"
 	switch {
 	case row.Revoked:
 		readyReason = "Revoked"
 	case expired:
-		readyReason = "Expired"
-	case published && !verified:
-		readyReason = "NotVerified"
+		readyReason = "ApprovalExpired"
 	case published:
 		ready, readyReason = true, "Serving"
 		if pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {
@@ -293,13 +311,62 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		expReason = "ApprovalExpired"
 	}
 	pubAt := at("agent_profile_published", "agent_profile_revoked")
+	resubmitReason := "SubmittedByPerson"
+	if st.needsResubmit {
+		resubmitReason = "SubmitterNotPerson"
+	}
 	st.Conditions = []Condition{
+		cond("ResubmitRequired", st.needsResubmit, resubmitReason, gen, at("agent_profile_submitted", "agent_profile_published")),
 		cond("Published", published, pubReason, gen, pubAt),
 		cond("PendingApproval", pend != nil, pendReason, gen, at("agent_profile_submitted", "agent_profile_published")),
 		cond("Revoked", row.Revoked, revReason, gen, at("agent_profile_revoked", "agent_profile_published")),
 		cond("Expired", expired, expReason, gen, pubAt),
-		cond("IdentityVerified", verified, verReason, gen, at("agent_profile_submitted")),
 		cond("Ready", ready, readyReason, gen, pubAt),
 	}
 	return obj, nil
+}
+
+// operatorQueue returns up to limit profiles after the cursor whose newest generation waits for
+// team copilot, and whether more follow. buildProfile decides, so the queue and
+// the operatorapproval routes agree; the SQL only narrows the scan to first
+// Autonomous generations that wait for team copilot.
+func (d *DB) operatorQueue(ctx context.Context, after serverCursor, limit int) ([]AgentProfileV1, bool, error) {
+	const batch = 100
+	var out []AgentProfileV1
+	for {
+		rows, err := d.pool.Query(ctx, `SELECT `+profileRowCols+` FROM agent_profile_resources r
+			WHERE r.pending_generation IS NOT NULL AND (r.namespace, r.name) > ($1, $2)
+			  AND agent_profile_needs_operator(r.namespace, r.name, r.pending_generation)
+			  AND NOT EXISTS (SELECT 1 FROM agent_profile_operator_approvals o JOIN agent_profile_generations g
+			      ON g.namespace = o.namespace AND g.name = o.name AND g.generation = o.generation AND g.spec_hash = o.content_hash
+			      WHERE o.namespace = r.namespace AND o.name = r.name AND o.generation = r.pending_generation)
+			ORDER BY r.namespace, r.name LIMIT $3`, after.Namespace, after.Name, batch)
+		if err != nil {
+			return nil, false, err
+		}
+		list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (profileRow, error) { return scanProfileRow(row) })
+		if err != nil {
+			return nil, false, err
+		}
+		for _, row := range list {
+			after = serverCursor{Namespace: row.NS, Name: row.Name}
+			if *row.Pending != row.Latest {
+				continue
+			}
+			obj, err := d.buildProfile(ctx, row)
+			if err != nil {
+				return nil, false, err
+			}
+			if !obj.Status.AwaitingOperatorApproval {
+				continue
+			}
+			if len(out) == limit {
+				return out, true, nil
+			}
+			out = append(out, obj)
+		}
+		if len(list) < batch {
+			return out, false, nil
+		}
+	}
 }

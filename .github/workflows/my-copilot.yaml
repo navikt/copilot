@@ -15,6 +15,7 @@ on:
       - '.github/workflows/my-copilot.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     branches: [main]
     paths:
       - 'apps/my-copilot/**'
@@ -30,7 +31,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Other labels get their own group, so they cannot cancel a running CI.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'deploy-dev' && '-other-label' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -38,6 +40,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'deploy-dev' }}
     permissions:
       contents: read
       # Read ci.yaml runs: deploy waits for a green ci-ok on this commit.
@@ -53,7 +56,8 @@ jobs:
       mise-tasks: '["lint", "check"]'
       mise-task-build: 'smoke'
       deploys-to-nais: true
-      deploy-pr-to-dev: true
+      # A PR goes to dev only with the deploy-dev label; main always deploys.
+      deploy-pr-to-dev: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-dev') }}
       nais-team: copilot
       nais-clusters: '["dev-gcp", "prod-gcp"]'
       deploy-prod-after-dev: true
@@ -62,6 +66,7 @@ jobs:
   # production builds, Playwright, chromium only. The steps skip when the run
   # came from a change outside apps/my-copilot (news, skills and so on).
   e2e:
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'deploy-dev' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -89,7 +94,7 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('apps/my-copilot/pnpm-lock.yaml') }}
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
         if: steps.changed.outputs.run
         with:
           experimental: true

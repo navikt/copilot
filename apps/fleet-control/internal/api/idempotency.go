@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -31,8 +34,10 @@ var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,128}$`)
 // Postgres errors can include the primary key in their details.
 var errIdempotencyDB = errors.New("idempotency store unavailable")
 
+const idempotencyMismatch = "Idempotency-Key was already used with a different request body"
+
 type serverIdempotency struct {
-	scope    [5]string
+	scope    [6]string
 	bodyHash string
 	// requestHash is attested by the caller, within its own scope: a wrong value can only
 	// replay that caller's own earlier answer.
@@ -58,6 +63,10 @@ func badIdempotencyKey(msg string) *statusError {
 		causes: []Cause{{Field: "idempotency-key", Reason: "FieldValueInvalid", Message: msg}}}
 }
 
+// idempotencyShape prefixes the stored key. Bump it when the answer's shape changes, so a stored answer in the
+// old shape (v1 held a NAVident in Actor.name, #3717) is never replayed.
+const idempotencyShape = "v2:"
+
 func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency, error) {
 	keys, present := r.Header[idempotencyHeader]
 	hashes, hashed := r.Header[requestHashHeader]
@@ -79,7 +88,7 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 	i := &serverIdempotency{
-		scope:      [5]string{request.environment, c.Oid, r.Method, r.URL.Path, keys[0]},
+		scope:      [6]string{request.environment, c.Oid, "", r.Method, r.URL.Path, idempotencyShape + keys[0]},
 		replayOnly: replayOnly,
 		response:   idempotencyResponse{status: status},
 	}
@@ -90,15 +99,19 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 }
 
 func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
-	// PostgreSQL text cannot contain NUL separators.
-	scope := hex.EncodeToString([]byte(strings.Join(i.scope[:], "\x00")))
+	// PostgreSQL text cannot contain NUL separators. Without an azp the lock is the one older versions take.
+	parts := i.scope[:]
+	if parts[2] == "" {
+		parts = append([]string{parts[0], parts[1]}, parts[3:]...)
+	}
+	scope := hex.EncodeToString([]byte(strings.Join(parts, "\x00")))
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, scope); err != nil {
 		return errIdempotencyDB
 	}
 	return nil
 }
 
-const idempotencyScope = `environment = $1 AND actor_oid = $2::uuid AND method = $3 AND path = $4 AND key = $5`
+const idempotencyScope = `environment = $1 AND actor_oid = $2::uuid AND azp = $3 AND method = $4 AND path = $5 AND key = $6`
 
 type idempotencyDB interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -106,7 +119,7 @@ type idempotencyDB interface {
 }
 
 func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked bool) (bool, error) {
-	args := []any{i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4]}
+	args := []any{i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.scope[5]}
 	var hash string
 	var stored *string
 	var live bool
@@ -125,7 +138,7 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 		return false, errIdempotencyDB
 	case !live:
 		if locked {
-			if _, err := db.Exec(ctx, `DELETE FROM idempotency_keys WHERE `+idempotencyScope, args...); err != nil {
+			if _, err := db.Exec(ctx, `DELETE FROM idempotency_keys WHERE `+idempotencyScope+` AND expires_at <= clock_timestamp()`, args...); err != nil {
 				return false, errIdempotencyDB
 			}
 		}
@@ -134,7 +147,9 @@ func (i *serverIdempotency) lookup(ctx context.Context, db idempotencyDB, locked
 		// A row from before request_hash cannot be matched without the decoded body.
 		return false, nil
 	case !i.matches(hash, stored):
-		return false, badIdempotencyKey("Idempotency-Key was already used with a different request body")
+		// 409 for MCPServer and AgentSession alike (R6, 9.12).
+		return false, &statusError{code: http.StatusConflict, reason: ReasonConflict, msg: idempotencyMismatch,
+			causes: []Cause{{Field: "idempotency-key", Reason: ReasonConflict, Message: idempotencyMismatch}}}
 	}
 	if locked {
 		i.response = response
@@ -151,9 +166,9 @@ func (i *serverIdempotency) matches(bodyHash string, requestHash *string) bool {
 }
 
 func (i *serverIdempotency) insert(ctx context.Context, tx pgx.Tx, response idempotencyResponse) error {
-	const query = `INSERT INTO idempotency_keys (environment, actor_oid, method, path, key, body_hash, status, response, etag, request_hash)
-		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`
-	if _, err := tx.Exec(ctx, query, i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.bodyHash,
+	const query = `INSERT INTO idempotency_keys (environment, actor_oid, azp, method, path, key, body_hash, status, response, etag, request_hash)
+		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''))`
+	if _, err := tx.Exec(ctx, query, i.scope[0], i.scope[1], i.scope[2], i.scope[3], i.scope[4], i.scope[5], i.bodyHash,
 		response.status, response.body, response.etag, i.requestHash); err != nil {
 		return errIdempotencyDB
 	}
@@ -247,4 +262,104 @@ func (d *DB) submitIdempotent(ctx context.Context, i *serverIdempotency, ns, nam
 		i.replayed = false
 	}
 	return err
+}
+
+// readWriteIdempotency reads the optional key for a write that stores only its successful answer
+// (agentøkt create, messages, decision). in is the decoded request; its JSON is the body hash.
+func readWriteIdempotency(r *http.Request, c caller, status int, in any) (*serverIdempotency, error) {
+	i, err := readIdempotency(r, c, status)
+	if i == nil || err != nil {
+		return nil, err
+	}
+	if i.requestHash != "" || i.replayOnly {
+		return nil, badIdempotencyKey(requestHashHeader + " and " + replayOnlyHeader + " apply to MCPServer PUT only")
+	}
+	if c.Oid == "" || c.Azp == "" {
+		// The key is scoped per person and app; without both there is no scope to keep it in (fail closed).
+		return nil, badIdempotencyKey("Idempotency-Key needs a person token")
+	}
+	// MCPServer keys keep azp '' so rows and locks match older replicas during a rolling deploy.
+	i.scope[2] = c.Azp
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	hash := sha256.Sum256(body)
+	i.bodyHash = hex.EncodeToString(hash[:])
+	return i, nil
+}
+
+// replay locks the key's scope in the write's own transaction and loads a stored answer. Concurrent
+// requests with the same key wait here; the second sees the first's answer once it commits.
+func (i *serverIdempotency) replay(ctx context.Context, tx pgx.Tx) (bool, error) {
+	if i == nil {
+		return false, nil
+	}
+	if err := i.lock(ctx, tx); err != nil {
+		return false, err
+	}
+	found, err := i.lookup(ctx, tx, true)
+	i.replayed = found
+	return found, err
+}
+
+// early answers a retry from a stored answer before the handler's side effects (token exchange); the
+// locked replay in the write's transaction still decides a miss.
+func (i *serverIdempotency) early(ctx context.Context, db *DB, w http.ResponseWriter) (bool, error) {
+	if i == nil {
+		return false, nil
+	}
+	found, err := i.lookup(ctx, db.pool, true)
+	if found && err == nil {
+		i.replayed = true
+		i.write(w, 0, nil)
+	}
+	return found, err
+}
+
+// store saves the successful answer in the write's transaction; a failed write stores nothing.
+func (i *serverIdempotency) store(ctx context.Context, tx pgx.Tx, v any) error {
+	if i == nil {
+		return nil
+	}
+	body, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	i.response.body = string(body)
+	return i.insert(ctx, tx, i.response)
+}
+
+// write answers with the stored body on a replay, else with v.
+func (i *serverIdempotency) write(w http.ResponseWriter, code int, v any) {
+	if i != nil && i.replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
+		writeObject(w, i.response.status, json.RawMessage(i.response.body))
+		return
+	}
+	writeObject(w, code, v)
+}
+
+func (d *DB) sweepIdempotencyKeys(ctx context.Context) error {
+	_, err := d.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE ctid IN
+		(SELECT ctid FROM idempotency_keys WHERE expires_at <= clock_timestamp() LIMIT 1000 FOR UPDATE SKIP LOCKED)`)
+	return err
+}
+
+// idempotencySweepLoop deletes expired answers even when no keyed write follows: they can hold agentøkt content.
+func idempotencySweepLoop(ctx context.Context, db *DB, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if err := db.sweepIdempotencyKeys(sctx); err != nil {
+				slog.Error("idempotency sweep failed", "error", err)
+			}
+			cancel()
+		}
+	}
 }

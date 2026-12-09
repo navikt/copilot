@@ -1,0 +1,83 @@
+**Fase 2: Plan**
+
+### 1. Arkitekturvalg
+
+* **Autentisering:** Eksisterende Next.js-frontend håndterer innlogging med ID-porten + Wonderwall og veksler innbyggerens token via TokenX før kall til denne backend-tjenesten. Tjenesten validerer TokenX-tokenet (`iss`, `aud`, signatur, utløpstid), leser `pid`-claim (fnr), og veksler tokenet videre via TokenX mot PDL på vegne av innbygger.
+  * *Valg og avveining:* TokenX hele veien bevarer innbyggerens brukerkontekst og revisjonsspor mot PDL, fremfor å bruke Azure `client_credentials` (avvist fordi det mister brukerkontekst og ikke er tillatt når brukerkontekst finnes) eller å eksponere backend direkte med ID-porten (avvist fordi frontend allerede eier nettlesersesjonen).
+* **Kommunikasjonsmønster:** Synkront REST-API (Kotlin + Ktor) inn, og synkront GraphQL-kall over HTTPS ut mot PDL. Ingen Kafka eller kø, siden PDL-feil skal gi `503 Service Unavailable` direkte.
+* **Datalagring:** Tilstandsløs tjeneste uten database. Fnr og navn hentes per forespørsel og lagres ikke.
+
+### 2. Prosjektstruktur
+
+```
+src/
+├── main/kotlin/no/nav/demo/
+│   ├── App.kt                # Oppstart, Ktor-moduler, graceful shutdown
+│   ├── Config.kt             # Miljøvariabler (TokenX, PDL-URL)
+│   ├── auth/
+│   │   ├── TokenXAuth.kt     # JWT-validering og uthenting av pid (fnr)
+│   │   └── TokenXClient.kt   # Token-veksling mot PDL (Texas / TokenX)
+│   ├── pdl/
+│   │   └── PdlClient.kt      # GraphQL-kall mot PDL og 503-feilhåndtering
+│   ├── Routes.kt             # /api/v1/person og /internal/{isalive,isready,metrics}
+│   └── Metrics.kt            # Micrometer-tellere for oppslag og feil
+└── test/kotlin/no/nav/demo/
+    ├── auth/TokenXAuthTest.kt
+    ├── pdl/PdlClientTest.kt
+    └── RoutesTest.kt
+nais.yaml
+Dockerfile
+.github/workflows/deploy.yml
+```
+
+### 3. Nais-manifest (`nais.yaml`)
+
+* **Auth:** `tokenx.enabled: true` (ingen `idporten` direkte på backend, siden frontend står foran med Wonderwall).
+* **accessPolicy:**
+  * `inbound.rules`: kun teamets eksisterende Next.js-frontend.
+  * `outbound.rules`: `pdl-api` i namespace `pdl`.
+* **Ressurser (liten tjeneste):** `requests: { cpu: 15m, memory: 256Mi }`, `limits: { memory: 512Mi }` (ingen CPU-limit for å unngå throttling).
+* **Prober og metrikker:** `/internal/isalive`, `/internal/isready` og `prometheus.enabled: true` på `/internal/metrics`.
+
+### 4. CI/CD-workflow (`.github/workflows/deploy.yml`)
+
+* GitHub Actions med SHA-pinnede actions og minimale permissions (`contents: read`, `packages: write`, `id-token: write`).
+* Steg: `./gradlew test`, bygg container-image (Chainguard-baseimage, non-root), push til GAR og deploy via `nais/deploy` til `dev-gcp` og `prod-gcp`.
+
+### 5. Databasestrategi
+
+* Ikke aktuelt. Tjenesten er tilstandsløs og lagrer ingen personopplysninger.
+
+### 6. Teststrategi
+
+* **Enhetstester:** Validering av TokenX-claims, feilhåndtering ved ugyldig/utløpt token og parsing av PDL-svar.
+* **Integrasjonstester (Ktor `testApplication` + `MockOAuth2Server`):** Ende-til-ende-test av `/api/v1/person` med gyldig/ugyldig token, samt simulert PDL-nedetid som verifiserer `503` og at ingen personopplysninger logges.
+
+### 7. Sikkerhetssjekkliste
+
+* Behandlingsgrunnlag er lovhjemmel; tjenesten håndterer fnr og navn (personopplysninger).
+* Valider alltid `iss`, `aud`, signatur og utløpstid på innkommende TokenX-token.
+* Logg aldri fnr, navn eller tokens. Bruk kun korrelasjons-ID/statuskode ved 503-logging.
+* Eksplisitt `accessPolicy` både inn (kun egen frontend) og ut (kun PDL).
+* TLS 1.2+ og ingen hardkodede hemmeligheter (alt fra miljøvariabler).
+
+### 8. Migreringsstrategi
+
+* Ikke aktuelt for nybygg. Ingen eksisterende trafikk eller gammel løsning som skal avvikles.
+
+### 9. Leveransedokumenter
+
+* Endringsdokument med utrullingsplan og tilbakerullingssteg.
+* Observability-oppsett: Prometheus-metrikker (`person_lookup_total` med label `status=ok|error`) og varsling ved høy feilrate mot PDL.
+* Sjekkliste for verifisering etter deploy i `dev-gcp` og `prod-gcp`.
+
+### 10. 🔴 Rød-sone-deklarasjon
+
+Følgende deler er sikkerhetskritiske og involverer teknologi som er ny for teamet (TokenX). Utvikleren bør skrive disse selv (standard leveranse i Fase 4 er derfor stubs med `TODO` og testsjelett):
+
+* 🔴 `TokenXAuth.kt`: Validering av TokenX-JWT (`iss`, `aud`, signatur, utløpstid) og sikker uthenting av `pid` (fnr).
+* 🔴 `TokenXClient.kt`: TokenX-veksling (on-behalf-of) mot PDL.
+* 🔴 `PdlClient.kt`: Kall mot PDL med brukerkontekst og feilhåndtering uten lekkasje av fnr/navn i logger.
+
+Still gjerne spørsmål om valgene over. Bekreft hvis planen ser riktig ut, så går vi videre til Fase 3 (Review).
+

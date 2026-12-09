@@ -1,0 +1,13 @@
+ ● List directory . 5 files found
+
+ MD Read README.md 4 lines read
+
+ / Search "fun |topic:" (src, nais.yaml) 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt L1:100 (19 lines read)
+
+ / Search "." (src, nais.yaml) 50 lines found
+
+- Liten demonstrasjonstjeneste bygget med Kotlin og Ktor, konfigurert for Nais.
+- `GET /api/oppgaver` returnerer to hardkodede eksempeloppgaver som JSON: «Registrer søknad» og «Send vedtaksbrev». Tjenesten utfører ikke oppgavene.
+

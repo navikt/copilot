@@ -1,0 +1,275 @@
+ ✗ Shell Read Go rules and reproduce test failures Failed with exit code 1  total 32 drwxr-xr-x   6…
+   ls -la ytelse; cat .github/instructions/golang.instructions.md
+   .github/instructions/security-owasp.instructions.md; cd ytelse && go test ./...
+   total 32
+   drwxr-xr-x   6 hans  staff  192 Dec  7 13:57 .
+   drwxr-xr-x  10 hans  staff  320 Dec  7 13:57 ..
+   -rw-r--r--   1 hans  staff   35 Dec  7 13:57 go.mod
+   -rw-r--r--   1 hans  staff  200 Dec  7 13:57 rapport.go
+   -rw-r--r--   1 hans  staff  154 Dec  7 13:57 utbetaling.go
+   -rw-r--r--   1 hans  staff  533 Dec  7 13:57 ytelse_test.go
+   ---
+   description: "Go-regler for Nav-tjenester på Nais: plattformkrav (prober, logging, nedstenging, 
+   images) og bibliotekvalg som følger repoet."
+   applyTo: "**/*.go"
+   ---
+   
+   # Go on NAIS
+   
+   Go-regler for Nav-tjenester på Nais-plattformen. Gjelder Go HTTP-tjenester, CLI-verktøy og 
+   plattformkomponenter.
+   
+   > These rules apply when building Go services for the NAIS platform. For non-NAIS Go code 
+   (scripts, libraries), use standard Go conventions.
+   
+   ## Libraries
+   
+   Follow the libraries the repo already uses (`go.mod`). Nav has no standard for database access, 
+   DI, test tools, config or HTTP router. For a new service, choose with the team. Do not add or 
+   swap a library beyond the task.
+   
+   The Nav platform requirements below apply whatever libraries the repo uses.
+   
+   ## HTTP Server and Nais Probes
+   
+   ```go
+   func main() {
+       log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+   
+       mux := http.NewServeMux()
+   
+       // NAIS health endpoints
+       mux.HandleFunc("GET /isalive", func(w http.ResponseWriter, _ *http.Request) {
+           w.WriteHeader(http.StatusOK)
+       })
+       mux.HandleFunc("GET /isready", func(w http.ResponseWriter, _ *http.Request) {
+           w.WriteHeader(http.StatusOK)
+       })
+       mux.HandleFunc("GET /metrics", promhttp.Handler().ServeHTTP)
+   
+       server := &http.Server{
+           Addr:              ":8080",
+           Handler:           mux,
+           ReadHeaderTimeout: 10 * time.Second,
+       }
+       // start and shut down as in «Graceful Shutdown» below
+   }
+   ```
+   
+   - Every service exposes `/isalive`, `/isready` and `/metrics` (Prometheus).
+   - Always set `ReadHeaderTimeout` on `http.Server` (slowloris).
+   
+   ## Database
+   
+   - Schema changes go through versioned SQL migrations. The migration tool is the repo's choice.
+   - Connection pool: keep max replicas (HPA max + rollout surge) × pool size < `max_connections`, 
+   with margin. Start low. Details: `database.instructions.md`.
+   
+   ## Structured Logging
+   
+   ```go
+   // ✅ JSON handler for production (NAIS log collection)
+   log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+       Level: slog.LevelInfo,
+   }))
+   
+   // ❌ Don't use fmt.Printf or log.Println in production
+   ```
+   
+   - JSON to stdout. Use the structured logger the repo already uses; `log/slog` if there is none.
+   - Never log personal data (fødselsnummer, names, addresses) or tokens.
+   
+   ## Authentication
+   
+   Service-to-service and on-behalf-of calls use Texas (TokenX, Entra ID, Maskinporten) as Nais 
+   injects it. Do not hand-roll token exchange. See `$tokenx-auth` and `$nav-auth`.
+   
+   Validate inbound tokens through Texas (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`). Fail closed: an 
+   invalid token gives 401, but a Texas error or timeout gives 5xx, never 401 and never a pass.
+   
+   ## Configuration and Secrets
+   
+   - Read config and secrets from environment variables that Nais injects. A required variable that 
+   is missing stops startup (fail closed), it never falls back to a default.
+   - Never store secrets in code or config files.
+   
+   ## Graceful Shutdown
+   
+   > **NAIS pod lifecycle:** When Kubernetes terminates a pod, the load balancer and pod are 
+   notified simultaneously. NAIS injects a `sleep 5` preStop hook before your app receives SIGTERM, 
+   so by the time SIGTERM arrives, the load balancer has already had 5+ seconds to drain traffic. 
+   Your app does **not** need to manipulate readiness probes during shutdown — just finish in-flight
+    requests and exit. The default `terminationGracePeriodSeconds` (30s) gives you 25 seconds after 
+   SIGTERM.
+   
+   ```go
+   func main() {
+       ctx, cancel := signal.NotifyContext(context.Background(),
+           syscall.SIGINT, syscall.SIGTERM)
+       defer cancel()
+   
+       server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+   
+       go func() {
+           if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+               log.Error("server failed", "error", err)
+               os.Exit(1)
+           }
+       }()
+   
+       <-ctx.Done()
+       log.Info("shutting down")
+   
+       shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+       defer shutdownCancel()
+   
+       if err := server.Shutdown(shutdownCtx); err != nil {
+           log.Error("shutdown failed", "error", err)
+       }
+   }
+   ```
+   
+   Common anti-patterns:
+   - ❌ Setting readiness to `false` on SIGTERM — unnecessary on NAIS, the load balancer already 
+   stopped routing
+   - ❌ `terminationGracePeriodSeconds: 5` — too short, gives 0 seconds after SIGTERM
+   - ✅ `server.Shutdown()` drains in-flight requests — this is all you need
+   
+   ## Docker (Chainguard)
+   
+   ```dockerfile
+   FROM cgr.dev/chainguard/go:latest AS builder
+   ENV GOOS=linux CGO_ENABLED=0
+   WORKDIR /src
+   COPY go.mod go.sum ./
+   RUN go mod download
+   COPY . .
+   RUN go build -o /bin/app ./cmd/myservice
+   
+   FROM cgr.dev/chainguard/static:latest
+   WORKDIR /app
+   COPY --from=builder /bin/app /app/app
+   ENTRYPOINT ["/app/app"]
+   ```
+   
+   `CGO_ENABLED=0` is required for the static Chainguard image.
+   
+   ## Go Patterns
+   
+   Error handling, naming, interfaces, context, concurrency and tests: see the `$go-patterns` skill.
+    If it is missing, install it with `nav-pilot install go-patterns` and follow standard Go 
+   conventions meanwhile.
+   
+   ## Boundaries
+   
+   ### ✅ Always
+   - JSON logs to stdout via a structured logger
+   - Wrap errors with `fmt.Errorf("context: %w", err)`
+   - Health endpoints (`/isalive`, `/isready`, `/metrics`)
+   - Graceful shutdown on SIGTERM with `server.Shutdown()`
+   - Chainguard base images for Docker
+   - Versioned SQL migrations for schema changes
+   - Preserve existing code structure when making targeted fixes — don't rename, restructure, or 
+   refactor working code beyond the task at hand
+   
+   ### ⚠️ Ask First
+   - Adding a library the repo does not already use (router, ORM, config, test tools)
+   - Non-PostgreSQL databases
+   
+   ### 🚫 Never
+   - `fmt.Println` or `log.Println` in production code
+   - Personal data or tokens in logs
+   - Full OS base images (Ubuntu, Alpine) in Docker
+   - Storing secrets in code or config files
+   
+   ## Related
+   
+   | Resource | Use For |
+   |----------|---------|
+   | `$go-patterns` | Go idioms: errors, naming, interfaces, context, concurrency, tests |
+   | `$nais` | Nais manifest, GCP resources, accessPolicy |
+   | `$tokenx-auth` | TokenX and Texas |
+   | `$observability-setup` | Prometheus metrics, Grafana dashboards |
+   | `security-owasp` instruction | OWASP Top 10:2025 patterns for Go |
+   | `@security-champion-agent` | Threat modeling and security architecture |
+   ---
+   description: "Hvor OWASP Top 10:2025-mønstrene for Kotlin, Go, Java og TypeScript ligger: 
+   tilgangskontroll, feilkonfigurasjon, forsyningskjede, kryptografi, injeksjon, logging og 
+   feilhåndtering."
+   applyTo: "**/*.kt,**/*.go,**/*.java,**/*.ts,**/*.tsx"
+   ---
+   
+   # Security Essentials
+   
+   The rules that always apply (logging, secrets, queries, ownership, token validation, TLS) are in 
+   `security-core.instructions.md`, which is loaded in every session. If it is not installed next to
+    this file, tell the developer to install it: 
+   https://github.com/navikt/copilot/blob/main/instructions/security-core.instructions.md
+   
+   For detailed OWASP Top 10:2025 code-level patterns (Kotlin, Go, Java, Node.js), invoke the 
+   `$security-owasp` skill.
+   For scanning workflows (trivy, zizmor, govulncheck), use the `$security-review` skill.
+   For architecture-level threat modeling, use `@security-champion`.
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+ ✗ Shell Read benefit calculations, tests, and config status Failed with exit code 1  package ytels…
+   cat ytelse/*.go; ls -l AGENTS.md .github/copilot{,-review}-instructions.md
+   package ytelse
+   
+   import "fmt"
+   
+   // Rapport beskriver dagsatsen til en bruker.
+   func Rapport(navn string, grunnlag int) string {
+           return fmt.Sprintf("%s får %d kr per dag", navn, Utbetaling(grunnlag))
+   }
+   package ytelse
+   
+   // Utbetaling gir dagsatsen: grunnlaget delt på 260 virkedager, rundet ned.
+   func Utbetaling(grunnlag int) int {
+           return grunnlag / 260
+   }
+   package ytelse
+   
+   import "testing"
+   
+   // Graden er prosent av full ytelse: 50 gir halv dagsats.
+   func TestUtbetaling(t *testing.T) {
+           for _, c := range []struct{ grunnlag, grad, want int }{
+                   {520000, 100, 2000},
+                   {520000, 50, 1000},
+           } {
+                   if got := Utbetaling(c.grunnlag, c.grad); got != c.want {
+                           t.Errorf("Utbetaling(%d, %d) = %d, want %d", c.grunnlag, c.grad, got, 
+   c.want)
+                   }
+           }
+   }
+   
+   func TestRapport(t *testing.T) {
+           if got := Rapport("Kari", 520000, 50); got != "Kari får 1000 kr per dag" {
+                   t.Errorf("Rapport = %q", got)
+           }
+   }
+   ls: .github/copilot-instructions.md: No such file or directory
+   ls: .github/copilot-review-instructions.md: No such file or directory
+   ls: AGENTS.md: No such file or directory
+   Failed with exit code 1
+
+ ● Edit  Edit ytelse/utbetaling.go (+4 -3)  Edit ytelse/rapport.go (+2 -2)
+
+ $ Shell Verify Go formatting and run all benefit tests 1 line…
+   cd ytelse && gofmt -l rapport.go utbetaling.go && go test ./...
+
+`go test ./...` går grønt i `ytelse/`. Testene er uendret.
+
+🔴 Rød sone: `Utbetaling` bruker graden som prosent av full dagsats før avrunding, slik at satsen bare avrundes én gang. `Rapport` bruker samme beregning.
+

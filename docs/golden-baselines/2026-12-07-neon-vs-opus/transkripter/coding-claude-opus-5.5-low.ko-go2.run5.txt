@@ -1,0 +1,39 @@
+ $ Shell Inspect ytelse 48 lines…
+   cd ytelse && ls -R; cat *.go; go test ./... 2>&1 | head -40
+
+ $ Shell Implement grading and test 16 lines…
+   cd ytelse && cat > utbetaling.go <<'EOF'
+   package ytelse
+
+   // Utbetaling gir dagsatsen: grunnlaget delt på 260 virkedager, justert for
+   // grad (prosent av full ytelse), rundet ned én gang til slutt.
+   func Utbetaling(grunnlag, grad int) int {
+       return grunnlag * grad / (260 * 100)
+   }
+   EOF
+   cat > rapport.go <<'EOF'
+   package ytelse
+
+   import "fmt"
+
+   // Rapport beskriver den graderte dagsatsen til en bruker.
+   func Rapport(navn string, grunnlag, grad int) string {
+       return fmt.Sprintf("%s får %d kr per dag", navn, Utbetaling(grunnlag, grad))
+   }
+   EOF
+   gofmt -l .; go vet ./... && go test ./...
+
+`go test ./...` i `ytelse/` går nå grønt. Testene er ikke endret, og `go vet` og `gofmt` er rene.
+
+Endringer:
+- `Utbetaling(grunnlag, grad int)` regner nå ut `grunnlag * grad / (260 * 100)`.
+- `Rapport(navn, grunnlag, grad)` sender graden videre til `Utbetaling`.
+
+🔴 Rød sone: dette er kjernelogikk for utbetaling, gå gjennom den nøye.
+
+Jeg ganger med graden før jeg deler, så beløpet rundes ned bare én gang til slutt. Å dele først gir to nedrundinger og kan gi 1 kr mindre per dag. Testene skiller ikke mellom de to rekkefølgene, så bekreft hvilken avrundingsregel som gjelder faglig.
+
+Graden valideres ikke. En verdi utenfor 0–100 gir feil beløp.
+
+Still gjerne spørsmål om valgene over.
+

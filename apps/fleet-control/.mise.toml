@@ -35,6 +35,15 @@ run = [
 description = "Run tests without verbose output"
 run = "go test -p 1 ./..."
 
+# Needs Docker: Postgres and mock-oauth2-server on random ports (smoke/smoke_test.go).
+[tasks.smoke]
+description = "Smoke /apis/fleet.nav.no/v1alpha1 with real JWTs against Postgres and mock-oauth2-server"
+run = "FLEET_SMOKE=1 go test -count=1 -v ./smoke"
+
+[tasks."smoke:ui"]
+description = "The smoke plus Playwright on my-copilot /fleet (needs pnpm install and Chromium in apps/my-copilot)"
+run = "FLEET_SMOKE=1 FLEET_SMOKE_UI=$PWD/../my-copilot go test -count=1 -timeout 10m -v ./smoke"
+
 [tasks.lint]
 description = "Run linters (golangci-lint)"
 run = "golangci-lint run --allow-parallel-runners ./..."
@@ -82,7 +91,7 @@ run = ["go mod download", "go mod verify", "go mod tidy"]
 
 [tasks."docker:build"]
 description = "Build Docker image"
-# Build from the repo root to include the fleet-gateway route seed files.
+# The Dockerfile copies paths relative to the repo root.
 run = "docker build -f Dockerfile -t fleet-control:local ../.."
 
 [tasks."docker:run"]

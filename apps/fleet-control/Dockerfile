@@ -19,7 +19,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 
 COPY --from=builder /app/main .
-COPY apps/fleet-gateway/pilot-routes.dev.yaml apps/fleet-gateway/pilot-routes.prod.yaml ./seed/
 COPY apps/fleet-control/seed/agents.dev.json ./seed/
 
 EXPOSE 8080

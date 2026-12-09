@@ -28,13 +28,13 @@ func TestGoldenBuildCopilotArgs(t *testing.T) {
 			cliName: "cplt",
 			// AskUser is false in a zero ResolvedConfig, hence --no-ask-user.
 			resolved: domain.ResolvedConfig{},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol", "--no-ask-user"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol", "--no-ask-user"},
 		},
 		{
 			name:     "cplt/ask user",
 			cliName:  "cplt",
 			resolved: domain.ResolvedConfig{AskUser: true},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:    "cplt/every field set",
@@ -72,13 +72,13 @@ func TestGoldenBuildCopilotArgs(t *testing.T) {
 				ContextTier: "default",
 				AskUser:     true,
 			},
-			want: []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want: []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:     "copilot/zero config",
 			cliName:  "copilot",
 			resolved: domain.ResolvedConfig{},
-			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol", "--no-ask-user"},
+			want:     []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol", "--no-ask-user"},
 		},
 		{
 			name:    "copilot/every field set",
@@ -126,12 +126,12 @@ func TestGoldenOpenCodeArgs(t *testing.T) {
 		{
 			name:     "zero config uses the package default",
 			resolved: domain.ResolvedConfig{},
-			want:     []string{"--model", "github-copilot/gpt-6.1-sol", "--agent", "nav-pilot"},
+			want:     []string{"--model", "github-copilot/gpt-6.2-sol", "--agent", "nav-pilot"},
 		},
 		{
 			name:     "explicit auto resolves through the package default",
 			resolved: domain.ResolvedConfig{Model: "auto"},
-			want:     []string{"--model", "github-copilot/gpt-6.1-sol", "--agent", "nav-pilot"},
+			want:     []string{"--model", "github-copilot/gpt-6.2-sol", "--agent", "nav-pilot"},
 		},
 		{
 			name:     "bare copilot model id gains the provider prefix",
@@ -146,7 +146,7 @@ func TestGoldenOpenCodeArgs(t *testing.T) {
 		{
 			name:     "plan mode selects opencode's built-in plan agent",
 			resolved: domain.ResolvedConfig{Mode: "plan"},
-			want:     []string{"--model", "github-copilot/gpt-6.1-sol", "--agent", "plan"},
+			want:     []string{"--model", "github-copilot/gpt-6.2-sol", "--agent", "plan"},
 		},
 		{
 			name: "every field set",
@@ -170,7 +170,7 @@ func TestGoldenOpenCodeArgs(t *testing.T) {
 		{
 			name:     "warning log level maps to WARN",
 			resolved: domain.ResolvedConfig{LogLevel: "warning"},
-			want:     []string{"--model", "github-copilot/gpt-6.1-sol", "--agent", "nav-pilot", "--log-level", "WARN"},
+			want:     []string{"--model", "github-copilot/gpt-6.2-sol", "--agent", "nav-pilot", "--log-level", "WARN"},
 		},
 	}
 
@@ -188,7 +188,7 @@ func TestGoldenOpenCodeArgs(t *testing.T) {
 // alongside the client args above: together they are the full opencode
 // invocation LaunchOpenCode builds.
 func TestGoldenOpenCodeLaunchAgent(t *testing.T) {
-	const want = "github-copilot/gpt-6.1-sol"
+	const want = "github-copilot/gpt-6.2-sol"
 	if got := (openCodeProvider{}).DefaultModel(); got != want {
 		t.Errorf("opencode DefaultModel() = %q, want %q", got, want)
 	}
@@ -213,7 +213,7 @@ func TestGoldenOpenCodeLaunchAgent(t *testing.T) {
 // own argv; TestGoldenCopilotLaunchArgsNonInteractive pins that one.
 func TestGoldenCpltArgvNonInteractive(t *testing.T) {
 	spec := cpltLaunch{agent: "opencode", agentArgs: OpenCodeArgs(domain.ResolvedConfig{})}
-	interactive := []string{"--agent", "opencode", "--", "--model", "github-copilot/gpt-6.1-sol", "--agent", "nav-pilot"}
+	interactive := []string{"--agent", "opencode", "--", "--model", "github-copilot/gpt-6.2-sol", "--agent", "nav-pilot"}
 	if got := cpltArgv(cpltLaunch{agent: "pi"}); !slices.Equal(got, []string{"--agent", "pi", "--"}) {
 		t.Errorf("cpltArgv(pi) = %q", got)
 	}
@@ -277,7 +277,7 @@ func TestNonInteractiveLaunchAddsOnlyYes(t *testing.T) {
 func TestGoldenCopilotLaunchArgs(t *testing.T) {
 	resolved := domain.ResolvedConfig{AskUser: true}
 
-	want := []string{"--agent", "copilot", "--", "--agent", "nav-pilot", "--model", "gpt-6.1-sol"}
+	want := []string{"--agent", "copilot", "--", "--agent", "nav-pilot", "--model", "gpt-6.2-sol"}
 	if got := copilotLaunchArgs("cplt", resolved, ""); !slices.Equal(got, want) {
 		t.Errorf("cplt\n got: %q\nwant: %q", got, want)
 	}
@@ -289,13 +289,13 @@ func TestGoldenCopilotLaunchArgs(t *testing.T) {
 		"--pass-env", SkillsDirEnv,
 		"--allow-clipboard", "--allow-port=8080",
 		"--",
-		"--agent", "nav-pilot", "--model", "gpt-6.1-sol", "-p", "hei",
+		"--agent", "nav-pilot", "--model", "gpt-6.2-sol", "-p", "hei",
 	}
 	if got := copilotLaunchArgs("cplt", full, "/skills"); !slices.Equal(got, wantFull) {
 		t.Errorf("cplt with skills, session flags and extra args\n got: %q\nwant: %q", got, wantFull)
 	}
 
-	plain := []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"}
+	plain := []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"}
 	if got := copilotLaunchArgs("copilot", resolved, ""); !slices.Equal(got, plain) {
 		t.Errorf("the plain copilot CLI must never be given cplt's flags\n got: %q\nwant: %q", got, plain)
 	}
@@ -330,7 +330,7 @@ func TestIsTerminalRejectsDevNull(t *testing.T) {
 // non-interactive path needed them: `nav-pilot -- run "…"` resolved the request
 // and then dropped it, and opencode started its TUI instead.
 func TestGoldenOpenCodeAgentArgs(t *testing.T) {
-	bind := []string{"--model", "github-copilot/gpt-6.1-sol", "--agent", "nav-pilot"}
+	bind := []string{"--model", "github-copilot/gpt-6.2-sol", "--agent", "nav-pilot"}
 
 	tests := []struct {
 		name  string

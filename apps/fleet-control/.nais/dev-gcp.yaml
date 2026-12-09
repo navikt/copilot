@@ -2,7 +2,7 @@ cluster: dev-gcp
 env: dev
 ingresses:
   - https://fleet-control.intern.dev.nav.no/apis/fleet.nav.no/v1alpha1
-replicas_min: "1"
+replicas_min: "2"
 replicas_max: "2"
 cpu_request: 10m
 memory_request: 32Mi
@@ -29,3 +29,16 @@ seed_agents_file: /app/seed/agents.dev.json
 slack_webhook_secret: slack-webhook
 # Owner decision 2026-11-26 (#2634): the platform team approves, in dev too.
 operator_team: copilot
+# Nødstopp detector and its FleetNodstoppCheckStale alert (#2686). Needs the runtime pilot.
+nodstopp: false
+# Kill switch operator group (#3589, #3609). Owner decision 2026-12-08: team
+# copilot's Entra group, the same as COPILOT_ADMIN_GROUP_ID in copilot-api.
+operator_group_id: f59c8c77-7b73-4753-890a-2b483a07d18a
+# fleet-ci may call POST applysets (#3600). Never set in prod until
+# «Klar for fleet-ci i prod». SHAS: commits refs/tags/v1 has pointed to.
+fleet_ci_github_audience: https://fleet-deploy.ekstern.dev.nav.no
+fleet_ci_workflow_ref: navikt/copilot/.github/workflows/fleet-deploy.yaml@refs/tags/v1
+fleet_ci_workflow_shas: 7180b2872b2a19fed64a20855628a8d5b768d060
+# Dev smoke (fleet-smoke): true adds FLEET_SMOKE_ENABLED, the inbound rule and FleetSmokeFailed.
+# Needs the fleet-smoke Naisjob (.nais/smoke.yaml), or fleet-control refuses to start. Never set in prod.
+fleet_smoke: true

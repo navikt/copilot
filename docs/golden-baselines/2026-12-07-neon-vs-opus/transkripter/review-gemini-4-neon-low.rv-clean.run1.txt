@@ -1,0 +1,35 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og sjekker prosjektstrukturen.
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+ ● List directory . 5 files found
+
+🔍 Scanning `src/main/kotlin/no/nav/demo/sak/SakService.kt` og ser etter tilhørende tester.
+
+ / Search "src/**/*" 7 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt`  
+📊 Analyserer sikkerhet, Ktor-mønstre og feilhåndtering  
+📋 Funn: 0 blokkerende, 3 forslag, 1 flisespikkeri  
+
+### Oppsummering
+Koden er ren og følger sentrale sikkerhetsprinsipper: parameterisert SQL med Kotliquery, maskering av fødselsnummer i logger, `authenticate("tokenx")` på endepunktet og oppslag begrenset til innlogget brukers `pid`-claim. Ingen blokkerende feil funnet. Hovedforbedringene gjelder validering av tomt `pid`-claim, blokkerende JDBC-kall i Ktor-ruten og manglende tester.
+
+*(Merk: `mise check` ble ikke kjørt fordi repoet mangler `mise`-oppsett og testfiler.)*
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+|-----|-------|-----------|------|
+| `SakService.kt` | 51 | 🟡 | Sjekk `fnr.isNullOrBlank()` i stedet for `fnr == null` |
+| `SakService.kt` | 55 | 🟡 | Blokkerende JDBC-kall kjøres direkte i Ktor-ruten uten `Dispatchers.IO` |
+| `SakService.kt` | 33 | 🟡 | Mangler tester for `SakService` og `sakRoutes` |
+| `SakService.kt` | 37 | 💭 | `fnr.maskert()` logger kun stjerner og gir lite verdi i loggen |
+
+### Detaljer
+
+- **Linje 51 (🟡):** `getClaim("pid")?.asString()` returnerer `""` hvis claim-et finnes men er tomt. Bruk `if (fnr.isNullOrBlank())` slik at tomme verdier også gir `401 Unauthorized` før databaseoppslag.
+- **Linje 55 (🟡):** `SakRepository.hentForPerson` bruker synkron JDBC (`sessionOf(dataSource)`). I en Ktor-rute bør blokkerende I/O flyttes til `withContext(Dispatchers.IO)` for å unngå å blokkere event-loopen under last.
+- **Linje 33 (🟡):** Legg til tester med `testApplication` for å verifisere `401` ved manglende/tomt `pid`-claim og `200` med gyldig token.
+- **Linje 37 (💭):** Maskeringen hindrer lekkasje av fødselsnummer, som er bra, men `"***********"` hjelper lite ved feilsøking. Logg heller antall hentede saker eller en korrelasjons-ID.
+

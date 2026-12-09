@@ -22,8 +22,12 @@ import {
 } from "@navikt/ds-react";
 import type { TeamApp } from "@/lib/fleet-control";
 import {
+  ACCESS_LABEL,
+  CONSUMER_ACCESS,
   DATA_CATEGORIES,
   DATA_LABEL,
+  OPEN_REFUSED,
+  openAllowed,
   RISKS,
   RISK_LABEL,
   TOOL_NAME,
@@ -65,7 +69,7 @@ export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[
   if (options?.length && (!s.app || options.some(([n]) => n === s.app)))
     return (
       <Select
-        label="Nais-appen som kjører MCP-serveren"
+        label="Appen bak MCP-serveren"
         description={`Appene til ${s.team}, hentet fra Nais.`}
         value={s.app}
         error={errors.app}
@@ -89,7 +93,7 @@ export function AppField({ s, set, errors, apps }: FieldProps & { apps: TeamApp[
         </Alert>
       )}
       <TextField
-        label="Nais-appen som kjører MCP-serveren"
+        label="Appen bak MCP-serveren"
         description="Navnet på appen i Nais, for eksempel kodeverk-mcp."
         value={s.app}
         error={errors.app}
@@ -111,8 +115,8 @@ export function AddressField({
   return (
     <VStack gap="space-16">
       <TextField
-        label="Intern adresse"
-        description="Adressen i clusteret der MCP-serveren svarer, for eksempel http://min-app.mitt-team/mcp."
+        label="Intern URL"
+        description="URL-en i clusteret der MCP-serveren svarer, for eksempel http://min-app.mitt-team/mcp."
         value={s.url}
         error={errors.url}
         onChange={(e) => set({ url: e.target.value })}
@@ -324,6 +328,31 @@ export function DataFields({ s, set, errors }: FieldProps) {
   );
 }
 
+/** spec.consumerAccess (F183): how other teams' agent profiles get access. Only the owner team reaches this form. */
+export function AccessFields({ s, set, errors }: FieldProps) {
+  const open = openAllowed(s.dataCategory);
+  return (
+    <RadioGroup
+      legend="Hvordan får andre team tilgang?"
+      description="Gjelder agentprofiler fra andre team. Agentprofiler fra deres eget team får alltid tilgang."
+      value={s.consumerAccess || "ApproveAll"}
+      onChange={(v: string) => set({ consumerAccess: v })}
+      error={errors.consumerAccess}
+    >
+      {CONSUMER_ACCESS.map((a) => (
+        <Radio
+          key={a}
+          value={a}
+          disabled={a === "Open" && !open && s.consumerAccess !== "Open"}
+          description={a === "Open" && !open ? `${ACCESS_LABEL[a][1]} ${OPEN_REFUSED}` : ACCESS_LABEL[a][1]}
+        >
+          {ACCESS_LABEL[a][0]}
+        </Radio>
+      ))}
+    </RadioGroup>
+  );
+}
+
 /**
  * The registry entry (#3330): how the server shows in the MCP registry GitHub Copilot reads. Empty name means no
  * entry. A new entry, a new name, tags or addresses need approval from team copilot; text and links publish at once.
@@ -342,7 +371,7 @@ export function RegistryFields({
         Oppføring i MCP-registeret
       </Heading>
       <BodyShort>
-        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og adresser må godkjennes av team
+        Registeret er der GitHub Copilot finner MCP-serveren. Endringer i navn, tagger og URL-er må godkjennes av team
         copilot. Tittel, beskrivelse, nettside og repo publiseres med en gang, om du ikke endrer noe som krever
         godkjenning i samme innsending. Oppføringen blir offentlig i registeret.{" "}
         {registryOnly
@@ -385,7 +414,7 @@ export function RegistryFields({
       />
       <TextField
         label="Nettside (valgfritt)"
-        description="Adressen må begynne med https://."
+        description="URL-en må begynne med https://."
         value={s.websiteUrl}
         error={errors.websiteUrl}
         onChange={(e) => set({ websiteUrl: e.target.value })}
@@ -393,7 +422,7 @@ export function RegistryFields({
       />
       <TextField
         label="Repo (valgfritt)"
-        description="Adressen må begynne med https://."
+        description="URL-en må begynne med https://."
         value={s.repoUrl}
         error={errors.repoUrl}
         onChange={(e) => set({ repoUrl: e.target.value })}
@@ -408,11 +437,11 @@ export function RegistryFields({
         autoComplete="off"
       />
       <Textarea
-        label={registryOnly ? "Adresser" : "Flere adresser (valgfritt)"}
+        label={registryOnly ? "URL-er" : "Flere URL-er (valgfritt)"}
         description={
           registryOnly
-            ? "Én https-adresse per linje."
-            : `Én https-adresse per linje. Adressen via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
+            ? "Én https-URL per linje."
+            : `Én https-URL per linje. URL-en via fleet-gateway, ${gatewayRemote(s.team, s.name || "navn")}, legges til for deg.`
         }
         required={requireRemotes}
         value={s.extraRemotes}

@@ -1,0 +1,14 @@
+cluster: dev-gcp
+ingresses:
+  - https://fleet-deploy.ekstern.dev.nav.no
+audience: https://fleet-deploy.ekstern.dev.nav.no
+# navikt (gh api orgs/navikt -q .id).
+owner_ids: "11848947"
+replicas_min: "1"
+replicas_max: "2"
+cpu_request: 10m
+memory_request: 32Mi
+memory_limit: 128Mi
+gomemlimit: 115MiB
+# Debug logs the XFF chain (IPs only) until it is verified before prod.
+log_level: info

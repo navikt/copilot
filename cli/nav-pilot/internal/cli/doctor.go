@@ -196,7 +196,7 @@ func doctorChecks() bool {
 	// The slow waits (cplt processes, GitHub) are independent of each other,
 	// so they start now and run while the earlier sections print. Output stays
 	// in the same order: each result is read where it used to be computed.
-	cpltPath, _ := exec.LookPath("cplt")
+	cpltPath, _ := findCplt()
 	var enforcement func() *cpltCheckReport
 	var latest func() latestCplt
 	var preset func() string
@@ -308,6 +308,10 @@ func doctorChecks() bool {
 		} else {
 			fmt.Printf("    • Repo scope (.github): Not installed\n")
 		}
+		if team := teamAgentsSkills(repoScope.RootDir); len(team) > 0 {
+			fmt.Printf("    • Team skills (.agents/skills): %d, owned by the team, never changed by nav-pilot\n", len(team))
+		}
+		warnAgentsSkillShadows(os.Stdout, repoScope, repoState, false)
 	}
 	if userState == nil && repoState == nil {
 		fmt.Printf("      %s Install with %s\n", yellow("Solution:"), bold(installCommandFor(nil, nil)))

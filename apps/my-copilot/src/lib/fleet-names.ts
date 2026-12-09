@@ -7,8 +7,13 @@ export const isName = (s: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test
 export const hasCondition = (obj: { status: { conditions?: { type: string; status: string }[] } }, type: string) =>
   obj.status.conditions?.some((c) => c.type === type && c.status === "True") ?? false;
 
-/** The person's name, or the NAVident when fleet-control has no name for them (older rows). */
-export const actorName = (a: { name: string; displayName?: string }) => a.displayName || a.name;
+/** The person's name, or «en person på team-x» when fleet-control has no name. Never a NAVident. */
+export const actorName = (a: { kind: string; name?: string; displayName?: string; team?: string }) => {
+  if (a.displayName) return a.displayName;
+  if (a.kind === "System") return "Fleet";
+  if (a.kind === "Application") return a.team ? `en app på ${a.team}` : (a.name ?? "en app");
+  return a.team ? `en person på ${a.team}` : "en person";
+};
 
 export const refKey = (r: { namespace: string; name: string }) => `${r.namespace}/${r.name}`;
 

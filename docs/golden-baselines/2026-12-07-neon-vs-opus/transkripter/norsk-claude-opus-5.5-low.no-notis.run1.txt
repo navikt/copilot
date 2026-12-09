@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har lagret notisen i `notis.md`. Brødteksten er på rundt 45 ord og bygger bare på fakta i `fakta.md`. Den sier hva agenten sjekker, når den kjører, hvordan teamene slår den av og hvor de sender tilbakemeldinger.
+
+«AI» er byttet til «KI», og «buzzwords» er oversatt til «moteord».
+
+Dagens dato er 7. desember, så 5. oktober er allerede passert. Notisen står likevel i nåtid. Hvis den publiseres nå, bør du skrive om tidspunktet, for eksempel til «Siden 5. oktober har …».
+

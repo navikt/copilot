@@ -20,10 +20,19 @@ vi.mock("next/navigation", () => ({
   usePathname: () => nav.path,
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
 }));
-vi.mock("@/lib/fleet-control", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/fleet-control")>();
-  return { ...actual, fleetDevWhoami: vi.fn(actual.fleetDevWhoami) };
-});
+const planes = vi.hoisted(() => ({ local: "dev-gcp", visible: ["dev-gcp"] as string[], devCalls: 0 }));
+vi.mock("@/lib/fleet-v1/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fleet-v1/env")>()),
+  localEnvironment: () => planes.local,
+}));
+vi.mock("@/lib/fleet-v1/page", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fleet-v1/page")>()),
+  environmentsForCaller: async () => planes.visible,
+  loadDevServers: async () => {
+    planes.devCalls++;
+    return [{ metadata: { namespace: "team-a", name: "only-dev" }, spec: {}, status: { publishedGeneration: 1 } }];
+  },
+}));
 
 // The stacked environments are async server components; environments.test.tsx covers them.
 vi.mock("./environments", () => ({ ServerEnvironments: () => null }));
@@ -37,7 +46,7 @@ import OldRoutePage from "./ruter/[namespace]/[name]/page";
 import CatalogPage from "./katalog/page";
 import { ServerInbox } from "./inbox";
 import { Historikk, SubmittedAlert } from "./fleet-ui";
-import { fleetDevWhoami, type MCPServer } from "@/lib/fleet-control";
+import { type MCPServer } from "@/lib/fleet-control";
 
 const API = "/apis/fleet.nav.no/v1alpha1";
 const T = "2026-11-20T10:00:00Z";
@@ -69,8 +78,7 @@ const profile = (granted: Record<string, unknown> = { granted: false }) => ({
   kind: "AgentProfile",
   metadata: { namespace: "aksel", name: "studio" },
   spec: {
-    identity: { cluster: "dev-gcp", app: "studio-api", entraClientID: "00000000-0000-0000-0000-000000000000" },
-    mode: "Delegated",
+    principal: "Delegated",
     grants: [{ serverRef: ref, allowedTools: ["search"], maxRisk: "Read" }],
     quota: { maxInFlight: 2, requestsPerMinute: 60, dailyCallsPerUser: 100, dailyCalls: 1000 },
   },
@@ -151,6 +159,22 @@ describe("/fleet", () => {
     stub();
   });
 
+  it.each([
+    ["prod without dev", "prod-gcp", ["prod-gcp"], false],
+    ["local dev", "dev-gcp", ["dev-gcp"], false],
+    ["prod with dev", "prod-gcp", ["dev-gcp", "prod-gcp"], true],
+  ])("%s: environments on the team lists only with both planes", async (_, local, visible, shown) => {
+    Object.assign(planes, { local, visible, devCalls: 0 });
+    try {
+      const { container } = render(await FleetPage(sp()));
+      expect(planes.devCalls).toBe(shown ? 1 : 0);
+      expect(screen.queryAllByText("only-dev").length > 0).toBe(shown);
+      expect(container.querySelector('[aria-label="Miljø"]') !== null).toBe(shown);
+    } finally {
+      Object.assign(planes, { local: "dev-gcp", visible: ["dev-gcp"] });
+    }
+  });
+
   it("is 404 on every page without FLEET_CONTROL_URL", async () => {
     vi.stubEnv("FLEET_CONTROL_URL", "");
     await expect(FleetPage(sp())).rejects.toThrow("NEXT_NOT_FOUND");
@@ -217,8 +241,9 @@ describe("/fleet", () => {
     const { default: AgentsPage } = await import("./agenter/page");
     render(await AgentsPage(sp("team-a")));
     expect(screen.getByRole("heading", { level: 2, name: "team-a har ingen agentprofiler ennå" })).toBeInTheDocument();
-    expect(screen.getByText("Kommer")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Eierteamet til MCP-serveren godkjenner/ })).toBeInTheDocument();
+    expect(screen.queryByText("Kommer")).toBeNull();
+    expect(screen.getByText(/fleet-deploy\.yaml@v1/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Teamet bak MCP-serveren godkjenner/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Registrer MCP-server" })).toHaveAttribute(
       "href",
       "/fleet/registrer?team=team-a"
@@ -284,6 +309,9 @@ describe("/fleet", () => {
         expect(group.getAllByRole("link")).toHaveLength(1);
         expect(group.getByRole("link", { name })).toBeInTheDocument();
         if (name === "demo-ext") expect(group.getByText("Ekstern: sse")).toBeInTheDocument();
+        // Fleet does not control access to a registry-only entry, so no level there.
+        if (name === "demo-ext") expect(group.queryByText(/Tilgang|Godkjenn alle/)).not.toBeInTheDocument();
+        else expect(group.getByText(/Godkjenn alle/)).toBeInTheDocument();
       }
     }
     fireEvent.change(screen.getByRole("textbox", { name: /Søk/ }), { target: { value: "demo-ext" } });
@@ -295,7 +323,7 @@ describe("/fleet", () => {
     expect(screen.getByText("Bare i registeret")).toBeInTheDocument();
     expect(screen.getByText("Ekstern: sse")).toBeInTheDocument();
     expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Be eierteamet om tilgang" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Be .* om tilgang$/ })).not.toBeInTheDocument();
   });
 
   const threeTeams = {
@@ -367,11 +395,11 @@ describe("/fleet", () => {
     expect(screen.getByText("Neste steg: Venter på team copilot.")).toBeInTheDocument();
     expect(screen.getAllByText("/mcp/team-a/docs").length).toBeGreaterThan(0);
     // Server: the curl test for the published route, the versions, and unpublishing at the bottom.
-    expect(screen.getByRole("heading", { name: "Test MCP-endpointet" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Test URL-en" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Avpubliser MCP-serveren" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Versjon 3 venter" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Versjoner" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Kopier adressen i fleet-gateway" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kopier URL-en" })).toBeInTheDocument();
     expect(screen.queryByText("Historikk")).toBeNull();
     expect(screen.queryByText("Detaljer")).toBeNull();
   });
@@ -399,7 +427,9 @@ describe("/fleet", () => {
 
   it("tells the owner team to resubmit a draft no person sent in", async () => {
     const p = profile();
-    Object.assign(p.status, { needsResubmit: true });
+    Object.assign(p.status, {
+      conditions: [{ type: "ResubmitRequired", status: "True", reason: "SubmitterNotPerson" }],
+    });
     stub({ [`${API}/namespaces/aksel/agentprofiles/studio`]: p });
     render(await AgentPage(params("aksel", "studio")));
     expect(screen.getByText(/må sende det inn på nytt/)).toBeInTheDocument();
@@ -493,7 +523,7 @@ describe("/fleet", () => {
     cleanup();
     // In copilot and the submitter: self-approval is allowed.
     const own = server();
-    Object.assign(own.status.pending, { submittedBy: { kind: "User", name: "A123456" } });
+    Object.assign(own.status.pending, { submittedBy: { kind: "User", team: "team-a", self: true } });
     stub({
       [`${API}/namespaces/team-a/mcpservers/docs`]: own,
       [`${API}/whoami`]: { name: "A123456", teams: ["team-a", "copilot"] },
@@ -517,7 +547,7 @@ describe("/fleet", () => {
 
   it("hides approval from the person who submitted the pending version", async () => {
     const own = server();
-    Object.assign(own.status.pending, { submittedBy: { kind: "User", name: "A123456" } });
+    Object.assign(own.status.pending, { submittedBy: { kind: "User", team: "team-a", self: true } });
     stub({ [`${API}/namespaces/team-a/mcpservers/docs`]: own });
     render(await ServerPage(params("team-a", "docs")));
     expect(screen.queryByRole("button", { name: "Godkjenn versjon 3" })).toBeNull();
@@ -584,14 +614,15 @@ describe("/fleet", () => {
     expect(screen.getByText("hent_sak")).toBeInTheDocument();
     expect(screen.getByText(/Henter én sak\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Godkjenn|Avpubliser|Endre/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Be eierteamet om tilgang" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Be team-b om tilgang" })).toBeInTheDocument();
+    expect(screen.getByText(/team-b får forespørselen under «Til godkjenning»/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nais Console" })).toHaveAttribute(
       "href",
       "https://console.nav.cloud.nais.io/team/team-b"
     );
     expect(screen.getByRole("heading", { name: "Konsumenter" })).toBeInTheDocument();
     // ServerRead: the read-only notice says who decides, and tools are listed with descriptions.
-    expect(screen.getByText(/Utkast, historikk og handlinger ser bare eierteamet/)).toBeInTheDocument();
+    expect(screen.getByText(/Utkast, historikk og handlinger ser bare team-b/)).toBeInTheDocument();
     const consumers = screen.getByRole("table", { name: "Agentprofiler med tilgang" });
     expect(consumers).toHaveTextContent("team-a");
     expect(consumers).toHaveTextContent("studio");
@@ -602,6 +633,29 @@ describe("/fleet", () => {
 
   const catalogFetched = () =>
     vi.mocked(fetch).mock.calls.some((c) => String(c[0]).includes("mcpservercatalogentries"));
+
+  it("shows the consumer level in the catalogue, with a missing level as «Godkjenn alle»", async () => {
+    const docs = { ...entry("team-a", "docs"), spec: { dataCategory: "Intern", consumerAccess: "ApproveWrites" } };
+    stub(
+      {
+        [`${API}/mcpservercatalogentries`]: { items: [docs, entry("team-b", "saker", "Fortrolig")] },
+        [`${API}/namespaces/team-a/mcpservercatalogentries/docs`]: docs,
+      },
+      { [`${API}/namespaces/team-a/mcpservers/docs`]: 404 }
+    );
+    const { unmount } = render(await CatalogPage());
+    const rows = within(screen.getByRole("table", { name: "Kjører gjennom Fleet" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/docs.*Godkjenn skriving/);
+    expect(rows[2]).toHaveTextContent(/saker.*Godkjenn alle/);
+    unmount();
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Tilgang for andre team: Godkjenn skriving" })).toBeInTheDocument();
+    expect(screen.getByText(/Profiler som bare leser, får tilgang uten godkjenning/)).toBeInTheDocument();
+    const steps = within(screen.getByRole("heading", { name: "Be team-a om tilgang" }).parentElement!);
+    expect(
+      steps.getByText(/bare verktøy med risikonivået «Leser», får den tilgang uten godkjenning/)
+    ).toBeInTheDocument();
+  });
 
   it("does not fall back to the catalogue on 503", async () => {
     stub({}, { [`${API}/namespaces/team-b/mcpservers/saker`]: 503 });
@@ -625,10 +679,10 @@ describe("/fleet", () => {
   it("shows an agent profile to an MCP server's owner team without the history", async () => {
     render(await AgentPage(params("aksel", "studio")));
     expect(screen.getByText(/Venter på: MCP-server team-a\/docs\.$/)).toBeInTheDocument();
-    expect(screen.getByText("ikke gitt tilgang")).toBeInTheDocument();
+    expect(screen.getByText("tilgang ikke godkjent")).toBeInTheDocument();
     expect(screen.queryByText("Historikk")).not.toBeInTheDocument();
     // Agent: status in #2920's words and one table row per MCP server.
-    expect(screen.getByText("Venter på eierteamene")).toBeInTheDocument();
+    expect(screen.getByText("Venter på tilgang")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Tilganger per MCP-server" })).toHaveTextContent("team-a");
   });
 
@@ -636,16 +690,16 @@ describe("/fleet", () => {
     stub({
       [`${API}/namespaces/aksel/agentprofiles/studio`]: profile({
         granted: true,
-        grantedBy: { name: "B1" },
+        grantedBy: { kind: "User", team: "team-b" },
         grantedAt: T,
       }),
     });
     render(await AgentPage(params("aksel", "studio")));
-    expect(screen.getByText(/^tilgang gitt av B1 /)).toBeInTheDocument();
+    expect(screen.getByText(/^tilgang godkjent av en person på team-b /)).toBeInTheDocument();
     expect(screen.queryByText(/Venter på:/)).not.toBeInTheDocument();
     stub({ [`${API}/namespaces/aksel/agentprofiles/studio`]: profile({ granted: true, grantedAt: T }) });
     render(await AgentPage(params("aksel", "studio")));
-    expect(screen.getByText(/^tilgang gitt \d/)).toBeInTheDocument();
+    expect(screen.getByText(/^tilgang godkjent \d/)).toBeInTheDocument();
   });
 
   it("reads an unknown condition or reason as not true", async () => {
@@ -695,28 +749,30 @@ describe("/fleet", () => {
     stub({ [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [waiting()] } });
     const { default: AgentsPage } = await import("./agenter/page");
     const { unmount } = render(await AgentsPage(sp("team-a")));
-    expect(screen.getAllByRole("button", { name: "Gi tilgang til docs" }).at(-1)!).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Godkjenn tilgang for .* til docs$/ }).at(-1)!).toBeInTheDocument();
     unmount();
     render(await ServerPage(params("team-a", "docs")));
     const table = screen.getByRole("table", { name: "Agentprofiler som venter på tilgang" });
     expect(within(table).getByRole("link", { name: "aksel/studio" })).toBeInTheDocument();
-    expect(within(table).getByRole("button", { name: "Gi tilgang" })).toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: /^Godkjenn tilgang for [^ ]+$/ })).toBeInTheDocument();
     expect(table.querySelector('input[name="contentHash"]')).toHaveValue("g1");
     expect(table.querySelector('input[name="generation"]')).toHaveValue("1");
   });
 
   it("offers no «gi tilgang» when a person must submit the version again", async () => {
     const seeded = waiting();
-    Object.assign(seeded.status, { needsResubmit: true });
+    Object.assign(seeded.status, {
+      conditions: [{ type: "ResubmitRequired", status: "True", reason: "SubmitterNotPerson" }],
+    });
     stub({ [`${API}/agentprofiles?awaitingApprovalBy=me`]: { items: [seeded] } });
     const { default: AgentsPage } = await import("./agenter/page");
     render(await AgentsPage(sp("team-a")));
-    expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Godkjenn tilgang/ })).toBeNull();
   });
 
   it("offers no «gi tilgang» without a pending version or hash", async () => {
     render(await FleetPage(sp()));
-    expect(screen.queryByRole("button", { name: /Gi tilgang/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Godkjenn tilgang/ })).toBeNull();
   });
 
   it("asks in a Modal before revoking", async () => {
@@ -790,7 +846,7 @@ describe("/fleet", () => {
     expect(screen.queryByText("0 verktøy")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Slipp inn fleet-gateway" })).not.toBeInTheDocument();
     expect(screen.getByText("Oppføringen fjernes fra MCP-registeret.")).toBeInTheDocument();
-    expect(screen.queryByText(/Adressen slutter å svare/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/URL-en slutter å svare/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Avpubliser…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Avpublisere figma-mcp?" }));
     expect(dialog.getByText(/^Oppføringen fjernes fra MCP-registeret\./)).toBeInTheDocument();
@@ -807,6 +863,7 @@ describe("/fleet", () => {
     expect(JSON.parse(String(requests.mock.calls.find(([url]) => url === revocation)?.[1]?.body))).toEqual({
       reason: "Serveren er tatt ut av bruk.",
       block: false,
+      generation: 1,
     });
   });
 
@@ -830,7 +887,7 @@ describe("/fleet", () => {
     render(await AgentsPage(sp("team-a")));
     const post = vi.fn(async () => new Response(JSON.stringify({ error: "Nei" }), { status: 403 }));
     vi.stubGlobal("fetch", post);
-    fireEvent.click(screen.getAllByRole("button", { name: "Gi tilgang til docs" }).at(-1)!);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Godkjenn tilgang for .* til docs$/ }).at(-1)!);
     expect(await screen.findByText("Nei")).toBeInTheDocument();
     const [url, init] = post.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/fleet");
@@ -871,6 +928,14 @@ describe("/fleet", () => {
     expect(container.querySelector('a[href$="/endre"]')).toBeNull();
   });
 
+  it("shows an alert and no form on «Registrer» when fleet-control is down", async () => {
+    stub({}, { [`${API}/whoami`]: 503 });
+    const { default: RegisterPage } = await import("./registrer/page");
+    render(await RegisterPage(sp("team-a")));
+    expect(screen.getByRole("heading", { name: "Vi får ikke kontakt med Fleet akkurat nå" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Neste" })).toBeNull();
+  });
+
   it("states: 503 says the MCP servers still work, an empty team gets next steps, loading has a skeleton", async () => {
     stub({}, { [`${API}/whoami`]: 503 });
     render(await FleetPage(sp()));
@@ -908,6 +973,26 @@ describe("/fleet", () => {
     expect(within(table).getByText("+ new")).toBeInTheDocument();
     expect(within(table).getByText("− old")).toBeInTheDocument();
     expect(within(table).getAllByText("Uendret").length).toBeGreaterThan(0);
+  });
+
+  it("keeps an unchanged ROS link visible in the narrow comparison", async () => {
+    const s = server();
+    Object.assign(s.spec, { rosRef: "https://ros.example/1", allowedTools: ["search"] });
+    s.status.pending.spec = { ...s.status.pending.spec, ...s.spec, allowedTools: ["search", "new"] };
+    stub({ [`${API}/namespaces/team-a/mcpservers/docs`]: s });
+    render(await ServerPage(params("team-a", "docs")));
+    const term = screen.getAllByText("Lenke til ROS").find((el) => el.tagName === "DT");
+    expect(term?.nextElementSibling).toHaveTextContent("https://ros.example/1");
+  });
+
+  it("does not call a ROS link neither version has removed", async () => {
+    const s = server();
+    Object.assign(s.spec, { rosRef: undefined, allowedTools: ["search"] });
+    s.status.pending.spec = { ...s.status.pending.spec, ...s.spec, allowedTools: ["search", "new"] };
+    stub({ [`${API}/namespaces/team-a/mcpservers/docs`]: s });
+    render(await ServerPage(params("team-a", "docs")));
+    const term = screen.getAllByText("Lenke til ROS").find((el) => el.tagName === "DT");
+    expect(term?.nextElementSibling).toHaveTextContent("Uendret");
   });
 
   it.each([
@@ -994,10 +1079,10 @@ describe("/fleet", () => {
     const { container } = render(await ServerPage(params("team-a", "docs")));
     const order = [...container.querySelectorAll("h2")].map((h) => h.textContent?.trim());
     const at = (t: string) => order.indexOf(t);
-    for (const t of ["Hva endres", "Test MCP-endpointet", "Versjoner", "Avpubliser MCP-serveren"])
+    for (const t of ["Hva endres", "Test URL-en", "Versjoner", "Avpubliser MCP-serveren"])
       expect(at(t), t).toBeGreaterThanOrEqual(0);
-    expect(at("Hva endres")).toBeLessThan(at("Test MCP-endpointet"));
-    expect(at("Test MCP-endpointet")).toBeLessThan(at("Versjoner"));
+    expect(at("Hva endres")).toBeLessThan(at("Test URL-en"));
+    expect(at("Test URL-en")).toBeLessThan(at("Versjoner"));
     expect(order.at(-1)).toBe("Avpubliser MCP-serveren");
   });
 
@@ -1023,9 +1108,9 @@ describe("/fleet", () => {
       },
       [`${serverPath}/generations/4`]: {
         spec: { allowedTools: ["importert_verktøy"] },
-        status: { submittedBy: { name: "seed" } },
+        status: { submittedBy: { kind: "System", name: "seed" } },
       },
-      [`${serverPath}/generations/3`]: { spec: {}, status: { submittedBy: { name: "A123456" } } },
+      [`${serverPath}/generations/3`]: { spec: {}, status: { submittedBy: { kind: "User", team: "team-a" } } },
       [`${serverPath}/generations/2`]: { spec: {}, status: { approvedAt: T } },
       [`${serverPath}/history`]: {
         items: [
@@ -1118,7 +1203,10 @@ describe("/fleet", () => {
   it("recognizes an approved snapshot as previously published with an empty history", async () => {
     stub({
       [`${serverPath}/history`]: { items: [] },
-      [`${serverPath}/generations/1`]: { spec: {}, status: { submittedBy: { name: "A1" }, approvedAt: T } },
+      [`${serverPath}/generations/1`]: {
+        spec: {},
+        status: { submittedBy: { kind: "User", team: "team-a" }, approvedAt: T },
+      },
     });
     render(await ServerPage(params("team-a", "docs")));
     const row = screen.getByRole("heading", { name: "Versjon 1 Publisert tidligere" }).closest("li")!;
@@ -1139,7 +1227,23 @@ describe("/fleet", () => {
     expect(screen.queryByRole("heading", { name: "Versjon 3 Venter på godkjenning" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Versjon 3 er utløpt" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Godkjenn versjon/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Send inn på nytt" })).toHaveAttribute(
+      "href",
+      "/fleet/mcp-servere/team-a/docs/endre"
+    );
     expect(screen.queryByText(/Neste steg/)).toBeNull();
+    cleanup();
+    // Team copilot outside team-a cannot open /endre, so it gets no link.
+    stub({
+      [serverPath]: {
+        ...active,
+        status: { ...active.status, pending: { ...active.status.pending, expiresAt: "2000-01-01T00:00:00Z" } },
+      },
+      [`${API}/whoami`]: { name: "A123456", teams: ["copilot"] },
+    });
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Versjon 3 er utløpt" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Send inn på nytt" })).toBeNull();
   });
 
   it("shows effective risk changes in the rollback diff when allowed tools are unchanged", async () => {
@@ -1197,11 +1301,11 @@ describe("/fleet", () => {
     expect(within(diff).getByText("− nytt_verktøy")).toBeInTheDocument();
     for (const [label, current, target] of [
       ["Datakategori", "Interne data", "Fortrolige data"],
-      ["App", "live-app", "old-app"],
-      ["Adresse til appen", "https://live.example.com/mcp", "https://old.example.com/mcp"],
+      ["Appen bak MCP-serveren", "live-app", "old-app"],
+      ["Intern URL til appen", "https://live.example.com/mcp", "https://old.example.com/mcp"],
       ["Registeroppføring", "nav/docs", "Fjernet"],
       ["Versjon i registeret", "2.0.0", "Fjernet"],
-      ["Adresser i registeret", "streamable-http https://registry.example.com/mcp", "Fjernet"],
+      ["URL-er i registeret", "streamable-http https://registry.example.com/mcp", "Fjernet"],
     ]) {
       const row = within(diff).getByRole("rowheader", { name: label }).closest("tr")!;
       expect(
@@ -1344,7 +1448,7 @@ describe("/fleet/godkjenning", () => {
     const other = (namespace: string, name: string, expiresAt?: string) => {
       const s = server();
       s.metadata = { ...s.metadata, namespace, name };
-      Object.assign(s.status.pending, { submittedBy: { kind: "User", name: "B654321" }, expiresAt });
+      Object.assign(s.status.pending, { submittedBy: { kind: "User", team: "team-a" }, expiresAt });
       return s;
     };
     const soon = new Date(Date.now() + 3.5 * 24 * 60 * 60 * 1000).toISOString();
@@ -1397,7 +1501,7 @@ describe("/fleet/godkjenning", () => {
     it("approves inline against the server's own namespace", async () => {
       platform();
       await owner("team-b");
-      fireEvent.click(screen.getByRole("button", { name: "Godkjenn" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Godkjenn versjon/ }));
       await vi.waitFor(() => {
         const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === "/api/fleet");
         expect(JSON.parse(String(call![1]!.body))).toMatchObject({
@@ -1420,7 +1524,7 @@ describe("/fleet/godkjenning", () => {
   it("shows others only their own teams, with no filter and no «Godkjenn»", async () => {
     await page("team-a");
     expect(screen.queryByRole("combobox", { name: "Vis team" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Godkjenn versjon/ })).toBeNull();
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));
     expect(urls).not.toContain(`http://fc${API}/mcpservers`);
   });
@@ -1434,62 +1538,62 @@ describe("/fleet/godkjenning", () => {
 });
 
 describe("ServerInbox avatars", () => {
-  const by = (who: string) => {
+  const by = (self = false) => {
     const s = server() as unknown as MCPServer;
-    s.status.pending!.submittedBy = { name: who };
+    s.status.pending!.submittedBy = { kind: "User", team: "team-a", self };
     return s;
   };
   it("shows up to three initials from the signed-in person's name, never the NAVident letter", () => {
-    const { container } = render(
-      <ServerInbox servers={[by("Z990001")]} me="Z990001" myName="Hans Kristian Flaatten" />
-    );
+    const { container } = render(<ServerInbox servers={[by(true)]} me="Z990001" myName="Hans Kristian Flaatten" />);
     expect(screen.getByText(/^Sendt inn av Hans Kristian Flaatten \(deg\) for \d+ dager siden$/)).toBeInTheDocument();
     expect(container.textContent).toContain("HKF");
   });
   it("shows «Godkjenn» on an approver's own version, not on a non-approver's", () => {
-    render(<ServerInbox servers={[by("Z990001")]} me="Z990001" approver />);
-    expect(screen.getByRole("button", { name: "Godkjenn" })).toBeInTheDocument();
+    render(<ServerInbox servers={[by(true)]} me="Z990001" approver />);
+    expect(screen.getByRole("button", { name: /^Godkjenn versjon/ })).toBeInTheDocument();
     expect(screen.getByText("Hvem kan godkjenne:")).toBeInTheDocument();
     cleanup();
-    render(<ServerInbox servers={[by("Z990001")]} me="Z990001" />);
-    expect(screen.queryByRole("button", { name: "Godkjenn" })).toBeNull();
+    render(<ServerInbox servers={[by(true)]} me="Z990001" />);
+    expect(screen.queryByRole("button", { name: /^Godkjenn versjon/ })).toBeNull();
     expect(screen.getByText("Venter på:")).toBeInTheDocument();
   });
-  it("shows a person icon for someone else when fleet-control has no name, only the NAVident", () => {
-    const { container } = render(
-      <ServerInbox servers={[by("F123456")]} me="Z990001" myName="Hans Kristian Flaatten" />
-    );
-    expect(screen.getByText(/^Sendt inn av F123456 for \d+ dager siden$/)).toBeInTheDocument();
+  it("hides «Godkjenn» on an expired version, even for team copilot, and names who must resubmit", () => {
+    const s = by();
+    s.status.pending!.expiresAt = "2000-01-01T00:00:00Z";
+    render(<ServerInbox servers={[s]} me="Z990001" approver />);
+    expect(screen.queryByRole("button", { name: /^Godkjenn/ })).toBeNull();
+    expect(screen.getByText("Utløpt")).toBeInTheDocument();
+    expect(screen.getByText("Utløpt. team-a må sende inn versjonen på nytt.")).toBeInTheDocument();
+  });
+  it("shows a person icon and the team for someone else when fleet-control has no name", () => {
+    const { container } = render(<ServerInbox servers={[by()]} me="Z990001" myName="Hans Kristian Flaatten" />);
+    expect(screen.getByText(/^Sendt inn av en person på team-a for \d+ dager siden$/)).toBeInTheDocument();
     const avatar = container.querySelector("[aria-hidden]")!;
     expect(avatar.querySelector("svg")).not.toBeNull();
     expect(avatar.textContent).toBe("");
   });
-  it("shows someone else's name and initials when fleet-control has it, the NAVident otherwise", () => {
-    const s = by("F123456");
-    s.status.pending!.submittedBy = { name: "F123456", displayName: "Ola Testmann" };
+  it("shows someone else's name and initials when fleet-control has it", () => {
+    const s = by();
+    s.status.pending!.submittedBy = { kind: "User", team: "team-a", displayName: "Ola Testmann" };
     const { container } = render(<ServerInbox servers={[s]} me="Z990001" />);
     expect(screen.getByText(/^Sendt inn av Ola Testmann for \d+ dager siden$/)).toBeInTheDocument();
-    expect(container.textContent).not.toContain("F123456");
     expect(container.querySelector("[aria-hidden]")!.textContent).toBe("OT");
   });
-  it("shows the history actor's name, falling back to the NAVident", () => {
+  it("shows the history actor's name, falling back to the team", () => {
     const at = new Date().toISOString();
     render(
       <Historikk
         events={[
-          { at, action: "draft_submitted", actor: { kind: "User", name: "F123456", displayName: "Ola Testmann" } },
-          { at, action: "approved_published", actor: { kind: "User", name: "G654321" } },
+          { at, action: "draft_submitted", actor: { kind: "User", team: "team-a", displayName: "Ola Testmann" } },
+          { at, action: "approved_published", actor: { kind: "User", team: "team-a" } },
         ]}
       />
     );
     expect(screen.getByText("Ola Testmann")).toBeInTheDocument();
-    expect(screen.queryByText("F123456")).toBeNull();
-    expect(screen.getByText("G654321")).toBeInTheDocument();
+    expect(screen.getByText("en person på team-a")).toBeInTheDocument();
   });
   const initials = (myName?: string) =>
-    render(<ServerInbox servers={[by("Z990001")]} me="Z990001" myName={myName} />).container.querySelector(
-      "[aria-hidden]"
-    )!;
+    render(<ServerInbox servers={[by(true)]} me="Z990001" myName={myName} />).container.querySelector("[aria-hidden]")!;
   it("shows one initial for a one-word name", () => {
     expect(initials("Madonna").textContent).toBe("M");
   });
@@ -1506,7 +1610,7 @@ describe("ServerInbox avatars", () => {
   });
   it("writes «deg» alone without a name, and «Navn (deg)» on the server page with one", async () => {
     const own = server();
-    Object.assign(own.status.pending, { submittedBy: { kind: "User", name: "A123456" } });
+    Object.assign(own.status.pending, { submittedBy: { kind: "User", team: "team-a", self: true } });
     const { ServerDetail } = await import("./server-detail");
     const detail = (myName?: string) =>
       render(<ServerDetail server={own as unknown as MCPServer} events={[]} me="A123456" myName={myName} owner />);
@@ -1537,30 +1641,10 @@ describe("/fleet/admin", () => {
     ...extra,
   });
   const platform = (extra: Record<string, unknown> = {}) => stub(platformRoutes(extra));
-  const stubCluster = (
-    cluster: "prod-gcp" | "dev-gcp",
-    overrides: Record<string, unknown> = {},
-    status: Record<string, number> = {}
-  ) => {
-    vi.stubEnv("NAIS_CLUSTER_NAME", cluster);
-    vi.stubEnv("FLEET_CONTROL_URL", "http://fleet-control");
-    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas/exchange");
-    const all = { ...routes, ...overrides };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        if (url === "http://texas/exchange") return new Response(JSON.stringify({ access_token: "obo" }));
-        const path = url.replace("http://fleet-control", "");
-        if (status[path]) return new Response("{}", { status: status[path] });
-        return path in all ? new Response(JSON.stringify(all[path])) : new Response("{}", { status: 404 });
-      })
-    );
-  };
   beforeEach(() => {
     nav.path = "/fleet/admin";
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
-    vi.mocked(fleetDevWhoami).mockClear();
     vi.mocked(notFound).mockClear();
     vi.mocked(redirect).mockClear();
     vi.stubEnv("NODE_ENV", "development");
@@ -1597,8 +1681,8 @@ describe("/fleet/admin", () => {
     await page();
     expect(screen.getByRole("heading", { name: "Oversikt for team copilot", level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/1 MCP-server venter på godkjenning/)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Gi tilgang til tools" }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Gi tilgang til docs" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Godkjenn tilgang for .* til tools$/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /^Godkjenn tilgang for .* til docs$/ })).toBeNull();
     expect(screen.getByRole("link", { name: "aksel/studio" })).toHaveAttribute("href", "/fleet/agenter/aksel/studio");
   });
 
@@ -1629,59 +1713,4 @@ describe("/fleet/admin", () => {
     const otherMenu = within(other.container.querySelector('nav[aria-label="Fleet"]') as HTMLElement);
     expect(otherMenu.queryByRole("link", { name: "Oversikt for team copilot" })).toBeNull();
   });
-
-  it("does not run the dev probe for non-members of team copilot", async () => {
-    // The admin lists succeed, so only the membership check can stop the page before the probe.
-    stubCluster("prod-gcp", {
-      ...platformRoutes(),
-      [`${API}/whoami`]: { name: "B123456", oid: "x", teams: ["team-a"] },
-    });
-    vi.stubEnv("FLEET_DEV_PROBE", "true");
-    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(fleetDevWhoami).not.toHaveBeenCalled();
-  });
-
-  it("does not run the dev probe when whoami fails with 503", async () => {
-    stubCluster("prod-gcp", {}, { [`${API}/whoami`]: 503 });
-    vi.stubEnv("FLEET_DEV_PROBE", "true");
-    await page();
-    expect(screen.getByRole("button", { name: "Prøv igjen" })).toBeInTheDocument();
-    expect(fleetDevWhoami).not.toHaveBeenCalled();
-  });
-
-  it("shows the dev probe section when the probe succeeds for a team copilot member", async () => {
-    stubCluster("prod-gcp", platformRoutes());
-    vi.stubEnv("FLEET_DEV_PROBE", "true");
-    vi.mocked(fleetDevWhoami).mockResolvedValueOnce({ state: "ok", status: 200, ident: "A123456", teams: 2 });
-    await page();
-    expect(fleetDevWhoami).toHaveBeenCalledOnce();
-    expect(screen.getByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeInTheDocument();
-    expect(screen.getByText("Dev svarte 200. Identitet: A123456, 2 team.")).toBeInTheDocument();
-  });
-
-  it("shows the dev probe 401 status without navigating", async () => {
-    stubCluster("prod-gcp", platformRoutes());
-    vi.stubEnv("FLEET_DEV_PROBE", "true");
-    vi.mocked(fleetDevWhoami).mockResolvedValueOnce({ state: "unavailable", status: 401 });
-    await page();
-    expect(fleetDevWhoami).toHaveBeenCalledOnce();
-    expect(screen.getByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeInTheDocument();
-    expect(screen.getByText("Dev svarte ikke (401).")).toBeInTheDocument();
-    expect(redirect).not.toHaveBeenCalled();
-    expect(notFound).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["prod-gcp" as const, undefined],
-    ["dev-gcp" as const, "true"],
-  ])(
-    "hides the dev probe section and skips the probe when cluster=%s and FLEET_DEV_PROBE=%j",
-    async (cluster, flag) => {
-      stubCluster(cluster, platformRoutes());
-      vi.stubEnv("FLEET_DEV_PROBE", flag);
-      await page();
-      expect(screen.queryByRole("heading", { name: "Diagnose: dev-fleet-control" })).toBeNull();
-      expect(fleetDevWhoami).not.toHaveBeenCalled();
-    }
-  );
 });

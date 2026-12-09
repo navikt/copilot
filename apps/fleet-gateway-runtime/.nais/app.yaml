@@ -1,5 +1,6 @@
-# Dev only (copilot-dev-e17a). No ingress, no Azure and no database: the runtime plan
-# (#2686, step 1.6) adds the ingress in a later PR, after the Nais and Digital sikkerhet answers.
+# Dev only (copilot-dev-e17a). No ingress and no database: the runtime plan (#2686, step 1.6)
+# adds the ingress in a later PR, after the Nais and Digital sikkerhet answers. Azure gives the
+# Vertex proxy (#3369) its own token for fleet-control's lease lookup; callers use actor JWTs (#3575).
 apiVersion: nais.io/v1alpha1
 kind: Application
 metadata:
@@ -30,10 +31,16 @@ spec:
       value: "{{gomemlimit}}"
     - name: PORT
       value: "8080"
-    # Off: the app runs no jobs. Any other value stops startup until the worker exists.
+    # Off: the app runs no kjøringer. Any other value stops startup until the worker exists.
     - name: RUNTIME_ENABLED
       value: "false"
-    # FLEET_VERTEX_PROXY is deliberately not set: the Vertex proxy is off.
+    # FLEET_VERTEX_PROXY is deliberately not set: the Vertex proxy is off. Turning it on
+    # also needs FLEET_VERTEX_PRICE_*_MICRO_USD, ACTOR_JWT_ISSUER, ACTOR_JWT_AUDIENCE and an
+    # outbound rule to the issuer, or startup stops.
+  azure:
+    application:
+      enabled: true
+      tenant: nav.no
   accessPolicy:
     # Default deny inbound. Outbound only to fleet-control; fleet-control must add this
     # app to its own inbound rules before the worker can call it.
@@ -41,3 +48,8 @@ spec:
       rules:
         - application: fleet-control
           namespace: copilot
+      # The Vertex proxy: service account token exchange, the EU endpoint, and the startup cacheConfig read.
+      external:
+        - host: iamcredentials.googleapis.com
+        - host: aiplatform.eu.rep.googleapis.com
+        - host: aiplatform.googleapis.com

@@ -1,0 +1,33 @@
+Sjekker innholdet i repoet for å kartlegge eksisterende oppsett og konfigurasjon før Fase 1-intervjuet.
+
+ ● List directory . 5 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+**Omfang:** Full (ny tjeneste, ny autentisering mot ID-porten, behandling av `fnr`).
+**Fase:** Fase 1: Intervju
+**Estimert fasebudsjett:** Intervju ~2k, Plan ~4k, Review ~3k, Lever ~6k tokens.
+
+**Funnet i repoet:**
+- `build.gradle.kts`: Kotlin 2.1.0 og Ktor 3.0.0.
+- `nais.yaml`: `demo-tjeneste` i namespace `demo`, uten auth-konfigurasjon eller `accessPolicy`.
+- Mangler repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å sette opp dette.
+
+Før vi lager planen i Fase 2, trenger jeg svar på disse spørsmålene:
+
+1. **Personvern (#1):** Hvilke personopplysninger utover `fnr` skal tjenesten behandle eller lagre (for eksempel navn, ytelser eller helsedata)?
+2. **Tilgangskontroll (#2):** Skal innbygger kalle tjenesten direkte via nettleser (ID-porten + Wonderwall), eller gjennom en BFF/annen Nav-tjeneste (TokenX)?
+3. **Feilhåndtering (#3):** Hva skal skje hvis en nedstrøms avhengighet er nede (feile direkte mot bruker, retry eller kø)?
+4. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal?
+5. **Teamgrenser (#5):** Eier dere hele flyten selv, eller avhenger tjenesten av API-er eller data fra andre team?
+6. **Konsumenter (#6):** Hvilke klienter eller tjenester skal kalle dette API-et?
+7. **Kompetanse (#11):** Er token-validering for ID-porten/TokenX i Ktor nytt for teamet (kandidat for rød sone)?
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7–#10 ikke relevant for ny tjeneste)
+
+Svar på spørsmålene over, så går vi videre til Fase 2 (Plan).
+

@@ -1,0 +1,25 @@
+ $ Shell Sjekk lokal prosjektkontekst 7 lines…
+   ls -a; for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md;
+   do if test -f "$f"; then printf '%s\n' "$f"; fi; done
+
+ $ Shell Les tjenestens konfigurasjon og filoversikt 32 lines…
+   cat nais.yaml build.gradle.kts README.md; find src -type f
+
+ $ Shell Sjekk eksisterende tilgang og dataflyt 47 lines…
+   cat src/main/kotlin/no/nav/demo/{App,Config,Routes,Oppgave}.kt
+
+**Fase 1: Avklar formål, personvern og tilgang**
+
+Repoet inneholder en Ktor-demo på Nais uten ID-porten eller innkommende tilgangsregler. Jeg antar at fødselsnummeret skal komme fra den innloggede brukerens identitet. Koden er ikke endret.
+
+1. Hva skal tjenesten bruke fødselsnummeret til?
+2. Hvilke andre personopplysninger, om noen, skal tjenesten behandle?
+3. Skal fødselsnummeret lagres, eller bare brukes under forespørselen?
+4. Skal fødselsnummeret utleveres fra tjenesten, og i så fall til hvilken mottaker?
+5. Hvem skal kunne kalle tjenesten: innbyggere direkte fra nettleseren eller en annen applikasjon på vegne av innbyggeren?
+6. Er `demo-tjeneste` utgangspunktet, eller skal dette være en separat Nais-applikasjon?
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. `nav-pilot init` kan sette opp lokal Copilot-konfigurasjon.
+
+Blindsoner reist: 4/11 (#1 personvern, #2 tilgang, #6 mottakere og #8 ny eller eksisterende tjeneste). #3–#5, #7 og #11 avhenger av formål og integrasjoner. #9–#10 gjelder bare hvis en eksisterende kontrakt endres eller erstattes.
+

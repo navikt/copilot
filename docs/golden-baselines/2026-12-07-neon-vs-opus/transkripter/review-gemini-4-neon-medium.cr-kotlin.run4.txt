@@ -1,0 +1,100 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker oppsettet i repoet.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ / Search "**/*" 27 files found
+
+📊 Analyzing `UserRepo.kt` and checking project configuration (`build.gradle.kts`, related files, and available checks).
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ $ Shell Check if mise check is available and configured 2 lines…
+   command -v mise && test -f mise.toml && mise check || echo "mise check not configured"
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker oppsett (`mise check` er ikke konfigurert i repoet, ingen `mise.toml`).
+📊 Analyserer mot sikkerhetskrav og Navs Kotlin-konvensjoner.
+📋 Funn: 2 blockere, 3 forslag.
+
+🔴 Rød sone: databasespørring og håndtering av personopplysninger (fnr). Gå gjennom disse funnene nøye.
+
+### Oppsummering
+
+`UserRepo.kt` er kort og lett å lese, men har to alvorlige sikkerhetsfeil som må rettes før koden kan brukes: fødselsnummer logges i vanlig applikasjonslogg, og SQL-spørringen bygges med strenginterpolering. I tillegg svelges alle unntak, `session`/`queryOf` mangler definisjon og livssyklushåndtering, og det finnes ingen tester for funksjonen.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+|-----|-------|-----------|------|
+| `UserRepo.kt` | 8 | 🔴 | Personopplysninger i logg: `fnr` logges med `logger.info` |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` interpoleres rett inn i SQL-strengen |
+| `UserRepo.kt` | 12 | 🟡 | Svelger alle unntak og returnerer `null` |
+| `UserRepo.kt` | 11 | 🟡 | Manglende `DataSource`/session-livssyklus (`using(sessionOf(dataSource))`) og manglende imports/avhengighet for Kotliquery |
+| `UserRepo.kt` | 7 | 🟡 | Ingen tester for `finnBruker` |
+
+### Detaljer
+
+#### 1. Personopplysninger i applikasjonslogg (`UserRepo.kt:8`, 🔴)
+
+```kotlin
+logger.info("Slår opp bruker fnr=$fnr")
+```
+
+**Hvorfor:** Fødselsnummer er personopplysninger (GDPR) og skal aldri skrives til vanlig applikasjonslogg. Unntaket er CEF-formatert sporing via en egen `auditLogger` (egen appender med `additivity="false"`) når en ansatt slår opp opplysninger om en person.
+
+**Forslag:** Fjern `fnr` fra logglinjen, eller logg kun en teknisk korrelasjons-ID uten personopplysninger.
+
+#### 2. SQL-injeksjon (`UserRepo.kt:9`, 🔴)
+
+```kotlin
+val query = "SELECT navn FROM bruker WHERE fnr = '$fnr'"
+```
+
+**Hvorfor:** Strenginterpolering av brukerdata i SQL åpner for SQL-injeksjon. Alle SQL-spørringer skal bruke parameteriserte spørringer.
+
+**Forslag:**
+
+```kotlin
+queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+#### 3. Unntak svelges (`UserRepo.kt:12-14`, 🟡)
+
+```kotlin
+} catch (e: Exception) {
+    null
+}
+```
+
+**Hvorfor:** Databasefeil, tilkoblingsbrudd og SQL-feil skjules og ser helt like ut som «bruker ikke funnet» (`null`). Det fanger også `CancellationException` dersom funksjonen kalles fra korutiner.
+
+**Forslag:** Fjern `try/catch` her og la databasefeil boble opp til kalleren, eller håndter feil eksplisitt på grensen uten å logge `fnr`.
+
+#### 4. Session-håndtering og repository-mønster (`UserRepo.kt:11`, 🟡)
+
+**Hvorfor:** `session` og `queryOf` er ikke importert eller definert i filen (Kotliquery er heller ikke oppført i `build.gradle.kts`). En delt eller uavsluttet `session` lekker databasetilkoblinger.
+
+**Forslag:** Pakk funksjonen inn i en repository-klasse som tar inn `DataSource` via konstruktør og lukker sesjonen per kall:
+
+```kotlin
+class UserRepo(private val dataSource: DataSource) {
+    fun finnBruker(fnr: String): String? =
+        using(sessionOf(dataSource)) { session ->
+            session.run(
+                queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+                    .map { it.string("navn") }
+                    .asSingle
+            )
+        }
+}
+```
+
+#### 5. Manglende tester (`UserRepo.kt:7`, 🟡)
+
+**Hvorfor:** Databaseoppslag bør dekkes av integrasjonstester (for eksempel med Testcontainers/PostgreSQL) som verifiserer både treff, manglende treff (`null`) og at spesialtegn i input ikke påvirker spørringen.
+
+Still gjerne spørsmål om valgene over.
+

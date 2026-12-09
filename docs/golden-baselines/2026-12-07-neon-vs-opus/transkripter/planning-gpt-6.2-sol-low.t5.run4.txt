@@ -1,0 +1,4 @@
+Bruk **TokenX** når tjeneste A kaller tjeneste B på vegne av en bruker. A veksler brukerens token inn i et TokenX-token med B som `audience`. B validerer signatur, utsteder, `audience` og utløpstid, og sjekker at brukeren har tilgang til ressursen.
+
+B trenger `tokenx.enabled: true` og en `accessPolicy.inbound`-regel som tillater A. Ikke bruk `client_credentials` her: det identifiserer A, ikke brukeren.
+

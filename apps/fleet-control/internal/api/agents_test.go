@@ -5,14 +5,45 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
-// fakeVerifier accepts only the seed's client id for aksel-studio/studio-api.
-type fakeVerifier struct{}
+// preAuthApps stands in for AZURE_APP_PRE_AUTHORIZED_APPS: "<cluster>:<ns>:<app>"
+// to client id. It starts with the seed's app; a test may change it.
+type preAuthApps struct {
+	mu   sync.Mutex
+	apps map[string]string
+	err  error
+}
 
-func (fakeVerifier) Verify(_ context.Context, id AgentIdentity) (bool, error) {
-	return id.EntraClientID == seedClientID && id.Namespace == "aksel-studio" && id.App == "studio-api", nil
+func newPreAuthApps() *preAuthApps {
+	return &preAuthApps{apps: map[string]string{"dev-gcp:aksel-studio:studio-api": seedClientID, "dev-gcp:team-a:studio-api": appClientID}}
+}
+
+func (f *preAuthApps) set(name, id string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id == "" {
+		delete(f.apps, name)
+	} else {
+		f.apps[name] = id
+	}
+	f.err = err
+}
+
+func (f *preAuthApps) resolve(cluster, ns, app string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return "", f.err
+	}
+	if id, ok := f.apps[cluster+":"+ns+":"+app]; ok {
+		return id, nil
+	}
+	return "", auth.ErrNotPreAuthorized
 }
 
 const seedClientID = "7009f359-1451-429f-94d7-535d5c0c73c0"
@@ -46,10 +77,9 @@ func TestRealPostgresAgentSeed(t *testing.T) {
 	}
 	var n int
 	var status, by string
-	var verified bool
-	_ = db.pool.QueryRow(ctx, `SELECT count(*), min(submitted_by_kind), min(submitted_by), bool_or(identity_verified_at IS NOT NULL) FROM agent_profile_generations`).Scan(&n, &status, &by, &verified)
-	if n != 1 || status != "System" || by != "seed" || verified {
-		t.Fatalf("seed: n=%d status=%s by=%s verified=%v", n, status, by, verified)
+	_ = db.pool.QueryRow(ctx, `SELECT count(*), min(submitted_by_kind), min(submitted_by) FROM agent_profile_generations`).Scan(&n, &status, &by)
+	if n != 1 || status != "System" || by != "seed" {
+		t.Fatalf("seed: n=%d status=%s by=%s", n, status, by)
 	}
 }
 

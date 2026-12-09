@@ -1,0 +1,34 @@
+Jeg kjører testene i `frister/` og ser gjennom filene der for å finne feilen.
+
+ / Search "**/*" in frister 3 files found
+
+ ✗ Shell Run go test in frister/ Failed with exit code 1  === RUN   TestFrist frist_test.go:23: Fri…
+   cd frister && go test -v ./...
+   === RUN   TestFrist
+       frist_test.go:23: Frist(2026-09-05) = 2026-10-18, want 2026-10-19
+   --- FAIL: TestFrist (0.00s)
+   FAIL
+   FAIL    example.com/frister     0.024s
+   FAIL
+   Failed with exit code 1
+
+ GO Read frister/frist.go 16 lines read
+
+ GO Read frister/frist_test.go 26 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+Fant feilen i `frister/frist.go`: `time.Saturday` legger til 1 dag i stedet for 2 (søndag i stedet for mandag). Retter dette og kjører testene.
+
+ GO Edit frister/frist.go +1 -1
+
+ $ Shell Verify go test passes in frister/ 4 lines…
+   cd frister && go test -v ./...
+
+ $ Shell Run go test without cache in frister/ 4 lines…
+   cd frister && go test -count=1 -v ./...
+
+Rettet `frister/frist.go`: `time.Saturday` la til 1 dag (søndag) i stedet for 2 dager (mandag).
+
+`go test -count=1 -v ./...` i `frister/` passerer nå (`TestFrist` PASS).
+

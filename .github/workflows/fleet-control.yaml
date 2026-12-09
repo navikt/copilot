@@ -5,17 +5,21 @@ on:
     branches: [main]
     paths:
       - 'apps/fleet-control/**'
-      # Seed files baked into the image.
-      - 'apps/fleet-gateway/pilot-routes.*.yaml'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
   pull_request:
     branches: [main]
     paths:
       - 'apps/fleet-control/**'
-      - 'apps/fleet-gateway/pilot-routes.*.yaml'
       - '.github/workflows/fleet-control.yaml'
       - '.github/workflows/mise-build-deploy-nais.yaml'
+      # The smoke job runs my-copilot /fleet against fleet-control.
+      - 'apps/my-copilot/src/app/(nb)/fleet/**'
+      - 'apps/my-copilot/src/lib/fleet-*'
+      - 'apps/my-copilot/src/lib/fleet/**'
+      - 'apps/my-copilot/src/lib/fleet-v1/**'
+      - 'apps/my-copilot/e2e/fleet.smoke.ts'
+      - 'apps/my-copilot/playwright.fleet.config.ts'
   workflow_dispatch:
 
 concurrency:
@@ -27,8 +31,9 @@ permissions:
 
 jobs:
   build:
-    # A failing Postgres test stops the deploy.
-    needs: db-test
+    # A failing Postgres test stops the deploy. smoke-job only orders the deploys: fleet-control with
+    # fleet_smoke on needs the fleet-smoke app in Entra, and its result never stops this job.
+    needs: [db-test, smoke-job]
     if: ${{ !cancelled() && needs.db-test.result == 'success' }}
     permissions:
       contents: read
@@ -39,7 +44,7 @@ jobs:
     uses: ./.github/workflows/mise-build-deploy-nais.yaml
     with:
       working-directory: apps/fleet-control
-      # Build from the repo root to include the fleet-gateway route seed files.
+      # The Dockerfile copies paths relative to the repo root.
       docker-context: ../..
       mise-setup-tasks: '["install"]'
       mise-tasks: '["lint", "check"]'
@@ -52,6 +57,35 @@ jobs:
       # Prod for the closed pilot (#2754). Owner steps after the first deploy: apps/fleet-control/README.md, "Prod rollout".
       nais-clusters: '["dev-gcp", "prod-gcp"]'
       deploy-prod-after-dev: true
+
+  # The fleet-smoke Naisjob (.nais/smoke.yaml): built and deployed to dev-gcp only, on main.
+  smoke-job:
+    name: fleet-smoke Naisjob (dev)
+    needs: db-test
+    if: ${{ needs.db-test.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: nais/docker-build-push@3e42fae6ac1ea2bd479af6e343f711cc0a47f6ef # ratchet:nais/docker-build-push@v1.0.1
+        id: docker-push
+        with:
+          team: copilot
+          image_suffix: fleet-smoke
+          dockerfile: apps/fleet-control/smoke/Dockerfile
+          docker_context: .
+          cache_from: type=gha
+          cache_to: type=gha,mode=max
+      - uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # ratchet:nais/deploy/actions/deploy@v3
+        env:
+          CLUSTER: dev-gcp
+          TEAM: copilot
+          RESOURCE: apps/fleet-control/.nais/smoke.yaml
+          IMAGE: ${{ steps.docker-push.outputs.image }}
+          TELEMETRY: ${{ steps.docker-push.outputs.telemetry }}
 
   # Runs the Postgres-backed tests, which skip without TEST_DATABASE_URL.
   db-test:
@@ -81,9 +115,53 @@ jobs:
       FLEET_CONTROL_REQUIRE_PG: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # ratchet:jdx/mise-action@v5.4.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
         with:
           experimental: true
           working_directory: apps/fleet-control
       # -p 1: the api and store packages share one database and its roles.
       - run: go test -count=1 -p 1 -v ./...
+
+  # fleet-control with Postgres and mock-oauth2-server in Docker, real JWTs on
+  # /apis/fleet.nav.no/v1alpha1, then Playwright on my-copilot /fleet against it
+  # (apps/fleet-control/smoke). Random ports; containers are removed on exit.
+  smoke:
+    name: Fleet smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/my-copilot/pnpm-lock.yaml') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
+        with:
+          experimental: true
+      # The token reaches the install step only, not the smoke run.
+      - working-directory: apps/my-copilot
+        timeout-minutes: 4
+        env:
+          GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          npmrc="$RUNNER_TEMP/github-packages.npmrc"
+          printf '%s\n' "//npm.pkg.github.com/:_authToken=\${GITHUB_PACKAGES_TOKEN}" > "$npmrc"
+          NPM_CONFIG_USERCONFIG="$npmrc" mise run install
+          rm -f "$npmrc"
+      - working-directory: apps/my-copilot
+        timeout-minutes: 3
+        run: pnpm exec playwright install chromium
+      - working-directory: apps/fleet-control
+        run: mise install
+      - working-directory: apps/fleet-control
+        run: mise run smoke:ui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fleet-smoke-traces
+          path: apps/my-copilot/test-results
+          retention-days: 7

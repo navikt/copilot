@@ -1,0 +1,10 @@
+ MD Read fakta.md 6 lines read
+
+ MD Create notis.md +7
+
+Jeg har skrevet notisen og lagret den i `notis.md`. Den er på omtrent 55 ord og bygger bare på fakta i `fakta.md`.
+
+Datoen bør du sjekke. `fakta.md` sier «Available from Monday 5 October» uten årstall, men i dag er det 7. desember 2026. Jeg har derfor skrevet «har vært tilgjengelig siden mandag 5. oktober». 5. oktober 2026 er en mandag, så datoen stemmer med 2026. Hvis lanseringen ennå ikke har skjedd, må du rette setningen.
+
+«AI review agent» er skrevet om til «KI-reviewagenten», og «AI buzzwords» er gjengitt som «KI-ord».
+

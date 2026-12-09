@@ -32,7 +32,6 @@ type Config struct {
 	ConsentTTL              time.Duration
 	RefreshGraceWindow      time.Duration
 	RTStorage               string
-	IdentitySource          string
 	TeamTokenStrategy       string
 	TexasIntrospectEndpoint string
 	DCREnabled              bool

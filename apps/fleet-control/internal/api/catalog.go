@@ -27,6 +27,9 @@ type CatalogEntry struct {
 		Registry     json.RawMessage `json:"registry,omitempty"`
 		// Tools carries the owner team's tool descriptions for other teams.
 		Tools []ToolDoc `json:"tools,omitempty"`
+		// ConsumerAccess is the published level, so a team picking a server
+		// sees whether its profile needs consent. Always set; ApproveAll when unset.
+		ConsumerAccess string `json:"consumerAccess"`
 	} `json:"spec"`
 	Status struct {
 		Route               *RouteStatus `json:"route,omitempty"`
@@ -49,8 +52,9 @@ func listCatalog(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error
 	if err != nil {
 		return err
 	}
-	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServerCatalogEntryList", "items": items})
-	return nil
+	return writePage(w, r, "MCPServerCatalogEntryList", items, func(e CatalogEntry) serverCursor {
+		return serverCursor{Namespace: e.Metadata.Namespace, Name: e.Metadata.Name}
+	})
 }
 
 func getCatalogEntry(w http.ResponseWriter, r *http.Request, _ caller, db *DB) error {
@@ -72,7 +76,7 @@ func getCatalogEntry(w http.ResponseWriter, r *http.Request, _ caller, db *DB) e
 func (d *DB) consumers(ctx context.Context, server string) ([]ConsumerRef, error) {
 	rows, err := d.pool.Query(ctx, `SELECT r.namespace, r.name FROM agent_profile_resources r
 		JOIN agent_profile_grants g ON g.namespace = r.namespace AND g.name = r.name AND g.generation = r.published_generation
-		WHERE g.server = $1 AND g.revoked_at IS NULL AND NOT r.revoked AND r.published_client_id IS NOT NULL
+		WHERE g.server = $1 AND g.revoked_at IS NULL AND NOT r.revoked
 		ORDER BY r.namespace, r.name`, server)
 	if err != nil {
 		return nil, err
@@ -82,7 +86,7 @@ func (d *DB) consumers(ctx context.Context, server string) ([]ConsumerRef, error
 
 // catalog lists published, unrevoked servers, optionally for one namespace or name.
 func (d *DB) catalog(ctx context.Context, ns, name string) ([]CatalogEntry, error) {
-	rows, err := d.pool.Query(ctx, `SELECT s.namespace, s.name, v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.approved_at
+	rows, err := d.pool.Query(ctx, `SELECT s.namespace, s.name, v.version, v.spec::text, v.approved_at
 		FROM servers s JOIN server_versions v ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version
 		WHERE s.status = 'published' AND ($1 = '' OR s.namespace = $1) AND ($2 = '' OR s.name = $2)
 		ORDER BY s.namespace, s.name`, ns, name)
@@ -101,6 +105,7 @@ func (d *DB) catalog(ctx context.Context, ns, name string) ([]CatalogEntry, erro
 		}
 		e.APIVersion, e.Kind = apiGroupVersion, "MCPServerCatalogEntry"
 		e.Spec.DataCategory, e.Spec.AllowedTools, e.Spec.Registry, e.Spec.Tools = s.DataCategory, s.AllowedTools, s.Registry, s.Tools
+		e.Spec.ConsumerAccess = accessName(s.ConsumerAccess)
 		if s.Upstream != nil {
 			e.Status.Route = &RouteStatus{Path: "/mcp/" + e.Metadata.Namespace + "/" + e.Metadata.Name}
 		}

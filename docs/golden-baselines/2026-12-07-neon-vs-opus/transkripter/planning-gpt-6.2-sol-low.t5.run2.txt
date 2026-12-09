@@ -1,0 +1,4 @@
+Bruk **TokenX** hvis brukertokenet kommer fra ID-porten, eller **Entra ID On-Behalf-Of (OBO)** hvis det kommer fra Entra ID.
+
+I begge tilfeller veksler tjeneste A inn brukerens token i et nytt token med tjeneste B som målgruppe. Ikke bruk `client_credentials`: da identifiserer tokenet tjeneste A, ikke brukeren.
+

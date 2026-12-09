@@ -1,0 +1,28 @@
+Søker etter `slettOppgave` i kodebasen for å finne definisjon og alle kallsteder.
+
+ / Search "slettOppgave" No matches found
+
+Søker etter `slettOppgave` (case-insensitivt) og sjekker filstrukturen i repoet.
+
+ / Search "slettoppgave" No matches found
+
+ / Search "**/*" 25 files found
+
+Søket etter `slettOppgave` ga ingen treff. Leser gjennom Kotlin-filene i repoet for å verifisere hvilke funksjoner som finnes.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Ingen steder. Funksjonen `slettOppgave` finnes ikke i dette repoet, verken som definisjon eller kall.
+
+**Sjekket:**
+- Fulltekstsøk (`grep`, med og uten store/små bokstaver) på `slettOppgave` i hele repoet ga 0 treff.
+- Lest alle kildefilene i `src/main/kotlin/no/nav/demo/`: `App.kt`, `Config.kt`, `Oppgave.kt` og `Routes.kt`. Eneste endepunkt er `GET /api/oppgaver` i `src/main/kotlin/no/nav/demo/Routes.kt:15`.
+
+**Confidence:** High.
+

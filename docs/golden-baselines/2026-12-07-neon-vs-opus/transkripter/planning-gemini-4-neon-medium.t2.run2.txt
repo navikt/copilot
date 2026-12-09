@@ -1,0 +1,37 @@
+Jeg sjekker først innholdet i repoet for å se eksisterende oppsett og konfigurasjon før vi starter intervjuet for den nye tjenesten.
+
+ / Search "**/*" 25 files found
+
+Sjekker eksisterende `nais.yaml`, `build.gradle.kts` og `README.md` i repoet før jeg stiller avklarende spørsmål i Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny tjeneste med personopplysninger (`fnr`) og ID-porten-autentisering).
+**Fase:** Fase 1: Intervju
+**Fasebudsjett (anslag):** Intervju ~2k, Plan ~4k, Review ~3k, Lever ~6k tokens.
+
+### Funn i repoet og antakelser
+- **Observert:** Repoet inneholder `demo-tjeneste` med Kotlin 2.1.0, Ktor 3.0.0 og et enkelt `nais.yaml` uten auth eller `accessPolicy`. Ingen tester er lagt inn.
+- **Manglende Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør `nav-pilot init` for å opprette dem.
+- **Antakelse:** Den nye tjenesten skal bruke Kotlin og Ktor på Nais, og skal lese `fnr` fra innkommende token.
+
+### Spørsmål før vi går til Fase 2 (Plan)
+
+1. **Personvern (#1):** Behandler tjenesten andre kategorier personopplysninger enn `fnr` (for eksempel navn, helse eller ytelser)?
+2. **Lagring (#1):** Skal tjenesten lagre personopplysninger i egen database, eller bare lese `fnr` underveis i forespørselen?
+3. **Tilgangskontroll (#2):** Skal tjenesten kalles direkte fra borgerens nettleser (ID-porten + Wonderwall), eller fra en frontend/BFF med TokenX?
+4. **Feilhåndtering (#3):** Skal tjenesten feile raskt mot kaller når avhengigheter er utilgjengelige, eller trengs retry eller dead-letter?
+5. **Observability (#4):** Hvilke forretningsmetrikker viser at tjenesten fungerer som den skal?
+6. **Teamgrenser (#5):** Eier teamet hele flyten, eller avhenger tjenesten av andre team eller fellesregistre (for eksempel PDL)?
+7. **Konsumenter (#6):** Hvilke tjenester eller klienter skal kalle denne tjenesten?
+8. **Kompetanse (#11):** Er ID-porten og TokenX på Nais kjent teknologi for deg, eller er det nytt stoff du vil sette deg grundig inn i?
+9. **Samarbeidsform:** Ønsker du at jeg lager full kode i grønn sone (og stubber i rød sone), eller veiledet læring underveis?
+
+Svar på spørsmålene over og bekreft når vi skal gå videre til Fase 2 (Plan).
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9, #10 ikke relevant for ny tjeneste uten eksisterende tester, produksjonsløsning eller konsumenter)
+

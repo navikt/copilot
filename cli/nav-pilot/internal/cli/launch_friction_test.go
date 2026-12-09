@@ -101,6 +101,14 @@ func TestStartCommandKeepsCpltFlags(t *testing.T) {
 	}
 }
 
+func TestStartCommandOmitsCpltSupervisorFD(t *testing.T) {
+	t.Parallel()
+	got := startCommand(ResolvedConfig{Client: "pi", ProjectDir: "/p", CpltFlags: []string{"--allow-clipboard", "--supervisor-fd=19"}})
+	if strings.Contains(got, "--supervisor-fd") || !strings.Contains(got, "--allow-clipboard") {
+		t.Fatalf("startCommand = %q", got)
+	}
+}
+
 // The printed command keeps the client arguments too, as --client-arg or
 // after --, whichever the user gave.
 func TestStartCommandKeepsClientArgs(t *testing.T) {

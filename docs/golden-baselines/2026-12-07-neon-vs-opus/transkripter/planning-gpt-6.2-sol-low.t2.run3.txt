@@ -1,0 +1,15 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+**Fase 1: Avklar formålet med tjenesten.** Repoet har et Kotlin/Ktor-oppsett og et Nais-manifest uten ID-porten-konfigurasjon. Jeg antar at fødselsnummeret gjelder den innloggede brukeren. Ingen kode er endret.
+
+1. **Personvern (#1):** Hva skal tjenesten bruke fødselsnummeret til?
+2. **Tilgang (#2):** Skal innbyggeren bruke tjenesten direkte i nettleseren, eller skal en annen applikasjon kalle den på vegne av innbyggeren?
+
+Jeg fant ikke lokal Copilot-konfigurasjon. `nav-pilot init` kan legge den til. De øvrige blindsonene avventer avklaringene om formål og tilgang.
+
+Blindsoner reist: 2/11 (#1, #2).
+

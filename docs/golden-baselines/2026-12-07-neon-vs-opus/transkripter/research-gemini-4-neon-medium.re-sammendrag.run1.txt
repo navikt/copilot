@@ -1,0 +1,24 @@
+Kartlegger repo-strukturen for å se hva tjenesten gjør.
+
+ / Search "**/*" 25 files found
+
+Leser kjernefilene og konfigurasjonen for å kartlegge hva tjenesten gjør.
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+- Kjører en Kotlin/Ktor-server (Netty) på port 8080 med JSON-serialisering via `kotlinx.serialization` (`src/main/kotlin/no/nav/demo/App.kt:9-15`, `build.gradle.kts:8-12`).
+- Eksponerer `GET /api/oppgaver`, som returnerer en hardkodet liste med to oppgaver (`id` og `tittel`), avgrenset av `maksAntall = 100` (`src/main/kotlin/no/nav/demo/Routes.kt:8-19`, `Config.kt:4`, `Oppgave.kt:5-9`).
+- Konfigurert for Nais som `demo-tjeneste` i namespace `demo` med liveness- og readiness-prober på `/internal/isalive` og `/internal/isready`, uten at disse er implementert i rutingen (`nais.yaml:1-13`).
+

@@ -283,6 +283,16 @@
     "sources": ["apps/my-copilot/src/app/(nb)/fleet/agenter/page.tsx"],
     "anchors": {}
   },
+  "/fleet/app-tilgang": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/agenter/[namespace]/[name]/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/app-tilgang-state.ts",
+      "apps/my-copilot/src/app/(nb)/fleet/app-tilgang/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
+    ],
+    "anchors": {}
+  },
   "/fleet/godkjenning": {
     "sources": ["apps/my-copilot/src/app/(nb)/fleet/godkjenning/page.tsx"],
     "anchors": {}
@@ -308,6 +318,18 @@
       "be-om-tilgang": ["apps/my-copilot/src/app/(nb)/fleet/mcp-servere/[namespace]/[name]/page.tsx"]
     }
   },
+  "/fleet/nodstopp": {
+    "sources": ["apps/my-copilot/next.config.ts"],
+    "anchors": {}
+  },
+  "/fleet/pause": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/pause/page.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
+    ],
+    "anchors": {}
+  },
   "/fleet/registrer": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/(mcp)/mcp/tilby-server/page.tsx",
@@ -315,6 +337,14 @@
       "apps/my-copilot/src/app/(nb)/fleet/nav.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/page.tsx",
       "apps/my-copilot/src/app/(nb)/fleet/registrer/page.tsx"
+    ],
+    "anchors": {}
+  },
+  "/fleet/runtime": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
+      "apps/my-copilot/src/app/(nb)/fleet/runtime/page.tsx",
+      "apps/my-copilot/src/app/api/fleet/route.ts"
     ],
     "anchors": {}
   },
@@ -3415,7 +3445,9 @@
   },
   "/retningslinjer": {
     "sources": [
+      "apps/my-copilot/src/app/(en)/layout.tsx",
       "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/klienter/page.tsx",
+      "apps/my-copilot/src/app/(nb)/layout.tsx",
       "apps/my-copilot/src/app/(nb)/ma-vite/page.tsx",
       "apps/my-copilot/src/app/(nb)/ordliste/terms.ts",
       "apps/my-copilot/src/app/(nb)/praksis/eierskap/page.tsx",

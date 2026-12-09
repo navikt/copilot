@@ -49,7 +49,7 @@ func TestSetActivePakke(t *testing.T) {
 	if got := PrimaryAgent("copilot"); got != "nav-pilot" {
 		t.Errorf("after SetActivePakke(nil): PrimaryAgent(copilot) = %q, want nav-pilot", got)
 	}
-	if got := ToOpenCodeModel(""); got != "github-copilot/gpt-6.1-sol" {
+	if got := ToOpenCodeModel(""); got != "github-copilot/gpt-6.2-sol" {
 		t.Errorf("after SetActivePakke(nil): ToOpenCodeModel(\"\") = %q, want the built-in default", got)
 	}
 }
@@ -180,7 +180,7 @@ func TestBuildCopilotArgsPakkeModel(t *testing.T) {
 	}{
 		{
 			name: "built-in default supplies GPT-6.1 Sol",
-			want: []string{"--agent", "nav-pilot", "--model", "gpt-6.1-sol"},
+			want: []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{
 			name:     "pakke declaration supplies the default model",

@@ -1,0 +1,24 @@
+ / Search "." in UserRepo.kt 12 lines found
+
+ ✗ Shell Run repository checks Failed with exit code 1  mise ERROR no tasks defined in /private/var…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ / Search "\b(finnBruker|session|queryOf)\b" in *.kt 2 lines found
+
+**3 blokkere, 1 forslag.** Ikke slå sammen før blokkerne er rettet. 🔴 Rød sone: SQL og personopplysninger.
+
+| Fil | Linje | Prioritet | Funn |
+|---|---:|---|---|
+| `UserRepo.kt` | 8 | 🔴 Blokker | Hele fødselsnummeret skrives til vanlig applikasjonslogg. Fjern fødselsnummeret fra loggmeldingen. |
+| `UserRepo.kt` | 9–11 | 🔴 Blokker | `fnr` settes inn som SQL-tekst. Det åpner for SQL-injeksjon. Bruk en bundet parameter i `queryOf`. |
+| `UserRepo.kt` | 11 | 🔴 Blokker | `session` og `queryOf` mangler både deklarasjon og import i koden som ble gjennomgått. Gi funksjonen tilgang til databasesesjonen og importer `queryOf` fra databiblioteket. |
+| `UserRepo.kt` | 12–13 | 🟡 Forslag | `catch (Exception)` gjør databasefeil umulige å skille fra «ingen bruker funnet». Returner `null` bare ved manglende treff, og la databasefeil gå til tjenestens feilhåndtering. |
+
+**Kontroll:** `mise check` kunne ikke kjøres fordi katalogen ikke definerer oppgaven. Kompilering er ikke verifisert.
+

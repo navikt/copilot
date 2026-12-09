@@ -4,6 +4,7 @@ import type { MCPServerSpec, RegistryEntry } from "@/lib/fleet-control";
 import { isGatewayUrl } from "@/components/detail-drawer/mcp-meta";
 import { isName } from "@/lib/fleet-names";
 import { EFFECT } from "@/lib/mcp-labels";
+import { APPROVER } from "@/lib/fleet-approval";
 import type { DiscoveredTool } from "@/lib/fleet-tools";
 
 export type Risk = "read" | "propose" | "write";
@@ -35,6 +36,8 @@ export type WizardState = {
   defaultRisk: Risk | "";
   rosRef: string;
   dataCategory: string;
+  /** spec.consumerAccess (F183); "" is ApproveAll. */
+  consumerAccess: string;
   readme: string;
   /** Registry entry (#3330); empty regName means the server is not in the registry. */
   regName: string;
@@ -57,6 +60,7 @@ export const emptyState = (team: string): WizardState => ({
   defaultRisk: "",
   rosRef: "",
   dataCategory: "",
+  consumerAccess: "",
   readme: "",
   regName: "",
   regTitle: "",
@@ -90,7 +94,7 @@ export function registryRunLabel(registry?: RegistryEntry) {
 }
 
 export const REGISTRY_REQUIRED =
-  "En MCP-server uten rute må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
+  "En MCP-server uten URL i fleet-gateway må ha en oppføring i registeret. Bruk «Avpubliser» for å fjerne den.";
 
 /** mcp-registry's rules for a name, description and tag (internal/registry/validation.go); fleet-control checks again. */
 export const REG_NAME = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -132,7 +136,7 @@ const remoteUrl = (v: string) => {
   return httpsUrl(v);
 };
 
-export const STEPS = ["Navn", "Mål-app", "MCP-endpoint", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
+export const STEPS = ["Navn", "Appen bak MCP-serveren", "URL", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
 
 /** The level a tool ends up on: its own, else defaultRisk, else write. */
 export const effectiveRisk = (t: WizardTool, d: Risk | ""): Risk => t.risk || d || "write";
@@ -163,9 +167,9 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
       } catch {
         // handled below
       }
-      if (!s.url) e.url = "Skriv den interne adressen.";
+      if (!s.url) e.url = "Skriv den interne URL-en.";
       else if (!u || u.protocol !== "http:" || u.search || u.hash || s.url.includes("?") || s.url.includes("#"))
-        e.url = `Adressen må begynne med http:// og gå til appen i ${s.team || "teamet"}, uten ? eller #.`;
+        e.url = `URL-en må begynne med http:// og gå til appen i ${s.team || "teamet"}, uten ? eller #.`;
       break;
     }
     case 4: {
@@ -195,15 +199,25 @@ export function validateStep(step: number, s: WizardState, opts: { requireRos: b
   return e;
 }
 
-export function validateData(s: Pick<WizardState, "dataCategory" | "readme">): Record<string, string> {
+export function validateData(
+  s: Pick<WizardState, "dataCategory" | "readme"> & Partial<Pick<WizardState, "consumerAccess">>
+): Record<string, string> {
   const e: Record<string, string> = {};
   if (!(DATA_CATEGORIES as readonly string[]).includes(s.dataCategory)) e.dataCategory = "Velg en datakategori.";
   if (bytes(s.readme) > MAX_README_BYTES) e.readme = "Beskrivelsen kan være høyst 64 KiB.";
+  if (s.consumerAccess === "Open" && !openAllowed(s.dataCategory)) e.consumerAccess = OPEN_REFUSED;
   return e;
 }
 
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
-  return { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  // This form has no level field: put the refusal on the data category the person just changed.
+  if (e.consumerAccess) {
+    e.dataCategory = `${OPEN_REFUSED} Fortrolige data krever minst «Godkjenn skriving». Endre nivået først.`;
+    delete e.consumerAccess;
+  }
+  if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
+  return e;
 }
 
 export function validateRegistry(s: WizardState, registryOnly = false, requireRemotes = false): Record<string, string> {
@@ -219,19 +233,19 @@ export function validateRegistry(s: WizardState, registryOnly = false, requireRe
   const d = s.regDescription.trim();
   if (!d || bytes(d) > MAX_REG_DESCRIPTION) e.regDescription = "Skriv en beskrivelse på 1 til 100 tegn.";
   if (bytes(s.regTitle.trim()) > 100) e.regTitle = "Tittelen kan være høyst 100 byte.";
-  if (s.websiteUrl.trim() && !httpsUrl(s.websiteUrl.trim())) e.websiteUrl = "Nettsiden må være en https-adresse.";
-  if (s.repoUrl.trim() && !httpsUrl(s.repoUrl.trim())) e.repoUrl = "Repoet må være en https-adresse.";
+  if (s.websiteUrl.trim() && !httpsUrl(s.websiteUrl.trim())) e.websiteUrl = "Nettsiden må være en https-URL.";
+  if (s.repoUrl.trim() && !httpsUrl(s.repoUrl.trim())) e.repoUrl = "Repoet må være en https-URL.";
   const tags = splitList(s.tags, /,/);
   if (tags.length > MAX_TAGS || !tags.every((t) => TAG.test(t)) || new Set(tags).size !== tags.length)
     e.tags = `Høyst ${MAX_TAGS} tagger med små bokstaver, tall og bindestrek, skilt med komma.`;
   const remotes = splitList(s.extraRemotes, /\n/);
-  if (registryOnly && requireRemotes && !remotes.length) e.extraRemotes = "Skriv minst én adresse.";
+  if (registryOnly && requireRemotes && !remotes.length) e.extraRemotes = "Skriv minst én URL.";
   else if (registryOnly && remotes.some((r) => isGatewayRemote(r) || isGatewayUrl(r)))
-    e.extraRemotes = "En adresse via fleet-gateway krever at MCP-serveren har en rute.";
+    e.extraRemotes = "En URL via fleet-gateway krever at MCP-serveren kjører gjennom Fleet.";
   else if (remotes.length > 10 || !remotes.every((r) => remoteUrl(r) && !isGatewayRemote(r)))
     e.extraRemotes =
-      "Én https-adresse per linje (eller http://localhost for en lokal server), høyst 10." +
-      (registryOnly ? "" : " Adressen via fleet-gateway legges til for deg.");
+      "Én https-URL per linje (eller http://localhost for en lokal server), høyst 10." +
+      (registryOnly ? "" : " URL-en via fleet-gateway legges til for deg.");
   return e;
 }
 
@@ -259,9 +273,15 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
   return {
     dataCategory: s.dataCategory,
     ...(s.readme.trim() && { readme: s.readme }),
+    ...(s.rosRef.trim() && { rosRef: s.rosRef.trim() }),
+    // No field for it on this form; the held level goes back unchanged.
+    ...(s.consumerAccess && { consumerAccess: s.consumerAccess }),
     registry: toRegistry(s, true),
   };
 }
+
+/** Registry fields a v1 PUT may clear with null; an omitted field keeps the held value. */
+export const CLEARABLE_REGISTRY_FIELDS = ["title", "websiteUrl", "repository", "tags"] as const;
 
 const EDITED_REGISTRY_FIELDS = ["name", "title", "description", "websiteUrl", "repository", "tags", "remotes"];
 
@@ -298,7 +318,11 @@ export function mergeHeld(held: RegistryEntry | undefined, entry: RegistryEntry,
         ? held?.remotes
         : remotes,
     // Fleet treats an empty tag list and an omitted one as different values during approval.
-    ...(registryOnly && held && "tags" in held && !held.tags?.length && !entry.tags && { tags: held.tags }),
+    ...(registryOnly &&
+      held &&
+      "tags" in held &&
+      !held.tags?.length &&
+      entry.tags === undefined && { tags: held.tags }),
     ...(entry.repository && {
       repository: heldRepo?.url === entry.repository.url ? heldRepo : entry.repository,
     }),
@@ -324,6 +348,8 @@ export function toSpec(s: WizardState): MCPServerSpec {
     allowedTools: allowed.map((t) => t.name),
     ...(docs.length && { tools: docs }),
     ...(s.defaultRisk && { defaultRisk: s.defaultRisk }),
+    // Always sent, so the BFF can tell «Godkjenn alle» from an older form that does not know the field.
+    consumerAccess: s.consumerAccess || "ApproveAll",
     ...(Object.keys(toolRisk).length && { toolRisk }),
     ...(s.rosRef && { rosRef: s.rosRef }),
     ...(s.readme.trim() && { readme: s.readme }),
@@ -337,6 +363,29 @@ export const RISK_LABEL: Record<Risk, string> = {
   propose: EFFECT.propose.label,
   write: EFFECT.acts.label,
 };
+/** spec.consumerAccess (F183), loosest first. Mirrors AccessLevelRank in fleet-control's model/escalation.go. */
+export const CONSUMER_ACCESS = ["Open", "ApproveWrites", "ApproveAll"] as const;
+export const ACCESS_LABEL: Record<string, [string, string]> = {
+  Open: ["Åpen", "Agentprofiler fra andre team får tilgang til verktøyene de ber om, uten at dere godkjenner."],
+  ApproveWrites: [
+    "Godkjenn skriving",
+    "Agentprofiler som bare ber om verktøy med risikonivået «Leser», får tilgang uten at dere godkjenner. Andre må dere godkjenne. Med fortrolige data godkjenner dere alle.",
+  ],
+  ApproveAll: ["Godkjenn alle", "Dere godkjenner hver agentprofil fra andre team før den får tilgang."],
+};
+export const accessLabel = (a?: string) => ACCESS_LABEL[a || "ApproveAll"]?.[0] ?? a;
+export const accessRank = (a?: string) => ["ApproveAll", "ApproveWrites", "Open"].indexOf(a || "ApproveAll");
+/** Open is only for data below Fortrolig; a missing category counts as the strictest (openDataCategory). */
+export const openAllowed = (dataCategory?: string) => dataCategory === "Aapen" || dataCategory === "Intern";
+/** For someone picking a server for an agent profile. Mirrors levelCovers: above Intern every profile needs consent. */
+export const consumerHint = (access?: string, dataCategory?: string) =>
+  !openAllowed(dataCategory) || accessRank(access) < 1
+    ? "Hver agentprofil må godkjennes av teamet bak serveren."
+    : access === "Open"
+      ? "Agentprofiler får tilgang uten godkjenning."
+      : "Profiler som bare leser, får tilgang uten godkjenning. Andre må godkjennes.";
+export const OPEN_REFUSED = "Bare servere med åpne eller interne data kan ha nivået «Åpen».";
+
 export const DATA_LABEL: Record<string, [string, string]> = {
   Aapen: ["Åpne data", "Kan deles med alle, også utenfor Nav. For eksempel offentlige kodeverk og regelverk."],
   Intern: [
@@ -367,6 +416,7 @@ export function fromSpec(team: string, name: string, spec: MCPServerSpec = {}): 
     defaultRisk: isRisk(spec.defaultRisk) ? spec.defaultRisk : "write",
     rosRef: spec.rosRef ?? "",
     dataCategory: spec.dataCategory ?? "",
+    consumerAccess: spec.consumerAccess ?? "",
     readme: spec.readme ?? "",
     regName: r.name ?? "",
     regTitle: r.title ?? "",
@@ -401,7 +451,18 @@ export function mergeDiscovered(tools: WizardTool[], found: DiscoveredTool[]): W
   ];
 }
 
-export type SpecChange = { text: string; approval: boolean };
+/** narrows: a stricter consumer level, shown as «Strammer inn» when the generation waits anyway. */
+export type SpecChange = { text: string; approval: boolean; narrows?: boolean };
+
+/** The tag on one change. One change that needs team copilot holds the whole generation, so nothing in it publishes at once. */
+export const changeTag = (c: SpecChange, waits: boolean) =>
+  c.approval
+    ? `Må godkjennes av ${APPROVER}`
+    : !waits
+      ? "Publiseres med en gang"
+      : c.narrows
+        ? "Strammer inn"
+        : `Venter på ${APPROVER}`;
 
 /** Each tool's level as fleet-control resolves it: toolRisk, else defaultRisk, else write. */
 export const levels = (s: MCPServerSpec) => {
@@ -412,7 +473,7 @@ export const riskLabel = (r: string) => (isRisk(r) ? RISK_LABEL[r] : r);
 const dataLabel = (c?: string) => (c && DATA_LABEL[c]?.[0]) || c || "ingen";
 
 // Match Go's JSON comparison: object key order is irrelevant, array order is meaningful.
-const jsonValue = (value: unknown) =>
+export const jsonValue = (value: unknown) =>
   JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v)
       ? Object.fromEntries(
@@ -434,7 +495,7 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   const out: SpecChange[] = [];
   const [p, n] = [published.upstream, next.upstream];
   if (p?.app !== n?.app) out.push({ text: `App: ${p?.app ?? "ingen"} til ${n?.app}`, approval: true });
-  if (p?.url !== n?.url) out.push({ text: `Intern adresse: ${p?.url ?? "ingen"} til ${n?.url}`, approval: true });
+  if (p?.url !== n?.url) out.push({ text: `Intern URL: ${p?.url ?? "ingen"} til ${n?.url}`, approval: true });
   const [pl, nl] = [levels(published), levels(next)];
   for (const [t, r] of nl) {
     const old = pl.get(t);
@@ -443,9 +504,18 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   }
   for (const t of pl.keys()) if (!nl.has(t)) out.push({ text: `Fjernet verktøy: ${t}`, approval: false });
   if ((published.dataCategory ?? "") !== (next.dataCategory ?? ""))
+    // Mirrors fleet-control: without upstream on both sides the category needs no approval.
     out.push({
       text: `Datakategori: ${dataLabel(published.dataCategory)} til ${dataLabel(next.dataCategory)}`,
-      approval: true,
+      approval:
+        !!(published.upstream || next.upstream) && !(!published.dataCategory && next.dataCategory === "Fortrolig"),
+    });
+  if (accessRank(published.consumerAccess) !== accessRank(next.consumerAccess))
+    // A looser level gives other teams more access: team copilot approves it (F183).
+    out.push({
+      text: `Tilgang for andre team: ${accessLabel(published.consumerAccess)} til ${accessLabel(next.consumerAccess)}`,
+      approval: accessRank(next.consumerAccess) > accessRank(published.consumerAccess),
+      narrows: accessRank(next.consumerAccess) < accessRank(published.consumerAccess),
     });
   if ((published.rosRef ?? "") !== (next.rosRef ?? ""))
     // Adding a ROS gives no access; changing or removing one does.

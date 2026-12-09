@@ -83,19 +83,33 @@ Begrepsavklaringer for agentisk KI. Disse termene beholder vi på engelsk der de
 
 ## Fleet-begreper
 
-Fastsatt av eier 23. november 2026, se [#2748](https://github.com/navikt/copilot/issues/2748).
+Fastsatt av eier 23. november 2026, se [#2748](https://github.com/navikt/copilot/issues/2748). Pause, Runtime-tilgang, Fjern tilgang og Agentjobb: fastsatt av eier 7. desember 2026. URL, Tilgang, Versjon, godkjenning, team, app-roller, Repo-tilgang, App-tilgang og jobbtilstander: fastsatt av eier 8. desember 2026, se [#3680](https://github.com/navikt/copilot/issues/3680).
 
-| Begrep          | Betydning                                                                                                              |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| MCP-server      | Det et team registrerer i fleet. Ikke «rute»                                                                           |
-| rute            | Adressen til MCP-serveren på fleet-gateway, `/mcp/<team>/<navn>`. Brukes bare om adressen                              |
-| eierteam        | Teamet som eier en MCP-server eller agentprofil. Ikke «ruteeier» eller «serverteam»                                    |
-| konsument       | Den som kaller en MCP-server. Ikke «forbrukerteam»                                                                     |
-| agentprofil     | Bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget bruker              |
-| gi tilgang      | Eierteamet gir en konsument tilgang til MCP-serveren. «Tilgang gitt», ikke «rute godkjent»                             |
-| minimum         | Regel plattformen håndhever, som eierteam og agentprofiler bare kan gjøre strengere. Ikke «gulv» eller «plattformgulv» |
-| låst            | Bundet til én bestemt versjon, kontrollert med digest. «Låst versjon», ikke «festet»                                   |
-| siste godkjente | Alltid den nyeste versjonen som er godkjent, uten ny godkjenning av agentprofilen                                      |
+| Begrep                 | Betydning                                                                                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP-server             | Det et team registrerer i Fleet. API: `MCPServer`. Ikke «rute»                                                                                                             |
+| URL                    | Adressen til MCP-serveren på fleet-gateway, `/mcp/<team>/<navn>`. Ikke «rute», «adresse» eller «endpoint». «Rute» bare i teknisk dokumentasjon                             |
+| intern URL             | URL-en i clusteret der appen bak MCP-serveren svarer                                                                                                                       |
+| konsument              | Den som kaller en MCP-server. Ikke «forbrukerteam»                                                                                                                         |
+| agentprofil            | Bestemmer hvilken app som får bruke hvilke verktøy på hvilke MCP-servere, på vegne av en innlogget bruker. API: `AgentProfile`                                             |
+| Tilgang                | Det et team godkjenner for en agentprofil på sin MCP-server. API: `grant`. Ikke «tildeling»                                                                                |
+| Repo-tilgang           | Hvilket repo som kan sende inn på vegne av et team. API: `RepositoryBinding`                                                                                               |
+| App-tilgang            | Hvilken Nais-app (workload) som kan bruke Fleet. API: `WorkloadBinding`                                                                                                    |
+| Runtime-tilgang        | Hvilke runtime-apper som kan hente og kjøre agentjobber. API: `RuntimeBinding`. Ikke «arbeidere»                                                                           |
+| Versjon N              | Én innsendt utgave av en MCP-server eller agentprofil. API: `generation`. Ikke «generasjon»                                                                                |
+| godkjenn               | All godkjenning heter «godkjenn». Teksten sier alltid hvem som godkjenner og hva («team copilot godkjenner versjon 3»)                                                     |
+| teamets navn           | Skriv navnet på teamet («team-a godkjenner tilgangen»). Aldri «eier» eller «eierteam» i brukertekst                                                                        |
+| team copilot           | Plattformteamet, som godkjenner endringer som gir mer tilgang. Ikke «operatørgruppen» eller «plattformteamet»                                                              |
+| appen som bestiller    | Appen som bestiller agentjobber med en agentprofil                                                                                                                         |
+| appen bak MCP-serveren | Nais-appen som fleet-gateway sender kallene videre til. Ikke «mål-app», «upstream» eller «backend»                                                                         |
+| runtime-appen          | Appen som henter og kjører agentjobber                                                                                                                                     |
+| Pause                  | Pauser alle jobber eller ett teams jobber. API: `KillSwitch`. Bekreftelsen sier: «Jobber som kjører, stoppes og startes ikke på nytt.» Ikke «nødstopp» eller «stoppbryter» |
+| Fjern tilgang          | Fjerne en godkjent tilgang. «Tilgang fjernet». Ikke «opphev» eller «trekk tilbake» (reservert for avpublisering)                                                           |
+| Agentjobb              | Én kjøring av en agent. API: `AgentJob`                                                                                                                                    |
+| jobbtilstander         | Venter / Kjører / Ferdig / Feilet / Avbrutt. `Killed` og `Cancelled` vises begge som «Avbrutt»; hvem og hvorfor står for seg                                               |
+| minimum                | Regel plattformen håndhever, som team og agentprofiler bare kan gjøre strengere. Ikke «gulv» eller «plattformgulv»                                                         |
+| låst                   | Bundet til én bestemt versjon, kontrollert med digest. «Låst versjon», ikke «festet»                                                                                       |
+| siste godkjente        | Alltid den nyeste versjonen som er godkjent, uten ny godkjenning av agentprofilen                                                                                          |
 
 ## Verktøynivåer og datakategorier
 
@@ -112,7 +126,6 @@ Fastsatt av eier 26. november 2026, se [#3081](https://github.com/navikt/copilot
 | Åpne data       | Datakategori `Aapen`. Kan deles med alle                                                                    |
 | Interne data    | Datakategori `Intern`. For ansatte i Nav, ikke personopplysninger                                           |
 | Fortrolige data | Datakategori `Fortrolig`. Kan skade personer eller Nav på avveie                                            |
-| team copilot    | Plattformteamet. Godkjenner endringer i fleet som gir mer tilgang. Ikke «en annen på teamet»                |
 
 ## Verktøykatalog
 

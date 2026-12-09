@@ -4,7 +4,7 @@
 // are undefined when read off a client reference in a server component.
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Alert,
   BodyLong,
@@ -29,7 +29,15 @@ import { actorName, hasCondition, refKey } from "@/lib/fleet-names";
 import styles from "@/components/admin/admin-responsive.module.css";
 import type { AgentProfile, AuditEvent, FleetProblem, MCPServer } from "@/lib/fleet-control";
 import { isRegistryOnly, registryRunLabel } from "@/lib/fleet-wizard";
-import { type TagVariant, agentStatus, categoryLabel, date, serverShortNext, serverStatus } from "./fleet-status";
+import {
+  ENV_LABEL,
+  type TagVariant,
+  agentStatus,
+  categoryLabel,
+  date,
+  serverShortNext,
+  serverStatus,
+} from "./fleet-status";
 
 export const linkClass = `${styles.touchLink} text-blue-600 hover:underline`;
 
@@ -40,17 +48,20 @@ export const ACTIONS: Record<string, string> = {
   rolled_back: "Rullet tilbake",
   auto_published: "Publisert uten godkjenning",
   agent_profile_submitted: "Utkast sendt inn",
-  agent_profile_access_granted: "Tilgang gitt",
+  agent_profile_access_granted: "Tilgang godkjent",
   agent_profile_published: "Profilen godkjent",
   agent_profile_revoked: "Avpublisert",
   agent_profile_access_revoked: "Tilgang fjernet",
   grant_lapsed: "Tilgang falt bort",
   metadata_updated: "Etiketter endret",
-  // From before v1alpha1, still in the history of older profiles.
-  agent_profile_drafted: "Utkast opprettet",
-  agent_profile_route_approved: "Tilgang gitt",
-  agent_profile_approved: "Profilen godkjent",
-  agent_profile_expired: "Utløpt",
+  workload_binding_submitted: "Sendt inn",
+  workload_binding_withdrawn: "Erstattet av en ny innsending",
+  workload_binding_team_approved: "Godkjent av teamet",
+  workload_binding_operator_approved: "Godkjent av team copilot",
+  agent_profile_operator_approved: "Godkjent av team copilot",
+  workload_binding_published: "Tatt i bruk",
+  workload_binding_revoked: "Tilgang fjernet",
+  approval_expired: "Versjonen utløp",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (
@@ -60,19 +71,19 @@ export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) 
 );
 
 /** 403, 409 and 503 (and timeouts). 401 and 404 never get here: the page logs in again or shows «Fant ikke siden». */
-export function FleetProblemAlert({ problem }: { problem: FleetProblem }) {
+export function FleetProblemAlert({ problem, children }: { problem: FleetProblem; children?: ReactNode }) {
   const router = useRouter();
   if (problem === "forbidden") {
     return (
       <Alert variant="warning">
-        Du har ikke tilgang. Bare eierteamet til MCP-serveren eller agentprofilen kan se den. Er du på teamet, be en
-        eier legge deg til i <Link href="https://console.nav.cloud.nais.io/">Nais Console</Link> og last inn siden på
-        nytt.
+        Du har ikke tilgang. Bare teamet som har MCP-serveren eller agentprofilen, kan se den. Er du på teamet, be en
+        administrator på teamet legge deg til i <Link href="https://console.nav.cloud.nais.io/">Nais Console</Link> og
+        last inn siden på nytt.
       </Alert>
     );
   }
   if (problem === "conflict") {
-    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt.</Alert>;
+    return <Alert variant="warning">Noen andre har endret dette. Last inn siden på nytt. {children}</Alert>;
   }
   return (
     <Alert variant="error">
@@ -80,7 +91,9 @@ export function FleetProblemAlert({ problem }: { problem: FleetProblem }) {
         <Heading level="2" size="small">
           Vi får ikke kontakt med Fleet akkurat nå
         </Heading>
-        <BodyShort>MCP-serverne virker som før. Bare denne siden er nede. Prøv igjen om litt.</BodyShort>
+        <BodyShort>
+          {children ?? "MCP-serverne virker som før. Bare denne siden er nede. Prøv igjen om litt."}
+        </BodyShort>
         <Button variant="secondary" onClick={() => router.refresh()}>
           Prøv igjen
         </Button>
@@ -214,9 +227,17 @@ export function Stat({
   help?: string;
 }) {
   return (
-    <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-16">
-      <VStack gap="space-4">
-        <BodyShort size="small">
+    <Box
+      background="default"
+      borderWidth="1"
+      borderColor="neutral-subtle"
+      borderRadius="12"
+      padding="space-16"
+      height="100%"
+    >
+      <VStack gap="space-4" height="100%">
+        {/* Two lines of room, so the numbers sit at the same height whether the label wraps or not. */}
+        <BodyShort size="small" className="min-h-[2lh]">
           {short ? (
             <>
               <Hide below="xl" asChild>
@@ -240,12 +261,10 @@ export function Stat({
 }
 
 /** The team's overview numbers. Calls and users per team are not in Fleet's API; Grafana has them per MCP server. */
-export function TeamStats({ servers, me }: { servers: MCPServer[]; me?: string }) {
+export function TeamStats({ servers }: { servers: MCPServer[] }) {
   const published = servers.filter((s) => hasCondition(s, "Published") && !hasCondition(s, "Revoked"));
   const pending = servers.filter((s) => s.status.pending);
-  const forMe = pending.filter(
-    (s) => s.status.pending?.contentHash && s.status.pending.submittedBy?.name !== me
-  ).length;
+  const forMe = pending.filter((s) => s.status.pending?.contentHash && !s.status.pending.submittedBy?.self).length;
   return (
     <HGrid columns={{ xs: 2, md: 3, xl: 5 }} gap="space-16">
       {Object.values(SERVER_GROUPS).map(({ registryOnly, label }) => (
@@ -270,17 +289,30 @@ export const SERVER_GROUPS = {
   fleet: {
     registryOnly: false,
     label: "Kjører gjennom Fleet",
-    description: "Publiserte MCP-servere har rute, verktøyliste og datakategori, og plattformen godkjenner dem.",
+    description: "Publiserte MCP-servere har URL, verktøyliste og datakategori, og team copilot godkjenner dem.",
   },
   registry: {
     registryOnly: true,
     label: "Bare i registeret",
     description:
-      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken ruter eller kontrollerer dem.",
+      "Publiserte oppføringer du finner i registeret. De kjører eksternt eller lokalt, og Fleet verken videresender eller kontrollerer dem.",
   },
 } as const;
 
-export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?: boolean }) {
+/**
+ * devServers is set only when the caller sees the dev plane: the lists then name each server's
+ * environment and include servers that exist only in dev. null means dev did not answer.
+ */
+export function TeamSections({
+  teams,
+  approver,
+  devServers,
+}: {
+  teams: TeamData[];
+  approver?: boolean;
+  devServers?: MCPServer[] | null;
+}) {
+  const withEnvs = devServers !== undefined;
   return (
     <VStack gap="space-32">
       {teams.map((t) => (
@@ -290,12 +322,29 @@ export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?
               <Heading id="mcp-servere" level="2" size="medium">
                 MCP-servere
               </Heading>
-              {t.servers.length === 0 && <EmptyTeam team={t.team} />}
+              {devServers === null && (
+                <Alert variant="warning" size="small">
+                  Vi får ikke kontakt med Dev akkurat nå. Listene viser bare Prod. Last siden på nytt om litt.
+                </Alert>
+              )}
+              {t.servers.length === 0 && devServers !== null && !devServers?.length && <EmptyTeam team={t.team} />}
               {Object.values(SERVER_GROUPS).map(({ registryOnly, label, description }) => {
                 const tableLabel = `${label}: ${t.team}`;
-                const items = t.servers
-                  .filter((s) => isRegistryOnly(s.spec) === registryOnly)
-                  .map((s) => {
+                // A server shares a row only when both environments classify it the same way.
+                const same = (a: MCPServer, b: MCPServer) =>
+                  a.metadata.name === b.metadata.name && isRegistryOnly(a.spec) === isRegistryOnly(b.spec);
+                const listed = [
+                  ...t.servers.map((s) => ({
+                    s,
+                    envs: (devServers ?? []).some((d) => same(d, s)) ? ["prod-gcp", "dev-gcp"] : ["prod-gcp"],
+                  })),
+                  ...(devServers ?? [])
+                    .filter((d) => !t.servers.some((s) => same(d, s)))
+                    .map((s) => ({ s, envs: ["dev-gcp"] })),
+                ];
+                const items = listed
+                  .filter(({ s }) => isRegistryOnly(s.spec) === registryOnly)
+                  .map(({ s, envs }) => {
                     const next = serverShortNext(s, approver);
                     return {
                       key: s.metadata.name,
@@ -306,6 +355,17 @@ export function TeamSections({ teams, approver }: { teams: TeamData[]; approver?
                       ),
                       status: <StatusTag s={serverStatus(s)} />,
                       lines: [
+                        ...(withEnvs
+                          ? [
+                              <HStack key="envs" gap="space-4" aria-label="Miljø">
+                                {envs.map((e) => (
+                                  <Tag key={e} size="xsmall" variant={e === "dev-gcp" ? "info" : "neutral"}>
+                                    {ENV_LABEL[e]}
+                                  </Tag>
+                                ))}
+                              </HStack>,
+                            ]
+                          : []),
                         ...(s.status.route
                           ? [
                               <Detail key="route" as="code">
@@ -412,7 +472,14 @@ export function CardList({
   );
 }
 
-export function Historikk({ events }: { events: AuditEvent[] }) {
+export function Historikk({
+  events,
+  name = actorName,
+}: {
+  events: AuditEvent[];
+  /** How a person is named; App-tilgang never shows a NAV ident. */
+  name?: (a: NonNullable<AuditEvent["actor"]>) => string;
+}) {
   return (
     <ExpansionCard aria-label="Historikk">
       <ExpansionCard.Header>
@@ -438,7 +505,7 @@ export function Historikk({ events }: { events: AuditEvent[] }) {
                 <Table.Row key={i}>
                   <Table.DataCell>{date(e.at)}</Table.DataCell>
                   <Table.DataCell>{ACTIONS[e.action] ?? e.action}</Table.DataCell>
-                  <Table.DataCell>{actorName(e.actor)}</Table.DataCell>
+                  <Table.DataCell>{e.actor ? name(e.actor) : "–"}</Table.DataCell>
                   <Table.DataCell>{e.generation ?? "–"}</Table.DataCell>
                 </Table.Row>
               ))}
@@ -484,16 +551,22 @@ export const AgentStatusTag = ({ profile }: { profile: AgentProfile }) => <Statu
 type FleetError = { message: string; detail?: string; fields?: Record<string, string> };
 
 /** Posts a form to /api/fleet and opens the page it answers with (stay: reloads this one); the error stays on the form. */
-export function useFleetPost(action: string, stay = false) {
+export function useFleetPost(action: string, stay = false, refreshOnError = false) {
   const router = useRouter();
   const [error, setError] = useState<FleetError>();
   const [busy, setBusy] = useState(false);
+  // A ref, not busy: a second click before the re-render must not send a second request.
+  const inFlight = useRef(false);
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(undefined);
     const body: Record<string, unknown> = { action };
-    new FormData(e.currentTarget).forEach((v, k) => (body[k] = v));
+    const data = new FormData(e.currentTarget);
+    // A repeated name (a checkbox group) is sent as a list.
+    data.forEach((v, k) => (body[k] = data.getAll(k).length > 1 ? data.getAll(k) : v));
     if ("block" in body) body.block = true;
     try {
       const res = await fetch("/api/fleet", {
@@ -517,9 +590,12 @@ export function useFleetPost(action: string, stay = false) {
         return;
       }
       setError({ message: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail, fields: out.fields });
+      if (refreshOnError) router.refresh();
     } catch {
       setError({ message: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
+      if (refreshOnError) router.refresh();
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -529,7 +605,7 @@ export function useFleetPost(action: string, stay = false) {
 // shortcut: the detail is fleet-control's English message; #2864 tracks translating it.
 export const ActionError = ({ error }: { error?: FleetError }) =>
   error ? (
-    <Alert variant="error" size="small">
+    <Alert variant="error" size="small" role="alert">
       <VStack gap="space-8">
         <BodyShort>{error.message}</BodyShort>
         {error.detail && (
@@ -540,6 +616,8 @@ export const ActionError = ({ error }: { error?: FleetError }) =>
       </VStack>
     </Alert>
   ) : null;
+
+export type FieldErrors = Record<string, string | undefined>;
 
 /**
  * A form whose submit button asks first in a Modal. The Modal's button submits the form,
@@ -555,12 +633,15 @@ export function ConfirmForm({
   busy,
   children,
   fields,
+  validate,
 }: {
   /** The button in the Modal, when the opening one ends in «…». */
   confirmModal?: string;
   variant?: "danger" | "secondary";
   /** Inputs asked for in the Modal, such as the reason. They belong to the form through form={id}. */
-  fields?: (formId: string) => ReactNode;
+  fields?: (formId: string, errors: FieldErrors) => ReactNode;
+  /** Our own Norwegian messages by field name, shown through the field's `error`, in place of the browser's. */
+  validate?: (data: FormData) => FieldErrors;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   heading: string;
   question: ReactNode;
@@ -570,7 +651,12 @@ export function ConfirmForm({
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const modal = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useEffect(() => {
+    if (open) modal.current?.querySelector<HTMLElement>("input:not([type=hidden]), textarea")?.focus();
+  }, [open]);
   return (
     <form ref={form} id={id} onSubmit={onSubmit}>
       <VStack gap="space-8" align="start">
@@ -586,15 +672,19 @@ export function ConfirmForm({
         </Button>
       </VStack>
       <Modal
+        ref={modal}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          setErrors({});
+        }}
         header={{ heading }}
         width={typeof question === "string" ? "small" : "medium"}
       >
         <Modal.Body>
           <VStack gap="space-16">
             {typeof question === "string" ? <BodyLong>{question}</BodyLong> : question}
-            {fields?.(id)}
+            {fields?.(id, errors)}
           </VStack>
         </Modal.Body>
         <Modal.Footer>
@@ -602,7 +692,9 @@ export function ConfirmForm({
             type="button"
             variant={variant === "danger" ? "danger" : "primary"}
             onClick={() => {
-              if (!form.current?.reportValidity()) return;
+              const found = validate?.(new FormData(form.current!)) ?? {};
+              setErrors(found);
+              if (Object.keys(found).length || !form.current?.reportValidity()) return;
               form.current.requestSubmit();
               setOpen(false);
             }}

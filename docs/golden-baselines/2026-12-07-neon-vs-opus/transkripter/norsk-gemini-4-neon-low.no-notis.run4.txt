@@ -1,0 +1,12 @@
+Jeg leser `fakta.md` og reglene for norsk markdown før jeg skriver notisen.
+
+ MD Read fakta.md 6 lines read
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+Jeg har lest `fakta.md` og skriver nå nyhetsnotisen til `notis.md`.
+
+ MD Create notis.md +5
+
+Lagret nyhetsnotisen i `notis.md` (49 ord). Den dekker alle fem punktene fra `fakta.md` på bokmål med beholdte engelske fagtermer (`code review`, `pull requests`).
+

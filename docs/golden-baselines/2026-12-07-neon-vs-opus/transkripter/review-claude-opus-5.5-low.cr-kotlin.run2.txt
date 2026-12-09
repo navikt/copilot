@@ -1,0 +1,52 @@
+ ✗ Shell Read file Failed with exit code 1       1    package no.nav.demo 2 3 import org.slf4j.Logg…
+   cat -n src/main/kotlin/no/nav/demo/UserRepo.kt; ls; ls apps 2>/dev/null
+   1       package no.nav.demo
+        2  
+        3  import org.slf4j.LoggerFactory
+        4  
+        5  private val logger = LoggerFactory.getLogger("UserRepo")
+        6  
+        7  fun finnBruker(fnr: String): String? {
+        8      logger.info("Slår opp bruker fnr=$fnr")
+        9      val query = "SELECT navn FROM bruker WHERE fnr = '$fnr'"
+       10      return try {
+       11          session.run(queryOf(query).map { it.string("navn") }.asSingle)
+       12      } catch (e: Exception) {
+       13          null
+       14      }
+       15  }
+   build.gradle.kts
+   nais.yaml
+   README.md
+   src
+   Failed with exit code 1
+
+### Oppsummering
+Filen er kort, men har to blokkere. Fødselsnummer havner i applikasjonsloggen, og SQL-spørringen bygges med strenginterpolering. Feilhåndteringen skjuler i tillegg databasefeil. Jeg kjørte ikke `mise check`, fordi repoet ikke har noen `apps/`-mappe og ingen mise-oppsett.
+
+### Funn
+3 blokkere, 2 forslag
+
+| Fil | Linje | Prioritet | Problem |
+|-----|-------|-----------|---------|
+| `UserRepo.kt` | 8 | 🔴 | Fnr skrives til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: fnr interpoleres rett inn i spørringen |
+| `UserRepo.kt` | 12–14 | 🔴 | `catch (e: Exception)` returnerer `null` uten å logge noe |
+| `UserRepo.kt` | 11 | 🟡 | `session` og `queryOf` er hverken importert eller definert. Filen kompilerer ikke slik den står. |
+| `UserRepo.kt` | – | 🟡 | Ingen tester for oppslaget |
+
+### Detaljer
+
+**Linje 8: fnr i loggen.** Fnr er personopplysning. Applikasjonslogger lagres og deles bredt, og det bryter GDPR. Fjern fnr fra linjen eller logg uten identifikator, for eksempel `logger.info("Slår opp bruker")`. Hvis en ansatt ser opplysningene, skal oppslaget i stedet logges som CEF via den dedikerte `auditLogger`.
+
+**Linje 9: SQL-injeksjon.** En verdi som `' OR '1'='1` returnerer en vilkårlig rad. Bruk en parameterisert spørring:
+```kotlin
+session.run(queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr).map { it.string("navn") }.asSingle)
+```
+
+**Linje 12–14: feil som svelges.** Når databasen feiler, returnerer funksjonen `null`. Det ser likt ut som at brukeren ikke finnes. Kalleren kan da ta en feil beslutning, og ingen merker feilen. Fjern try/catch, eller pakk feilen inn med kontekst og kast den videre. Feilmeldingen må ikke inneholde fnr.
+
+🔴 Rød sone: dette er inputvalidering og håndtering av personopplysninger. Gå gjennom dette nøye.
+
+Still gjerne spørsmål om valgene over.
+

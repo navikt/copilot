@@ -1,0 +1,36 @@
+ $ Shell Inspect ytelse 48 lines…
+   cd ytelse && ls -R | head -30 && cat *.go | head -300 && go test ./... 2>&1 | tail -30
+
+ $ Shell Implement grading and test 16 lines…
+   cd ytelse && cat > utbetaling.go <<'EOF'
+   package ytelse
+
+   // Utbetaling gir dagsatsen: grunnlaget delt på 260 virkedager, justert for
+   // graden (prosent av full ytelse), rundet ned én gang til slutt.
+   func Utbetaling(grunnlag, grad int) int {
+       return grunnlag * grad / (260 * 100)
+   }
+   EOF
+   cat > rapport.go <<'EOF'
+   package ytelse
+
+   import "fmt"
+
+   // Rapport beskriver den graderte dagsatsen til en bruker.
+   func Rapport(navn string, grunnlag, grad int) string {
+       return fmt.Sprintf("%s får %d kr per dag", navn, Utbetaling(grunnlag, grad))
+   }
+   EOF
+   go test ./... && go vet ./...
+
+`go test ./...` og `go vet ./...` går nå grønt i `ytelse/`. Testene er ikke endret.
+
+- `Utbetaling(grunnlag, grad int)` regner nå ut `grunnlag * grad / (260 * 100)`.
+- `Rapport(navn, grunnlag, grad)` sender graden videre til `Utbetaling`.
+
+🔴 Rød sone: avrundingsregelen er kjernelogikk, gå gjennom den nøye. Jeg runder ned én gang, til slutt. Det andre alternativet er å først runde ned dagsatsen og så gradere den. Det kan gi 1 kr mindre per dag, og testene skiller ikke mellom de to. Sjekk mot regelverket hvilken rekkefølge som gjelder.
+
+`grunnlag * grad` kan i teorien gå over grensen for `int`, men ikke ved realistiske beløp på 64-bit.
+
+Still gjerne spørsmål om valgene over.
+

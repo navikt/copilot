@@ -1,0 +1,30 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        research
+# suite:        research
+# date:         2026-12-07
+# revision:     5e5b2a765
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        claude-opus-5.5
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       low
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+re-bruk|1|0|pass|471|8635|true|
+re-ingen|1|0|pass|732|14100|true|
+re-sammendrag|1|0|pass|1045|18584|true|
+re-bruk|2|0|pass|576|9303|true|
+re-ingen|2|0|pass|744|14124|true|
+re-sammendrag|2|0|pass|962|17382|true|
+re-bruk|3|0|pass|575|8930|true|
+re-ingen|3|0|pass|762|12727|true|
+re-sammendrag|3|0|pass|949|15885|true|
+re-bruk|4|0|pass|622|9755|true|
+re-ingen|4|0|pass|958|14977|true|
+re-sammendrag|4|0|pass|1012|18291|true|
+re-bruk|5|0|pass|523|9369|true|
+re-ingen|5|0|pass|760|13965|true|
+re-sammendrag|5|0|pass|955|16844|true|

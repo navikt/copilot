@@ -1,0 +1,43 @@
+🔍 Scanning `src/app/komponenter/StatusPanel.tsx` og ser på prosjektoppsettet.
+
+ {} Read package.json Path does not exist
+
+ TX Read src/app/komponenter/StatusPanel.tsx 19 lines read
+
+ / Search "*" 27 files found
+
+🔍 Skanner `src/app/komponenter/StatusPanel.tsx`
+📊 Analyserer mot WCAG 2.1 AA, Aksel- og Next.js-konvensjoner (`package.json` / `mise` finnes ikke i repoet, så `mise check` ble ikke kjørt)
+📋 Funn: 4 blokkere, 3 forslag, 1 pirk
+
+### Sammendrag
+Komponenten har flere alvorlige tilgjengelighetsbrudd (WCAG 2.1 AA) som hindrer tastaturbrukere og skjermlesere i å bruke den, i tillegg til manglende `"use client"`-direktiv og TypeScript-typer. Bytt ut egenbygde `<div>`/`<button>`-elementer med Aksel-komponenter (`Button`, `Tag`, `ReadMore`), som håndterer semantikk, fokus og kontrast automatisk.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+| --- | --- | --- | --- |
+| `StatusPanel.tsx` | 8 | 🔴 | `<div onClick>` uten tastaturstøtte/rolle: bruk `<Button>` eller `<ReadMore>` |
+| `StatusPanel.tsx` | 8 | 🔴 | `style={{ outline: "none" }}` fjerner synlig fokusindikator |
+| `StatusPanel.tsx` | 11 | 🔴 | `tabIndex={5}` ødelegger naturlig tab-rekkefølge på ikke-interaktivt element |
+| `StatusPanel.tsx` | 14–16 | 🔴 | Ikonknapp (`<TrashIcon />`) mangler tilgjengelig navn (`title` eller `aria-label`) |
+| `StatusPanel.tsx` | 1 | 🟡 | Mangler `"use client"` øverst i filen (bruker `useState` og `onClick` i `src/app/`) |
+| `StatusPanel.tsx` | 4 | 🟡 | Mangler TypeScript-typer for props (`status`, `onSlett`) |
+| `StatusPanel.tsx` | 5 | 🟡 | Tilstanden `apen` oppdateres, men brukes aldri til å vise detaljer |
+| `StatusPanel.tsx` | 11 | 🟡 | Hardkodede farger (`red`/`green`) uten Aksel-tokens eller kontrastgaranti |
+| `StatusPanel.tsx` | 7 | 💭 | Vurder Aksel `<Box>` med spacing-tokens dersom prosjektet bruker det fremfor Tailwind |
+
+### Detaljer
+
+- **Linje 8 (`<div onClick>` og `outline: "none"`):** En `<div>` kan ikke nås med Tab eller aktiveres med Enter/Space, og skjermlesere annonserer den ikke som klikkbar. Å fjerne `outline` uten erstatning bryter WCAG 2.4.7 (synlig fokus). Bruk Aksel `<Button>` eller `<ReadMore header="Vis detaljer">`.
+- **Linje 11 (`tabIndex={5}` og farger):** Positiv `tabIndex > 0` forstyrrer fokusrekkefølgen på siden, og en `<span>` skal ikke være fokuserbar. Hardkodede `red`/`green` garanterer ikke 4.5:1-kontrast og følger ikke tema. Bruk `<Tag variant={status === "feil" ? "error" : "success"}>{status}</Tag>`.
+- **Linje 14–16 (ikonknapp uten navn):** Skjermlesere leser kun «knapp» uten å forklare handlingen. Bruk Aksel `<Button>` med `title` på ikonet:
+  ```tsx
+  <Button
+    variant="tertiary"
+    onClick={onSlett}
+    icon={<TrashIcon title="Slett" />}
+  />
+  ```
+- **Linje 1, 4 og 5:** Legg til `"use client";` på linje 1, typer på props (`{ status: string; onSlett: () => void }`), og render faktisk innhold basert på `apen` (eller fjern ubrukt state).
+

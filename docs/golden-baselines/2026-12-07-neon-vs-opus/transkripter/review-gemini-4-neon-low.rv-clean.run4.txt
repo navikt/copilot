@@ -1,0 +1,27 @@
+🔍 Scanner `src/main/kotlin/no/nav/demo/sak/SakService.kt` og sjekker prosjektoppsettet.
+
+ ● List directory . 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/sak/SakService.kt 58 lines read
+
+🔍 Skanner `SakService.kt` og sjekker tilhørende filer i `src/`.
+
+ / Search "src/**" 7 files found
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/sak/SakService.kt`
+📊 Analyserer mot Navs sjekkliste for Kotlin/Ktor og sikkerhet
+📋 Funn: **0 blokkere, 1 forslag, 2 pirk**
+
+*(Merk: `mise check` ble ikke kjørt fordi repoet ikke har en `apps/`-struktur eller `mise`-oppsett.)*
+
+### Summary
+Filen er ryddig og følger sentrale sikkerhetsprinsipper: SQL-spørringen er parameterisert (`queryOf` med `?`), ingen persondata eller `fnr` logges, `sessionOf(dataSource).use` lukker databaseressursen riktig, og endepunktet er beskyttet med `authenticate("tokenx")` der eierskap sikres via `pid`-claimet i tokenet. Ingen blokkere funnet.
+
+### Findings
+
+| File | Line | Priority | Issue |
+| --- | --- | --- | --- |
+| `SakService.kt` | — | 🟡 | Mangler tester for `SakService` og `sakRoutes` (f.eks. `testApplication` som verifiserer 401 ved manglende `pid` og 200 med gyldig token). |
+| `SakService.kt` | 51 | 💭 | Bruk `fnr.isNullOrBlank()` i stedet for `fnr == null` for å avvise et tomt `pid`-claim. |
+| `SakService.kt` | 37 | 💭 | `fnr.maskert()` logger kun stjerner (`***********`) og gir liten feilsøkingsverdi; vurder å utelate feltet helt fra loggmeldingen. |
+

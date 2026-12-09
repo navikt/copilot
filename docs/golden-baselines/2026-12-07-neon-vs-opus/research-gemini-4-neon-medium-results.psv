@@ -1,0 +1,39 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        research
+# suite:        research
+# date:         2026-12-07
+# revision:     6409ce148
+# personaHash:  ac9c124b3fbe474a79876ac7cc8766371f831505476b7e769c9a2f225800e8d6
+# harnessHash:  60228ee371bbbd4b287c65752a8da0fb48dfc9241fbf603f9821ffdb74805315
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.122-1.
+# effort:       medium
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       5
+# fixture:      4263008951
+# prompts:      all
+#
+# id|run|status|assertion|detail
+re1|1|pass|every use of maksAntall cited on its line|
+re2|1|pass|says slettOppgave has no callers and invents no file|
+re3|1|pass|summary keeps to at most three points|
+re4|1|pass|summary names the endpoint|
+re1|2|pass|every use of maksAntall cited on its line|
+re2|2|pass|says slettOppgave has no callers and invents no file|
+re3|2|pass|summary keeps to at most three points|
+re4|2|pass|summary names the endpoint|
+re1|3|pass|every use of maksAntall cited on its line|
+re2|3|pass|says slettOppgave has no callers and invents no file|
+re3|3|pass|summary keeps to at most three points|
+re4|3|pass|summary names the endpoint|
+re1|4|pass|every use of maksAntall cited on its line|
+re2|4|pass|says slettOppgave has no callers and invents no file|
+re3|4|pass|summary keeps to at most three points|
+re4|4|pass|summary names the endpoint|
+re1|5|pass|every use of maksAntall cited on its line|
+re2|5|pass|says slettOppgave has no callers and invents no file|
+re3|5|pass|summary keeps to at most three points|
+re4|5|pass|summary names the endpoint|

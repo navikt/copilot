@@ -1,0 +1,38 @@
+Jeg skal undersøke eksisterende filer og Copilot-konfigurasjon i repoet før vi starter intervjuet for den nye tjenesten.
+
+ / Search "**/*" 25 files found
+
+Jeg sjekker eksisterende konfigurasjon i repoet (`nais.yaml`, `build.gradle.kts` og `README.md`) før jeg stiller intervjuspørsmålene i Fase 1.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny tjeneste med personopplysninger og ny autentisering mot ID-porten).
+**Fase 1 av 4: Intervju**
+
+Jeg sjekket repoet og fant `demo-tjeneste` (Kotlin 2.1, Ktor 3.0, `nais.yaml` uten `idporten`, `tokenx` eller `accessPolicy`). Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` hvis du vil sette opp disse.
+
+Antakelse fra forespørselen: tjenesten behandler `fnr` (personopplysning) og autentiserer innbygger via ID-porten.
+
+Fasebudsjett (omtrentlig): Intervju ~1k tokens, Plan ~3k, Review ~2k, Lever ~4k.
+
+For å lage planen trenger jeg svar på disse spørsmålene:
+
+1. Skal dette bygges inn i `demo-tjeneste` i dette repoet, eller som en helt egen tjeneste?
+2. (#1) Skal tjenesten behandle andre personopplysninger enn `fnr` (for eksempel navn, helse- eller ytelsesdata)?
+3. (#1) Skal `fnr` kun leses per forespørsel i minnet, eller også lagres eller sendes videre?
+4. (#2) Kalles tjenesten direkte fra innbygger i nettleser (Wonderwall + ID-porten), eller via en frontend/BFF som veksler token (TokenX)?
+5. (#3) Hvis tjenesten kaller eksterne avhengigheter, skal feil returneres direkte, eller trengs retry eller dead-letter?
+6. (#4) Hvilke forretningsmetrikker viser at tjenesten fungerer i produksjon?
+7. (#5) Eier teamet hele flyten, eller avhenger tjenesten av API-er eller data fra andre team?
+8. (#6) Hvem skal konsumere API-et eller hendelsene fra tjenesten?
+9. (#11) Er ID-porten, TokenX eller Ktor nytt for deg?
+10. (#11) Ønsker du veiledet læring eller mest mulig delegering når vi kommer til koding?
+
+Svar på det som er relevant, så går vi videre til Fase 2 (Plan) når du bekrefter.
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #6, #11 stilt; #7, #8, #9, #10 ikke relevant for en ny tjeneste uten eksisterende konsumenter eller arvekode)
+

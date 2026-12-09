@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BodyLong, Heading, VStack } from "@navikt/ds-react";
 import { fullName, getUser } from "@/lib/auth";
-import { fleetApi, fleetDevWhoami, fleetLoad, requireFleet, type MCPServer } from "@/lib/fleet-control";
+import { fleetApi, fleetLoad, requireFleet, type MCPServer } from "@/lib/fleet-control";
 import { refKey } from "@/lib/fleet-names";
 import { PLATFORM_TEAM } from "@/lib/fleet-approval";
 import { FleetFrame, fleetRobots, teamNavLoader } from "../frame";
@@ -54,10 +54,6 @@ export default async function AdminPage() {
   const forUs = pending.filter((a) => waitingGrants(a).some((g) => ours(g.serverRef)));
   const forOthers = pending.filter((a) => !forUs.includes(a));
   const nothing = waiting.length === 0 && pending.length === 0;
-  const devProbe =
-    process.env.NAIS_CLUSTER_NAME === "prod-gcp" && process.env.FLEET_DEV_PROBE === "true"
-      ? await fleetDevWhoami()
-      : null;
   return (
     <FleetFrame
       title={TITLE}
@@ -71,7 +67,7 @@ export default async function AdminPage() {
         ) : (
           <BodyLong>
             {count(waiting.length, "MCP-server venter", "MCP-servere venter")} på godkjenning.{" "}
-            {count(forUs.length, "agentprofil venter", "agentprofiler venter")} på at dere gir tilgang.
+            {count(forUs.length, "agentprofil venter", "agentprofiler venter")} på at dere godkjenner tilgang.
             {soon > 0 && ` ${count(soon, "godkjenning går", "godkjenninger går")} ut innen ${SOON_DAYS} dager.`}
           </BodyLong>
         )}
@@ -95,7 +91,9 @@ export default async function AdminPage() {
           <Heading level="2" size="medium">
             Venter på andre team
           </Heading>
-          <BodyLong>Eierteamet til MCP-serveren gir tilgang. Disse agentprofilene venter på et annet team:</BodyLong>
+          <BodyLong>
+            Teamet bak MCP-serveren godkjenner tilgangen. Disse agentprofilene venter på et annet team:
+          </BodyLong>
           <VStack as="ul" gap="space-4">
             {forOthers.map((a) => (
               <li key={refKey(a.metadata)}>
@@ -105,18 +103,24 @@ export default async function AdminPage() {
           </VStack>
         </VStack>
       )}
-      {devProbe && (
-        <VStack gap="space-8">
-          <Heading level="2" size="medium">
-            Diagnose: dev-fleet-control
-          </Heading>
-          <BodyLong>
-            {devProbe.state === "ok"
-              ? `Dev svarte ${devProbe.status}. Identitet: ${devProbe.ident}, ${devProbe.teams} team.`
-              : `Dev svarte ikke (${devProbe.status ?? "ingen svar"}).`}
-          </BodyLong>
-        </VStack>
-      )}
+      <VStack gap="space-8">
+        <Heading level="2" size="medium">
+          Pause
+        </Heading>
+        <BodyLong>
+          <LinkText href="/fleet/pause">Pause agentøkter i Fleet for alle team eller ett team</LinkText>
+        </BodyLong>
+      </VStack>
+      <VStack gap="space-8">
+        <Heading level="2" size="medium">
+          Runtime-tilgang
+        </Heading>
+        <BodyLong>
+          <LinkText href="/fleet/runtime">
+            Bestem hvilke runtime-apper som kan hente agentøktene til hvilke team
+          </LinkText>
+        </BodyLong>
+      </VStack>
     </FleetFrame>
   );
 }

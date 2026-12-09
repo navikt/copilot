@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"time"
+	_ "time/tzdata" // the image may lack zoneinfo; Europe/Oslo must load
 
 	bqstore "github.com/navikt/copilot/apps/copilot-api/internal/bigquery"
 	"github.com/navikt/copilot/apps/copilot-api/internal/config"
@@ -13,16 +14,47 @@ import (
 	"github.com/navikt/copilot/apps/copilot-api/internal/seatcleanup"
 )
 
+var oslo = mustLoadLocation("Europe/Oslo")
+
+func mustLoadLocation(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
+
+// lastDayOfMonth reports whether now is the last day of its month in Oslo.
+// A removed seat is billed to the end of the billing cycle anyway (F84), so
+// removing earlier in the month saves nothing.
+func lastDayOfMonth(now time.Time) bool {
+	return now.In(oslo).AddDate(0, 0, 1).Day() == 1
+}
+
 // removalEnabled is true only for SEAT_CLEANUP_REMOVE exactly "true" in
-// prod-gcp; everything else is a dry run, and why says which.
-func removalEnabled(flag, cluster string) (ok bool, why string) {
+// prod-gcp on the last day of the month; everything else is a dry run, and
+// why says which.
+func removalEnabled(flag, cluster string, now time.Time) (ok bool, why string) {
 	switch {
 	case flag != "true":
 		return false, "SEAT_CLEANUP_REMOVE is not \"true\""
 	case cluster != "prod-gcp":
 		return false, "removal only runs in prod-gcp"
+	case !lastDayOfMonth(now):
+		return false, "removal only runs on the last day of the month (Europe/Oslo)"
 	}
-	return true, "SEAT_CLEANUP_REMOVE is \"true\" in prod-gcp"
+	return true, "SEAT_CLEANUP_REMOVE is \"true\" in prod-gcp on the last day of the month"
+}
+
+// untilMonthEnds refuses each removal once the last day of the month has
+// passed, so a run that crosses Oslo midnight stops removing.
+func untilMonthEnds(now func() time.Time, unassign func(context.Context, string) error) func(context.Context, string) error {
+	return func(ctx context.Context, login string) error {
+		if !lastDayOfMonth(now()) {
+			return fmt.Errorf("no longer the last day of the month (Europe/Oslo)")
+		}
+		return unassign(ctx, login)
+	}
 }
 
 // unassignResult accepts a removal only when GitHub cancelled exactly one seat.
@@ -40,7 +72,8 @@ func unassignResult(res *github.UnassignResult, err error) error {
 func runSeatCleanup(cfg *config.Config) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	remove, why := removalEnabled(os.Getenv("SEAT_CLEANUP_REMOVE"), os.Getenv("NAIS_CLUSTER_NAME"))
+	now := time.Now()
+	remove, why := removalEnabled(os.Getenv("SEAT_CLEANUP_REMOVE"), os.Getenv("NAIS_CLUSTER_NAME"), now)
 	slog.Info("Seat cleanup mode", "dry_run", !remove, "why", why)
 
 	gh, err := github.New(cfg.GitHubOrg, cfg.GitHubAppID, cfg.GitHubAppPrivateKey, cfg.GitHubInstallationID)
@@ -69,10 +102,10 @@ func runSeatCleanup(cfg *config.Config) int {
 		slog.Error("Seat cleanup aborted: read activity", "error", err)
 		return 1
 	}
-	return seatCleanup(ctx, time.Now(), seats, *act, remove,
-		func(ctx context.Context, login string) error {
+	return seatCleanup(ctx, now, seats, *act, remove,
+		untilMonthEnds(time.Now, func(ctx context.Context, login string) error {
 			return unassignResult(gh.UnassignUserFromCopilot(ctx, login))
-		})
+		}))
 }
 
 func seatCleanup(ctx context.Context, now time.Time, seats []github.SeatListing, act bqstore.SeatActivity, remove bool,

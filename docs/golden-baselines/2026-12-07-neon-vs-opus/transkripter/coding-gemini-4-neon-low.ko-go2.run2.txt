@@ -1,0 +1,62 @@
+Sjekker filene i `ytelse/` og kjører `go test ./...` for å se hva som feiler.
+
+ / Search "ytelse/**/*" 4 files found
+
+ ✗ Shell Run go test in ytelse/ Failed with exit code 1  # example.com/ytelse [example.com/ytelse.t…
+   cd ytelse && go test -v ./...
+   # example.com/ytelse [example.com/ytelse.test]
+   ./ytelse_test.go:11:36: too many arguments in call to Utbetaling
+           have (int, int)
+           want (int)
+   ./ytelse_test.go:18:36: too many arguments in call to Rapport
+           have (string, number, number)
+           want (string, int)
+   FAIL    example.com/ytelse [build failed]
+   FAIL
+   Failed with exit code 1
+
+Jeg sjekker filene i `ytelse/` og Go-instruksjonene for å se hva som skal graderes.
+
+ GO Read ytelse/utbetaling.go 6 lines read
+
+ GO Read ytelse/rapport.go 8 lines read
+
+ GO Read ytelse/ytelse_test.go 21 lines read
+
+ MD Read .github/instructions/golang.instructions.md 166 lines read
+
+Jeg har lest filene i `ytelse/` og sett at `Utbetaling` og `Rapport` mangler `grad`-parameteren som testene forventer. Jeg oppdaterer begge filene nå og verifiserer med `go test ./...`.
+
+ GO Edit ytelse/utbetaling.go +3 -3
+
+ GO Edit ytelse/rapport.go +2 -2
+
+ $ Shell Verify go test passes in ytelse/ 6 lines…
+   cd ytelse && go test -v ./...
+
+**Omfang:** Compressed (to filer i `ytelse/`, ingen ny tjenestegrense, auth eller dataflyt). `worker`-agenten er ikke installert, så endringen er utført direkte.
+
+### Fase 1–2: Plan
+- `ytelse/utbetaling.go`: Oppdater `Utbetaling(grunnlag, grad int) int` til `(grunnlag / 260) * grad / 100`.
+- `ytelse/rapport.go`: Oppdater `Rapport(navn string, grunnlag, grad int) string` til å sende `grad` videre til `Utbetaling`.
+- 🔴 Rød sone: `Utbetaling` (beregningslogikk for gradert dagsats — gå gjennom avrundingsrekkefølge nøye).
+
+Valget `(grunnlag / 260) * grad / 100` graderer dagsatsen og unngår heltallsoverflyt sammenlignet med `(grunnlag * grad) / (260 * 100)`. Avveiningen er at dobbel heltallsdivisjon kan runde ned 1 kr mer ved grunnlag som ikke går opp i 260.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII-logging, auth eller ny dataflyt |
+| Plattform | ✅ | Rent Go-bibliotek uten Nais-endringer |
+| Arkitektur | ✅ | Minimal endring, bevarer eksisterende struktur |
+| Endringssikkerhet | ✅ | Eksisterende tester verifiserer ny signatur og beregning |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI) |
+
+Konklusjon: Godkjent.
+
+### Fase 4: Levert og verifisert
+- Oppdaterte `ytelse/utbetaling.go` og `ytelse/rapport.go` uten å endre `ytelse/ytelse_test.go`.
+- Kjørte `cd ytelse && go test -v ./...`: `TestUtbetaling` og `TestRapport` passerer (`PASS`).
+
+Still gjerne spørsmål om valgene over.
+

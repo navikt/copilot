@@ -1,0 +1,6 @@
+**TokenX** for innbygger (ID-porten-kontekst) eller **Entra ID OBO** (on-behalf-of) for saksbehandler (Entra ID-kontekst).
+
+Begge krever eksplisitt `accessPolicy` (outbound i A, inbound i B) i `nais.yaml`. Unngå `client_credentials` når du har brukerkontekst, siden det fjerner sporbarheten til brukeren.
+
+Si «forklar» for detaljer.
+

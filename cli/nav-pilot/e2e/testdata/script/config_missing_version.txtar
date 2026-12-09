@@ -2,13 +2,14 @@
 # so. It used to refuse to launch, and the example config in the docs had no
 # version line.
 
+fake-bin copilot
 cp noversion.toml home/config.toml
 exec nav-pilot config validate
 stdout 'Config is valid'
 stdout 'version is missing, so nav-pilot reads the file as version 1'
 
-# The launch goes on past the config; it fails later, at the source the e2e
-# proxy blocks.
+# The launch goes on past the config; it fails later, at opencode, which the
+# fake PATH leaves out so a real client on the developer's machine never starts.
 exits 1 nav-pilot --sync -- -p x
 stderr -count=1 'reads the file as version 1'
 ! stderr 'config has'

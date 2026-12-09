@@ -1,0 +1,18 @@
+Jeg leser `fakta.md`, `norwegian-text.instructions.md` og sjekker repoet før jeg skriver notisen.
+
+ MD Read fakta.md 6 lines read
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/norwegian-text.instructions.md 56 lines read
+
+ ● List directory .github 2 files found
+
+Jeg har lest `fakta.md` og reglene for norsk tekst, og lagrer nå nyhetsnotisen i `notis.md`.
+
+ MD Create notis.md +7
+
+ MD Read notis.md 7 lines read
+
+Lagret nyhetsnotisen i `notis.md` (44 ord inkludert overskrift). Alle fakta fra `fakta.md` er med, på bokmål uten KI-markører og med engelske fagtermer (`pull requests`) beholdt.
+

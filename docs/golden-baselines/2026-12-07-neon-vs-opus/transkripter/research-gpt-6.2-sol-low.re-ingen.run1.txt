@@ -1,0 +1,10 @@
+ / Search "slettOppgave" No matches found
+
+ ● List directory . 5 files found
+
+ / Search "slett|delete" 3 lines found
+
+ / Search "(?i)oppgave|delete|slett" (src) 10 lines found
+
+Ingen kall til `slettOppgave` i den lokale koden. Funksjonen er heller ikke definert der. Oppgaveruten i `src/main/kotlin/no/nav/demo/Routes.kt:15` håndterer bare `GET /api/oppgaver`.
+

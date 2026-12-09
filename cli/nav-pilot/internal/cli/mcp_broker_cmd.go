@@ -66,7 +66,12 @@ func mcpEnableBroker(e providerpkg.MCPServerEntry, o mcpToolOpts, jsonOut bool) 
 	if err != nil {
 		return err
 	}
+	unlock, err := mcpBrokerLock(true)
+	if err != nil {
+		return err
+	}
 	path, err := mcpWriteBrokerSpec(e.Name, data)
+	unlock()
 	if err != nil {
 		return err
 	}

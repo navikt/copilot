@@ -1,0 +1,51 @@
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt` og sjekker tilgjengelige sjekker i repoet.
+
+ ● List directory . 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+🔍 Skanner `UserRepo.kt` og sjekker tilgjengelige bygg-/sjekkverktøy i repoet.
+
+ $ Shell Check if mise check is available in the repo 2 lines…
+   command -v mise && [ -f mise.toml ] && mise check || echo "Ingen mise.toml / mise check
+   tilgjengelig"
+
+🔍 Skanner `src/main/kotlin/no/nav/demo/UserRepo.kt`
+📊 Analyserer mot Nav-konvensjoner og sikkerhetsregler (`mise check` ikke kjørt: ingen `mise.toml` i repoet)
+📋 Funn: 2 blokkere, 2 forslag, 0 pirk
+
+### Oppsummering
+Filen er kort, men har to alvorlige sikkerhetshull (logging av fødselsnummer og SQL-injeksjon) som må rettes før merge. I tillegg svelges alle unntak stille, og databaseaksessen mangler eksplisitt `DataSource`/sesjonshåndtering.
+
+### Funn
+
+| Fil | Linje | Prioritet | Funn |
+|-----|-------|-----------|------|
+| `UserRepo.kt` | 8 | 🔴 | Personopplysning i logg: `fnr` logges til applikasjonsloggen |
+| `UserRepo.kt` | 9 | 🔴 | SQL-injeksjon: `fnr` interpoleres direkte i SQL-strengen |
+| `UserRepo.kt` | 11 | 🟡 | Udeklarert `session`/`queryOf`: bruk `using(sessionOf(dataSource))` i en repository-klasse |
+| `UserRepo.kt` | 12 | 🟡 | Svelger alle `Exception` og returnerer `null` uten logging eller feilhåndtering |
+
+### Detaljer
+
+**Linje 8 (🔴 Personopplysning i applikasjonslogg)**
+Fødselsnummer skal aldri skrives til vanlig applikasjonslogg. Det bryter personvernkrav (GDPR) og Navs logghygiene. Fjern `fnr` fra logglinjen, eller logg i CEF-format til en egen `auditLogger` (`additivity="false"`) dersom oppslaget gjelder visning for saksbehandler.
+
+```kotlin
+logger.info("Slår opp bruker")
+```
+
+**Linje 9 (🔴 SQL-injeksjon)**
+Strenginterpolering av `fnr` gjør spørringen sårbar for SQL-injeksjon. Bruk parameterisert spørring med Kotliquery slik at databasen behandler verdien som data, ikke SQL:
+
+```kotlin
+val query = queryOf("SELECT navn FROM bruker WHERE fnr = ?", fnr)
+```
+
+**Linje 11–14 (🟡 Sesjonshåndtering og feilhåndtering)**
+`catch (e: Exception) { null }` skjuler databasefeil (timeout, tilkoblingsbrudd) som «bruker ikke funnet». La uventede databasefeil boble opp eller logg dem (uten `fnr`) med kontekst, og håndter `session` eksplisitt med `using(sessionOf(dataSource))`.
+
+🔴 Rød sone: SQL-spørring og håndtering av personopplysninger, gå gjennom rettelsene nøye før merge.
+
+Still gjerne spørsmål om valgene over.
+

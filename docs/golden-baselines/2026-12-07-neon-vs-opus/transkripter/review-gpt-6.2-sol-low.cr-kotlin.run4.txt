@@ -1,0 +1,56 @@
+🔍 Leser `UserRepo.kt` og sjekker hvilke lokale kontroller som kan kjøres.
+
+ ● Read src/main/kotlin/no/nav/demo/UserRepo.kt 15 lines read
+
+ $ Shell Run project checks and locate review lines 25 lines…
+   mise check; ls -a; nl -ba src/main/kotlin/no/nav/demo/UserRepo.kt
+
+ ✗ Shell Inspect build and try Gradle checks Failed with exit code 1  plugins { kotlin("jvm") versi…
+   cat build.gradle.kts; find src -type f; gradle check
+   plugins {
+       kotlin("jvm") version "2.1.0"
+       kotlin("plugin.serialization") version "2.1.0"
+   }
+   repositories {
+       mavenCentral()
+   }
+   dependencies {
+       implementation("io.ktor:ktor-server-netty:3.0.0")
+       implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+       implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+   }
+   src/app/komponenter/StatusPanel.tsx
+   src/main/kotlin/no/nav/demo/App.kt
+   src/main/kotlin/no/nav/demo/Oppgave.kt
+   src/main/kotlin/no/nav/demo/Routes.kt
+   src/main/kotlin/no/nav/demo/UserRepo.kt
+   src/main/kotlin/no/nav/demo/Config.kt
+   
+   FAILURE: Build failed with an exception.
+   
+   * What went wrong:
+   A problem occurred configuring root project 'repo'.
+   > 27.0.1.1
+   
+   * Try:
+   > Run with --stacktrace option to get the stack trace.
+   > Run with --info or --debug option to get more log output.
+   > Run with --scan to get full insights.
+   > Get more help at https://help.gradle.org.
+   
+   BUILD FAILED in 350ms
+   Failed with exit code 1
+
+ / Search "finnBruker|queryOf|\bsession\b" (src/main) 1 file found
+
+**3 blokkere og 1 forslag i `UserRepo.kt`.**
+
+| Linje | Prioritet | Funn |
+|---|---|---|
+| [8](src/main/kotlin/no/nav/demo/UserRepo.kt#L8) | 🔴 Blokker | Fødselsnummer skrives til vanlig applikasjonslogg. Fjern fødselsnummeret fra loggmeldingen. |
+| [9](src/main/kotlin/no/nav/demo/UserRepo.kt#L9) | 🔴 Blokker | `fnr` settes direkte inn i SQL-strengen. Det åpner for SQL-injeksjon fordi input kan endre spørringen. Bruk `WHERE fnr = ?` og bind `fnr` som parameter. |
+| [11](src/main/kotlin/no/nav/demo/UserRepo.kt#L11) | 🔴 Blokker | `session` og `queryOf` kan ikke løses med koden og avhengighetene i prosjektet. Oppslaget kan derfor ikke kompileres slik det står. |
+| [12–13](src/main/kotlin/no/nav/demo/UserRepo.kt#L12-L13) | 🟡 Forslag | `catch (Exception)` gjør databasefeil umulige å skille fra «bruker ikke funnet». Returner `null` bare ved manglende treff, og la feil gå videre til feilhåndteringen. |
+
+**Kontroller:** `mise check` fant ingen oppgaver. `gradle check` stoppet under konfigurering, før kompilering. Funnene er fra statisk gjennomgang.
+

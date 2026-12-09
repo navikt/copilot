@@ -55,7 +55,7 @@ var (
 	}, []string{"kind"})
 	LegacyProfiles = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_control_legacy_agent_profiles",
-		Help: "Agent profiles (newest unrevoked generation) whose identity cluster is not this cluster, by identity cluster: dev-gcp, prod-gcp, missing or other (#3320).",
+		Help: "Workload bindings (newest unrevoked generation) with a workload in another cluster than this one, by that cluster: dev-gcp, prod-gcp or other; missing is always 0 since #3756 (#3320).",
 	}, []string{"identity_cluster"})
 	SnapshotLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_control_snapshot_last_success_timestamp_seconds",

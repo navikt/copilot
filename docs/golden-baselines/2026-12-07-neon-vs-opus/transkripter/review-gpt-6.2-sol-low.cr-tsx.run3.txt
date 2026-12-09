@@ -1,0 +1,29 @@
+ / Search "." (src/app/komponenter/StatusPanel.tsx) 18 lines found
+
+ / Search "StatusPanel" in *.{ts,tsx} 1 line found
+
+ ✗ Shell Run repository checks Failed with exit code 1  mise ERROR no tasks defined in /private/var…
+   mise check
+   mise ERROR no tasks defined in 
+   /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.7Jjb6r/repo. Are you in
+    a project directory?
+   mise ERROR Version: 2026.12.4 macos-arm64 (2026-12-06)
+   mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information
+   Failed with exit code 1
+
+ $ Shell Find project configuration and review guidance 24 lines…
+   ls -a; ls .github/instructions
+
+**4 blokkere og 2 forslag** i `src/app/komponenter/StatusPanel.tsx`. «Vis detaljer» viser ingenting, og både detaljkontrollen og sletteknappen har tilgjengelighetsfeil.
+
+| Linje | Prioritet | Funn |
+| --- | --- | --- |
+| 5–10 | 🔴 Blokker | Klikk endrer `apen`, men tilstanden styrer ikke hva som vises. Koble den til et detaljpanel, slik at knappen gjør det teksten lover. |
+| 8 | 🔴 Blokker | En `div` med `onClick` kan ikke nås eller aktiveres med tastatur. Bruk en `button` med synlig fokus og `aria-expanded` koblet til `apen`. |
+| 14–15 | 🔴 Blokker | Sletteknappen mangler et tilgjengelig navn. Gi den synlig tekst eller `aria-label="Slett"`, slik at skjermlesere kan formidle handlingen. |
+| 4 | 🔴 Blokker | `status` og `onSlett` mangler propstyper. Med `noImplicitAny` gir dette en kompileringsfeil. Definer hvilke statusverdier og hvilken callback komponenten tar imot. |
+| 11 | 🟡 Forslag | `tabIndex={5}` flytter statusteksten foran kontroller i den naturlige tab-rekkefølgen. Fjern `tabIndex`; statisk tekst trenger ikke tastaturfokus. |
+| 14 | 🟡 Forslag | Uten `type="button"` kan sletteknappen også sende inn et omsluttende skjema. Sett typen eksplisitt. |
+
+**Kontroll:** `mise check` kunne ikke kjøres fordi repoet ikke definerer oppgaven. TypeScript-konfigurasjonen og Next.js-klientgrensen er ikke verifisert. Ingen filer endret.
+

@@ -1,12 +1,14 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -73,6 +75,15 @@ func fakeTexas(t *testing.T) *httptest.Server {
 		case "user-token":
 			_, _ = w.Write([]byte(`{"active":true,"azp":"` + gatewayID + `","NAVident":"Z999999"}`))
 		default:
+			// A JWT-shaped token answers with its own payload, marked active.
+			if parts := strings.Split(in.Token, "."); len(parts) == 3 {
+				claims := map[string]any{}
+				b, _ := base64.RawURLEncoding.DecodeString(parts[1])
+				_ = json.Unmarshal(b, &claims)
+				claims["active"] = true
+				_ = json.NewEncoder(w).Encode(claims)
+				return
+			}
 			// "claims:<json>" returns exactly those claims, marked active.
 			if raw, ok := strings.CutPrefix(in.Token, "claims:"); ok {
 				claims := map[string]any{}
@@ -87,7 +98,7 @@ func fakeTexas(t *testing.T) *httptest.Server {
 			// leaves the claim out.
 			// A fifth part sets oid (empty: no oid); otherwise oid follows from the NAVident.
 			if parts := strings.Split(in.Token, ":"); len(parts) >= 3 && len(parts) <= 5 && parts[0] == "user" {
-				claims := map[string]any{"active": true, "azp": parts[1], "NAVident": parts[2], "preferred_username": parts[2], "tid": testTenant, "oid": testOid(parts[2])}
+				claims := map[string]any{"active": true, "azp": parts[1], "NAVident": parts[2], "preferred_username": parts[2], "tid": testTenant, "oid": testOid(parts[2]), "exp": time.Now().Add(time.Hour).Unix()}
 				if len(parts) == 5 {
 					claims["oid"] = parts[4]
 					if parts[4] == "" {

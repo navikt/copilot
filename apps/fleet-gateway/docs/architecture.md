@@ -1,8 +1,7 @@
 # fleet-gateway architecture
 
 fleet-gateway is an OAuth 2.1 authorization server in front of Entra ID and an
-MCP reverse proxy for the routes it reads from fleet-control (dev and prod;
-`pilot-routes.*.yaml` with `ROUTES_SOURCE=git`). This page records the
+MCP reverse proxy for the routes it reads from fleet-control. This page records the
 current package layout, the target layout and the order of the moves (#2926).
 
 ## Current structure
@@ -14,7 +13,7 @@ About 2,000 lines of non-test Go remain in `package main`:
 - `oauth_server.go`: builds an `internal/oauth/server` `Server` per request from
   the current `Config` and binds its handlers to the mux.
 - `team_token.go`: picks the `internal/teamtoken` strategy.
-- `routetable.go`, `routes_shadow.go`, `fleet_control.go`: route loading, the
+- `routetable.go`, `fleet_control.go`: route loading, the
   fleet-control source and the route table.
 - `session.go`: aliases over `internal/session`.
 - `config.go`: env parsing and validation.

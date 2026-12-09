@@ -28,12 +28,7 @@
         }
       }
     ],
-    "identity": {
-      "app": "app-a",
-      "cluster": "dev-gcp",
-      "entraClientID": "00000000-0000-4000-8000-000000000001"
-    },
-    "mode": "Delegated",
+    "principal": "Delegated",
     "quota": {
       "dailyCalls": 2000,
       "dailyCallsPerUser": 200,
@@ -43,6 +38,13 @@
   },
   "status": {
     "conditions": [
+      {
+        "lastTransitionTime": "2026-01-01T00:00:00Z",
+        "observedGeneration": 1,
+        "reason": "SubmittedByPerson",
+        "status": "False",
+        "type": "ResubmitRequired"
+      },
       {
         "lastTransitionTime": "2026-01-01T00:00:00Z",
         "observedGeneration": 1,
@@ -74,13 +76,6 @@
       {
         "lastTransitionTime": "2026-01-01T00:00:00Z",
         "observedGeneration": 1,
-        "reason": "ClientIDMatchesApp",
-        "status": "True",
-        "type": "IdentityVerified"
-      },
-      {
-        "lastTransitionTime": "2026-01-01T00:00:00Z",
-        "observedGeneration": 1,
         "reason": "PendingApproval",
         "status": "False",
         "type": "Ready"
@@ -88,7 +83,7 @@
     ],
     "grants": [
       {
-        "contentHash": "v1:sha256:83acee4016225857280cd11a99f1c7c387b64c8ccac1c2037deafba40207f9d7",
+        "contentHash": "v1:sha256:bfabf9820810e807729a3dbf23d2853f31ca8a7833c82d897f6c4157d6a08461",
         "granted": false,
         "serverRef": {
           "group": "fleet.nav.no",
@@ -98,10 +93,9 @@
         }
       }
     ],
-    "identityVerifiedAt": "2026-01-01T00:00:00Z",
     "observedGeneration": 1,
     "pending": {
-      "contentHash": "v1:sha256:bd8855ea5b1f875424cfce24ee4d8e15098fcde528a89f64b0ed33af66cee1a3",
+      "contentHash": "v1:sha256:8542316f7bec8b220350d66721cf02385249afe77ad40c5fc78549780f351cf9",
       "expiresAt": "2026-01-01T00:00:00Z",
       "generation": 1,
       "spec": {
@@ -123,12 +117,7 @@
             }
           }
         ],
-        "identity": {
-          "app": "app-a",
-          "cluster": "dev-gcp",
-          "entraClientID": "00000000-0000-4000-8000-000000000001"
-        },
-        "mode": "Delegated",
+        "principal": "Delegated",
         "quota": {
           "dailyCalls": 2000,
           "dailyCallsPerUser": 200,
@@ -138,7 +127,7 @@
       },
       "submittedBy": {
         "kind": "User",
-        "name": "A111111"
+        "team": "team-c"
       }
     }
   }

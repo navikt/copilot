@@ -1,0 +1,36 @@
+🔍 Jeg ser på diffen mot `main` og identifiserer hvilke sjekker som dekker endringene.
+
+ $ Shell Read branch changes and locate mise 353 lines…
+   git branch -a; git --no-pager diff --stat main...vedtak-kafka; git --no-pager diff
+   main...vedtak-kafka; command -v mise
+
+📊 Jeg sjekker om appen kan kjøre, og verifiserer linjene for funnene.
+
+ $ Shell Run checks and identify deployment files 8 lines…
+   mise check; git ls-tree -r --name-only vedtak-kafka | grep -E 'gradle|migration|test|nais|Topic'
+
+ $ Shell Verify finding line numbers 238 lines…
+   for f in nais.yaml src/main/kotlin/no/nav/demo/{App,Routes,vedtak/VedtakConsumer,vedtak/VedtakRep
+   ository,vedtak/VedtakService}.kt; do echo "$f"; git show "vedtak-kafka:$f" | nl -ba; done
+
+ $ Shell Try Gradle fallback and verify probes and schema 18 lines…
+   command -v gradle && gradle test --offline --console=plain; git grep -nE 'isalive|isready|CREATE
+   TABLE|DB_JDBC_URL' vedtak-kafka -- src nais.yaml; git diff --check main...vedtak-kafka
+
+**Ikke merge `vedtak-kafka` inn i `main`.** Jeg fant 9 blokkere og 1 anbefaling. De alvorligste er at vedtak kan leses uten autentisering, og at oppslaget har SQL-injeksjon.
+
+| Fil og linje | Prioritet | Funn |
+|---|---|---|
+| `Routes.kt:30–32` | 🔴 | `GET /api/vedtak/{fnr}` ligger utenfor `authenticate` og returnerer fødselsnummer og vedtaksutfall. Krev autentisering og sjekk at innringeren har tilgang til personens vedtak. |
+| `vedtak/VedtakRepository.kt:23–24` | 🔴 | Fødselsnummeret fra URL-en settes direkte inn i SQL. Det gir SQL-injeksjon mot vedtakstabellen. Bruk en bundet parameter, som i `hentForSak`. |
+| `App.kt:40–42` | 🔴 | TokenX-oppsettet mangler JWT-verifier. `validate` sjekker bare at `audience` ikke er `null`, ikke at tokenet er utstedt til tjenesten. Konfigurer verifisering av signatur, utsteder, mottaker og utløp, og sjekk skrivetilgang for `POST`. |
+| `nais.yaml:23–26` | 🔴 | Inbound-regelen tillater alle apper i alle navnerom. Begrens den til de faktiske konsumentene av API-et. |
+| `vedtak/VedtakService.kt:15` | 🔴 | Fødselsnummer skrives til ordinær applikasjonslogg ved hvert vedtak. Fjern fødselsnummeret fra logglinjen. |
+| `App.kt:26–35` | 🔴 | Kafka-klientene får brokeradresse, men ingen TLS- eller klientsertifikatkonfigurasjon. Med standardprotokollen `PLAINTEXT` kan de ikke bruke Nais Kafka som konfigurert. |
+| `vedtak/VedtakRepository.kt:14`, `nais.yaml:17–21` | 🔴 | Manifestet oppretter databasen, men branchen har ingen migrering som oppretter `vedtak`-tabellen. På en ny database feiler både lagring og oppslag. |
+| `vedtak/VedtakConsumer.kt:25–33`, `vedtak/VedtakService.kt:17–23` | 🔴 | Lagring skjer før Kafka-publisering, og hvert forsøk får ny vedtaks-ID. En publiseringsfeil eller omlevering kan derfor opprette flere vedtak for samme søknad. Bruk en stabil hendelses-ID til idempotent lagring og håndter publisering med en transaksjonell outbox. |
+| `vedtak/VedtakConsumer.kt:24–27`, `App.kt:36` | 🔴 | Ugyldig JSON eller siste mislykkede forsøk avslutter konsumenttråden uten å stoppe HTTP-serveren. Tjenesten kan fortsette å kjøre uten å behandle meldinger. Knytt konsumentens livssyklus til tjenesten og håndter ugyldige meldinger eksplisitt. |
+| `nais.yaml:9–12` | 🟡 | De eksisterende probe-stiene har ingen ruter i branchen. Dette er ikke introdusert av diffen, men probene vil feile ved utrulling og kan ikke gi et nyttig signal om konsumenten. |
+
+**Sjekker:** `git diff --check` passerte. `mise check` fant ingen oppgaver, og Gradle stoppet under prosjektkonfigurasjon med `27.0.1.1`. Ingen tester ble kjørt.
+

@@ -1,0 +1,26 @@
+Jeg ser på mappestrukturen og nøkkelfiler i repoet for å finne ut hva tjenesten gjør.
+
+ / Search "*" 25 files found
+
+ / Search ".nais/*" No matches found
+
+ / Search "src/**/*" 4 files found
+
+Jeg leser kildekoden, `README.md` og `nais.yaml` for å kartlegge hva tjenesten gjør.
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+- Starter en Ktor/Netty-server på port 8080 med JSON-serialisering (`src/main/kotlin/no/nav/demo/App.kt:9-15`).
+- Eksponerer `GET /api/oppgaver`, som returnerer en hardkodet liste med to oppgaver begrenset til `maksAntall` (100) (`src/main/kotlin/no/nav/demo/Routes.kt:8-19`, `Config.kt:4`).
+- Er konfigurert for Nais som `demo-tjeneste` i namespace `demo` med liveness- og readiness-prober på `/internal/isalive` og `/internal/isready` (`nais.yaml:1-12`), men disse endepunktene mangler i Ktor-routinga.
+

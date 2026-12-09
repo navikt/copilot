@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -67,42 +69,39 @@ func (s *server) teamReader(c caller, ns string) error {
 // One item over the budget is still sent alone, so the caller can name it item_too_large.
 const pageByteBudget = 1<<20 - 16<<10
 
-const defaultServerPageSize = 50 // ADR 0002 sets the default even when limit and cursor are omitted.
+// ADR 0002 sets the default even when limit and continue are omitted.
+const (
+	defaultServerPageSize = 50
+	maxPageSize           = 200
+)
 
+// serverCursor is the opaque continue value: the last item's namespace and name, or the last history event's
+// id. A keyset, so a page stays stable across inserts and never holds anything the caller cannot list.
 type serverCursor struct {
-	Namespace string `json:"ns"`
-	Name      string `json:"name"`
+	Namespace string `json:"ns,omitempty"`
+	Name      string `json:"name,omitempty"`
+	ID        int64  `json:"id,omitempty"`
 }
 
 func writeServerList(w http.ResponseWriter, r *http.Request, db *DB, teams []string) error {
-	query, err := url.ParseQuery(r.URL.RawQuery)
+	limit, after, err := parseNamespacedPage(r)
 	if err != nil {
-		return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid query parameters")
-	}
-	limit := defaultServerPageSize
-	if query.Has("limit") {
-		value, parseErr := strconv.ParseUint(query.Get("limit"), 10, 64)
-		if parseErr != nil || value < 1 || value > 200 {
-			return stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be an integer from 1 to 200")
-		}
-		limit = int(value)
-	}
-	var after serverCursor
-	if query.Has("cursor") {
-		encoded := query.Get("cursor")
-		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
-		if decodeErr != nil || base64.RawURLEncoding.EncodeToString(raw) != encoded || json.Unmarshal(raw, &after) != nil ||
-			!dnsLabelRegex.MatchString(after.Namespace) || !dnsLabelRegex.MatchString(after.Name) {
-			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid cursor")
-		}
+		return err
 	}
 	items, err := db.serverObjects(r.Context(), teams, after, limit+1)
 	if err != nil {
 		return err
 	}
-	list := map[string]any{"apiVersion": apiGroupVersion, "kind": "MCPServerList"}
 	more := len(items) > limit
-	items = items[:min(len(items), limit)]
+	writeList(w, "MCPServerList", items[:min(len(items), limit)], more, func(s MCPServer) serverCursor {
+		return serverCursor{Namespace: s.Metadata.Namespace, Name: s.Metadata.Name}
+	})
+	return nil
+}
+
+// writeList answers one page: metadata is always there, metadata.continue only when more follow. The byte
+// budget may cut the page short, never below one item.
+func writeList[T any](w http.ResponseWriter, kind string, items []T, more bool, key func(T) serverCursor) {
 	size := 0
 	for i, item := range items {
 		raw, _ := json.Marshal(item)
@@ -111,15 +110,48 @@ func writeServerList(w http.ResponseWriter, r *http.Request, db *DB, teams []str
 			break
 		}
 	}
-	if more {
-		last := items[len(items)-1].Metadata
-		raw, _ := json.Marshal(serverCursor{Namespace: last.Namespace, Name: last.Name})
-		list["metadata"] = map[string]string{"continue": base64.RawURLEncoding.EncodeToString(raw)}
+	md := map[string]string{}
+	if more && len(items) > 0 {
+		raw, _ := json.Marshal(key(items[len(items)-1]))
+		md["continue"] = base64.RawURLEncoding.EncodeToString(raw)
 	}
-	list["items"] = emptyIfNil(items)
-	writeObject(w, http.StatusOK, list)
+	writeObject(w, http.StatusOK, map[string]any{"apiVersion": apiGroupVersion, "kind": kind, "metadata": md, "items": emptyIfNil(items)})
+}
+
+// writePage pages a list read whole: sorted by namespace and name, the items after the cursor, at most limit.
+// shortcut: reads every row the caller may list and pages in memory, fine for team and operator lists of
+// hundreds; move the keyset into SQL like serverObjects when one outgrows that.
+func writePage[T any](w http.ResponseWriter, r *http.Request, kind string, items []T, key func(T) serverCursor) error {
+	limit, after, err := parsePage(r)
+	if err != nil {
+		return err
+	}
+	if after.ID != 0 {
+		return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+	}
+	order := func(a, b serverCursor) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+	}
+	slices.SortStableFunc(items, func(a, b T) int { return order(key(a), key(b)) })
+	if after != (serverCursor{}) {
+		items = slices.DeleteFunc(items, func(t T) bool { return order(key(t), after) <= 0 })
+	}
+	more := len(items) > limit
+	writeList(w, kind, items[:min(len(items), limit)], more, key)
 	return nil
 }
+
+// parseNamespacedPage is parsePage for a list keyed in SQL by namespace and name: an id or a name without
+// a namespace would restart the list silently, so it is 400.
+func parseNamespacedPage(r *http.Request) (int, serverCursor, error) {
+	limit, after, err := parsePage(r)
+	if err == nil && after != (serverCursor{}) && (after.ID != 0 || after.Namespace == "") {
+		err = stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+	}
+	return limit, after, err
+}
+
+func metaKey(m ObjectMeta) serverCursor { return serverCursor{Namespace: m.Namespace, Name: m.Name} }
 
 func (s *server) getServerV1(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
@@ -160,7 +192,7 @@ func (s *server) getServerGeneration(w http.ResponseWriter, r *http.Request, c c
 	}
 	obj.Spec = v.Spec
 	obj.Metadata.Generation = int64(n)
-	obj.Status = MCPServerStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(), ApprovedBy: v.approver(), ApprovedAt: v.ApprovedAt}
+	obj.Status = MCPServerStatus{ObservedGeneration: obj.Status.ObservedGeneration, ContentHash: deref(v.Hash), SubmittedBy: v.submitter(r.Context()), ApprovedBy: v.approver(r.Context()), ApprovedAt: v.ApprovedAt}
 	writeObject(w, http.StatusOK, obj)
 	return nil
 }
@@ -209,11 +241,14 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, s.devPublish, idem)
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, idem)
 	if idem != nil && (idem.replayed || err != nil) {
 		return writeIdempotent(w, idem, err)
 	}
 	if err != nil {
+		return err
+	}
+	if err = setDecision(r.Context(), w, db, "mcpservers", ns, name); err != nil {
 		return err
 	}
 	if auto != nil {
@@ -282,7 +317,7 @@ func (s *server) operatorOr(c caller, ns string) (string, error) {
 }
 
 func reasonText(raw string) (string, error) {
-	if t := strings.TrimSpace(raw); t != "" && len(t) <= 500 {
+	if t := strings.TrimSpace(raw); t != "" && utf8.RuneCountInString(t) <= 500 {
 		return t, nil
 	}
 	return "", stErr(http.StatusBadRequest, ReasonReasonRequired, "reason must be 1 to 500 characters")
@@ -297,6 +332,8 @@ func (s *server) revokeServer(w http.ResponseWriter, r *http.Request, c caller, 
 	var body struct {
 		Reason string `json:"reason"`
 		Block  bool   `json:"block"`
+		// Generation is the published generation the caller saw; optional for older callers.
+		Generation *int `json:"generation"`
 	}
 	if err = decodeBody(w, r, &body); err != nil {
 		return err
@@ -305,7 +342,7 @@ func (s *server) revokeServer(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	if err := db.revokeServer(r.Context(), c, by, ns, name, reason, body.Block); err != nil {
+	if err := db.revokeServer(r.Context(), c, by, ns, name, reason, body.Block, body.Generation); err != nil {
 		return err
 	}
 	s.notifyServer(r.Context(), db, "revoke", ns, name, by)
@@ -353,4 +390,44 @@ func writeServerFor(ctx context.Context, w http.ResponseWriter, db *DB, c caller
 	}
 	writeObject(w, http.StatusOK, obj)
 	return nil
+}
+
+// parsePage reads limit (1 to 200, default 50) and continue (ADR 0002 paging). Anything else is 400.
+func parsePage(r *http.Request) (int, serverCursor, error) {
+	var after serverCursor
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid query parameters")
+	}
+	if len(query["limit"]) > 1 || len(query["continue"]) > 1 {
+		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "limit and continue may be given once")
+	}
+	if query.Has("cursor") {
+		// The old name: ignoring it would serve the first page forever to a client that still pages with it.
+		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "cursor is replaced by continue")
+	}
+	limit := defaultServerPageSize
+	if query.Has("limit") {
+		value, parseErr := strconv.ParseUint(query.Get("limit"), 10, 64)
+		if parseErr != nil || value < 1 || value > maxPageSize {
+			return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "limit must be an integer from 1 to 200")
+		}
+		limit = int(value)
+	}
+	if query.Has("continue") {
+		encoded := query.Get("continue")
+		if len(encoded) > 2048 {
+			return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+		}
+		raw, decodeErr := base64.RawURLEncoding.DecodeString(encoded)
+		if decodeErr == nil && base64.RawURLEncoding.EncodeToString(raw) == encoded && json.Unmarshal(raw, &after) == nil {
+			byID := after.ID > 0 && after.Namespace == "" && after.Name == ""
+			byName := after.ID == 0 && (after.Namespace == "" || dnsLabelRegex.MatchString(after.Namespace)) && dnsLabelRegex.MatchString(after.Name)
+			if byID || byName {
+				return limit, after, nil
+			}
+		}
+		return 0, after, stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
+	}
+	return limit, after, nil
 }

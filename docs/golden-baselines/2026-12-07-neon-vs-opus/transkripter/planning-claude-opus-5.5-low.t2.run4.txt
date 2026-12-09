@@ -1,0 +1,27 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ $ Shell Read repo signals 24 lines…
+   cat nais.yaml build.gradle.kts | head -80
+
+**Omfang: Full**, fordi tjenesten er ny, bruker ID-porten-auth og behandler fnr. **Fase 1: Intervju.**
+
+Dette leste jeg i repoet: `demo-tjeneste` er Kotlin med Ktor 3.0.0 og kotlinx-serialization. `nais.yaml` har prober, men ingen `idporten`, ingen `accessPolicy` og ingen database. Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` for å legge dem til.
+
+Antakelse: innbyggeren logger inn via ID-porten, og fnr hentes fra `pid`-claimet i tokenet.
+
+**Spørsmål:**
+
+1. **Personvern ⚠️:** Hvilke personopplysninger behandler tjenesten utover fnr? For eksempel navn, helse eller ytelser.
+2. **Lagring:** Skal fnr lagres, eller bare brukes i forespørselen?
+3. **Tilgangskontroll ⚠️:** Kaller innbyggeren tjenesten direkte fra nettleseren via Wonderwall? Eller kommer kallet fra en frontend eller BFF med TokenX?
+4. **Nedstrømskall:** Skal tjenesten kalle andre Nav-tjenester på vegne av brukeren, for eksempel PDL med TokenX?
+5. **Feilhåndtering:** Hva skal skje når en avhengighet er nede? Trengs retry?
+6. **Observerbarhet:** Hvilken forretningsmetrikk viser at tjenesten virker?
+7. **Teamgrenser:** Eier dere hele flyten, eller er dere avhengige av andre team?
+8. **Testtilstand:** Finnes det tester i repoet i dag?
+9. **Ny teknologi:** Er ID-porten, TokenX eller Wonderwall nytt for teamet? I så fall blir delene kandidater for rød sone.
+
+Blindsoner reist: 7/11 (#1, #2, #3, #4, #5, #7, #11 stilt). #6 og #9 gjelder ikke fordi tjenesten ikke har konsumenter ennå. #8 og #10 gjelder ikke fordi tjenesten er ny.
+
+Svar på spørsmålene, så går jeg videre til Fase 2: Plan.
+
