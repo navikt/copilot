@@ -60,7 +60,7 @@ const SECURITY: { title: string; text: string }[] = [
   },
   { title: "Pause", text: "Vi kan stenge en server med en gang hvis noe går galt." },
   {
-    title: "Revisjonslogg",
+    title: "Logg",
     text: "Hvert kall logges med Nav-ident, klient, rute, MCP-metode, verktøy, utfall og avgjørelse.",
   },
   {
