@@ -61,11 +61,13 @@ describe("repoById", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("reads the name through copilot-api with the person's token", async () => {
-    const f = vi.fn(async () => Response.json({ id: 7, owner_id: 9, full_name: "navikt/demo", default_branch: "main" }));
+    const f = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ id: 7, owner_id: 9, full_name: "navikt/demo", default_branch: "main" })
+    );
     vi.stubGlobal("fetch", f);
     expect(await repoById(7, "t")).toBe("navikt/demo");
     expect(f.mock.calls[0][0]).toBe("http://copilot-api/api/v1/fleet/repos/by-id/7");
-    expect((f.mock.calls[0][1] as RequestInit & { headers: Record<string, string> }).headers.Authorization).toBe(
+    expect((f.mock.calls[0][1] as unknown as { headers: Record<string, string> }).headers.Authorization).toBe(
       "Bearer t"
     );
   });
