@@ -74,7 +74,10 @@ export function decodeAgentProfile(value: unknown): AgentProfile | null {
     return null;
   const { spec, status } = value;
   const ok =
-    (spec.grants === undefined || (Array.isArray(spec.grants) && spec.grants.every(jsonObject))) &&
+    (spec.grants === undefined ||
+      (Array.isArray(spec.grants) &&
+        spec.grants.every((g) => jsonObject(g) && Array.isArray(g.allowedTools) && strings(g.allowedTools)))) &&
+    jsonObject(spec.quota) &&
     optionalObject(status.pending) &&
     (status.grants === undefined || (Array.isArray(status.grants) && status.grants.every(jsonObject))) &&
     conditions(status.conditions);
