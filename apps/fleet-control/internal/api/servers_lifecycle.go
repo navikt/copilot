@@ -581,6 +581,10 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		if err := validateConsumerAccess(v.Spec); err != nil {
 			return err
 		}
+		// A generation an older pod accepted with case-variant keys is refused here, as in approval.
+		if err := registryKeyCase(v.Spec.Registry); err != nil {
+			return err
+		}
 		prev, _, perr := publishedServerSpec(ctx, tx, ns, name)
 		if perr != nil {
 			return perr

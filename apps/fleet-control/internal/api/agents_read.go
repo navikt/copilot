@@ -300,6 +300,9 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		readyReason = "Revoked"
 	case expired:
 		readyReason = "ApprovalExpired"
+	// A revoked grant on the published generation refuses runs, so the profile is not ready.
+	case published && pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return !g.Granted }):
+		readyReason = "GrantRevoked"
 	case published:
 		ready, readyReason = true, "Serving"
 		if pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {

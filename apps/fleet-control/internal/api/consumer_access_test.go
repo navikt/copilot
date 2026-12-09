@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -420,6 +421,10 @@ func TestRealPostgresConsumerAccessOwnerRevokeSticks(t *testing.T) {
 	p, g := e.grantOf("user")
 	if g.Granted || g.Basis != "Consent" || g.Reason != "AccessRevoked" {
 		t.Fatalf("an owner revoke is Consent and shown as revoked: %+v", g)
+	}
+	// The profile stays published, but runs are refused, so it is not ready.
+	if i := slices.IndexFunc(p.Status.Conditions, func(c Condition) bool { return c.Type == "Ready" }); i < 0 || p.Status.Conditions[i].Status != "False" || p.Status.Conditions[i].Reason != "GrantRevoked" {
+		t.Fatalf("a revoked grant must make Ready False/GrantRevoked: %+v", p.Status.Conditions)
 	}
 	q := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/user", person("A111111"), profileJSON("aksel-studio", "user", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
 	if q.Status.Pending != nil || q.Status.PublishedGeneration != 1 {

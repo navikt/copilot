@@ -88,7 +88,7 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 	i := &serverIdempotency{
-		scope:      [6]string{request.environment, c.Oid, "", r.Method, r.URL.Path, idempotencyShape + keys[0]},
+		scope:      [6]string{request.environment, c.Oid, c.Azp, r.Method, r.URL.Path, idempotencyShape + keys[0]},
 		replayOnly: replayOnly,
 		response:   idempotencyResponse{status: status},
 	}
@@ -99,11 +99,9 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 }
 
 func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
-	// PostgreSQL text cannot contain NUL separators. Without an azp the lock is the one older versions take.
-	parts := i.scope[:]
-	if parts[2] == "" {
-		parts = append([]string{parts[0], parts[1]}, parts[3:]...)
-	}
+	// PostgreSQL text cannot contain NUL separators. The lock leaves azp out, so it is the one older versions
+	// take: during a rollout a retry on an old pod and one on a new pod still wait for each other.
+	parts := []string{i.scope[0], i.scope[1], i.scope[3], i.scope[4], i.scope[5]}
 	scope := hex.EncodeToString([]byte(strings.Join(parts, "\x00")))
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, scope); err != nil {
 		return errIdempotencyDB

@@ -450,7 +450,11 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		if len(row) != 1 || (row[0] != callerPerson && row[0] != callerPersonDelegated) {
 			panic(fmt.Sprintf("route %q has no person row in routeTable", rt.pattern))
 		}
-		h := s.apisFor(a, adminClientID, teams, rt.kind, row[0] == callerPersonDelegated, dryRunnable[rt.pattern], rt.h)
+		td := teams
+		if decisionRoute(rt.pattern) {
+			td = auth.Uncached(teams)
+		}
+		h := s.apisFor(a, adminClientID, td, rt.kind, row[0] == callerPersonDelegated, dryRunnable[rt.pattern], rt.h)
 		if rt.pattern == "GET "+apisPrefix+"/agentprofiles" {
 			h = s.withProfileQueue(h)
 		}

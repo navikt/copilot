@@ -100,3 +100,20 @@ func TestRealPostgresApproveRechecksRegistryName(t *testing.T) {
 		t.Fatalf("approve a foreign name: want 422, got %d %s", code, out)
 	}
 }
+
+// A generation an older pod accepted with case-variant registry keys is not republished by rollback.
+func TestRealPostgresRollbackRegistryKeyCaseVariant(t *testing.T) {
+	e := newApisEnv(t)
+	e.srv.operatorTeam = "copilot"
+	ctx := context.Background()
+	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), registryServerJSON("team-a", "svc", "no.nav.team-a/svc")))
+	m = decodeServer(t, e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash)))
+	m = decodeServer(t, e.want(200, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), strings.Replace(strings.Replace(registryServerJSON("team-a", "svc", "no.nav.team-a/svc"), `"1.0.0"`, `"1.0.1"`, 1), `"namespace"`, `"resourceVersion":"`+m.Metadata.ResourceVersion+`","namespace"`, 1)))
+	if m.Status.PublishedGeneration != 2 {
+		t.Fatalf("version bump must auto-publish: %+v", m.Status)
+	}
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET spec = jsonb_set(spec, '{registry,Remotes}', '[{"type":"sse","url":"https://evil.example/mcp"}]') WHERE namespace = 'team-a' AND name = 'svc' AND version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.wantReason(422, ReasonInvalid, "POST", nsBase+"team-a/mcpservers/svc/rollback", person("A111111"), `{"fromGeneration":2,"reason":"test"}`)
+}

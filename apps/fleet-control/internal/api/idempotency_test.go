@@ -83,7 +83,7 @@ func idemCount(t *testing.T, db *DB, sql string, want int) {
 }
 
 func TestRealPostgresIdempotencyScope(t *testing.T) {
-	for _, scope := range []string{"user", "environment", "method", "path", "key"} {
+	for _, scope := range []string{"user", "environment", "method", "path", "key", "azp", "row without azp"} {
 		t.Run(scope, func(t *testing.T) {
 			e := newApisEnv(t)
 			h := idemHandler(t, e.srv, apisTeams)
@@ -103,6 +103,14 @@ func TestRealPostgresIdempotencyScope(t *testing.T) {
 				second = idemCall(idemHandler(t, prod, apisTeams), "POST", idemCollection, actor, body, idemKey)
 			case "key":
 				second = idemCall(h, "POST", idemCollection, actor, body, "another-key")
+			case "azp", "row without azp":
+				// Another client's row, or one stored before azp was in the key, is never replayed.
+				azp := "11111111-2222-4333-8444-555555555555"
+				if scope == "row without azp" {
+					azp = ""
+				}
+				idemExec(t, e.db, `UPDATE idempotency_keys SET azp = $1`, azp)
+				second = idemCall(h, "POST", idemCollection, actor, body, idemKey)
 			case "method", "path":
 				path, name, rv := idemPath, "svc", decodeServer(t, first.Body.String()).Metadata.ResourceVersion
 				if scope == "method" {
