@@ -482,7 +482,7 @@ Then confirm the stop as [Pause and resume](#pause-and-resume-runbook) describes
 
 ### FleetControlPostgresUnscraped
 
-Severity warning. Prometheus has not scraped a `pg-fleet-control-*` pod for 5 minutes (`up == 0`), or no such target exists. The database may be fine: on 2026-12-09 a scrape gap on the primary made the Nais alert `PostgresNoWritablePrimary` fire with no failover. Before you assume a failover, check `cnpg_pg_replication_in_recovery` on the pods that are still scraped, pod restarts and `fleet_control_db_errors_total`. If the database serves writes, the fault is in the scrape, not in Postgres.
+Severity warning. Prometheus has not scraped a fleet-control Postgres pod (`postgres="fleet-control"`) for 5 minutes (`up == 0`), or no such target exists. The database may be fine: on 2026-12-09 a scrape gap on the primary made the Nais alert `PostgresNoWritablePrimary` fire with no failover. Before you assume a failover, check `cnpg_pg_replication_in_recovery` on the pods that are still scraped, pod restarts and `fleet_control_db_errors_total`. If writes succeed, check the affected pod's health and scrape target before treating this as a monitoring-only incident.
 
 ### FleetNodstoppSignal
 

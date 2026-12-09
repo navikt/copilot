@@ -157,8 +157,8 @@ func TestEveryFleetControlAlertRoutesToSlack(t *testing.T) {
 			if got, ok := r.exprs["FleetControlAuditWriteFailing"]; !ok || got != auditExpr {
 				t.Errorf("%s nodstopp=%v: FleetControlAuditWriteFailing expr = %q (present %v), want %q", env.name, nodstopp, got, ok, auditExpr)
 			}
-			const pgExpr = `up{namespace="copilot", pod=~"pg-fleet-control-.*"} == 0
-or absent(up{namespace="copilot", pod=~"pg-fleet-control-.*"})`
+			const pgExpr = `up{namespace="copilot", postgres="fleet-control"} == 0
+or absent(up{namespace="copilot", postgres="fleet-control"})`
 			if got, ok := r.exprs["FleetControlPostgresUnscraped"]; !ok || got != pgExpr {
 				t.Errorf("%s nodstopp=%v: FleetControlPostgresUnscraped expr = %q (present %v), want %q", env.name, nodstopp, got, ok, pgExpr)
 			}
