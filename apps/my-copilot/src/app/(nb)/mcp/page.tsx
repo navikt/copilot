@@ -300,7 +300,7 @@ export default async function McpPage() {
               ))}
             </Bullets>
             <BodyLong className="max-w-2xl">
-              Fleet støtter ikke disse ennå. fleet-gateway stopper Skills over MCP som standard. Vi lover ingenting om
+              Skills over MCP er av i fleet-gateway. De andre utvidelsene støtter Fleet ikke ennå. Vi lover ingenting om
               når eller om Fleet tar dem i bruk.
             </BodyLong>
             <BodyShort size="small" textColor="subtle">
@@ -377,7 +377,7 @@ export default async function McpPage() {
             </Details>
 
             <Details title="Hvorfor gateway">
-              <WhyGateway level="3" />
+              <WhyGateway />
             </Details>
 
             <Details title="MCP-servere i Nav">
@@ -418,7 +418,7 @@ export default async function McpPage() {
                       <Tag variant={f.variant} size="small">
                         {f.status}
                       </Tag>
-                      <Heading size="small" level="4">
+                      <Heading size="small" level="3">
                         {f.name}
                       </Heading>
                       <BodyShort>{f.text}</BodyShort>
