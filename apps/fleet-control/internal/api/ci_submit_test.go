@@ -100,8 +100,8 @@ func TestRealPostgresCIConstraints(t *testing.T) {
 		t.Fatal(err)
 	}
 	insert := func(v int, kind string, oid, binding, actor any, origin string) error {
-		_, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, enabled, submitted_by, submitted_by_kind, submitted_by_oid, binding_uid, ci_actor_id, origin, spec, spec_hash)
-			VALUES ('team-b', 'c', $1, '{}', true, 'x', $2, $3::uuid, $4::uuid, $5, $6, '{}', 'v1:sha256:00')`, v, kind, oid, binding, actor, origin)
+		_, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by, submitted_by_kind, submitted_by_oid, binding_uid, ci_actor_id, origin, spec, spec_hash)
+			VALUES ('team-b', 'c', $1, '{}', 'x', $2, $3::uuid, $4::uuid, $5, $6, '{}', 'v1:sha256:00')`, v, kind, oid, binding, actor, origin)
 		return err
 	}
 	oid := testOid("B444444")
@@ -154,8 +154,8 @@ func TestRealPostgresRevokeLegacyUserWithoutOid(t *testing.T) {
 	if _, err := e.db.pool.Exec(ctx, `INSERT INTO servers (namespace, name, status) VALUES ('team-b', 'old', 'draft')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, enabled, submitted_by, submitted_by_kind, origin, spec, spec_hash, approved_by, approved_via, approved_at, published_at)
-		VALUES ('team-b', 'old', 1, '{}', true, 'B444444', 'User', 'person', '{}', 'v1:sha256:00', 'auto', 'auto', now(), now())`); err != nil {
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by, submitted_by_kind, origin, spec, spec_hash, approved_by, approved_via, approved_at, published_at)
+		VALUES ('team-b', 'old', 1, '{}', 'B444444', 'User', 'person', '{}', 'v1:sha256:00', 'auto', 'auto', now(), now())`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(ctx, `ALTER TABLE server_versions ENABLE TRIGGER server_versions_user_oid`); err != nil {
@@ -170,9 +170,9 @@ func TestRealPostgresRevokeLegacyUserWithoutOid(t *testing.T) {
 	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET submitted_by = 'B444444' WHERE name = 'old'`); err != nil {
 		t.Fatalf("update another field of a legacy row: %v", err)
 	}
-	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, enabled, submitted_by, submitted_by_kind, submitted_by_oid, origin, spec, spec_hash)
-		VALUES ('team-b', 'old', 2, '{}', true, 'B444444', 'User', $1::uuid, 'person', '{}', 'v1:sha256:01'),
-		       ('team-b', 'old', 3, '{}', true, 'x', 'System', NULL, 'person', '{}', 'v1:sha256:02')`, testOid("B444444")); err != nil {
+	if _, err := e.db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by, submitted_by_kind, submitted_by_oid, origin, spec, spec_hash)
+		VALUES ('team-b', 'old', 2, '{}', 'B444444', 'User', $1::uuid, 'person', '{}', 'v1:sha256:01'),
+		       ('team-b', 'old', 3, '{}', 'x', 'System', NULL, 'person', '{}', 'v1:sha256:02')`, testOid("B444444")); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
