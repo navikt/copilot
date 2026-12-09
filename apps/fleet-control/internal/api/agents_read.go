@@ -324,7 +324,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pubAt := at("agent_profile_published", "agent_profile_revoked")
 	readyAt := pubAt
 	if readyReason == "GrantRevoked" {
-		readyAt = at("agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked")
+		readyAt = at("agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "grant.revoked_by_level")
 	}
 	resubmitReason := "SubmittedByPerson"
 	if st.needsResubmit {

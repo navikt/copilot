@@ -380,8 +380,17 @@ func TestRealPostgresConsumerAccessToolRemovedRevokes(t *testing.T) {
 	if n := e.putAccess("kodeverk", withAccess(accessOpen, nil), "lookup"); n.Status.Pending != nil {
 		t.Fatalf("removing a tool must publish at once: %+v", n.Status)
 	}
-	if _, g := e.grantOf("user"); g.Granted {
+	u, g := e.grantOf("user")
+	if g.Granted {
 		t.Fatalf("a removed tool must revoke the Level grant: %+v", g)
+	}
+	// Ready turned False when the level revoked the grant, not when the profile was published.
+	var revokedAt time.Time
+	if err := e.db.pool.QueryRow(t.Context(), `SELECT at FROM resource_status WHERE kind = 'AgentProfile' AND namespace = 'aksel-studio' AND name = 'user' AND action = 'grant.revoked_by_level'`).Scan(&revokedAt); err != nil {
+		t.Fatal(err)
+	}
+	if r := condOfV1(u.Status.Conditions, "Ready"); r.Reason != "GrantRevoked" || !r.LastTransitionTime.Equal(revokedAt.UTC()) {
+		t.Fatalf("Ready = %+v, want GrantRevoked at %s", r, revokedAt.UTC())
 	}
 	if _, g := e.grantOf("lk"); !g.Granted {
 		t.Fatalf("a tool still listed keeps its Level grant: %+v", g)

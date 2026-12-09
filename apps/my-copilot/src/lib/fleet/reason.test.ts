@@ -9,8 +9,7 @@ describe("checkReason", () => {
     expect(checkReason("")).toBe("Skriv en begrunnelse på høyst 500 tegn.");
   });
 
-  it("counts bytes where fleet-control does", () => {
-    expect(checkReason("ø".repeat(250), 500, "bytes")).toBeNull();
-    expect(checkReason("ø".repeat(251), 500, "bytes")).toMatch(/Æ, ø og å teller som to/);
+  it("never adds a byte note", () => {
+    expect(checkReason("ø".repeat(251), 250)).toBe("Skriv en begrunnelse på høyst 250 tegn.");
   });
 });

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -124,13 +125,16 @@ type sessionRow struct {
 	Paused                                bool
 }
 
+// runBudgetUsed is what run r has spent: budget_used_micro_usd is only written when a run ends, so a live run reads its calls.
+const runBudgetUsed = `GREATEST(r.budget_used_micro_usd, (SELECT COALESCE(SUM(c.charged_micro_usd), 0) FROM run_budget_calls c WHERE c.run_uid = r.uid))`
+
 const sessionCols = `s.uid::text, s.namespace, s.name, s.profile_namespace, s.profile_name, s.profile_generation, s.execution,
 	s.title, s.message::text, s.created_by::text, s.orderer::text, s.person_oid, s.trace_id, s.purpose, s.last_event_id, s.runs,
 	s.idle_expires_at, s.expires_at, s.created_at, s.closed_at, s.closed_reason, s.stopped_by::text, COALESCE(s.visibility, ''), s.created_by_azp,
 	s.binding_namespace, s.binding_name,
 	(SELECT r.uid::text FROM agent_runs r WHERE r.session_uid = s.uid AND r.state IN ('Queued', 'Running')),
 	EXISTS (SELECT 1 FROM agent_input_requests i WHERE i.session_uid = s.uid AND i.state = 'Pending'),
-	(SELECT COALESCE(SUM(r.budget_used_micro_usd), 0)::bigint FROM agent_runs r WHERE r.session_uid = s.uid),
+	(SELECT COALESCE(SUM(` + runBudgetUsed + `), 0)::bigint FROM agent_runs r WHERE r.session_uid = s.uid),
 	EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || s.namespace))`
 
 func scanSession(row pgx.Row, extra ...any) (sessionRow, error) {
@@ -505,8 +509,8 @@ func (s *server) createSession(w http.ResponseWriter, r *http.Request, c caller,
 		return invalid("spec.agentProfile", "must be the agent profile of the app's workload binding, %s", b.Profile)
 	case spec.Execution != "" && spec.Execution != "Sandbox":
 		return invalid("spec.execution", "only Sandbox is supported")
-	case len(spec.Title) > 200:
-		return invalid("spec.title", "at most 200 bytes")
+	case utf8.RuneCountInString(spec.Title) > 200:
+		return invalid("spec.title", "at most 200 characters")
 	}
 	if spec.Message == nil {
 		return invalid("spec.message.text", "is required")
@@ -799,7 +803,7 @@ func (s *server) decideInput(w http.ResponseWriter, r *http.Request, c caller, d
 	if err = decodeBody(w, r, &req); err != nil {
 		return err
 	}
-	if (req.Decision != "Approve" && req.Decision != "Reject") || len(req.Reason) > 500 || !sha256Hex.MatchString(req.ArgumentsHash) {
+	if (req.Decision != "Approve" && req.Decision != "Reject") || utf8.RuneCountInString(req.Reason) > 500 || !sha256Hex.MatchString(req.ArgumentsHash) {
 		return stErr(http.StatusBadRequest, ReasonBadRequest, "decision must be Approve or Reject, reason at most 500 characters, argumentsHash 64 lowercase hex")
 	}
 	idem, err := readWriteIdempotency(r, c, http.StatusOK, req)
@@ -958,7 +962,7 @@ func (s *server) stopSession(terminate bool) apisHandler {
 			return err
 		}
 		closed := map[string]string{"Cancel": "Cancelled", "Kill": "Killed"}[req.Mode]
-		if (terminate && closed == "") || (!terminate && req.Mode != "") || len(req.Reason) > 500 {
+		if (terminate && closed == "") || (!terminate && req.Mode != "") || utf8.RuneCountInString(req.Reason) > 500 {
 			return stErr(http.StatusBadRequest, ReasonBadRequest, "termination takes mode Cancel or Kill, interruption no mode; reason at most 500 characters")
 		}
 		sess, err := s.readableSession(ctx, db, c, ns, name, false)
@@ -1326,8 +1330,8 @@ func (s *server) sessionRuns(w http.ResponseWriter, r *http.Request, c caller, d
 		q, args = `WHERE session_uid = $1 AND n = $2`, append(args, n)
 	}
 	rows, err := db.pool.Query(ctx, `SELECT uid::text, n, trigger, COALESCE(input_request::text, ''), profile_generation, deadline, state, COALESCE(reason, ''),
-		started_at, finished_at, budget_used_micro_usd, stopped_by::text, mcp_until, COALESCE(mcp_reason, ''), created_at
-		FROM agent_runs `+q, args...)
+		started_at, finished_at, `+runBudgetUsed+`, stopped_by::text, mcp_until, COALESCE(mcp_reason, ''), created_at
+		FROM agent_runs r `+q, args...)
 	// shortcut: the list has no limit/continue (an agentøkt has few kjøringer); page it when runs per agentøkt grow.
 	if err != nil {
 		return err

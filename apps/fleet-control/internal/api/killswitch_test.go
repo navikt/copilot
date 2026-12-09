@@ -118,15 +118,24 @@ func TestRealPostgresOperatorKillSwitch(t *testing.T) {
 	if c := do(t, e.h, http.MethodPost, engage, op, `{}`).Code; c != 400 {
 		t.Errorf("engage without reason: %d", c)
 	}
-	// The BFF counts this limit in bytes too (my-copilot api/fleet/route.ts): change both or neither.
-	if c := do(t, e.h, http.MethodPost, engage, op, `{"reason":"`+strings.Repeat("ø", 251)+`"}`).Code; c != 400 {
-		t.Errorf("engage with a 502-byte reason: %d", c)
+	// The limit is 250 characters, as in the BFF (my-copilot api/fleet/route.ts): change both or neither.
+	for _, long := range []string{strings.Repeat("ø", 251), strings.Repeat("a", 251)} {
+		if c := do(t, e.h, http.MethodPost, engage, op, `{"reason":"`+long+`"}`).Code; c != 400 {
+			t.Errorf("engage with a 251-character reason: %d", c)
+		}
 	}
 	for range 2 { // engage is idempotent: a second operator never gets 409
 		// engage answers the one switch that changed, not the list.
 		if rec := do(t, e.h, http.MethodPost, engage, op, reason); rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"KillSwitch","metadata":{"name":"global"},"status":{"engaged":true,"reason":"drill"`) {
 			t.Fatalf("engage: %d %s", rec.Code, rec.Body)
 		}
+	}
+	ci := apisPrefix + "/killswitches/ci"
+	if rec := do(t, e.h, http.MethodPost, ci+"/engage", op, `{"reason":"`+strings.Repeat("ø", 250)+`"}`); rec.Code != 200 {
+		t.Errorf("engage with 250 ø: %d %s", rec.Code, rec.Body)
+	}
+	if c := do(t, e.h, http.MethodPost, ci+"/release", op, reason).Code; c != 200 {
+		t.Errorf("release ci: %d", c)
 	}
 	if c := do(t, e.h, http.MethodPost, release, wrong, reason).Code; c != 403 {
 		t.Errorf("release without the group: %d", c)

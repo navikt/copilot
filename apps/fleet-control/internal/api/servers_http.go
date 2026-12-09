@@ -205,6 +205,9 @@ func (s *server) putServer(w http.ResponseWriter, r *http.Request, c caller, db 
 	return s.submitServerHTTP(w, r, c, db, false, http.StatusOK)
 }
 
+// afterSubmitCommit is a test hook between a submit's commit and its answer.
+var afterSubmitCommit func()
+
 func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c caller, db *DB, create bool, status int) error {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	if err := memberOf(c, ns); err != nil {
@@ -241,23 +244,35 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 	if err != nil {
 		return err
 	}
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, idem)
+	var obj MCPServer
+	var dec Decision
+	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, idem, func(t *DB) error {
+		var readErr error
+		if dec, readErr = DecideWrite(r.Context(), t.pool, "mcpservers", ns, name); readErr != nil {
+			return readErr
+		}
+		obj, readErr = serverObject(r.Context(), t.pool, ns, name)
+		return readErr
+	})
 	if idem != nil && (idem.replayed || err != nil) {
 		return writeIdempotent(w, idem, err)
 	}
 	if err != nil {
 		return err
 	}
-	if err = setDecision(r.Context(), w, db, "mcpservers", ns, name); err != nil {
-		return err
+	if afterSubmitCommit != nil {
+		afterSubmitCommit()
 	}
+	writeDecision(w, dec)
 	if auto != nil {
 		s.notifyServer(r.Context(), db, "auto", ns, name, "owner", auto...)
 	}
 	if idem != nil {
 		return writeIdempotent(w, idem, nil)
 	}
-	return writeServer(r.Context(), w, db, ns, name, status)
+	w.Header().Set("ETag", serverETag(obj))
+	writeObject(w, status, obj)
+	return nil
 }
 
 func writeIdempotent(w http.ResponseWriter, idem *serverIdempotency, err error) error {

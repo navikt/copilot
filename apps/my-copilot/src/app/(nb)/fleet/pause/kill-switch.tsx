@@ -12,7 +12,7 @@ const reasonField = (formId: string, errors: FieldErrors = {}) => (
     description="Vises i historikken."
     name="reason"
     form={formId}
-    maxLength={500}
+    maxLength={250}
     error={errors.reason}
   />
 );

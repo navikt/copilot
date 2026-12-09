@@ -54,7 +54,7 @@ describe("POST /api/fleet", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  // Each limit counts as fleet-control does: reasonText counts characters, the kill switch bytes.
+  // Each limit counts characters, as fleet-control does.
   it.each([
     ["revoke", { action: "revoke", namespace: "team-a", name: "docs" }, 500],
     ["rollback", { action: "rollback", namespace: "team-a", name: "docs", fromGeneration: "2", generation: "1" }, 500],
@@ -143,6 +143,8 @@ describe("POST /api/fleet", () => {
     expect((await post({ action: "engage", namespace: " ", reason: "x" })).status).toBe(400);
     expect((await post({ action: "engage", namespace: 1, reason: "x" })).status).toBe(400);
     expect((await post({ action: "engage", namespace: "", reason: "ø".repeat(300) })).status).toBe(400);
+    // The kill switch counts characters, not bytes: 251 ASCII characters are too many.
+    expect((await post({ action: "engage", namespace: "", reason: "a".repeat(251) })).status).toBe(400);
     expect((await post({ action: "release", namespace: "team-a", reason: " " })).status).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
     await post({ action: "release", namespace: "team-a", reason: "over" });
