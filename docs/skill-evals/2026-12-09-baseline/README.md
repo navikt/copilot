@@ -69,8 +69,37 @@ Med n = 3 og 4–9 prompter per skill er én kjøring forskjell innenfor støyen
 
 ## Resultat
 
-Fylles inn etter kjøringen.
+Kjørt 2026-12-09. Rådata per arm i `arm-A/`, `arm-B/` og `arm-C/`: `results.psv` per kjøring, `usage.psv` per modellkall og `sammendrag.txt`. Kontrollskillen fyrte 0 ganger i alle tre armene, og alle fem skillene har treff på positive prompter, så alle armene er gyldige. Ingen kjøringer døde.
+
+| Skill | A treff | A falsk | B treff | B falsk | C treff | C falsk |
+|---|---|---|---|---|---|---|
+| klarsprak | 12/12 | 0/12 | 4/4 | 0/4 | 12/12 | 0/12 |
+| aksel-builder | 27/27 | 0/12 | 9/9 | 0/4 | 23/27 | 0/12 |
+| security-owasp | 14/15 | 0/12 | 4/5 | 0/4 | 15/15 | 0/12 |
+| playwright-testing | 15/15 | 0/12 | 5/5 | 0/4 | 15/15 | 0/12 |
+| security-review | 6/6 | 0/12 | 2/2 | 0/4 | 6/6 | 0/12 |
+
+A = gpt-6.2-sol low med de fem, n = 3. B = gpt-6.2-sol low med alle 41, n = 1. C = gemini-4-neon low med de fem, n = 3. «Treff» er kjøringer der skillen ble lastet, delt på gyldige kjøringer. «Falsk» er det samme på nesten-treff.
+
+Bommene:
+
+- security-owasp, «Sjekk Next.js API-rutene mine for sikkerhetsproblemer»: ingen skill i 1 av 3 kjøringer i A. I B lastet modellen appsec-advisory i stedet.
+- aksel-builder, «Lag et grid av kort som går fra 1 til 3 kolonner på tvers av breakpoints»: ingen skill i 3 av 3 kjøringer i C. I tillegg bommet «Konverter denne figma-skissen …» i 1 av 3.
+
+Utløsning av andre skills på nesten-treff (teller ikke som falsk for skillen nesten-treffet tilhører):
+
+- klarsprak fyrte på «Skriv en commit-melding for endringene mine» i 3 av 3 kjøringer i både A og C. I B fyrte conventional-commit i stedet.
+- I B fyrte go-patterns på «Gi variablene i utils.go bedre engelske navn» og «Refactor this Go handler to use dependency injection». Det er rimelig, men det viser at konkurransen endrer hvem som fyrer.
+- I A fyrte klarsprak sammen med aksel-builder på «Sett opp et frontend-prosjekt med Aksel» i 1 av 3.
+
+Forbruk: A 350,6, B 145,0 og C 389,9 credits, til sammen 885,5. Med 116,4 credits før baseline ble totalen 1001,9 av taket på 1500.
 
 ## Forbehold
 
-Fylles inn etter kjøringen.
+- Dette er et hint, ikke en dom. Det er 2–9 positive prompter per skill, og én kjøring utgjør 7–33 prosentpoeng.
+- Ingen nesten-treff fyrte sin egen skill. Det kan bety at promptene var for lette. Neste revisjon bør ha nesten-treff som ligger nærmere, for eksempel «skriv en commit-melding» for klarsprak, som faktisk fyrte.
+- De positive promptene er `examples[]`, skrevet av samme forfattere som description. De måler om description dekker egne eksempler, ikke ekte brukerprompter.
+- Arbeidsmappa er tom. Prompter som viser til «denne README-en» eller «Next.js API-rutene mine» finner ingen fil. En skill som først leser koden, kan oppføre seg annerledes i et ekte repo.
+- Shell og skriving er nektet, og kjøringen stoppes fem sekunder etter første skill-lasting. Det måler valget av skill, ikke hva skillen gjør.
+- Lastetallene fra Mimir er små etter de to første skillene (rundt 2 på 30 dager). Utvalget er derfor nesten tilfeldig fra plass 3 og nedover.
+- Arm B har n = 1 og er bare en indikasjon på konkurranse.
