@@ -682,7 +682,7 @@ func TestRealPostgresCatalogShowsOnlyPublished(t *testing.T) {
 	for path, want := range map[string][]string{
 		"":         {"apiVersion", "kind", "metadata", "spec", "status"},
 		"metadata": {"name", "namespace"},
-		"spec":     {"allowedTools", "dataCategory"},
+		"spec":     {"allowedTools", "consumerAccess", "dataCategory"},
 		"status":   {"approvedAt", "publishedGeneration", "route"},
 	} {
 		m := item
@@ -692,6 +692,10 @@ func TestRealPostgresCatalogShowsOnlyPublished(t *testing.T) {
 		if got := keys(m); !slices.Equal(got, want) {
 			t.Errorf("catalog %s fields: %v, want %v", path, got, want)
 		}
+	}
+	// A server stored without a level is ApproveAll to other teams.
+	if got := item["spec"].(map[string]any)["consumerAccess"]; got != "ApproveAll" {
+		t.Errorf("catalog consumerAccess for an unset level: %v, want ApproveAll", got)
 	}
 	e.want(200, "GET", nsBase+"team-a/mcpservercatalogentries/live", person("B444444"), "")
 	e.want(404, "GET", nsBase+"team-a/mcpservercatalogentries/draft", person("B444444"), "")

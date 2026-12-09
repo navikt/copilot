@@ -24,7 +24,7 @@ import {
 import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import type { CatalogEntry } from "@/lib/fleet-control";
 import { isName, refKey } from "@/lib/fleet-names";
-import { registryRunLabel } from "@/lib/fleet-wizard";
+import { accessLabel, consumerHint, registryRunLabel } from "@/lib/fleet-wizard";
 import { CardList, FleetTable, SERVER_GROUPS } from "./fleet-ui";
 import { AdminFilters, searchFilterChip } from "@/components/admin/admin-filters";
 
@@ -126,6 +126,7 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                             <Detail key="r">{registryRunLabel(e.spec.registry)}</Detail>
                           ),
                           <Detail key="o">Team: {e.metadata.namespace}</Detail>,
+                          <Detail key="a">Tilgang: {accessLabel(e.spec.consumerAccess)}</Detail>,
                         ],
                       }))}
                     />
@@ -137,6 +138,7 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                           <Table.HeaderCell scope="col">MCP-server</Table.HeaderCell>
                           <Table.HeaderCell scope="col">Team</Table.HeaderCell>
                           <Table.HeaderCell scope="col">Datakategori</Table.HeaderCell>
+                          <Table.HeaderCell scope="col">Tilgang</Table.HeaderCell>
                         </Table.Row>
                       </Table.Header>
                       <Table.Body>
@@ -158,6 +160,7 @@ export function Catalog({ entries }: { entries: CatalogEntry[] }) {
                             <Table.DataCell>
                               <CategoryTag category={e.spec.dataCategory} />
                             </Table.DataCell>
+                            <Table.DataCell>{accessLabel(e.spec.consumerAccess)}</Table.DataCell>
                           </Table.Row>
                         ))}
                       </Table.Body>
@@ -346,6 +349,12 @@ export function ServerReadOnly({
             : ""}
         {owner} bestemmer hvem som får tilgang. Utkast, historikk og handlinger ser bare {owner}.
       </Alert>
+      <VStack gap="space-4">
+        <Heading level="2" size="medium">
+          Tilgang for andre team: {accessLabel(entry.spec.consumerAccess)}
+        </Heading>
+        <BodyShort>{consumerHint(entry.spec.consumerAccess, entry.spec.dataCategory)}</BodyShort>
+      </VStack>
       <VStack gap="space-8">
         <Heading level="2" size="medium">
           Verktøy

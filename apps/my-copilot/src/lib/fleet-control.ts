@@ -121,7 +121,8 @@ export type List<T> = { items: T[]; metadata?: { continue?: string } };
 /** A published MCP server as every team may see it (fleet-control CatalogEntry): no upstream, readme or actors. */
 export type CatalogEntry = {
   metadata: Metadata;
-  spec: Pick<MCPServerSpec, "dataCategory" | "allowedTools" | "registry" | "tools">;
+  /** consumerAccess: missing means ApproveAll (older fleet-control or the default). */
+  spec: Pick<MCPServerSpec, "dataCategory" | "allowedTools" | "registry" | "tools" | "consumerAccess">;
   status: {
     publishedGeneration: number;
     route?: { path: string };

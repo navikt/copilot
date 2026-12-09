@@ -4,6 +4,7 @@ import type { MCPServerSpec, RegistryEntry } from "@/lib/fleet-control";
 import { isGatewayUrl } from "@/components/detail-drawer/mcp-meta";
 import { isName } from "@/lib/fleet-names";
 import { EFFECT } from "@/lib/mcp-labels";
+import { APPROVER } from "@/lib/fleet-approval";
 import type { DiscoveredTool } from "@/lib/fleet-tools";
 
 export type Risk = "read" | "propose" | "write";
@@ -376,6 +377,13 @@ export const accessLabel = (a?: string) => ACCESS_LABEL[a || "ApproveAll"]?.[0] 
 export const accessRank = (a?: string) => ["ApproveAll", "ApproveWrites", "Open"].indexOf(a || "ApproveAll");
 /** Open is only for data below Fortrolig; a missing category counts as the strictest (openDataCategory). */
 export const openAllowed = (dataCategory?: string) => dataCategory === "Aapen" || dataCategory === "Intern";
+/** For someone picking a server for an agent profile. Mirrors levelCovers: above Intern every profile needs consent. */
+export const consumerHint = (access?: string, dataCategory?: string) =>
+  !openAllowed(dataCategory) || accessRank(access) < 1
+    ? "Hver agentprofil må godkjennes av teamet bak serveren."
+    : access === "Open"
+      ? "Agentprofiler får tilgang uten godkjenning."
+      : "Profiler som bare leser, får tilgang uten godkjenning. Andre må godkjennes.";
 export const OPEN_REFUSED = "Bare servere med åpne eller interne data kan ha nivået «Åpen».";
 
 export const DATA_LABEL: Record<string, [string, string]> = {
@@ -443,7 +451,18 @@ export function mergeDiscovered(tools: WizardTool[], found: DiscoveredTool[]): W
   ];
 }
 
-export type SpecChange = { text: string; approval: boolean };
+/** narrows: a stricter consumer level, shown as «Strammer inn» when the generation waits anyway. */
+export type SpecChange = { text: string; approval: boolean; narrows?: boolean };
+
+/** The tag on one change. One change that needs team copilot holds the whole generation, so nothing in it publishes at once. */
+export const changeTag = (c: SpecChange, waits: boolean) =>
+  c.approval
+    ? `Må godkjennes av ${APPROVER}`
+    : !waits
+      ? "Publiseres med en gang"
+      : c.narrows
+        ? "Strammer inn"
+        : `Venter på ${APPROVER}`;
 
 /** Each tool's level as fleet-control resolves it: toolRisk, else defaultRisk, else write. */
 export const levels = (s: MCPServerSpec) => {
@@ -496,6 +515,7 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
     out.push({
       text: `Tilgang for andre team: ${accessLabel(published.consumerAccess)} til ${accessLabel(next.consumerAccess)}`,
       approval: accessRank(next.consumerAccess) > accessRank(published.consumerAccess),
+      narrows: accessRank(next.consumerAccess) < accessRank(published.consumerAccess),
     });
   if ((published.rosRef ?? "") !== (next.rosRef ?? ""))
     // Adding a ROS gives no access; changing or removing one does.

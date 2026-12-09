@@ -630,6 +630,25 @@ describe("/fleet", () => {
   const catalogFetched = () =>
     vi.mocked(fetch).mock.calls.some((c) => String(c[0]).includes("mcpservercatalogentries"));
 
+  it("shows the consumer level in the catalogue, with a missing level as «Godkjenn alle»", async () => {
+    const docs = { ...entry("team-a", "docs"), spec: { dataCategory: "Intern", consumerAccess: "ApproveWrites" } };
+    stub(
+      {
+        [`${API}/mcpservercatalogentries`]: { items: [docs, entry("team-b", "saker", "Fortrolig")] },
+        [`${API}/namespaces/team-a/mcpservercatalogentries/docs`]: docs,
+      },
+      { [`${API}/namespaces/team-a/mcpservers/docs`]: 404 }
+    );
+    const { unmount } = render(await CatalogPage());
+    const rows = within(screen.getByRole("table", { name: "Kjører gjennom Fleet" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/docs.*Godkjenn skriving/);
+    expect(rows[2]).toHaveTextContent(/saker.*Godkjenn alle/);
+    unmount();
+    render(await ServerPage(params("team-a", "docs")));
+    expect(screen.getByRole("heading", { name: "Tilgang for andre team: Godkjenn skriving" })).toBeInTheDocument();
+    expect(screen.getByText(/Profiler som bare leser, får tilgang uten godkjenning/)).toBeInTheDocument();
+  });
+
   it("does not fall back to the catalogue on 503", async () => {
     stub({}, { [`${API}/namespaces/team-b/mcpservers/saker`]: 503 });
     render(await ServerPage(params("team-b", "saker")));
