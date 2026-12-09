@@ -255,6 +255,21 @@ spec:
             consequence: The change in the same transaction rolled back. A pause can fail for the same reason.
             action: "Read the DB errors in the pod logs. If a pause fails, stop the runtime directly. See the runbook."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetcontrolauditwritefailing
+        - alert: FleetControlPostgresUnscraped
+          expr: |
+            up{namespace="copilot", pod=~"pg-fleet-control-.*"} == 0
+            or absent(up{namespace="copilot", pod=~"pg-fleet-control-.*"})
+          for: 5m
+          labels:
+            namespace: copilot
+            severity: warning
+            alert_type: custom
+            app: fleet-control
+          annotations:
+            summary: A fleet-control Postgres pod is not scraped
+            consequence: Nais Postgres alerts, such as PostgresNoWritablePrimary, can fire falsely while metrics are missing.
+            action: "Check the database before you assume a failover. See the runbook."
+            runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-control/README.md#fleetcontrolpostgresunscraped
 {{#if nodstopp}}
         - alert: FleetNodstoppSignal
           expr: max by (criterion, team) (fleet_nodstopp_signal{namespace="copilot"}) > 0
