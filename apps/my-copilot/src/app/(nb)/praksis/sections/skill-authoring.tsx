@@ -33,8 +33,8 @@ export default function SkillAuthoring() {
         <BodyLong>
           Legg skillen i teamets repo under <code className={code}>.github/skills/&lt;navn&gt;/SKILL.md</code>. Formatet
           følger <Src href={SPEC}>Agent Skills-spesifikasjonen</Src>. Hva en skill er og når den passer, står i{" "}
-          <Src href="/praksis/guide/skreddersy-med-skills-og-rules">Effektive tilpasninger</Src>, og skillen virker i
-          Copilot CLI, VS Code og OpenCode.
+          <Src href="/praksis/guide/skreddersy-med-skills-og-rules">Skreddersy med egne Skills og Rules</Src>, og
+          skillen virker i Copilot CLI, VS Code og OpenCode.
         </BodyLong>
         <CodeBlock compact>
           {`---
@@ -168,6 +168,7 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
         <LinkableHeading id="eksempler" size="medium" level="2">
           Eksempler og skript
         </LinkableHeading>
+        <BodyLong>Vis agenten konkrete kommandoer og kodeblokker, og legg faste steg i skript den kan kjøre.</BodyLong>
         <ReadMore header="Detaljer og kilder" size="small">
           <Bullets>
             <li>
@@ -224,6 +225,10 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
         <LinkableHeading id="versjoner-og-klienter" size="medium" level="2">
           Versjoner og klienter
         </LinkableHeading>
+        <BodyLong>
+          Skills publiseres samlet fra <code className={code}>main</code>, og{" "}
+          <code className={code}>.github/skills</code> i repoet virker i alle klientene vi støtter.
+        </BodyLong>
         <ReadMore header="Detaljer og kilder" size="small">
           <Bullets>
             <li>
@@ -303,7 +308,7 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
           <NavCard
             href="/praksis/guide/skreddersy-med-skills-og-rules"
             icon={<BookIcon aria-hidden fontSize="1.75rem" />}
-            title="Effektive tilpasninger"
+            title="Skreddersy med egne Skills og Rules"
             description="Instruksjoner, skills og agenter: hva du bruker når."
           />
         </HGrid>
