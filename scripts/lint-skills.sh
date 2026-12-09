@@ -159,7 +159,7 @@ lint_skill() {
 
   # ── token budget ───────────────────────────────────────────────────────
   if (( tokens >= TOKEN_ERROR )); then
-    fail "[$name] ~$tokens tokens — \over the < 5000 tokens agentskills.io recommends. Split into focused skills or move detail to references/."
+    fail "[$name] ~$tokens tokens — over the < 5000 tokens agentskills.io recommends. Split into focused skills or move detail to references/."
   elif (( tokens >= TOKEN_WARN )); then
     warn "[$name] ~$tokens tokens — approaching range where gains diminish."
   else

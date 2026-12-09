@@ -1,7 +1,9 @@
-import { BodyLong, ReadMore, VStack } from "@navikt/ds-react";
+import { BodyLong, HGrid, Link, ReadMore, VStack } from "@navikt/ds-react";
+import { BookIcon, PuzzlePieceIcon, TerminalIcon } from "@navikt/aksel-icons";
 import { CodeBlock } from "@/components/code-block";
 import { LinkableHeading } from "@/components/linkable-heading";
-import { Bullets, code, linkClass } from "@/components/nav-pilot/doc-page";
+import { Bullets, code } from "@/components/nav-pilot/doc-page";
+import { NavCard } from "@/components/navigation/nav-card";
 
 const SPEC = "https://agentskills.io/specification";
 const BEST = "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices";
@@ -12,11 +14,7 @@ const VSCODE = "https://code.visualstudio.com/docs/copilot/customization/agent-s
 const REPO = "https://github.com/navikt/copilot";
 
 function Src({ href, children }: { href: string; children: string }) {
-  return (
-    <a href={href} className={linkClass}>
-      {children}
-    </a>
-  );
+  return <Link href={href}>{children}</Link>;
 }
 
 export default function SkillAuthoring() {
@@ -34,8 +32,9 @@ export default function SkillAuthoring() {
         </BodyLong>
         <BodyLong>
           Legg skillen i teamets repo under <code className={code}>.github/skills/&lt;navn&gt;/SKILL.md</code>. Formatet
-          følger <Src href={SPEC}>Agent Skills-spesifikasjonen</Src>, og skillen virker i Copilot CLI, VS Code og
-          OpenCode.
+          følger <Src href={SPEC}>Agent Skills-spesifikasjonen</Src>. Hva en skill er og når den passer, står i{" "}
+          <Src href="/praksis/guide/skreddersy-med-skills-og-rules">Effektive tilpasninger</Src>, og skillen virker i
+          Copilot CLI, VS Code og OpenCode.
         </BodyLong>
         <CodeBlock compact>
           {`---
@@ -69,8 +68,8 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
         </LinkableHeading>
         <BodyLong>
           Agenten sammenligner forespørselen med beskrivelsen. Mangler «når», blir skillen brukt for sjelden. Er den for
-          vid, blir den brukt for ofte: <code className={code}>klarsprak</code> ble lastet i om lag 40 % av øktene før
-          beskrivelsen fikk en «ikke bruk»-setning (<Src href={`${REPO}/pull/1618`}>#1618</Src>).
+          vid, blir den brukt for ofte: <code className={code}>klarsprak</code> sto for om lag 40 % av alle
+          skill-innlastinger før beskrivelsen fikk en «ikke bruk»-setning (<Src href={`${REPO}/pull/1618`}>#1618</Src>).
         </BodyLong>
         <CodeBlock compact>
           {`description: Rapids & Rivers og Kafka-mønstre for Nav-applikasjoner (event-driven, Kafka consumer, schema). Bruk når du lager eller endrer en Kafka-konsument eller -produsent, eller designer et event-skjema.`}
@@ -117,8 +116,8 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
         <BodyLong>
           En regel som står to steder, glir fra hverandre. Skriv den enten i skillen eller i{" "}
           <code className={code}>AGENTS.md</code> og instruksjonsfilene, ikke begge. Vi hadde selv en instruksjon som ba
-          agenten laste en skill i sju uker etter at skillen sa det motsatte (
-          <Src href={`${REPO}/pull/3207`}>#3207</Src>
+          agenten laste en skill i sju uker etter at skillen sa det motsatte, fra 12. oktober (
+          <Src href={`${REPO}/pull/1618`}>#1618</Src>) til 2. desember 2026 (<Src href={`${REPO}/pull/3207`}>#3207</Src>
           ). Søk etter skillnavnet i repoet når du endrer når den skal brukes.
         </BodyLong>
       </VStack>
@@ -136,6 +135,12 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
             <li>
               Brødteksten skal være under 500 linjer og om lag 5000 tokens. Vår lint gir feil over grensene. Kilder:{" "}
               <Src href={SPEC}>spesifikasjonen</Src>, <Src href={BEST}>Anthropic best practices</Src>.
+            </li>
+            <li>
+              Mappen kan ha <code className={code}>scripts/</code>, <code className={code}>references/</code> og{" "}
+              <code className={code}>examples/</code> ved siden av <code className={code}>SKILL.md</code>. Bare{" "}
+              <code className={code}>SKILL.md</code> er påkrevd. <code className={code}>name</code> i frontmatter må
+              være likt mappenavnet. Kilde: <Src href={SPEC}>spesifikasjonen</Src>.
             </li>
             <li>
               Lenk til referanser ett nivå ned (<code className={code}>references/fil.md</code>). Kilde:{" "}
@@ -172,7 +177,8 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               Pin GitHub Actions i eksempler til en full commit-SHA (<Src href={`${REPO}/pull/3203`}>#3203</Src>).
             </li>
             <li>
-              Er et steg deterministisk, legg det i et skript og si om agenten skal kjøre eller lese det, som{" "}
+              Ta gjerne med skript agenten kan kjøre for å sjekke sitt eget arbeid. Er et steg deterministisk, legg det
+              i et skript og si om agenten skal kjøre eller lese det, som{" "}
               <code className={code}>observability-debugging/obs-query.sh</code>. Kilde:{" "}
               <Src href={BEST}>Anthropic best practices</Src>.
             </li>
@@ -187,7 +193,9 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
         </LinkableHeading>
         <BodyLong>
           Lag tre forespørsler som skal utløse skillen, og to–tre nesten-treff som ikke skal. Kjør dem i Copilot CLI og
-          se etter <code className={code}>● skill(&lt;navn&gt;)</code> i svaret. Den viser at agenten lastet skillen.
+          se etter <code className={code}>● skill(&lt;navn&gt;)</code> i svaret. Copilot CLI skriver den linjen når
+          agenten laster skillen (slik har vi observert det i{" "}
+          <Src href={`${REPO}/blob/main/scripts/skill-selvutlosning-probe.sh`}>måleproben vår</Src>).
         </BodyLong>
         <ReadMore header="Detaljer og kilder" size="small">
           <Bullets>
@@ -220,7 +228,9 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
           <Bullets>
             <li>
               Skills publiseres fra <code className={code}>main</code> med en felles tagg for hele settet, ikke én
-              versjon per skill. <code className={code}>gh skill install</code> kan låse til en tagg. Kilde:{" "}
+              versjon per skill (
+              <Src href={`${REPO}/blob/main/.github/workflows/publish-skills.yaml`}>publish-skills.yaml</Src>
+              ). <code className={code}>gh skill install</code> kan låse til en tagg. Kilde:{" "}
               <Src href={GH}>GitHub Docs</Src>.
             </li>
             <li>
@@ -237,8 +247,9 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               VS Code bruker de samme stiene som Copilot. Kilde: <Src href={VSCODE}>VS Code</Src>.
             </li>
             <li>
-              <code className={code}>.github/skills</code> i repoet virker i alle tre. nav-pilot installerer også Navs
-              felles skills der.
+              <code className={code}>.github/skills</code> i repoet virker i alle tre, og i Copilot cloud agent.
+              Installerer du Navs felles skills med nav-pilot for repoet, havner de der også (
+              <Src href={`${REPO}/blob/main/cli/nav-pilot/internal/provider/skills_dir.go#L54`}>skills_dir.go</Src>).
             </li>
           </Bullets>
         </ReadMore>
@@ -270,6 +281,32 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
             <Src href={`${REPO}/blob/main/docs/skill-authoring.md`}>docs/skill-authoring.md</Src>.
           </li>
         </Bullets>
+      </VStack>
+
+      <VStack gap="space-12">
+        <LinkableHeading id="les-ogsa" size="medium" level="2">
+          Les også
+        </LinkableHeading>
+        <HGrid columns={{ xs: 1, md: 3 }} gap="space-16">
+          <NavCard
+            href="/verktoy"
+            icon={<PuzzlePieceIcon aria-hidden fontSize="1.75rem" />}
+            title="Navs skills"
+            description="Skills, agenter og instruksjoner du kan installere."
+          />
+          <NavCard
+            href="/nav-pilot"
+            icon={<TerminalIcon aria-hidden fontSize="1.75rem" />}
+            title="nav-pilot"
+            description="Installer og hold Navs felles skills oppdatert."
+          />
+          <NavCard
+            href="/praksis/guide/skreddersy-med-skills-og-rules"
+            icon={<BookIcon aria-hidden fontSize="1.75rem" />}
+            title="Effektive tilpasninger"
+            description="Instruksjoner, skills og agenter: hva du bruker når."
+          />
+        </HGrid>
       </VStack>
     </VStack>
   );

@@ -1,5 +1,5 @@
 import NextLink from "next/link";
-import { Heading, BodyShort, Box, HGrid, Label, VStack } from "@navikt/ds-react";
+import { Heading, BodyShort, Box, HGrid, Label } from "@navikt/ds-react";
 import {
   CheckmarkCircleIcon,
   XMarkOctagonIcon,
@@ -187,7 +187,13 @@ export default function EffectiveCustomizations() {
       </Box>
 
       {/* Agent Skills */}
-      <Box background="accent-soft" padding={{ xs: "space-12", sm: "space-16" }} borderRadius="8" className="mb-6">
+      <Box
+        id="agent-skills"
+        background="accent-soft"
+        padding={{ xs: "space-12", sm: "space-16" }}
+        borderRadius="8"
+        className="mb-6"
+      >
         <div className="flex items-center gap-2 mb-5">
           <PencilWritingIcon className="text-blue-600" aria-hidden />
           <Heading size="small" level="3">
@@ -216,87 +222,23 @@ export default function EffectiveCustomizations() {
           </a>
         </BodyShort>
 
-        <HGrid columns={{ xs: 1, md: 2 }} gap="space-16" className="mb-4">
-          <VStack gap="space-16">
-            <Box background="default" padding="space-12" borderRadius="4">
-              <BodyShort weight="semibold" className="text-sm text-blue-700 mb-2">
-                Progressive disclosure
-              </BodyShort>
-              <BodyShort className="text-gray-600 text-xs">
-                Copilot laster kun det som trengs i tre nivåer: 1) name + description (alltid synlig), 2) SKILL.md body
-                (ved match), 3) scripts/resources (ved referanse). Installer mange skills uten å bruke kontekst.
-              </BodyShort>
-            </Box>
-            <Box background="default" padding="space-12" borderRadius="4">
-              <BodyShort weight="semibold" className="text-sm text-blue-700 mb-2">
-                Invokering
-              </BodyShort>
-              <BodyShort className="text-gray-600 text-xs">
-                Skills kan både brukes som /slash-commands og lastes automatisk basert på description-match. Kontroller
-                med user-invokable og disable-model-invocation i frontmatter.
-              </BodyShort>
-            </Box>
-          </VStack>
-          <Box background="default" padding="space-12" borderRadius="4">
-            <BodyShort weight="semibold" className="text-sm text-blue-700 mb-2">
-              Mappestruktur
-            </BodyShort>
-            <pre className="text-xs font-mono text-gray-600 leading-relaxed">{`.github/skills/my-skill/
-├── SKILL.md          # Påkrevd
-├── scripts/          # Valgfri
-│   └── run-tests.sh
-├── references/       # Valgfri
-│   └── FORMAT.md
-└── examples/         # Valgfri`}</pre>
-          </Box>
-        </HGrid>
-
-        <Box background="default" padding="space-12" borderRadius="4">
-          <BodyShort weight="semibold" className="text-sm mb-2">
-            Tips for gode skills
+        <Box background="default" padding="space-12" borderRadius="4" className="mb-4">
+          <BodyShort weight="semibold" className="text-sm text-blue-700 mb-2">
+            Når passer en skill?
           </BodyShort>
-          <HGrid columns={{ xs: 1, sm: 2 }} gap="space-16">
-            <ul className="space-y-2 text-xs text-gray-600">
-              <li className="flex gap-2">
-                <CheckmarkCircleIcon className="text-green-600 shrink-0 mt-0.5" fontSize="1rem" aria-hidden />
-                <span>Skriv en presis description med trigger-ord som brukere faktisk sier</span>
-              </li>
-              <li className="flex gap-2">
-                <CheckmarkCircleIcon className="text-green-600 shrink-0 mt-0.5" fontSize="1rem" aria-hidden />
-                <span>Hold SKILL.md body under 500 linjer – flytt detaljer til references/</span>
-              </li>
-              <li className="flex gap-2">
-                <CheckmarkCircleIcon className="text-green-600 shrink-0 mt-0.5" fontSize="1rem" aria-hidden />
-                <span>name i frontmatter må matche mappenavnet</span>
-              </li>
-            </ul>
-            <ul className="space-y-2 text-xs text-gray-600">
-              <li className="flex gap-2">
-                <CheckmarkCircleIcon className="text-green-600 shrink-0 mt-0.5" fontSize="1rem" aria-hidden />
-                <span>Inkluder skript som agenten kan kjøre for å verifisere arbeidet</span>
-              </li>
-              <li className="flex gap-2">
-                <CheckmarkCircleIcon className="text-green-600 shrink-0 mt-0.5" fontSize="1rem" aria-hidden />
-                <span>Skills er portable – fungerer i VS Code, Copilot CLI, opencode og Copilot cloud agent</span>
-              </li>
-              <li className="flex gap-2">
-                <CheckmarkCircleIcon className="text-green-600 shrink-0 mt-0.5" fontSize="1rem" aria-hidden />
-                <span>
-                  Se{" "}
-                  <a
-                    href="https://github.com/github/awesome-copilot"
-                    className="text-blue-600 hover:underline"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    awesome-copilot
-                  </a>{" "}
-                  for eksempler
-                </span>
-              </li>
-            </ul>
-          </HGrid>
+          <BodyShort className="text-gray-600 text-xs">
+            Når agenten trenger kunnskap eller en arbeidsflyt bare i noen oppgaver. Copilot ser alltid navn og
+            description, og laster resten først når oppgaven passer, så du kan installere mange skills uten å bruke
+            kontekst. Skills kan også kjøres som /slash-commands. Kontroller dette med user-invokable og
+            disable-model-invocation i frontmatter.
+          </BodyShort>
         </Box>
+
+        <BodyShort className="text-sm">
+          <NextLink href="/praksis/guide/skrive-skills" className="text-blue-600 hover:underline">
+            Slik skriver og tester du en skill →
+          </NextLink>
+        </BodyShort>
       </Box>
 
       {/* Quick reference: when to use what */}
