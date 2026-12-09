@@ -96,8 +96,8 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		VALUES ('team-a', 'svc', 'team-a', 'p', 1, '{"text":"hei"}', $1::jsonb, $1::jsonb, $2::text, md5('svc'), now() + interval '7 days', now() + interval '30 days', 1, 1, $3) RETURNING uid),
 		r AS (INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state) SELECT uid, 1, 'Create', 1, now(), 'Succeeded' FROM s RETURNING uid, session_uid),
 		ev AS (INSERT INTO agent_session_events (session_uid, id, type, source, data) SELECT uid, 1, 'message.completed', 'Fleet', '{"role":"user","text":"hei"}' FROM s)
-		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decided_by)
-		SELECT session_uid, uid, 1, repeat('a', 64), 'ProfileTeam', 'opprett', '{}', 'Approved', $1::jsonb FROM r`,
+		INSERT INTO agent_input_requests (id, session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decided_by)
+		SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', session_uid, uid, 1, repeat('a', 64), 'ProfileTeam', 'opprett', '{}', 'Approved', $1::jsonb FROM r`,
 		`{"kind":"User","team":"team-a","oid":"`+testOid("A111111")+`"}`, nil, adminID); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		apisPrefix + "/namespaces/{namespace}/apps": true,
 	}
 	query := map[string][]string{apisPrefix + "/agentprofiles": {"?awaitingOperatorApproval=true", "?awaitingApprovalBy=me"}}
-	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}}
+	values := map[string][]string{"{namespace}": {"team-a", "aksel-studio"}, "{name}": {"svc", "assistant", "auto", "b1", "b2", "rb"}, "{n}": {"1"}, "{id}": {"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, "{run}": {"svc-1"}}
 	toks := []string{person("A111111"), person("A555555"), appOpTok}
 	if out := e.want(200, "GET", wbBase+"/b1/history", person("A111111"), ""); !strings.Contains(out, `"action":"metadata_updated","detail":{"annotations":{},"list":[]}`) || strings.Contains(out, `"actor":{"kind":""`) {
 		t.Errorf("unknown kind or nested ident: %s", out)

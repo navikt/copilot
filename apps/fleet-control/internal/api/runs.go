@@ -77,8 +77,12 @@ type Lease struct {
 		Name       string `json:"name"`
 		Generation int64  `json:"generation"`
 	} `json:"profile"`
-	// Message is the agentøkt's first message for a Create run; null after retention nulled it.
+	// Message is what the kjøring answers: the agentøkt's first message for a Create run, the user's
+	// message for a Message run; null for a Decision run, or after retention nulled it.
 	Message json.RawMessage `json:"message"`
+	// Resume is set on a Decision run only (part 5 step 6-7): the decision and its reason, and on Approve
+	// the stored call the adapter sends first, before the model. Reject carries no toolCall (14.14).
+	Resume json.RawMessage `json:"resume,omitempty"`
 }
 
 // RunLeaseRequest is POST /runtime/v1/heartbeat.
@@ -349,16 +353,21 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 // Running is 410, as in heartbeat and finish.
 func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, error) {
 	var l Lease
-	var message *string
+	var message, resume *string
 	var live, served bool
 	err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND s.namespace = ANY(b.teams)),
 		l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND r.state = 'Running' AND s.closed_at IS NULL AND NOT `+runSwitchOn+` AND `+runProfileLive+`,
 		l.lease_id::text, `+strings.ReplaceAll(ttlSQL, "expires_at", "l.expires_at")+`, l.expires_at, r.uid::text, s.uid::text, s.namespace, s.name, r.trigger, s.trace_id, r.deadline,
-		s.profile_namespace, s.profile_name, s.profile_generation, CASE WHEN r.trigger = 'Create' THEN s.message::text END
+		s.profile_namespace, s.profile_name, s.profile_generation, (CASE r.trigger WHEN 'Create' THEN s.message
+			WHEN 'Message' THEN (SELECT jsonb_build_object('text', e.data->>'text') FROM agent_session_events e
+				WHERE e.session_uid = s.uid AND e.run_uid = r.uid AND e.type = 'message.completed' AND e.source = 'Fleet' AND e.data->>'role' = 'user' ORDER BY e.id LIMIT 1) END)::text,
+		(SELECT jsonb_strip_nulls(jsonb_build_object('inputRequest', i.id, 'decision', i.decision, 'reason', i.decision_reason,
+			'toolCall', CASE WHEN i.decision = 'Approve' THEN jsonb_build_object('tool', i.tool, 'arguments', i.arguments) END))
+			FROM agent_input_requests i WHERE r.trigger = 'Decision' AND i.id = r.input_request AND i.approved_for_run = r.uid)::text
 		FROM run_leases l JOIN agent_runs r ON r.uid = l.run_uid JOIN agent_sessions s ON s.uid = r.session_uid
 		WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
 		Scan(&served, &live, &l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &l.RunUID, &l.SessionUID, &l.Namespace, &l.Session, &l.Trigger, &l.TraceID, &l.Deadline,
-			&l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &message)
+			&l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &message, &resume)
 	if err != nil {
 		return nil, err
 	}
@@ -370,6 +379,9 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	}
 	if message != nil {
 		l.Message = json.RawMessage(*message)
+	}
+	if resume != nil {
+		l.Resume = json.RawMessage(*resume)
 	}
 	return &l, nil
 }
@@ -548,9 +560,14 @@ func (d *DB) ActiveLease(ctx context.Context, runUID, leaseID string) (*ActiveLe
 	if err := json.Unmarshal([]byte(grants), &spec); err != nil {
 		return nil, fmt.Errorf("profile grants of run %s: %w", runUID, err)
 	}
-	l.Grants = make([]LeaseGrant, 0, len(spec))
+	l.Grants, l.PolicyVersion = make([]LeaseGrant, 0, len(spec)), leasePolicyVersion
 	for _, g := range spec {
-		l.Grants = append(l.Grants, LeaseGrant{Route: g.ServerRef.key(), Tools: g.AllowedTools, MaxRisk: strings.ToLower(g.MaxRisk)})
+		risk, approval := strings.ToLower(g.MaxRisk), ApprovalRequired
+		// shortcut: approval derives from maxRisk (read = None) until AgentProfile grants carry their own approval field.
+		if risk == "read" {
+			approval = ApprovalNone
+		}
+		l.Grants = append(l.Grants, LeaseGrant{Route: g.ServerRef.key(), Tools: g.AllowedTools, MaxRisk: risk, Approval: approval})
 	}
 	return &l, nil
 }

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -390,12 +391,19 @@ type agentLease struct {
 		Generation int    `json:"generation"`
 		UID        string `json:"uid"`
 	} `json:"profile"`
-	Grants []struct {
-		Route   string   `json:"route"`
-		Tools   []string `json:"tools"`
-		MaxRisk string   `json:"max_risk"`
-	} `json:"grants"`
+	Grants        []leaseGrant `json:"grants"`
+	PolicyVersion int          `json:"policyVersion"`
 }
+
+type leaseGrant struct {
+	Route    string   `json:"route"`
+	Tools    []string `json:"tools"`
+	MaxRisk  string   `json:"max_risk"`
+	Approval string   `json:"approval"`
+}
+
+// leasePolicyVersion is the grant format this gateway reads (okter-design 14.7).
+const leasePolicyVersion = 1
 
 type agentGrant struct {
 	risk  policy.Risk
@@ -436,6 +444,9 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor, leas
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
+	// Without it fleet-control leaves out grants that need approval (14.7). This gateway does not run the
+	// approval flow yet, so it drops those grants itself below; the header states the format it reads.
+	req.Header.Set("Fleet-Capabilities", "approval=v1")
 	resp, err := a.client.Do(req) //nolint:gosec // endpoint validated at startup
 	if err != nil {
 		return nil, err
@@ -453,6 +464,15 @@ func (a *agentIngress) lookupLease(ctx context.Context, act actorjwt.Actor, leas
 	if err := decodeWhole(resp.Body, &l); err != nil {
 		return nil, fmt.Errorf("lease lookup: %w", err)
 	}
+	// A grant format this gateway does not know gives no grants: never a guess at what they allow (14.7).
+	if l.PolicyVersion != leasePolicyVersion {
+		l.Grants = nil
+	}
+	// A missing or unknown approval is Required. shortcut: Required grants are dropped, so their calls are
+	// refused as ungranted, until the gateway asks fleet-control for a decision (consume, okter-design part 5).
+	l.Grants = slices.DeleteFunc(l.Grants, func(g leaseGrant) bool {
+		return g.Approval != "None"
+	})
 	// fleet-control matched the pair; this is the second check, with the team, and the answer must be whole.
 	routes := map[string]bool{}
 	for _, g := range l.Grants {

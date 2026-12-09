@@ -58,8 +58,7 @@ func reserveRun(ctx context.Context, tx pgx.Tx, by caller, runUID, leaseID strin
 		if _, err := endRun(ctx, tx, by, runUID, RunKilled, ReasonRunBudgetExceeded, "", map[string]any{"session_spent_micro_usd": spent}); err != nil {
 			return false, err
 		}
-		_, err := tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'BudgetExceeded' WHERE uid = $1 AND closed_at IS NULL`, session)
-		return false, err
+		return false, closeOverBudget(ctx, tx, session, -1)
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO run_budget_reservations (run_uid, session_uid, lease_id, reserved_micro_usd) VALUES ($1, $2, $3, $4)`,
 		runUID, session, leaseID, hold)
@@ -93,9 +92,18 @@ func settleRun(ctx context.Context, tx pgx.Tx, runUID string) error {
 	if _, err = tx.Exec(ctx, `UPDATE agent_runs SET budget_used_micro_usd = $2 WHERE uid = $1`, runUID, used); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'BudgetExceeded'
-		WHERE uid = $1 AND closed_at IS NULL AND (`+sessionSpendSQL+`) >= $2`, session, purposeLimits[purpose].Session)
-	return err
+	return closeOverBudget(ctx, tx, session, purposeLimits[purpose].Session)
+}
+
+// closeOverBudget closes an open agentøkt BudgetExceeded when its spend has reached limit (any spend when
+// limit < 0). Like every close, it ends the stream and expires pending input requests.
+func closeOverBudget(ctx context.Context, tx pgx.Tx, session string, limit int64) error {
+	tag, err := tx.Exec(ctx, `UPDATE agent_sessions SET closed_at = now(), closed_reason = 'BudgetExceeded'
+		WHERE uid = $1 AND closed_at IS NULL AND ($2 < 0 OR (`+sessionSpendSQL+`) >= $2)`, session, limit)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return closeSessionExtras(ctx, tx, session, "BudgetExceeded")
 }
 
 // lockBudgetRun locks the run row for a call operation and reports whether (runUID, leaseID) is a live

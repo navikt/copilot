@@ -124,6 +124,9 @@ func TestRouteTableMatrix(t *testing.T) {
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/messages":                    {callerPersonDelegated},
 		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/events":                       {callerPersonDelegated},
 		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/inputrequests":                {callerPersonDelegated},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/inputrequests/{id}":           {callerPersonDelegated},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/runs":                         {callerPersonDelegated},
+		"GET /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/runs/{run}":                   {callerPersonDelegated},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/inputrequests/{id}/decision": {callerPersonDelegated},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/interruption":                {callerPersonDelegated},
 		"POST /apis/fleet.nav.no/v1alpha1/namespaces/{namespace}/agentsessions/{name}/termination":                 {callerPersonDelegated},
@@ -350,6 +353,11 @@ func TestDiscoveryFromRouteTable(t *testing.T) {
 		"applysets":                  {Name: "applysets", Kind: "ApplySet", Verbs: []string{"create"}},
 		"repositorybindings":         {Name: "repositorybindings", Namespaced: true, Kind: "RepositoryBinding", Verbs: []string{"get", "list", "create"}},
 		"agentprofiles/history":      {Name: "agentprofiles/history", Namespaced: true, Kind: "AuditEvent", Verbs: []string{"get"}},
+		// Guard: hasItemRoute and the deeper-subresource case (reverted, inputrequests shows get and create).
+		"agentsessions/inputrequests":          {Name: "agentsessions/inputrequests", Namespaced: true, Kind: "AgentSession", Verbs: []string{"get", "list"}},
+		"agentsessions/inputrequests/decision": {Name: "agentsessions/inputrequests/decision", Namespaced: true, Kind: "AgentSession", Verbs: []string{"create"}},
+		"agentsessions/runs":                   {Name: "agentsessions/runs", Namespaced: true, Kind: "AgentSession", Verbs: []string{"get", "list"}},
+		"agentsessions/events":                 {Name: "agentsessions/events", Namespaced: true, Kind: "AgentSession", Verbs: []string{"get"}},
 	} {
 		if g := got[name]; g.Name != want.Name || g.Namespaced != want.Namespaced || g.Kind != want.Kind || !slices.Equal(g.Verbs, want.Verbs) {
 			t.Errorf("%s = %+v, want %+v", name, g, want)
