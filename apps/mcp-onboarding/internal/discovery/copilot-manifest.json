@@ -556,7 +556,7 @@
       "displayName": "deliberate-ai-use",
       "description": "Bevisst KI-bruk i Nav: grønn og rød sone, tre-forsøks-regelen, erfaringsnivå og generer-så-forstå, med forskningen bak",
       "filePath": "skills/deliberate-ai-use/SKILL.md",
-      "contentHash": "4e52ba35ebcc66057484073235c41f33108eb2742d09194ad98de602aa2784d6",
+      "contentHash": "627ea26369eee71392b4446f8a5055e2c3f44d1c7284208abfb6cdb255430673",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/deliberate-ai-use/SKILL.md"
     },

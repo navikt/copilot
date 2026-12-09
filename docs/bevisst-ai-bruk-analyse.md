@@ -1,4 +1,4 @@
-# Bevisst AI-bruk: Analyse og tiltak for kompetansebevaring
+# Bevisst KI-bruk: Analyse og tiltak for kompetansebevaring
 
 > Analyse av hvordan navikt/copilot-repoet påvirker utviklerkompetanse, basert på forskning og Navs egen utviklerundersøkelse 2026.
 
@@ -111,9 +111,8 @@ Før disse endringene hadde repoet blindsoner:
 
 Global instruksjon som definerer:
 
-- **🟢 Grønn sone** — AI-egnet: boilerplate, kjent teknologi, konfigurasjon, refaktorering
-- **🔴 Rød sone** — kode manuelt: debugging, nye konsepter, kjernelogikk, sikkerhet
-- **Tre-forsøks-regelen**: prøv selv før du ber AI om hjelp
+- **🟢 Grønn sone og 🔴 rød sone**, se [`deliberate-ai-use.instructions.md`](../instructions/deliberate-ai-use.instructions.md) for gjeldende lister
+- **Tre-forsøks-regelen**: prøv selv før du ber KI om hjelp
 - **Generer-så-forstå-mønsteret**: generer → forstå → verifiser → tilpass
 
 ### 2. «Forstå koden»-seksjoner i alle 7 prompt-maler

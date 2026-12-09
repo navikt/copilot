@@ -2,6 +2,10 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-09
+
+- Skillen `deliberate-ai-use` gjengir kildene mer presist. Tallene for bruksmønstre i Anthropics studie bygger på 2–7 personer per mønster og viser ikke årsak. Tre-forsøks-regelen er merket som Nav-praksis, ikke et forskningsfunn. Bastani et al. (PNAS 2025) og Prather et al. (ICER 2024) er lagt til som kilder. Agenten oppfører seg som før.
+
 ## 2026-12-05
 
 - Nais-veiledningen beskriver rekkefølgen for sletting av Postgres, hva eieren må avgjøre når databasen har null rader, og når en utrulling kan slette en Cloud SQL-instans. Feilsøkingen skiller mellom tidsavbrudd i `psql`-relay og gjenoppretting som ikke blir ferdig (#3472, punkt 7–9).
