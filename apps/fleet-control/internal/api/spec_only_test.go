@@ -43,9 +43,9 @@ func TestStoreServersNeedsCluster(t *testing.T) {
 func TestRealPostgresVersionNeedsRegistryOrUpstream(t *testing.T) {
 	e := newApisEnv(t)
 	e.exec(`INSERT INTO servers (namespace, name, status) VALUES ('team-a', 'none', 'draft')`)
-	for i, spec := range []string{`'{"allowedTools":[]}'`, `NULL`, `'{"upstream":null}'`} {
-		if _, err := e.db.pool.Exec(context.Background(), `INSERT INTO server_versions (namespace, name, version, spec, submitted_by) VALUES ('team-a', 'none', $1, `+spec+`, 'x')`, i+1); err == nil {
-			t.Fatalf("a version with spec %s and no registry must be refused", spec)
+	for i, c := range [][2]string{{`NULL`, `'{"allowedTools":[]}'`}, {`NULL`, `NULL`}, {`NULL`, `'{"upstream":null}'`}, {`'null'`, `'{}'`}} {
+		if _, err := e.db.pool.Exec(context.Background(), `INSERT INTO server_versions (namespace, name, version, registry, spec, submitted_by) VALUES ('team-a', 'none', $1, `+c[0]+`, `+c[1]+`, 'x')`, i+1); err == nil {
+			t.Fatalf("registry %s with spec %s must be refused", c[0], c[1])
 		}
 	}
 }
@@ -59,7 +59,11 @@ func TestRealPostgresSpecOnlyMigrationRefusesDisabledRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.db.pool.Exec(context.Background(), string(sql)); err == nil || !strings.Contains(err.Error(), "enabled = false") {
-		t.Fatalf("want the migration to stop on a disabled published route, got %v", err)
+		t.Fatalf("want the migration to stop on a disabled route, got %v", err)
+	}
+	e.exec(`UPDATE server_versions SET revoked_at = now() WHERE namespace = 'team-a' AND name = 'svc'`)
+	if _, err := e.db.pool.Exec(context.Background(), string(sql)); err != nil && strings.Contains(err.Error(), "enabled = false") {
+		t.Fatalf("a revoked disabled generation must not stop the migration: %v", err)
 	}
 }
 

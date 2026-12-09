@@ -4,11 +4,11 @@
 -- upstream object (NOT VALID: unpublished pre-005 drafts may lack both). The columns themselves are dropped in PR 3.
 
 -- spec has no enabled flag: a published version disabled only through the
--- legacy column would come back callable. Stop here instead.
+-- legacy column would come back callable, now or after a rollback. Stop here instead.
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM servers s JOIN server_versions v ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version WHERE NOT v.enabled) THEN
-        RAISE EXCEPTION 'a published server_versions row has enabled = false; revoke the server before this migration';
+    IF EXISTS (SELECT 1 FROM server_versions v WHERE NOT v.enabled AND v.revoked_at IS NULL AND NOT v.blocked) THEN
+        RAISE EXCEPTION 'a server_versions row that is not revoked has enabled = false; revoke that generation before this migration';
     END IF;
 END $$;
 DO $$
@@ -22,4 +22,4 @@ BEGIN
 END $$;
 
 ALTER TABLE server_versions ADD CONSTRAINT server_versions_registry_or_upstream
-    CHECK (registry IS NOT NULL OR COALESCE(jsonb_typeof(spec->'upstream') = 'object', false)) NOT VALID;
+    CHECK (COALESCE(jsonb_typeof(registry) = 'object', false) OR COALESCE(jsonb_typeof(spec->'upstream') = 'object', false)) NOT VALID;
