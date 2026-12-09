@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-09T21:09:32.920Z",
+  "generatedAt": "2026-12-09T21:28:23.081Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -902,7 +902,7 @@
       "filePath": "skills/deliberate-ai-use/SKILL.md",
       "repoPath": "skills/deliberate-ai-use/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/deliberate-ai-use/SKILL.md",
-      "contentHash": "e47f8f6da8d035b8268b2b4576fccc44744cec826adb1c3172864d0a3104f963",
+      "contentHash": "627ea26369eee71392b4446f8a5055e2c3f44d1c7284208abfb6cdb255430673",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["ai", "skill-preservation", "learning", "practices"],

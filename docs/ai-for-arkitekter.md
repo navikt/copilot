@@ -123,7 +123,7 @@ Forskningsfunnene er bakt inn i KI-instruksene, ikke bare skrevet ned i et polic
 
 **Tre-forsøks-regelen** (Nav-praksis, ikke et forskningsfunn): prøv selv på tre måter før du ber KI om svaret.
 
-Teamet har en intern oversikt over agenter, skills, instruksjoner og de områdene vi bevisst holder AI unna.
+Teamet har en intern oversikt over agenter, skills, instruksjoner og de områdene vi bevisst holder KI unna.
 
 ### nav-pilot: planlegging med fasestyring
 

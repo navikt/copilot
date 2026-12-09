@@ -112,7 +112,7 @@ Før disse endringene hadde repoet blindsoner:
 Global instruksjon som definerer:
 
 - **🟢 Grønn sone og 🔴 rød sone**, se [`deliberate-ai-use.instructions.md`](../instructions/deliberate-ai-use.instructions.md) for gjeldende lister
-- **Tre-forsøks-regelen**: prøv selv før du ber AI om hjelp
+- **Tre-forsøks-regelen**: prøv selv før du ber KI om hjelp
 - **Generer-så-forstå-mønsteret**: generer → forstå → verifiser → tilpass
 
 ### 2. «Forstå koden»-seksjoner i alle 7 prompt-maler

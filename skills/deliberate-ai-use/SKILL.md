@@ -10,7 +10,7 @@ The always-on rules (explain choices, mark red-zone code, ask before delegating 
 
 ## Why
 
-In Anthropic's randomized trial (52 mostly junior developers learning a new Python library, published 2026-01-29), the group with an AI assistant scored 50 % on a follow-up quiz against 67 % for the group that coded by hand; the gap was largest on debugging questions, and the AI group was not significantly faster. In an exploratory breakdown with 2–7 people per pattern, participants who asked conceptual questions or asked for explanations scored 65 % or more, and those who delegated scored under 40 %; the authors note this does not show cause ([Anthropic](https://www.anthropic.com/research/AI-assistance-coding-skills)). A field experiment with about 1,000 high-school students found that an AI that gave answers lowered exam scores, while a tutor that gave hints did not ([Bastani et al., PNAS 2025](https://ideas.repec.org/a/nas/journl/v122y2025pe2422633122.html)).
+In Anthropic's randomized trial (52 mostly junior developers learning a new Python library, published 2026-01-29), the group with an AI assistant scored 50 % on a follow-up quiz against 67 % for the group that coded by hand; the gap was largest on debugging questions, and the AI group was not significantly faster. In an exploratory breakdown with 2–7 people per pattern, participants who asked conceptual questions or asked for explanations scored 65 % or more, and the patterns with heavy reliance on AI scored under 40 %; the authors note this does not show cause ([Anthropic](https://www.anthropic.com/research/AI-assistance-coding-skills)). A field experiment with about 1,000 high-school students found that an AI that gave answers lowered exam scores, while a tutor that gave hints largely mitigated the harm ([Bastani et al., PNAS 2025](https://ideas.repec.org/a/nas/journl/v122y2025pe2422633122.html)).
 
 The framework makes sure AI tools strengthen developers' skills instead of weakening them.
 
@@ -20,7 +20,7 @@ The framework makes sure AI tools strengthen developers' skills instead of weake
 - [Bastani et al.: Generative AI without guardrails can harm learning](https://ideas.repec.org/a/nas/journl/v122y2025pe2422633122.html) (PNAS, 2025)
 - [Prather et al.: The Widening Gap](https://arxiv.org/abs/2405.17739) (ICER, 2024)
 - [INNOQ: AI Coding Patterns Through Cognitive Load Theory](https://www.innoq.com/en/blog/2026/03/ai-cognitive-lens-cognitive-load-theory/) (2026)
-- [METR: AI experienced OS dev study](https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/) (2025) (productivity, not skill; [METR's 2026-02-24 update](https://metr.org/blog/2026-02-24-uplift-update/) says the 2025 estimate is outdated)
+- [METR: AI experienced OS dev study](https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/) (2025), about productivity, not skill; [METR's 2026-02-24 update](https://metr.org/blog/2026-02-24-uplift-update/) says the 2025 estimate is outdated
 - [Stray et al.: Developer Productivity With and Without GitHub Copilot](https://arxiv.org/abs/2509.20353) (HICSS-59, 2026), a study of Nav IT
 - [MIT/Microsoft: The Effects of Generative AI on High-Skilled Work](https://economics.mit.edu/sites/default/files/inline-files/draft_copilot_experiments.pdf) (2025)
 - Nav developer survey 2026: 59 % are worried about losing skills
@@ -51,7 +51,7 @@ Tasks where coding by hand builds critical skill:
 
 **Three-attempt rule (Nav practice, not a research finding):** try at least three approaches yourself before asking AI for the answer; asking for a hint is fine at any time.
 
-**Experience level:** junior developers should keep more in the red zone. Studies of novices find that struggling learners are harmed most by answer-giving AI ([Prather et al., ICER 2024](https://arxiv.org/abs/2405.17739)). Experienced developers can have a wider green zone for technology they already know well.
+**Experience level:** junior developers should keep more in the red zone. One lab study of 21 novices found that for students who struggled, generative AI could compound metacognitive difficulties and give an illusion of competence ([Prather et al., ICER 2024](https://arxiv.org/abs/2405.17739)). Experienced developers can have a wider green zone for technology they already know well.
 
 ## Generate-then-understand
 
