@@ -195,7 +195,9 @@ Status does not read audit rows. It reads `resource_status`, which keeps the new
 
 ## Snapshot versions (#2764)
 
-`generation` comes from the `snapshots` table, so it only grows, also across restarts. `checked_at` is when the serving replica last confirmed the snapshot is the newest in the database. It stops moving when the replica serves from memory during a database outage.
+`generation` comes from the `snapshots` table, so it only grows, also across restarts. `checked_at` is when the serving replica last confirmed the snapshot is the newest in the database. It stops moving whenever a rebuild fails, both during a database outage and when the rebuild is rejected (for example an empty snapshot), so the gateway refuses a snapshot that stays unconfirmed past its maximum age.
+
+A route entry has no `extensions` field yet. fleet-gateway reads it to turn on skills and MCP Apps per route, so without it both stay off on every route. Sending it waits for an approval path for extensions.
 
 Publish and rollback return 409 when the routes snapshot would pass 960 KiB, under fleet-gateway's 1 MiB limit, or when the writing team's routes would pass 64 KiB (#2735). Only the writing team's budget is checked, so one team cannot block the others.
 

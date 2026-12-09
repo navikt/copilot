@@ -269,6 +269,22 @@ func TestHandlers(t *testing.T) {
 	if restarted.lastGood["routes"].Load() == nil {
 		t.Error("the stored fallback must become lastGood")
 	}
+	if got := restarted.lastGood["routes"].Load().CheckedAt; !got.IsZero() {
+		t.Errorf("a rejected rebuild must not mark the stored snapshot checked: %s", got)
+	}
+
+	// A rebuild that fails while the database answers (every entry gone)
+	// keeps the old checked_at, so the gateway sees the snapshot age.
+	ok := &fakeStore{servers: testServers(2), snapshots: map[string]*model.Snapshot{}}
+	aging := newServer()
+	aging.store.Store(&storeBox{ok})
+	ah := aging.routes(testAuthz(t), "", nil, nil)
+	good := checkedAt(get(t, ah, "/internal/v1/snapshots/routes", ""))
+	ok.servers = nil
+	time.Sleep(2 * time.Millisecond)
+	if got := checkedAt(get(t, ah, "/internal/v1/snapshots/routes", "")); !got.Equal(good) {
+		t.Errorf("a failed rebuild moved checked_at: %s then %s", good, got)
+	}
 
 	// Everything revoked or deleted: the snapshot is rejected, not emptied.
 	empty := newServer()
@@ -545,5 +561,17 @@ func TestReadyFailsWhenEmptyRegistryAndDatabaseDown(t *testing.T) {
 	srv.store.Store(&storeBox{lookupFails{&fakeStore{servers: servers, snapshots: map[string]*model.Snapshot{}}}})
 	if rec := get(t, srv.routes(testAuthz(t), "", nil, nil), "/ready", ""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("ready with empty registry and failing lookup: %d", rec.Code)
+	}
+}
+
+// fleet-gateway turns skills and MCP Apps on per route from "extensions"; until
+// fleet-control has an approval path for them it never sends the field.
+func TestRoutesSnapshotSendsNoExtensions(t *testing.T) {
+	snap, err := buildSnapshot("routes", testServers(2), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(snap.Items), `"extensions"`) {
+		t.Fatalf("routes snapshot carries extensions: %s", snap.Items)
 	}
 }
