@@ -130,7 +130,9 @@ export default function McpReferansePage() {
         <LinkableHeading id="datakategorier" size="medium" level="2">
           Datakategorier
         </LinkableHeading>
-        <BodyLong>Teamet som eier serveren, velger hva slags data verktøyene gir ut når MCP-serveren registreres i /fleet.</BodyLong>
+        <BodyLong>
+          Teamet som eier serveren, velger hva slags data verktøyene gir ut når MCP-serveren registreres i /fleet.
+        </BodyLong>
         <Bullets>
           {DATA_CATEGORIES.map((c) => (
             <li key={c}>
