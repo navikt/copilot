@@ -541,3 +541,42 @@ func TestEnsureBreakGlassClosesConnWhenUnlockFails(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	if err := db.migrateTo(ctx, "20261209T1800_spec_only_routes.sql"); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO servers (namespace, name, status) VALUES ('t', 'old', 'draft'), ('t', 'new', 'draft')`,
+		`INSERT INTO server_versions (namespace, name, version, registry, route_path, target, upstream_url, tools, submitted_by)
+			VALUES ('t', 'old', 1, '{}', '/mcp/t/old', 'dev-gcp:t:old', 'http://old.t', ARRAY['a'], 'x')`,
+		`INSERT INTO server_versions (namespace, name, version, spec, submitted_by) VALUES ('t', 'new', 1, '{"upstream":{"app":"new","url":"http://new.t"}}', 'x')`,
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec") {
+		t.Fatalf("want the migration to stop on a version without spec, got %v", err)
+	}
+	var path string
+	if err := db.pool.QueryRow(ctx, `SELECT route_path FROM server_versions WHERE name = 'old'`).Scan(&path); err != nil || path != "/mcp/t/old" {
+		t.Fatalf("the legacy route must survive a stopped migration: %q %v", path, err)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM server_versions WHERE name = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'server_versions'
+		AND column_name IN ('route_path', 'target', 'upstream_url', 'enabled', 'tools')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("legacy columns left: %d %v", left, err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO server_versions (namespace, name, version, registry, submitted_by) VALUES ('t', 'new', 2, '{}', 'x')`); err == nil {
+		t.Fatal("a version without spec must be refused after the migration")
+	}
+}
