@@ -354,6 +354,16 @@ The `/apis` routes are mounted only with the local my-copilot id. In `dev-*`, th
 
 If no Console service account token path or local static list is configured, the app starts, every team lookup answers 503, and `/ready` reports it while still returning 200. A change rolls out pod by pod, so for a short time old and new replicas may accept different callers.
 
+## Dev smoke caller (fleet-smoke)
+
+Dev only. With `FLEET_SMOKE_ENABLED` exactly `true`, the app token of the Naisjob `fleet-smoke` acts as a synthetic member of team `smoke-fleet`. Any other flag value turns it off.
+
+- With the flag on, startup fails unless `NAIS_CLUSTER_NAME` is exactly `dev-gcp` and `AZURE_APP_PRE_AUTHORIZED_APPS` holds exactly one `dev-gcp:copilot:fleet-smoke` entry with a lowercase UUID. No other env variable is read. Startup also fails if that id matches another caller or admin client.
+- The token must have `idtyp` `app`, an `azp` that matches the id exactly and a UUID `oid`. A person token from the same client never becomes the smoke.
+- The smoke may call only the routes in `smokeRoutes` (`internal/api/smoke.go`): `whoami`, discovery, the team's MCP servers and agent profiles, and the `team` kill switch, all in namespace `smoke-fleet`. Every other route answers 403, a route added later included, and the 403 is written to `audit_events` as `smoke_forbidden`. It never gets the global or `ci` switch, and it cannot approve MCP servers.
+- Audit rows use `actor_kind` `Application`, actor `smoke:fleet-smoke`, the token's real `oid` and its client id.
+- `.nais/dev-gcp.yaml` sets `fleet_smoke: true`, which adds the flag and the inbound rule. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
+
 ## The person's token for MCP (#3744)
 
 Phase 1 of the MCP pilot (design: copilot-intern `underlag/fleet/plan/mcp-pilot-design.md`, parts 2, 5 and 7).
