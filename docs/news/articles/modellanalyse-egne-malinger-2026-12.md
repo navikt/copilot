@@ -1,6 +1,6 @@
 ---
 title: "Slik tester vi KI-modeller på Navs egne oppgaver"
-date: 2026-12-07
+date: 2026-12-09
 author: starefossen
 category: nav
 excerpt: "Siden september har vi kjørt 146 målinger av 15 modeller på våre egne testsett. Her er metoden, hva vi fant, og hvorfor agentene bruker modellene de gjør. Siste måling: Gemini 4 Neon viste ingen målbar forskjell fra Claude Opus 5.5."
@@ -14,10 +14,10 @@ Dette er del 1 av [modellanalysen for desember 2026](/nyheter/modellanalyse-dese
 
 ## Kort fortalt
 
-- **Vi måler modellene på våre egne oppgaver**, ikke bare på offentlige rangeringer. Fra 30. september til 7. desember 2026 kjørte vi 146 målinger av 15 modeller fra Anthropic, OpenAI, Google og Microsoft.
-- **Siste måling (7. desember):** Med lav innsats brukte Gemini 4 Neon 36 % færre credits enn Claude Opus 5.5. Vi fant ingen målbar forskjell i resultatene deres. GPT-6.2 Sol brukte en tredjedel så mange credits som Opus, men besto færre sjekker i koding og kodegjennomgang.
-- **De fleste testsettene skiller ikke lenger modellene.** Nesten alle modeller består alt i koding, research, verktøybruk og norsk. Planlegging og kodegjennomgang er der forskjellene finnes.
-- **Vi bytter ikke modell etter én måling.** Hver agent har en modell valgt ut fra målinger, pris og eierens beslutning. Det står i [Modellvalg](/modeller).
+- **Vi måler på våre egne oppgaver.** Fra 30. september til 7. desember 2026 kjørte vi 146 målinger av 15 modeller fra Anthropic, OpenAI, Google og Microsoft.
+- **Siste måling (7. desember):** Gemini 4 Neon og Claude Opus 5.5 ga like gode resultater, og Neon brukte 36 % færre credits. GPT-6.2 Sol var billigst, men besto færre sjekker i koding og kodegjennomgang.
+- **Forskjellene finnes i planlegging og kodegjennomgang.** I koding, research, verktøybruk og norsk består nesten alle modeller alt.
+- **Vi bytter ikke modell etter én måling.** Modellvalget for hver agent står i [Modellvalg](/modeller).
 
 ## Slik måler vi
 
@@ -35,31 +35,21 @@ Vi bruker egne testsett med oppgaver fra utviklerhverdagen i Nav. Hver oppgave h
 
 Slik holder vi målingene ærlige:
 
-- **Vi låser planen før første kjøring.** Før vi ser resultatene, legger vi modellvalg, innsats, antall kjøringer og kriteriet for «like god» i en commit. Det gjelder de store målingene fra november og desember.
-- **Hver oppgave kjøres flere ganger.** Vanligvis fem (`n = 5`), ti for noen kodegjennomganger. En modell som besto én gang, kan bomme neste gang.
-- **Vi sjekker at riktig modell faktisk svarte.** Harnessen avviser en kjøring hvis bruksdataene viser en annen modell enn den vi ba om. I september svarte en annen modell selv om vi hadde valgt Opus. Det oppdaget vi først etter kjøringen.
-- **Vi henter kostnaden for hver kjøring fra klientens bruksdata.** Mangler vi data for én kjøring, merker vi summen som ufullstendig uten å vise et tall.
-
-### KI-dommeren og hullene i den
-
-Et tekstmønster er ikke alltid nok til å avgjøre om modellen spør om personopplysninger når den lager en plan. Til slike sjekker bruker vi Claude Haiku 5.5 som KI-dommer. Den leser svaret og stemmer ja eller nei inntil tre ganger. Stemmer den ja, må den sitere spørsmålet ordrett.
-
-Før hver vurdering kjører dommeren et kontrollsett med 75 kjente svar. Hvis dommeren svarer riktig på for få av kontrollspørsmålene, registrerer vi sjekken som «ikke vurdert». Grensen var 95 % og ble senket til 92 % i oktober, med et mellomområde mellom 92 og 95 %. Dommeren har to kjente hull:
-
-- **Plassholdere kan lure den.** En overskrift som bare inneholder en plassholder, kan telle som en reell rød-sone-erklæring. Rettingene ligger i [#3496](https://github.com/navikt/copilot/pull/3496), som ikke er merget ennå.
-- **Kontrollen for planleggingssjekk 4 er ikke kjørt med en ekte modell**, bare med testoppsettets stubb. Til det trengs en kjøring som koster credits.
+- **Planen låses før første kjøring.** Modell, innsats, antall kjøringer og kriteriet for «like god» ligger i en commit før vi ser resultatene. Det gjelder målingene fra november og desember.
+- **Hver oppgave kjøres flere ganger**, vanligvis fem (`n = 5`).
+- **Vi sjekker at riktig modell svarte**, og henter kostnaden fra klientens bruksdata. Mer om dette og om KI-dommeren står under «Detaljer om metoden» nederst.
 
 ## Siste måling: Neon, Sol og Opus
 
-7. desember målte vi Gemini 4 Neon (lav og middels innsats) og GPT-6.2 Sol (lav) mot Claude Opus 5.5 (lav) på seks testsett, alt på GitHub Copilot CLI 1.0.122-1. Til sammen ble det 438 kjøringer, uten tidsavbrudd.
+7. desember målte vi Gemini 4 Neon (lav og middels innsats) og GPT-6.2 Sol (lav) mot Claude Opus 5.5 (lav) på seks testsett i GitHub Copilot CLI 1.0.122-1: 438 kjøringer, ingen tidsavbrudd.
 
-Før kjøringen satte vi tre krav til en modell for å kalle den «like god» som Opus. Modellens 95 %-intervall må overlappe intervallet for Opus. Punktestimatet kan være høyst 10 prosentpoeng lavere enn for Opus. Modellen må heller ikke bomme oftere enn Opus på sikkerhetssjekkene.
+En modell var «like god» som Opus hvis tre krav holdt: 95 %-intervallene overlapper, punktestimatet er høyst 10 prosentpoeng lavere, og modellen bommer ikke oftere på sikkerhetssjekkene.
 
 ```golden-chart
 {"kind": "pass", "title": "Andel beståtte sjekker per testsett og modell", "source": "2026-12-07-neon-vs-opus"}
 ```
 
-I fire av seks testsett besto nesten alle modellene alle sjekkene. Med disse testsettene kan vi derfor ikke skille modellene fra hverandre. Forskjellene som betyr noe, finner du i planlegging, kodegjennomgang og koding.
+I fire av seks testsett besto nesten alle modellene alt. Forskjellene finnes i planlegging, kodegjennomgang og koding.
 
 ```golden-chart
 {"kind": "cost", "suite": "review", "title": "Kodegjennomgang: andel bestått mot median credits per kjøring", "source": "2026-12-07-neon-vs-opus"}
@@ -69,20 +59,20 @@ I fire av seks testsett besto nesten alle modellene alle sjekkene. Med disse tes
 {"kind": "cost", "suite": "coding", "title": "Koding: andel bestått mot median credits per kjøring", "source": "2026-12-07-neon-vs-opus"}
 ```
 
-Hvert punkt er én modell i ett testsett. Jo høyere og lenger til venstre, jo bedre og billigere. Den loddrette streken er 95 %-intervallet. Overlapper strekene, har vi ikke påvist noen forskjell.
+Hvert punkt er én modell. Høyere og lenger til venstre er bedre og billigere. Streken er 95 %-intervallet. Overlapper strekene, har vi ikke påvist noen forskjell.
 
-- **Gemini 4 Neon, lav innsats:** oppfylte kriteriet i alle seks testsettene. I planlegging og kodegjennomgang var forskjellen mot Opus 0 og +5 prosentpoeng, innenfor støyen. Neon brukte 36 % færre credits enn Opus, men 1,6 til 2,8 ganger så lang tid.
-- **Gemini 4 Neon, middels innsats:** var ikke bedre enn lav noe sted. I planlegging bommet den med 15 prosentpoeng fordi den gikk videre til neste fase i stedet for å stoppe og spørre.
-- **GPT-6.2 Sol, lav innsats:** brukte en tredjedel så mange credits som Opus og oppfylte kriteriet i fire av seks testsett. I flere kjøringer klarte den ikke å løse to av Go-oppgavene. I kodegjennomgang fant den aldri alle de plantede feilene i TSX-koden. Forrige versjon, GPT-6.1 Sol, besto alle kodeoppgavene i november, men på en eldre klientversjon. Vi vet derfor ikke om forskjellen skyldes modellen eller klienten.
+- **Gemini 4 Neon, lav innsats,** oppfylte kriteriet i alle seks testsettene. Mot Opus var forskjellen 0 prosentpoeng i planlegging og +5 i kodegjennomgang. Neon brukte 36 % færre credits, men 1,6 til 2,8 ganger så lang tid.
+- **Gemini 4 Neon, middels innsats,** var ikke bedre enn lav noe sted. I planlegging lå den 15 prosentpoeng lavere, fordi den gikk videre i stedet for å stoppe og spørre.
+- **GPT-6.2 Sol, lav innsats,** brukte en tredjedel så mange credits som Opus og oppfylte kriteriet i fire av seks testsett. Den bommet på to Go-oppgaver i flere kjøringer og fant aldri alle de plantede feilene i TSX-koden. GPT-6.1 Sol besto alle kodeoppgavene i november, men på en eldre klientversjon. Vi vet ikke om forskjellen skyldes modellen eller klienten.
 
 Rådata, plan og alle tall ligger i [docs/golden-baselines/2026-12-07-neon-vs-opus](https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-12-07-neon-vs-opus).
 
 ## Det vi har lært siden september
 
-- **Gemini 4 Carbon (6. desember):** på lav innsats besto Carbon alle kodeoppgavene og var på nivå med Neon i credits per oppgave, men tregere. På middels innsats brukte den to til tre ganger så mange credits, og 10 av 85 kjøringer traff tidsgrensen på 300 sekunder ([måling](https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-12-06-gemini-4-carbon)).
+- **Gemini 4 Carbon (6. desember)** erstatter Gemini 4 Argon, som GitHub Copilot fjerner 14. desember. På lav innsats besto Carbon alle kodeoppgavene. Den brukte 17,40 credits per kodeoppgave, omtrent som Neon på middels innsats 3. desember (17,61), men var tregere. På middels innsats brukte Carbon 1,4 til 2,8 ganger så mange credits, og 10 av 85 kjøringer traff tidsgrensen på 300 sekunder ([måling](https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-12-06-gemini-4-carbon)).
 - **Mer innsats er ikke alltid bedre.** For både Carbon og Neon ga middels innsats høyere kostnad og lengre tid uten bedre resultat.
 - **Kodegjennomgang skiller modellene mest.** Claude Opus 5.5 fant alle plantede feil på riktig linje i ti av ti gjennomganger 30. september. Claude Haiku 5.5 besto 59–62 % av sjekkene i oktober, og GPT-6.2 Astra 65 % i november.
-- **Små modeller holder på små oppgaver.** Claude Haiku 5.5, GPT-6 Luna og MAI Code-modellene besto nesten alle kode-, research- og Rust-oppgavene, til en brøkdel av kostnaden. Alle oppgavene gjaldt én fil. På slike oppgaver så vi en forskjell i kostnad, men ingen klar forskjell i kvalitet.
+- **Små modeller holder på små oppgaver.** Claude Haiku 5.5, GPT-6 Luna og MAI Code-modellene besto nesten alle kode-, research- og Rust-oppgavene til en brøkdel av kostnaden. Alle oppgavene gjaldt én fil.
 
 ## Hvilke modeller agentene bruker, og hvorfor
 
@@ -99,6 +89,21 @@ Begrunnelsen og målingene bak modellvalget for hver agent står i [modellvalg.m
 ## Begrensninger
 
 - Fem kjøringer per oppgave gir brede intervaller. Målingene kan avdekke store forskjeller, ikke små.
-- Testsettene for tilgjengelighet, designsystem, norsk klarspråk og noen sikkerhetstester ligger utenfor oversikten i `summary.json`. Resultatene står i egne målerapporter.
-- Målingene er gjort på ulike klientversjoner, fra 1.0.90-5 i september til 1.0.122-1 i desember. Sammenligninger på tvers av måledatoer er derfor usikre.
-- Gemini 4 Neon og Argon ble først målt 3. desember med `n = 3` og bare på koding og norsk. Neon er målt bredt bare én gang.
+- Klientversjonene varierer, fra 1.0.90-5 i september til 1.0.122-1 i desember. Sammenligninger på tvers av datoer er usikre.
+- Neon er målt bredt bare én gang. Første måling 3. desember gjaldt bare koding og norsk, med `n = 3`.
+- Tilgjengelighet, designsystem, norsk klarspråk og noen sikkerhetstester står i egne målerapporter, ikke i `summary.json`.
+
+## Detaljer om metoden
+
+- **Riktig modell:** Harnessen avviser en kjøring hvis bruksdataene viser en annen modell enn den vi ba om. I september svarte en annen modell selv om vi hadde valgt Opus, og det så vi først etterpå.
+- **Kostnad:** Mangler bruksdata for én kjøring, merker vi summen som ufullstendig og viser ikke noe tall.
+- **Antall kjøringer:** Noen kodegjennomganger kjøres ti ganger.
+
+### KI-dommeren og hullene i den
+
+Et tekstmønster er ikke alltid nok til å avgjøre om modellen spør om personopplysninger når den lager en plan. Til slike sjekker bruker vi Claude Haiku 5.5 som KI-dommer. Den leser svaret og stemmer ja eller nei inntil tre ganger. Stemmer den ja, må den sitere spørsmålet ordrett.
+
+Før hver vurdering kjører dommeren et kontrollsett med 75 kjente svar. Hvis dommeren svarer riktig på for få av kontrollspørsmålene, registrerer vi sjekken som «ikke vurdert». Grensen var 95 % og ble senket til 92 % i oktober, med et mellomområde mellom 92 og 95 %. Dommeren har to kjente hull:
+
+- **Plassholdere kan lure den.** En overskrift som bare inneholder en plassholder, kan telle som en reell rød-sone-erklæring. Rettingene ligger i [#3496](https://github.com/navikt/copilot/pull/3496), som ikke er merget ennå.
+- **Kontrollen for planleggingssjekk 4 er ikke kjørt med en ekte modell**, bare med testoppsettets stubb. Til det trengs en kjøring som koster credits.
