@@ -294,6 +294,11 @@ func (s *server) apisFor(a *auth.Authz, adminClientID string, teams auth.TeamDir
 				smoke, ident, azp = true, smokeIdent, s.smokeClientID
 			}
 		}
+		if err == nil && !smoke && s.smokeClientID != "" && azp == s.smokeClientID {
+			// A person's token through fleet-smoke would act as that person with the smoke's client; refuse it.
+			writeStatus(w, r, kind, stErr(http.StatusForbidden, ReasonForbidden, "the smoke client takes only its own app token"))
+			return
+		}
 		if errors.Is(err, auth.ErrAppToken) && kind == "repositorybindings" {
 			writeStatus(w, r, kind, stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "repository bindings take a person's token, not an app token"))
 			return

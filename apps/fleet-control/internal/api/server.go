@@ -104,6 +104,11 @@ func New(cfg Config) (*API, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ra != nil && cfg.SmokeClientID != "" {
+		if _, ok := ra.allow[cfg.SmokeClientID]; ok {
+			return nil, errors.New("the smoke client must differ from every FLEET_RUNTIME_CLIENT_IDS entry")
+		}
+	}
 	sweepEvery, err := sweepIntervalFromEnv()
 	if err != nil {
 		return nil, err

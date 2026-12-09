@@ -205,6 +205,10 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 		if g.SubKind != "User" || g.SubOid == nil {
 			return stErr(http.StatusForbidden, ReasonSubmitterNotPerson, "the pending generation has no person as submitter; a person must submit it again")
 		}
+		// Consent is a person's: the smoke (an Application) never grants.
+		if c.actor().Kind != "User" || c.Oid == "" {
+			return stErr(http.StatusForbidden, ReasonForbidden, "only a person may grant access")
+		}
 		want, ok := g.GrantHashes[ref.key()]
 		i := slices.IndexFunc(g.Spec.Grants, func(gr AgentGrantV1) bool { return gr.ServerRef.key() == ref.key() })
 		if !ok || i < 0 {

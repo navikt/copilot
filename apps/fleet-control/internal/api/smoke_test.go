@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -99,6 +101,23 @@ func TestSmokeNeverPerson(t *testing.T) {
 	}
 }
 
+// A person's token through the smoke client is refused on delegated routes too, where any ordering app passes Orderer.
+func TestSmokeClientPersonDelegated(t *testing.T) {
+	h := smokeServer(apiSmokeID).routes(testAuthz(t), adminID, apisTeams, nil)
+	if c := do(t, h, "GET", nsBase+smokeTeam+"/agentsessions", "user:"+apiSmokeID+":A111111", "").Code; c != http.StatusForbidden {
+		t.Errorf("person via smoke client: %d, want 403", c)
+	}
+}
+
+// New refuses a smoke client that is also a runtime worker: it would claim runs outside smoke-fleet.
+func TestSmokeNotRuntimeClient(t *testing.T) {
+	t.Setenv("FLEET_RUNTIME_CLIENT_IDS", apiSmokeID+"=team-a")
+	_, err := New(Config{Authz: testAuthz(t), Teams: apisTeams, AdminClientID: adminID, OperatorTeam: "copilot", Cluster: "dev-gcp", SmokeClientID: apiSmokeID})
+	if err == nil || !strings.Contains(err.Error(), "FLEET_RUNTIME_CLIENT_IDS") {
+		t.Fatalf("New: %v, want the runtime overlap refused", err)
+	}
+}
+
 // Prod config: New refuses the smoke client outside dev-gcp, and without it the smoke token is 401.
 func TestSmokeRejectedInProdConfig(t *testing.T) {
 	a := testAuthz(t)
@@ -168,5 +187,52 @@ func TestRealPostgresSmokeAudit(t *testing.T) {
 		if actions[i] != want[i] {
 			t.Fatalf("audit actions %v, want %v", actions, want)
 		}
+	}
+}
+
+// The smoke's MCP submissions are an Application's: never approvable as a person's, and classified like CI,
+// so a registry title change does not auto-publish.
+func TestRealPostgresSmokeSubmitIsApplication(t *testing.T) {
+	e := newApisEnv(t)
+	e.srv.smokeClientID = apiSmokeID
+	tok := smokeTok(apiSmokeID, apiSmokeOid)
+	base := nsBase + smokeTeam + "/mcpservers"
+	m := decodeServer(t, e.want(201, "POST", base, tok, registryServerJSON(smokeTeam, "svc", "no.nav."+smokeTeam+"/svc")))
+	var kind string
+	if err := e.db.pool.QueryRow(context.Background(), `SELECT submitted_by_kind FROM server_versions WHERE namespace = $1 AND name = 'svc'`, smokeTeam).Scan(&kind); err != nil || kind != "Application" {
+		t.Fatalf("submitted_by_kind %q %v, want Application", kind, err)
+	}
+	e.wantReason(403, ReasonSubmitterNotPerson, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash))
+
+	e.exec(`UPDATE server_versions SET approved_by = 'P999999', approved_by_oid = '00000000-0000-4000-8000-000050999999', approved_at = now(), published_at = now(), approved_via = 'platform' WHERE namespace = 'smoke-fleet' AND name = 'svc'`)
+	e.exec(`UPDATE servers SET published_version = 1, pending_version = NULL, status = 'published', registry_name = 'no.nav.smoke-fleet/svc' WHERE namespace = 'smoke-fleet' AND name = 'svc'`)
+	cur := decodeServer(t, e.want(200, "GET", base+"/svc", tok, ""))
+	var body map[string]any
+	_ = json.Unmarshal([]byte(registryServerJSON(smokeTeam, "svc", "no.nav."+smokeTeam+"/svc")), &body)
+	body["metadata"].(map[string]any)["resourceVersion"] = cur.Metadata.ResourceVersion
+	body["spec"].(map[string]any)["registry"].(map[string]any)["title"] = "new"
+	raw, _ := json.Marshal(body)
+	got := decodeServer(t, e.want(200, "PUT", base+"/svc", tok, string(raw)))
+	if got.Status.PublishedGeneration != 1 || got.Status.Pending == nil {
+		t.Fatalf("smoke title change: published %d pending %v, want it to wait for approval", got.Status.PublishedGeneration, got.Status.Pending)
+	}
+}
+
+// Consent is a person's: an Application caller never grants, even in the server's owner team.
+func TestRealPostgresSmokeNeverGrants(t *testing.T) {
+	e := newApisEnv(t)
+	_, _, gen2 := publishProfileWithPending(e)
+	var hash string
+	for _, g := range gen2.Status.Grants {
+		if g.ServerRef.Namespace == "team-b" {
+			hash = g.ContentHash
+		}
+	}
+	c := caller{Kind: "Application", Ident: smokeIdent, Oid: apiSmokeOid, Azp: apiSmokeID, Teams: []string{"team-b"}}
+	ref := TypedRef{Group: "fleet.nav.no", Kind: "MCPServer", Namespace: "team-b", Name: "kodeverk"}
+	err := e.db.grantProfile(context.Background(), c, "aksel-studio", "assistant", 2, ref, hash)
+	var se *statusError
+	if !errors.As(err, &se) || se.code != http.StatusForbidden {
+		t.Fatalf("smoke grant: %v, want 403", err)
 	}
 }
