@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 	"testing"
 )
@@ -218,5 +219,28 @@ func TestRealPostgresRetentionSkipsHeldRunAndContent(t *testing.T) {
 	e.sweepRetention()
 	if e.exists(run) || e.contentFields(young) != "0" {
 		t.Fatal("released agentøkter not swept on the next run")
+	}
+}
+
+// Retention deletes an agentøkt and the name is taken again between the stop and its re-read.
+// A trigger on the stop's audit row moves the old agentøkt aside and inserts a fresh one under
+// the same name. Guard: the UID comparison in stopSession (reverted, 200 with the new agentøkt).
+func TestRealPostgresStopNeverAnswersWithReusedName(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "gjenbruk", "studio")
+	old := e.scalar(`SELECT uid::text FROM agent_sessions WHERE name = 'gjenbruk'`)
+	e.exec(`CREATE FUNCTION reuse_name() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			UPDATE agent_sessions SET name = 'slettet' WHERE name = 'gjenbruk';
+			INSERT INTO agent_sessions SELECT (json_populate_record(s, json_build_object('uid', gen_random_uuid(), 'name', 'gjenbruk',
+				'closed_at', NULL, 'closed_reason', NULL, 'stopped_by', NULL))).* FROM agent_sessions s WHERE name = 'slettet';
+			RETURN NULL;
+		END $$`)
+	e.exec(`CREATE TRIGGER reuse_name AFTER INSERT ON audit_events FOR EACH ROW WHEN (NEW.action = 'session_terminated') EXECUTE FUNCTION reuse_name()`)
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/gjenbruk/termination", userTok("A111111"), `{"mode":"Kill","reason":"x"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("stop after name reuse = %d %s, want 404", rec.Code, rec.Body)
+	}
+	if got := e.scalar(`SELECT (uid::text <> $1 AND closed_at IS NULL AND stopped_by IS NULL)::text FROM agent_sessions WHERE name = 'gjenbruk'`, old); got != "true" {
+		t.Fatalf("new agentøkt touched or missing: %s", got)
 	}
 }
