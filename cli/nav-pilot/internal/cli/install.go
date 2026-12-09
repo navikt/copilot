@@ -742,6 +742,7 @@ func cmdInstallFromSource(collection string, src *Source, scope *InstallScope, d
 	if err := writeScopedState(scope, state); err != nil {
 		fmt.Fprintf(os.Stderr, "%s Could not write state file: %v\n", yellow("⚠"), err)
 	}
+	warnAgentsSkillShadows(os.Stderr, scope, state, jsonOutput)
 	// --frozen never moves the pin, not even to rewrite it as the value it
 	// already holds: a CI job must not produce a diff in a file it was only
 	// meant to obey.
@@ -1616,6 +1617,7 @@ func printStatusBlock(scope *InstallScope, state *StateFile) {
 	}
 	autoIgnored := ignored - excluded
 
+	warnAgentsSkillShadows(os.Stderr, scope, state, false)
 	fmt.Println(bold(fmt.Sprintf("nav-pilot install status (%s)", scope.Name)))
 	fmt.Println()
 	fmt.Printf("  Name:        %s\n", bold(state.Collection))

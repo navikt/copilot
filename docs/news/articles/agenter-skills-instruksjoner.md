@@ -25,6 +25,8 @@ GitHub Copilot i VS Code har flere tilpasningstyper. De er alle markdown-filer i
 | **MCP-servere** | `mcp.json` / VS Code settings | Alltid tilgjengelig | Koble til API-er og databaser |
 | **Hooks** | `.github/hooks/` | Automatisk (livssyklus) | Skript ved filendring eller commit |
 
+nav-pilot installerer skills i `.github/skills/`, fordi det er stedet VS Code sin Copilot-harness leser. Skills teamet legger i `.agents/skills/`, for eksempel med `gh skill install`, lar nav-pilot være i fred. Har en av dem samme navn som en skill nav-pilot har installert, får du en advarsel.
+
 Vi dekker de tre første, siden instruksjoner, skills og agenter er mest relevante å lage selv.
 
 ---

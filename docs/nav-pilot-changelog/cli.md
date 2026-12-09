@@ -2,6 +2,12 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-09
+
+- nav-pilot kjenner igjen skills teamet har lagt i `.agents/skills/`. `nav-pilot doctor` viser hvor mange det er. nav-pilot skriver, flytter og sletter aldri noe der, og installerer fortsatt i `.github/skills/`.
+- Har en skill i `.agents/skills/` samme navn som en skill nav-pilot har installert i `.github/skills/`, får du en advarsel. Store og små bokstaver regnes som like. Ved oppstart kommer advarselen én gang per endring. `install`, `add`, `sync --apply`, `list --installed` og `doctor` viser den hver gang.
+- OpenCode leser `.agents/skills/`, `.claude/skills/` og `.opencode/skills/` i repoet selv. En skill du har lagt i `.github/skills/` i repoet, kopieres ikke lenger til OpenCode-mappa di når repoet har en skill med samme navn i en av disse mappene. Skills fra agentpakka kopieres fortsatt, men OpenCode bruker repoets versjon, og du får beskjed én gang per endring. nav-pilot sletter ingen kopier som ligger der fra før.
+
 ## 2026-12-08
 
 - Når nav-pilot avsluttes i en økt uten kontrollerende terminal, ber cplt sin direkte barneprosess stoppe. Hvis prosessen ikke stopper innen to sekunder, tvangsavslutter cplt den. Dette krever cplt `2026.12.08-081233` eller nyere ([cplt#1335](https://github.com/navikt/cplt/issues/1335)).

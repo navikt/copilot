@@ -122,6 +122,9 @@ func cmdAdd(itemType, name string, scope *InstallScope, ref, sourceRepo string, 
 	}
 
 	fmt.Printf("\n%s Added %s %q.\n", green("✓"), itemType, name)
+	if state, _ := readScopedState(scope); state != nil {
+		warnAgentsSkillShadows(os.Stderr, scope, state, jsonOutput)
+	}
 	noteForeignSource(scope, foreign, fmt.Sprintf("nav-pilot install %s --type %s --source %s --force", name, itemType, foreign))
 	if kind == KindHook {
 		fmt.Println()
