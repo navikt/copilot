@@ -18,6 +18,7 @@ import (
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 	"github.com/navikt/copilot/fleet-control/internal/model"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 // Config is what main reads from the environment and hands to New.
@@ -304,15 +305,25 @@ func newServer() *server {
 // breakGlassFailed is set when the break-glass role could not be set up; /ready says so.
 var breakGlassFailed atomic.Bool
 
+// breakGlassMissingWarned keeps the missing-role warning to one line per process.
+var breakGlassMissingWarned atomic.Bool
+
 // markBreakGlass records the outcome of EnsureBreakGlass. A failure keeps the
-// app up (the button still works) but is never silent: an ERROR log line, the
-// gauge at 0 and a line in /ready.
+// app up (the button still works) but is never silent: a log line, the gauge
+// at 0 and a line in /ready. A missing role is a known one-off operator step,
+// so it warns once instead of logging an error.
 func markBreakGlass(err error) {
 	breakGlassFailed.Store(err != nil)
-	if err != nil {
-		metrics.BreakGlassReady.Set(0)
-		slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
+	if err == nil {
+		metrics.BreakGlassReady.Set(1)
 		return
 	}
-	metrics.BreakGlassReady.Set(1)
+	metrics.BreakGlassReady.Set(0)
+	if errors.Is(err, store.ErrBreakGlassRoleMissing) {
+		if breakGlassMissingWarned.CompareAndSwap(false, true) {
+			slog.Warn("break-glass role missing: the kill switch works from /fleet only", "error", err)
+		}
+		return
+	}
+	slog.Error("break-glass role not ready: the kill switch works from /fleet only", "error", err)
 }
