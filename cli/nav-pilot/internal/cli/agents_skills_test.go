@@ -108,3 +108,24 @@ func TestAgentsSkillShadowReturnsAfterFix(t *testing.T) {
 		t.Error("the clash came back, the notice did not")
 	}
 }
+
+// A launch from a subdirectory still finds the repo scope's state.
+func TestWarnRepoSkillShadowsFromSubdirectory(t *testing.T) {
+	isolatedConfig(t)
+	root := t.TempDir()
+	writeTeamSkill(t, root, "aksel")
+	scope := ScopeRepo(root)
+	if err := writeScopedState(scope, &StateFile{Files: []InstalledFile{{Path: ".github/skills/aksel/"}}}); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "src", "app")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	var buf bytes.Buffer
+	warnRepoSkillShadows(&buf, scope)
+	if !strings.Contains(buf.String(), "aksel") {
+		t.Errorf("no warning from a subdirectory: %q", buf.String())
+	}
+}

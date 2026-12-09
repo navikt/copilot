@@ -3,6 +3,7 @@ package provider
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,5 +41,32 @@ func TestSayOpenCodeProjectSkillsOncePerChange(t *testing.T) {
 	}
 	if out := captureStderr(t, func() { sayOpenCodeProjectSkills(r) }); out != "" {
 		t.Errorf("repeated on an unchanged launch: %q", out)
+	}
+}
+
+// A launch from a subdirectory is the same repo: no second notice.
+func TestSayOpenCodeProjectSkillsKeyedOnRepoRoot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	prev := artifacts.LaunchNotices
+	artifacts.LaunchNotices = true
+	t.Cleanup(func() { artifacts.LaunchNotices = prev })
+
+	root := t.TempDir()
+	sub := filepath.Join(root, "src")
+	for _, d := range []string{filepath.Join(root, ".git"), sub} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := artifacts.OpenCodeSyncReport{Skipped: []string{"skills/a/"}}
+	t.Chdir(root)
+	if out := captureStderr(t, func() { sayOpenCodeProjectSkills(r) }); out == "" {
+		t.Fatal("first launch said nothing")
+	}
+	t.Chdir(sub)
+	if out := captureStderr(t, func() { sayOpenCodeProjectSkills(r) }); out != "" {
+		t.Errorf("repeated from a subdirectory: %q", out)
 	}
 }

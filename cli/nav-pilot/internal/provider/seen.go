@@ -10,6 +10,7 @@ import (
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/artifacts"
 	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/source"
 )
 
 // Verbose is --verbose on a launch: say what nav-pilot does before the client
@@ -89,7 +90,11 @@ func sayOpenCodeProjectSkills(r artifacts.OpenCodeSyncReport) {
 		return strings.Join(out, ", ")
 	}
 	skipped, shadowed := names(r.Skipped), names(r.Shadowed)
-	repo, _ := os.Getwd()
+	// Keyed on the repo root, so a launch from a subdirectory is the same repo.
+	repo := source.FindGitRoot(".")
+	if repo == "" {
+		repo, _ = os.Getwd()
+	}
 	sum := sha256.Sum256([]byte(repo))
 	changed := SeenChanged("opencode-project-skills-"+hex.EncodeToString(sum[:8]), skipped+"\n"+shadowed)
 	if !(changed || Verbose || !artifacts.LaunchNotices) {

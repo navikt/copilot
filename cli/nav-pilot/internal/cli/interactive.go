@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -465,13 +466,19 @@ func interactiveSyncAndLaunch(repoScope *InstallScope, repoState *StateFile, use
 		}
 	}
 
-	if wd, err := os.Getwd(); err == nil {
-		repo := ScopeRepo(wd)
-		if st, _ := readScopedState(repo); st != nil {
-			warnAgentsSkillShadows(os.Stderr, repo, st, false)
-		}
-	}
+	warnRepoSkillShadows(os.Stderr, repoScope)
 	return offerLaunchCopilotWithAgents(allAgents, resolved)
+}
+
+// warnRepoSkillShadows reads the repo scope's state again, since a sync may
+// just have changed it, and warns about same-name skills in .agents/skills.
+func warnRepoSkillShadows(w io.Writer, repoScope *InstallScope) {
+	if repoScope == nil {
+		return
+	}
+	if st, _ := readScopedState(repoScope); st != nil {
+		warnAgentsSkillShadows(w, repoScope, st, false)
+	}
 }
 
 // installThenLaunch is set when the install runs as the first step of a
