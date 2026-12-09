@@ -192,6 +192,24 @@ func TestRealPostgresApplySetRateLimit(t *testing.T) {
 	}
 }
 
+// M1: a refused branch spends no quota, and previews have their own bucket, so neither blocks the real apply.
+func TestRealPostgresApplySetQuotaOnlyForAllowedApplies(t *testing.T) {
+	e := newApplySetEnv(t)
+	uid := verifiedBinding(t, e)
+	for range ciRatePerHour + 1 {
+		e.wantApply(http.StatusForbidden, ReasonBranchNotProtected, applyBody("team-a", "app"), func(c map[string]any) { c["ref"] = "refs/heads/feature" })
+	}
+	if code, _, _ := e.postApplyRaw(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-b", "svc", "", "", "t1")), nil); code == http.StatusCreated {
+		t.Fatal("an object outside the binding namespace was applied")
+	}
+	if n := e.count(`SELECT count(*) FROM ci_rate`); n != 0 {
+		t.Fatalf("refused branch or namespace counted: %d rows", n)
+	}
+	e.exec(fmt.Sprintf(`INSERT INTO ci_rate VALUES (md5('preview:%s')::uuid, date_trunc('hour', now()), %d)`, uid, ciRatePerHour))
+	e.wantApply(http.StatusTooManyRequests, ReasonRateLimited, applyBody("team-a", "app"), func(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/1/merge" })
+	e.wantApply(http.StatusCreated, "", applyBody("team-a", "app"), nil)
+}
+
 // Sources are stored with the operation; the apply audit names the run.
 func TestRealPostgresApplySetSourcesAndAudit(t *testing.T) {
 	e := newApplySetEnv(t)

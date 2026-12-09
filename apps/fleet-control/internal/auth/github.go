@@ -30,7 +30,7 @@ const (
 	githubMaxLife  = 600 * time.Second
 	jwksTTL        = time.Hour
 	jwksRefetchGap = time.Minute
-	githubTimeout  = 10 * time.Second
+	githubTimeout  = 5 * time.Second
 )
 
 var (
@@ -86,6 +86,8 @@ type GitHubVerifier struct {
 	lastTry time.Time
 	// lastOK is whether the fetch at lastTry succeeded.
 	lastOK bool
+	// inflight is closed when the fetch in progress ends; nil when none runs. The fetch runs without mu.
+	inflight chan struct{}
 }
 
 // NewGitHubVerifier needs the per-environment audience, the one platform workflow at a pinned ref
@@ -209,10 +211,25 @@ func b64JSON(s string, v any) bool {
 	return err == nil && json.Unmarshal(b, v) == nil
 }
 
-// key returns the key for kid. Fetches are serialised and at most one per minute, whatever the cause, so an
-// unknown kid cannot cause a refetch storm. A cache older than jwksTTL is not valid.
+// key returns the key for kid. One fetch runs at a time, without holding mu, and at most one starts per
+// minute, whatever the cause, so an unknown kid cannot cause a refetch storm and a slow GitHub does not block
+// cached hits. A failed fetch keeps the cached set. A cache older than jwksTTL is not valid.
 func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	v.mu.Lock()
+	for v.inflight != nil {
+		if k, ok := v.keys[kid]; ok && v.now().Sub(v.fetched) < jwksTTL {
+			v.mu.Unlock()
+			return k, nil
+		}
+		wait := v.inflight
+		v.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ErrJWKSUnavailable
+		}
+		v.mu.Lock()
+	}
 	defer v.mu.Unlock()
 	now := v.now()
 	valid := v.keys != nil && now.Sub(v.fetched) < jwksTTL
@@ -221,10 +238,16 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 	}
 	if v.lastTry.IsZero() || now.Sub(v.lastTry) >= jwksRefetchGap {
 		v.lastTry = now
+		done := make(chan struct{})
+		v.inflight = done
+		v.mu.Unlock()
 		// Detached from the request: a cancelled caller must not burn the once-a-minute fetch.
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), githubTimeout)
 		keys, err := v.fetch(fctx)
 		cancel()
+		v.mu.Lock()
+		v.inflight = nil
+		close(done)
 		v.lastOK = err == nil
 		if err != nil {
 			slog.Warn("github jwks fetch failed", "error", err)
