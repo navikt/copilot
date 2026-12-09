@@ -1,3 +1,5 @@
+import { BackendApiError, backendRequest } from "@/lib/backend-api";
+
 /**
  * Repo-tilgang (fleet-control RepositoryBinding, #3596): input checks and the
  * GitHub lookup the BFF uses. The repository id is always looked up here, never
@@ -47,33 +49,8 @@ export class RepoLookupError extends Error {
 
 const GITHUB = "https://api.github.com";
 
-/**
- * One repository from GitHub's REST API, without a token: the same route as the
- * star count on /nav-pilot. Every failure throws; nothing is guessed.
- * shortcut: public repositories only and 60 calls an hour per IP, move to copilot-api's GitHub App for internal repos
- */
-async function githubRepo(path: string, revalidate?: number): Promise<GitHubRepo> {
-  let res: Response;
-  try {
-    res = await fetch(`${GITHUB}${path}`, {
-      headers: { Accept: "application/vnd.github+json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-      ...(revalidate ? { next: { revalidate } } : { cache: "no-store" }),
-    });
-  } catch {
-    throw new RepoLookupError("unavailable");
-  }
-  if (res.status === 404) throw new RepoLookupError("notfound");
-  if (!res.ok) throw new RepoLookupError("unavailable");
-  const d = (await res.json().catch(() => null)) as {
-    id?: unknown;
-    full_name?: unknown;
-    default_branch?: unknown;
-    owner?: { id?: unknown } | null;
-  } | null;
+function repoFrom(d: Record<string, unknown> | null, ownerId: unknown): GitHubRepo {
   const id = d?.id;
-  const ownerId = d?.owner?.id;
   if (
     !Number.isSafeInteger(id) ||
     (id as number) <= 0 ||
@@ -86,12 +63,40 @@ async function githubRepo(path: string, revalidate?: number): Promise<GitHubRepo
   return { id: id as number, ownerId: ownerId as number, fullName: d.full_name, defaultBranch: d.default_branch };
 }
 
-export const lookupRepo = (owner: string, name: string) =>
-  githubRepo(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
+/**
+ * One navikt repository, private ones too, through copilot-api's GitHub App
+ * with the person's OBO token. Every failure throws; nothing is guessed.
+ */
+export async function lookupRepo(owner: string, name: string, userToken: string): Promise<GitHubRepo> {
+  let d: Record<string, unknown> | null;
+  try {
+    d = await backendRequest<Record<string, unknown>>(
+      `/api/v1/fleet/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+      userToken,
+      { cache: "no-store", redirect: "error" }
+    );
+  } catch (err) {
+    throw new RepoLookupError(err instanceof BackendApiError && err.status === 404 ? "notfound" : "unavailable");
+  }
+  return repoFrom(d, d?.owner_id);
+}
 
-/** The name for the list; null when GitHub does not answer, so the page shows the id. */
-export const repoById = (id: number) =>
-  githubRepo(`/repositories/${id}`, 3600).then(
-    (r) => r.fullName,
-    () => null
-  );
+/**
+ * The name for the list; null when GitHub does not answer, so the page shows the id.
+ * shortcut: unauthenticated, so a private repo shows as its id, add a by-id route to copilot-api if teams miss the names
+ */
+export async function repoById(id: number): Promise<string | null> {
+  try {
+    const res = await fetch(`${GITHUB}/repositories/${id}`, {
+      headers: { Accept: "application/vnd.github+json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) return null;
+    const d = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    return repoFrom(d, (d?.owner as { id?: unknown } | null)?.id).fullName;
+  } catch {
+    return null;
+  }
+}

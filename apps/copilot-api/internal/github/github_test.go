@@ -194,3 +194,63 @@ func TestListCopilotSeats(t *testing.T) {
 		t.Fatal("want error when pages do not add up to total_seats")
 	}
 }
+
+func TestGetRepository(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") != "Bearer inst" {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		switch r.URL.Path {
+		case "/repos/navikt/secret":
+			_, _ = w.Write([]byte(`{"id":7,"full_name":"navikt/secret","private":true,"default_branch":"main","owner":{"id":9,"login":"navikt"}}`))
+		case "/repos/navikt/old":
+			w.Header().Set("Location", "/repositories/7")
+			w.WriteHeader(http.StatusMovedPermanently)
+		case "/repositories/7": // where a renamed repo redirects; must never be followed
+			_, _ = w.Write([]byte(`{"id":7,"full_name":"navikt/old","default_branch":"main","owner":{"id":9,"login":"navikt"}}`))
+		case "/repos/navikt/moved-owner":
+			_, _ = w.Write([]byte(`{"id":8,"full_name":"other/x","default_branch":"main","owner":{"id":3,"login":"other"}}`))
+		case "/repos/navikt/flaky":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	g := &Client{httpClient: &http.Client{Transport: rewrite{srv}}, org: "navikt",
+		token: "inst", tokenExpiry: time.Now().Add(time.Hour), repoCache: cache.New(time.Minute)}
+	defer g.repoCache.Stop()
+	ctx := context.Background()
+	if _, err := g.GetRepository(ctx, "navikt", "moved-owner"); err == nil || errors.Is(err, ErrRepoNotFound) {
+		t.Fatalf("owner mismatch: err = %v, want an unexpected-response error", err)
+	}
+	calls = 0
+
+	r, err := g.GetRepository(ctx, "navikt", "secret")
+	if err != nil || r.ID != 7 || r.OwnerID != 9 || !r.Private || r.DefaultBranch != "main" {
+		t.Fatalf("GetRepository = %+v, %v", r, err)
+	}
+	if _, err := g.GetRepository(ctx, "NAVIKT", "Secret"); err != nil || calls != 1 {
+		t.Fatalf("cache hit: err %v, GitHub calls %d, want 1", err, calls)
+	}
+	for _, name := range []string{"nope", "old"} {
+		if _, err := g.GetRepository(ctx, "navikt", name); !errors.Is(err, ErrRepoNotFound) {
+			t.Fatalf("%s: err = %v, want ErrRepoNotFound", name, err)
+		}
+	}
+	before := calls
+	if _, err := g.GetRepository(ctx, "navikt", "nope"); !errors.Is(err, ErrRepoNotFound) || calls != before {
+		t.Fatalf("404 not cached: err %v, calls %d, want %d", err, calls, before)
+	}
+	for range 2 {
+		if _, err := g.GetRepository(ctx, "navikt", "flaky"); err == nil || errors.Is(err, ErrRepoNotFound) {
+			t.Fatalf("502: err = %v, want a non-404 error", err)
+		}
+	}
+	if calls != before+2 {
+		t.Fatalf("502 was cached: calls %d, want %d", calls, before+2)
+	}
+}
