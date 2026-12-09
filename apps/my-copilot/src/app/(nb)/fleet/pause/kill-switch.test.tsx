@@ -63,7 +63,11 @@ describe("pause", () => {
     fireEvent.change(reason, { target: { value: "ferdig" } });
     fireEvent.click(screen.getByRole("button", { name: "Fortsett", hidden: true }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ action: "release", namespace: "", scope: "ci" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      action: "release",
+      namespace: "",
+      scope: "ci",
+    });
     vi.unstubAllGlobals();
   });
 
