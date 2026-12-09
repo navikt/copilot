@@ -1099,6 +1099,8 @@ type InputRequest struct {
 	ID                string          `json:"id"`
 	State             string          `json:"state"`
 	Run               string          `json:"run"`
+	Server            string          `json:"server"`
+	Route             string          `json:"route"`
 	Tool              string          `json:"tool"`
 	Arguments         json.RawMessage `json:"arguments"`
 	ArgumentsHash     string          `json:"argumentsHash"`
@@ -1127,7 +1129,7 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	if (!sess.contentFor(c) && !approverOnly) || (sess.delegated() && c.ClientID == "") {
 		return errV1NotFound
 	}
-	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, tool, arguments::text, arguments_hash, approver_policy, profile_generation, created_at
+	rows, err := db.pool.Query(ctx, `SELECT id::text, state, run_uid::text, server, route, tool, arguments, arguments_hash, approver_policy, profile_generation, created_at
 		FROM agent_input_requests WHERE session_uid = $1 AND ($2 = false OR (state = 'Pending' AND approver_policy = 'ProfileTeam'))
 		AND ($3 = '' OR id = NULLIF($3, '')::uuid) AND ($4 = '' OR state = $4) ORDER BY created_at, id`, sess.UID, approverOnly && !sess.contentFor(c), id, state)
 	if err != nil {
@@ -1136,7 +1138,7 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (InputRequest, error) {
 		var i InputRequest
 		var args string
-		scanErr := row.Scan(&i.ID, &i.State, &i.Run, &i.Tool, &args, &i.ArgumentsHash, &i.ApproverPolicy, &i.ProfileGeneration, &i.CreatedAt)
+		scanErr := row.Scan(&i.ID, &i.State, &i.Run, &i.Server, &i.Route, &i.Tool, &args, &i.ArgumentsHash, &i.ApproverPolicy, &i.ProfileGeneration, &i.CreatedAt)
 		i.Arguments = json.RawMessage(args)
 		return i, scanErr
 	})

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -363,7 +364,8 @@ func (d *DB) Claim(ctx context.Context, runtime, token string, ttl time.Duration
 // Running is 410, as in heartbeat and finish.
 func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, error) {
 	var l Lease
-	var message, resume *string
+	var message *string
+	var in storedResume
 	var live, served bool
 	err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runtime_bindings b WHERE b.client_id = l.runtime AND b.state = 'approved' AND s.namespace = ANY(b.teams)),
 		l.ended_at IS NULL AND l.expires_at > clock_timestamp() AND r.state = 'Running' AND s.closed_at IS NULL AND NOT `+runSwitchOn+` AND `+runProfileLive+`,
@@ -371,14 +373,12 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 		s.profile_namespace, s.profile_name, s.profile_generation, (CASE r.trigger WHEN 'Create' THEN s.message
 			WHEN 'Message' THEN (SELECT jsonb_build_object('text', e.data->>'text') FROM agent_session_events e
 				WHERE e.session_uid = s.uid AND e.run_uid = r.uid AND e.type = 'message.completed' AND e.source = 'Fleet' AND e.data->>'role' = 'user' ORDER BY e.id LIMIT 1) END)::text,
-		(SELECT jsonb_strip_nulls(jsonb_build_object('inputRequest', i.id, 'decision', i.decision, 'reason', i.decision_reason))
-			-- toolCall outside jsonb_strip_nulls, which is recursive: the arguments go out exactly as approved.
-			|| CASE WHEN i.decision = 'Approve' THEN jsonb_build_object('toolCall', jsonb_build_object('tool', i.tool, 'arguments', i.arguments)) ELSE '{}' END
-			FROM agent_input_requests i WHERE r.trigger = 'Decision' AND i.id = r.input_request AND i.approved_for_run = r.uid)::text
+		i.id::text, i.decision, i.decision_reason, i.server, i.route, i.tool, i.arguments
 		FROM run_leases l JOIN agent_runs r ON r.uid = l.run_uid JOIN agent_sessions s ON s.uid = r.session_uid
+		LEFT JOIN agent_input_requests i ON r.trigger = 'Decision' AND i.id = r.input_request AND i.approved_for_run = r.uid
 		WHERE l.runtime = $1 AND l.claim_token = $2`, runtime, token).
 		Scan(&served, &live, &l.LeaseID, &l.LeaseTTLSeconds, &l.LeaseExpiresAt, &l.RunUID, &l.SessionUID, &l.Namespace, &l.Session, &l.Trigger, &l.TraceID, &l.Deadline,
-			&l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &message, &resume)
+			&l.Profile.Namespace, &l.Profile.Name, &l.Profile.Generation, &message, &in.ID, &in.Decision, &in.Reason, &in.Server, &in.Route, &in.Tool, &in.Arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -391,8 +391,10 @@ func (d *DB) leaseByToken(ctx context.Context, runtime, token string) (*Lease, e
 	if message != nil {
 		l.Message = json.RawMessage(*message)
 	}
-	if resume != nil {
-		l.Resume = json.RawMessage(*resume)
+	if in.ID != nil {
+		if l.Resume, err = in.marshal(); err != nil {
+			return nil, err
+		}
 	}
 	return &l, nil
 }
@@ -581,4 +583,44 @@ func (d *DB) ActiveLease(ctx context.Context, runUID, leaseID string) (*ActiveLe
 		l.Grants = append(l.Grants, LeaseGrant{Route: g.ServerRef.key(), Tools: g.AllowedTools, MaxRisk: risk, Approval: approval})
 	}
 	return &l, nil
+}
+
+// storedResume is a Decision run's input request as leaseByToken reads it.
+type storedResume struct {
+	ID, Decision, Reason, Server, Route, Tool, Arguments *string
+}
+
+// marshal builds resume in Go, not with jsonb: the arguments go out as the exact canonical bytes the
+// approval's hash covers (part 14.2). Only Approve carries toolCall (14.14).
+func (in storedResume) marshal() (json.RawMessage, error) {
+	type toolCall struct {
+		Server    string          `json:"server"`
+		Route     string          `json:"route"`
+		Tool      string          `json:"tool"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	r := struct {
+		InputRequest string    `json:"inputRequest"`
+		Decision     string    `json:"decision,omitempty"`
+		Reason       string    `json:"reason,omitempty"`
+		ToolCall     *toolCall `json:"toolCall,omitempty"`
+	}{InputRequest: *in.ID}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	r.Decision, r.Reason = str(in.Decision), str(in.Reason)
+	if r.Decision == "Approve" {
+		r.ToolCall = &toolCall{Server: str(in.Server), Route: str(in.Route), Tool: str(in.Tool), Arguments: json.RawMessage(str(in.Arguments))}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	// Marshal would rewrite <, > and & inside the arguments.
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }

@@ -78,8 +78,8 @@ const argsHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 func (e *runEnv) pendingRequest(name, policy string) string {
 	e.t.Helper()
 	uid := e.sessionUID(name)
-	return e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		SELECT $1, (SELECT uid FROM agent_runs WHERE session_uid = $1 ORDER BY n DESC LIMIT 1), 1, $2, $3, 'opprett', '{"tittel":"x"}' RETURNING id::text`, uid, argsHash, policy)
+	return e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		SELECT $1, (SELECT uid FROM agent_runs WHERE session_uid = $1 ORDER BY n DESC LIMIT 1), 1, $2, $3, 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{"tittel":"x"}' RETURNING id::text`, uid, argsHash, policy)
 }
 
 func decide(e *runEnv, tok, name, id, hash string) *httptest.ResponseRecorder {
@@ -207,7 +207,7 @@ func TestRealPostgresSessionAutonomousVisibility(t *testing.T) {
 	}
 	e.endLiveRun("godkj")
 	e.pendingRequest("godkj", "ProfileTeam")
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) {
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) || !strings.Contains(rec.Body.String(), `"server":"copilot/dolly"`) {
 		t.Errorf("ApproverOnly: approver's requests = %d %s", rec.Code, rec.Body)
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
@@ -383,8 +383,8 @@ func TestRealPostgresSessionEventStream(t *testing.T) {
 func TestRealPostgresSessionTermination(t *testing.T) {
 	e := sessEnv(t)
 	e.create(delegated("A111111"), "k1", "studio")
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		SELECT session_uid, uid, 1, repeat('a', 64), 'SessionPrincipal', 'x', '{}' FROM agent_runs WHERE session_uid = $1`, e.sessionUID("k1"))
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		SELECT session_uid, uid, 1, repeat('a', 64), 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}' FROM agent_runs WHERE session_uid = $1`, e.sessionUID("k1"))
 	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("C333333"), `{"mode":"Cancel"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
@@ -484,8 +484,8 @@ func (e *runEnv) pendingRequestOnNewRun(name, policy string) string {
 	uid := e.sessionUID(name)
 	return e.scalar(`WITH r AS (INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state)
 			SELECT $1, (SELECT max(n) + 100 FROM agent_runs WHERE session_uid = $1), 'Message', 1, now(), 'Succeeded' RETURNING uid)
-		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		SELECT $1, r.uid, 1, $2, $3, 'opprett', '{}' FROM r RETURNING id::text`, uid, argsHash, policy)
+		INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		SELECT $1, r.uid, 1, $2, $3, 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}' FROM r RETURNING id::text`, uid, argsHash, policy)
 }
 
 // prepare seals only a token whose oid is the agentøkt's person. Guard: the tokOid != oid check in prepare.

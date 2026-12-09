@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/navikt/copilot/fleet-control/internal/canon"
 )
 
 const otherAppID = "66666666-6666-4666-8666-666666666666"
@@ -83,8 +86,8 @@ func TestRealPostgresBudgetCloseEndsStream(t *testing.T) {
 	l := e.claimed(tok(1))
 	e.exec(`INSERT INTO run_budget_calls (id, run_uid, lease_id, reserved_micro_usd, charged_micro_usd, outcome, closed_at)
 		VALUES (gen_random_uuid(), $1, $2, 25000000, 25000000, 'settled', now())`, run, l.LeaseID)
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}')`, session, run, argsHash)
 	if code := e.finish("complete", run, l.LeaseID, "Completed"); code != http.StatusNoContent {
 		t.Fatalf("complete = %d", code)
 	}
@@ -199,8 +202,8 @@ func (e *runEnv) followUp(name, trigger, decision string) string {
 		e.exec(`INSERT INTO agent_session_events (session_uid, id, run_uid, type, source, data) VALUES ($1, 1, $2, 'message.completed', 'Harness', '{"role":"user","text":"fra sandkassen"}'),
 			($1, 2, $2, 'message.completed', 'Fleet', '{"role":"user","text":"neste"}')`, session, run)
 	case TriggerDecision:
-		id := e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decision, decision_reason, approved_for_run)
-			VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{"tittel":"x","tom":null}', 'Pending', $4, 'fordi', $5) RETURNING id::text`,
+		id := e.scalar(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments, state, decision, decision_reason, approved_for_run)
+			VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{"tittel":"x","tom":null}', 'Pending', $4, 'fordi', $5) RETURNING id::text`,
 			session, first, argsHash, map[string]string{"Approve": "Approve", "Reject": "Reject"}[decision], run)
 		e.exec(`UPDATE agent_input_requests SET state = $2 WHERE id = $1`, id, map[string]string{"Approve": "Approved", "Reject": "Rejected"}[decision])
 		e.exec(`UPDATE agent_runs SET input_request = $2 WHERE uid = $1`, run, id)
@@ -210,11 +213,11 @@ func (e *runEnv) followUp(name, trigger, decision string) string {
 
 // The worker gets what a follow-up kjøring answers: the user's message (never a harness event), or the
 // decision with the stored call, exactly as approved, on Approve only (14.14). Guards: e.source = 'Fleet'
-// (the harness event comes first), toolCall outside jsonb_strip_nulls (the null in the arguments survives).
+// (the harness event comes first), the stored arguments sent as they are (the null in the arguments survives).
 func TestRealPostgresClaimFollowUpPayload(t *testing.T) {
 	for _, tc := range []struct{ trigger, decision, message, resume string }{
 		{TriggerMessage, "", `{"text":"neste"}`, ""},
-		{TriggerDecision, "Approve", "", `"toolCall":{"tool":"opprett","arguments":{"tom":null,"tittel":"x"}}`},
+		{TriggerDecision, "Approve", "", `"toolCall":{"server":"copilot/dolly","route":"https://dolly.example/mcp","tool":"opprett","arguments":{"tittel":"x","tom":null}}`},
 		{TriggerDecision, "Reject", "", `"decision":"Reject"`},
 	} {
 		t.Run(tc.trigger+tc.decision, func(t *testing.T) {
@@ -314,8 +317,8 @@ func TestRealPostgresLateChargeClosesSession(t *testing.T) {
 	if code := e.finish("complete", run, l.LeaseID, "Completed"); code != http.StatusNoContent {
 		t.Fatalf("complete = %d", code)
 	}
-	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments)
-		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'opprett', '{}')`, session, run, argsHash)
+	e.exec(`INSERT INTO agent_input_requests (session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments)
+		VALUES ($1, $2, 1, $3, 'SessionPrincipal', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}')`, session, run, argsHash)
 	if _, _, err := e.db.CloseCall(t.Context(), run, l.LeaseID, call, BudgetSettle, 25_000_000); err != nil {
 		t.Fatal(err)
 	}
@@ -616,5 +619,31 @@ func TestRealPostgresKillProfileRunsTakesSwitchLock(t *testing.T) {
 	_ = tx.Rollback(t.Context())
 	if err = <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// 14.2: resume sends exactly the bytes the hash was computed on. The arguments arrive with keys out of order
+// and the number 1.0; their JCS form is stored and hashed, and the worker gets those bytes. Guard: resume
+// built in Go from the stored text (reverted to jsonb, which puts shorter keys first, "c" moves before "antall"; or HTML escaping in writeJSON).
+func TestRealPostgresResumeSendsHashedBytes(t *testing.T) {
+	canonical, err := canon.JCS(json.RawMessage(`{"tittel":"<x>","antall":1.0,"c":{"z":1,"bb":[2.50]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(canonical)
+	e := newRunEnv(t)
+	run := e.followUp("b", TriggerDecision, "Approve")
+	e.exec(`UPDATE agent_input_requests SET arguments = $2, arguments_hash = $3 WHERE approved_for_run = $1`, run, string(canonical), hex.EncodeToString(sum[:]))
+	l := e.claimed(tok(1))
+	var r struct {
+		ToolCall struct {
+			Arguments json.RawMessage `json:"arguments"`
+		} `json:"toolCall"`
+	}
+	if err = json.Unmarshal(l.Resume, &r); err != nil {
+		t.Fatal(err)
+	}
+	if got := sha256.Sum256(r.ToolCall.Arguments); string(r.ToolCall.Arguments) != string(canonical) || got != sum {
+		t.Errorf("resume arguments = %s, want the hashed bytes %s", r.ToolCall.Arguments, canonical)
 	}
 }

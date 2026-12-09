@@ -96,8 +96,8 @@ func TestRealPostgresNoIdentInAnyAnswer(t *testing.T) {
 		VALUES ('team-a', 'svc', 'team-a', 'p', 1, '{"text":"hei"}', $1::jsonb, $1::jsonb, $2::text, md5('svc'), now() + interval '7 days', now() + interval '30 days', 1, 1, $3, 'Team') RETURNING uid),
 		r AS (INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state) SELECT uid, 1, 'Create', 1, now(), 'Succeeded' FROM s RETURNING uid, session_uid),
 		ev AS (INSERT INTO agent_session_events (session_uid, id, type, source, data) SELECT uid, 1, 'message.completed', 'Fleet', '{"role":"user","text":"hei"}' FROM s)
-		INSERT INTO agent_input_requests (id, session_uid, run_uid, profile_generation, arguments_hash, approver_policy, tool, arguments, state, decided_by)
-		SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', session_uid, uid, 1, repeat('a', 64), 'ProfileTeam', 'opprett', '{}', 'Approved', $1::jsonb FROM r`,
+		INSERT INTO agent_input_requests (id, session_uid, run_uid, profile_generation, arguments_hash, approver_policy, server, route, tool, arguments, state, decided_by)
+		SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', session_uid, uid, 1, repeat('a', 64), 'ProfileTeam', 'copilot/dolly', 'https://dolly.example/mcp', 'opprett', '{}', 'Approved', $1::jsonb FROM r`,
 		`{"kind":"User","team":"team-a","oid":"`+testOid("A111111")+`"}`, nil, adminID); err != nil {
 		t.Fatal(err)
 	}
