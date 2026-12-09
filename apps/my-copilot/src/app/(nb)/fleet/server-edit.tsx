@@ -7,6 +7,7 @@ import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, V
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
 import {
+  changeTag,
   fromSpec,
   isRegistryOnly,
   formEntry,
@@ -184,7 +185,7 @@ export function EditServer({
                   <HStack gap="space-8" align="center">
                     <span>{c.text}</span>
                     <Tag size="xsmall" variant={c.approval ? "warning" : "neutral"}>
-                      {c.approval ? `Må godkjennes av ${APPROVER}` : "Publiseres med en gang"}
+                      {changeTag(c, approval)}
                     </Tag>
                   </HStack>
                 </ListItem>

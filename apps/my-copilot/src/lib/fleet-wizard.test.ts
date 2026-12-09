@@ -8,6 +8,8 @@ import {
   mergeDiscovered,
   newLoopback,
   registryRunLabel,
+  changeTag,
+  consumerHint,
   specChanges,
   toRegistry,
   toRegistryOnlySpec,
@@ -436,12 +438,39 @@ describe("consumer access (F183)", () => {
   });
   it("needs team copilot only for a looser level", () => {
     expect(specChanges(base, { ...base, consumerAccess: "ApproveWrites" })).toEqual([
-      { text: "Tilgang for andre team: Godkjenn alle til Godkjenn skriving", approval: true },
+      { text: "Tilgang for andre team: Godkjenn alle til Godkjenn skriving", approval: true, narrows: false },
     ]);
     expect(specChanges({ ...base, consumerAccess: "Open" }, base)).toEqual([
-      { text: "Tilgang for andre team: Åpen til Godkjenn alle", approval: false },
+      { text: "Tilgang for andre team: Åpen til Godkjenn alle", approval: false, narrows: true },
     ]);
     expect(specChanges(base, { ...base, consumerAccess: "ApproveAll" })).toEqual([]);
+  });
+  it("tells the person picking a server what each level means for an agent profile", () => {
+    expect(consumerHint("ApproveWrites", "Intern")).toMatch(/^Profiler som bare leser/);
+    expect(consumerHint("Open", "Aapen")).toMatch(/uten godkjenning/);
+    // Above Intern and with no level, every profile needs consent (levelCovers in fleet-control).
+    for (const [a, c] of [
+      ["ApproveWrites", "Fortrolig"],
+      ["Open", undefined],
+      [undefined, "Intern"],
+      ["Ukjent", "Intern"],
+    ])
+      expect(consumerHint(a, c)).toMatch(/^Hver agentprofil må godkjennes/);
+  });
+  it("does not promise «med en gang» when another change makes the generation wait", () => {
+    const changes = specChanges(
+      { ...base, consumerAccess: "Open", readme: "a" },
+      { ...base, allowedTools: ["x", "y"], readme: "b" }
+    );
+    const tags = changes.map((c) =>
+      changeTag(
+        c,
+        changes.some((x) => x.approval)
+      )
+    );
+    expect(tags).toEqual(["Må godkjennes av team copilot", "Strammer inn", "Venter på team copilot"]);
+    const alone = specChanges({ ...base, consumerAccess: "Open" }, base);
+    expect(changeTag(alone[0], false)).toBe("Publiseres med en gang");
   });
   it.each([
     ["Aapen", false],
