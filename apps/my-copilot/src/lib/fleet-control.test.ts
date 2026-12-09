@@ -311,12 +311,14 @@ describe("killSwitchList", () => {
   const list = (...items: unknown[]) => ({ kind: "KillSwitchList", items });
   it("passes a well-formed list", () => {
     const team = { ...active, metadata: { name: "team", namespace: "global" } };
-    expect(killSwitchList(list(active, team)).items).toEqual([active, team]);
+    const ci = { ...active, metadata: { name: "ci" } };
+    expect(killSwitchList(list(active, team, ci)).items).toEqual([active, team, ci]);
   });
   it.each([
     ["another kind", { kind: "MCPServerList", items: [] }],
     ["no items", { kind: "KillSwitchList" }],
-    ["an unknown name", list({ ...active, metadata: { name: "ci" } })],
+    ["an unknown name", list({ ...active, metadata: { name: "cix" } })],
+    ["a ci switch with a namespace", list({ ...active, metadata: { name: "ci", namespace: "team-a" } })],
     ["a team without namespace", list({ ...active, metadata: { name: "team" } })],
     ["a global switch with a namespace", list({ ...active, metadata: { name: "global", namespace: "team-a" } })],
     ["a switch that is off", list({ ...active, status: { ...active.status, engaged: false } })],

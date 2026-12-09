@@ -7,7 +7,7 @@ import { FleetProblemAlert, KortFortalt } from "../fleet-ui";
 import { KillSwitches } from "./kill-switch";
 
 const TITLE = "Pause";
-const DESCRIPTION = "Pause Fleet-jobber for alle team eller ett team. Bare for team copilot.";
+const DESCRIPTION = "Pause Fleet-jobber for alle team eller ett team, eller deploy fra Git. Bare for team copilot.";
 
 const BREAK_GLASS = "Bruk break-glass i databasen. Fremgangsmåten står i README for fleet-control.";
 
@@ -35,7 +35,7 @@ export default async function KillSwitchPage() {
         <BodyLong>
           {items.length === 0
             ? "Ingen pause er på. Jobbene går som vanlig."
-            : `${items.length === 1 ? "Én pause er på" : `${items.length} pauser er på`}. Nye jobber som rammes, får nei, og jobber som kjører, stoppes innen ett minutt.`}
+            : `${items.length === 1 ? "Én pause er på" : `${items.length} pauser er på`}. Nye jobber som rammes, får nei, og jobber som kjører, stoppes innen ett minutt. Pause av deploy fra Git stopper ingen jobber.`}
         </BodyLong>
         <BodyLong>Virker ikke denne siden? {BREAK_GLASS}</BodyLong>
       </KortFortalt>

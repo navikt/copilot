@@ -42,6 +42,31 @@ describe("pause", () => {
     await waitFor(() => expect(reason).toHaveFocus());
   });
 
+  it("releases the Git deploy switch with scope ci, never the global switch", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ href: "/fleet/pause" })));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <KillSwitches
+        items={[
+          {
+            metadata: { name: "ci" },
+            status: { engaged: true, reason: "r", setAt: "2026-12-01T10:00:00Z", setByOperator: true },
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole("heading", { name: "Deploy fra Git er pauset" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Pause deploy fra Git" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Pause alle jobber" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Fortsett…" }));
+    const reason = (await screen.findAllByLabelText(/Begrunnelse/))[0];
+    fireEvent.change(reason, { target: { value: "ferdig" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fortsett", hidden: true }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ action: "release", namespace: "", scope: "ci" });
+    vi.unstubAllGlobals();
+  });
+
   it("explains an empty reason in Norwegian", async () => {
     render(<KillSwitches items={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Pause alle jobber…" }));
@@ -53,7 +78,8 @@ describe("pause", () => {
     render(<KillSwitches items={[]} />);
     const team = await openTeamDialog();
     fireEvent.change(team, { target: { value: "Ugyldig Navn" } });
-    fireEvent.click(screen.getAllByRole("button", { name: "Pause", hidden: true }).at(-1)!);
+    // Forms in order: alle jobber, teamet, deploy fra Git.
+    fireEvent.click(screen.getAllByRole("button", { name: "Pause", hidden: true })[1]);
     expect(await screen.findByText(/Teamnavnet kan bare ha små bokstaver/)).toBeInTheDocument();
   });
 });

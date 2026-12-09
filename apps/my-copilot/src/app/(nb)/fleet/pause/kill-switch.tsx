@@ -37,11 +37,12 @@ const label = (team: string) => (team ? `team ${team}` : "alle team");
 function Release({ s }: { s: KillSwitch }) {
   const release = useFleetPost("release", true, true);
   const team = s.metadata.namespace ?? "";
+  const ci = s.metadata.name === "ci";
   return (
     <Alert variant="warning">
       <VStack gap="space-12" align="start">
         <Heading level="2" size="small">
-          Pauset for {label(team)}
+          {ci ? "Deploy fra Git er pauset" : `Pauset for ${label(team)}`}
         </Heading>
         <BodyShort>{s.status.reason}</BodyShort>
         <BodyShort size="small">
@@ -50,8 +51,12 @@ function Release({ s }: { s: KillSwitch }) {
         </BodyShort>
         <ConfirmForm
           onSubmit={release.onSubmit}
-          heading={`Fortsette jobbene for ${label(team)}?`}
-          question="Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
+          heading={ci ? "Fortsette deploy fra Git?" : `Fortsette jobbene for ${label(team)}?`}
+          question={
+            ci
+              ? "Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Endringer som ble avvist, kommer ikke av seg selv: teamet må kjøre deployen på nytt."
+              : "Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
+          }
           confirm="Fortsett…"
           confirmModal="Fortsett"
           variant="secondary"
@@ -60,6 +65,7 @@ function Release({ s }: { s: KillSwitch }) {
           validate={validateReason}
         >
           <input type="hidden" name="namespace" value={team} />
+          {ci && <input type="hidden" name="scope" value="ci" />}
           <ActionError error={release.error} />
         </ConfirmForm>
       </VStack>
@@ -109,9 +115,37 @@ function Engage({ team }: { team: boolean }) {
   );
 }
 
+/** Stops Git deploys through fleet-ci; jobs keep running. */
+function EngageCI() {
+  const engage = useFleetPost("engage", true, true);
+  return (
+    <VStack gap="space-8">
+      <Heading level="2" size="medium">
+        Pause deploy fra Git
+      </Heading>
+      <BodyLong>Stopper alle endringer som kommer fra Git gjennom fleet-ci. Jobbene går som vanlig.</BodyLong>
+      <ConfirmForm
+        onSubmit={engage.onSubmit}
+        heading="Pause deploy fra Git?"
+        question="Alle deployer fra Git får nei, også forhåndsvisningen i pull requests. Ingenting som allerede er deployet, endres. Bare team copilot kan oppheve pausen."
+        confirm="Pause deploy fra Git…"
+        confirmModal="Pause"
+        busy={engage.busy}
+        validate={validateReason}
+        fields={reasonField}
+      >
+        <input type="hidden" name="namespace" value="" />
+        <input type="hidden" name="scope" value="ci" />
+        <ActionError error={engage.error} />
+      </ConfirmForm>
+    </VStack>
+  );
+}
+
 /** Active switches first, each with its own release; engage stays available, since engage is idempotent. */
 export function KillSwitches({ items }: { items: KillSwitch[] }) {
   const global = items.some((s) => s.metadata.name === "global");
+  const ci = items.some((s) => s.metadata.name === "ci");
   return (
     <VStack gap="space-32">
       {items.length > 0 && (
@@ -123,6 +157,7 @@ export function KillSwitches({ items }: { items: KillSwitch[] }) {
       )}
       {!global && <Engage team={false} />}
       <Engage team />
+      {!ci && <EngageCI />}
     </VStack>
   );
 }
