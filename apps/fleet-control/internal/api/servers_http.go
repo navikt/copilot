@@ -251,7 +251,9 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 		if dec, readErr = DecideWrite(r.Context(), t.pool, "mcpservers", ns, name); readErr != nil {
 			return readErr
 		}
-		obj, readErr = serverObject(r.Context(), t.pool, ns, name)
+		if idem == nil { // submitIdempotent builds and stores the body itself
+			obj, readErr = serverObject(r.Context(), t.pool, ns, name)
+		}
 		return readErr
 	})
 	if idem != nil && (idem.replayed || err != nil) {

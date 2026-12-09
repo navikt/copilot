@@ -384,13 +384,8 @@ func TestRealPostgresConsumerAccessToolRemovedRevokes(t *testing.T) {
 	if g.Granted {
 		t.Fatalf("a removed tool must revoke the Level grant: %+v", g)
 	}
-	// Ready turned False when the level revoked the grant, not when the profile was published.
-	var revokedAt time.Time
-	if err := e.db.pool.QueryRow(t.Context(), `SELECT at FROM resource_status WHERE kind = 'AgentProfile' AND namespace = 'aksel-studio' AND name = 'user' AND action = 'grant.revoked_by_level'`).Scan(&revokedAt); err != nil {
-		t.Fatal(err)
-	}
-	if r := condOfV1(u.Status.Conditions, "Ready"); r.Reason != "GrantRevoked" || !r.LastTransitionTime.Equal(revokedAt.UTC()) {
-		t.Fatalf("Ready = %+v, want GrantRevoked at %s", r, revokedAt.UTC())
+	if r := condOfV1(u.Status.Conditions, "Ready"); r.Reason != "GrantRevoked" || !r.LastTransitionTime.Equal(e.grantRevokedAt("user", "team-b/kodeverk")) {
+		t.Fatalf("Ready = %+v, want GrantRevoked at the level revoke", r)
 	}
 	if _, g := e.grantOf("lk"); !g.Granted {
 		t.Fatalf("a tool still listed keeps its Level grant: %+v", g)
@@ -400,6 +395,36 @@ func TestRealPostgresConsumerAccessToolRemovedRevokes(t *testing.T) {
 	q := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/lk", person("A111111"), profileJSON("aksel-studio", "lk", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
 	if q.Status.Pending == nil || q.Status.Pending.Generation != 2 {
 		t.Fatalf("an identical resubmission after a level revoke must make a new pending generation: %+v", q.Status)
+	}
+}
+
+func (e *apisEnv) grantRevokedAt(profile, server string) time.Time {
+	e.t.Helper()
+	var at time.Time
+	if err := e.db.pool.QueryRow(e.t.Context(), `SELECT revoked_at FROM agent_profile_grants WHERE namespace = 'aksel-studio' AND name = $1 AND server = $2 AND revoked_at IS NOT NULL`, profile, server).Scan(&at); err != nil {
+		e.t.Fatal(err)
+	}
+	return at.UTC()
+}
+
+// Ready turns False at the first revoked grant of the published generation, by
+// the level or by the owner team; a second revocation does not move the time.
+// Red when readyAt takes the latest revocation event, or leaves out the level's.
+func TestRealPostgresConsumerAccessReadyAtFirstRevoke(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", withAccess(accessOpen, nil), "lookup", "other")
+	e.publishAccess("k2", withAccess(accessOpen, nil), "lookup", "other")
+	submitStudio(e, "two", "team-b/kodeverk=other", "team-b/k2=other")
+	e.putAccess("kodeverk", withAccess(accessOpen, nil), "lookup")
+	first := e.grantRevokedAt("two", "team-b/kodeverk")
+	e.want(200, "POST", nsBase+"aksel-studio/agentprofiles/two/revocation", person("B444444"),
+		`{"reason":"no","serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"team-b","name":"k2"}}`)
+	if second := e.grantRevokedAt("two", "team-b/k2"); !second.After(first) {
+		t.Fatalf("second revoke at %s, first at %s", second, first)
+	}
+	p, _ := e.grantOf("two")
+	if r := condOfV1(p.Status.Conditions, "Ready"); r.Reason != "GrantRevoked" || !r.LastTransitionTime.Equal(first) {
+		t.Fatalf("Ready = %+v, want GrantRevoked at %s", r, first)
 	}
 }
 

@@ -324,7 +324,17 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 	pubAt := at("agent_profile_published", "agent_profile_revoked")
 	readyAt := pubAt
 	if readyReason == "GrantRevoked" {
-		readyAt = at("agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "grant.revoked_by_level")
+		readyAt = at("agent_profile_published", "agent_profile_revoked")
+		// Ready turned False at the first revocation of a published grant; a later one changes nothing.
+		var first *time.Time
+		for _, g := range pub.grants {
+			if g.RevokedAt != nil && g.RevokedAt.After(readyAt) && (first == nil || g.RevokedAt.Before(*first)) {
+				first = g.RevokedAt
+			}
+		}
+		if first != nil {
+			readyAt = *first
+		}
 	}
 	resubmitReason := "SubmittedByPerson"
 	if st.needsResubmit {

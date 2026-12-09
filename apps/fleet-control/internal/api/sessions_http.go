@@ -126,7 +126,7 @@ type sessionRow struct {
 }
 
 // runBudgetUsed is what run r has spent: budget_used_micro_usd is only written when a run ends, so a live run reads its calls.
-const runBudgetUsed = `GREATEST(r.budget_used_micro_usd, (SELECT COALESCE(SUM(c.charged_micro_usd), 0) FROM run_budget_calls c WHERE c.run_uid = r.uid))`
+const runBudgetUsed = `GREATEST(r.budget_used_micro_usd, (SELECT COALESCE(SUM(c.charged_micro_usd), 0)::bigint FROM run_budget_calls c WHERE c.run_uid = r.uid))`
 
 const sessionCols = `s.uid::text, s.namespace, s.name, s.profile_namespace, s.profile_name, s.profile_generation, s.execution,
 	s.title, s.message::text, s.created_by::text, s.orderer::text, s.person_oid, s.trace_id, s.purpose, s.last_event_id, s.runs,
