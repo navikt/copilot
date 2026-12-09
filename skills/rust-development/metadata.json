@@ -1,5 +1,5 @@
 {
-  "description": "Idiomatisk Rust-utvikling med cargo, clippy, error handling, async/tokio, unsafe og testing",
+  "description": "Idiomatisk Rust-utvikling med cargo, clippy, feilhåndtering, async, unsafe og testing; følger cratene repoet allerede bruker",
   "domain": "backend",
   "tags": ["rust", "cargo", "clippy", "async", "tokio"],
   "examples": [

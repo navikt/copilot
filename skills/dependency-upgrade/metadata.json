@@ -1,5 +1,5 @@
 {
-  "description": "Oppgrader direkte avhengigheter i Go-, npm-, Gradle- og .NET-prosjekter med repoets låste pakkehåndterer, sjekk hver ny versjon mot pakkeregisteret, kjør bygg og tester, hold tilbake verktøypinner og major-hopp på database og infrastruktur med mindre du ber om dem, sett opp Dependabot-grupper i .github/dependabot.yml, og finn og fjern ubrukte avhengigheter",
+  "description": "Oppgrader avhengigheter i Go, npm, Gradle og .NET med repoets låste pakkehåndterer. Sjekk versjoner mot pakkeregisteret og kjør bygg og tester. Hold tilbake verktøypinner og major-hopp for database og infrastruktur med mindre brukeren ber om dem. Utbedre CVE-er i transitive avhengigheter, gå gjennom Dependabot-varsler og PR-er, sett opp Dependabot-grupper og fjern ubrukte avhengigheter.",
   "domain": "platform",
   "tags": ["dependencies", "upgrade", "dependabot", "unused", "go", "npm", "gradle", "dotnet", "local-model"],
   "examples": [

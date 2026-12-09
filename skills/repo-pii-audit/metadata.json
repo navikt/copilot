@@ -1,5 +1,5 @@
 {
-  "description": "Kartlegg personopplysninger i filer og Git-historikk, og planlegg trygg opprydding med git-filter-repo eller BFG Repo-Cleaner.",
+  "description": "Kartlegg personopplysninger i repo-filer og Git-historikk og planlegg trygg opprydding. Bruk ved PII-audit, fødselsnummer i testdata, sensitive logger, BFG Repo-Cleaner og git-filter-repo.",
   "domain": "auth",
   "tags": ["privacy", "pii", "git", "history", "bfg", "git-filter-repo"],
   "examples": [

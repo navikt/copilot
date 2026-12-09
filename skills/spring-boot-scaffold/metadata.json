@@ -1,5 +1,5 @@
 {
-  "description": "Scaffold et nytt Spring Boot Kotlin-prosjekt med Nais-konfigurasjon, Flyway og standard Nav-mønstre",
+  "description": "Sett opp et nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og standardmønstre fra Nav",
   "domain": "backend",
   "tags": ["spring-boot", "kotlin", "scaffold", "nais", "project-setup"],
   "examples": [

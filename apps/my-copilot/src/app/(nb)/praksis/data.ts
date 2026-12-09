@@ -13,6 +13,7 @@ import Resources from "./sections/resources";
 import GettingStarted from "./sections/getting-started";
 import UnderstandingCode from "./sections/understanding-code";
 import Troubleshooting from "./sections/troubleshooting";
+import SkillAuthoring from "./sections/skill-authoring";
 
 export type GuideMeta = {
   id: string;
@@ -132,6 +133,15 @@ export const categories: Category[] = [
         keywords: ["skills", "rules", "konfigurasjon", "tilpasninger"],
         iconName: "PuzzlePieceIcon",
         components: [EffectiveCustomizations],
+      },
+      {
+        id: "skrive-skills",
+        title: "Skriv en skill for teamet",
+        description:
+          "Slik skriver og tester du en skill i teamets repo, så agenten laster den når den trengs, og bare da.",
+        keywords: ["skills", "SKILL.md", "description", "nav-pilot", "bidra"],
+        iconName: "FileCheckmarkIcon",
+        components: [SkillAuthoring],
       },
       {
         id: "orkestrere-agenter",
