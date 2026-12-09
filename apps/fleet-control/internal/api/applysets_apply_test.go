@@ -168,13 +168,28 @@ func TestRealPostgresApplySetStaleRun(t *testing.T) {
 }
 
 // The kill switch is checked first: 503, and nothing but the jti is written.
+// Scope ci (#3601) stops it like global, the pull_request preview included; a team switch does not.
 func TestRealPostgresApplySetKillSwitch(t *testing.T) {
-	e := newApplySetEnv(t)
-	e.boundBinding("team-a", "app", ciRepo)
-	e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('global', 'test', 'op')`)
-	e.wantApply(http.StatusServiceUnavailable, ReasonKillSwitchOn, applyBody("team-a", "app"), nil)
-	if n := e.count(`SELECT (SELECT count(*) FROM ci_rate) + (SELECT count(*) FROM servers)`); n != 0 {
-		t.Errorf("kill switch on, %d rows written", n)
+	for _, scope := range []string{"global", "ci"} {
+		for name, mod := range map[string]func(map[string]any){"apply": nil, "preview": prToken} {
+			t.Run(scope+"/"+name, func(t *testing.T) {
+				e := newApplySetEnv(t)
+				e.boundBinding("team-a", "app", ciRepo)
+				e.exec(`INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('` + scope + `', 'test', 'op'), ('team:team-a', 'test', 'op')`)
+				e.wantApply(http.StatusServiceUnavailable, ReasonKillSwitchOn, applyBody("team-a", "app"), mod)
+				if n := e.count(`SELECT (SELECT count(*) FROM ci_rate) + (SELECT count(*) FROM servers)`); n != 0 {
+					t.Errorf("kill switch on, %d rows written", n)
+				}
+				// Checked before the body is read: even a broken body gets 503.
+				if code, reason := e.postApply("{", mod); code != http.StatusServiceUnavailable || reason != ReasonKillSwitchOn {
+					t.Errorf("broken body with the switch on: %d %s", code, reason)
+				}
+				e.exec(`DELETE FROM runtime_kill_switches WHERE scope = '` + scope + `'`)
+				if code, reason := e.postApply(applyBody("team-a", "app"), mod); code == http.StatusServiceUnavailable {
+					t.Errorf("a team switch alone stopped applysets: %d %s", code, reason)
+				}
+			})
+		}
 	}
 }
 
@@ -343,6 +358,12 @@ func TestRealPostgresApplySetReplayRevokedWhileWaiting(t *testing.T) {
 
 // The kill switch is re-read under the shared lock: engaged while an apply waits, the apply is refused.
 func TestRealPostgresApplySetKillSwitchWhileWaiting(t *testing.T) {
+	for _, scope := range []string{"global", "ci"} {
+		t.Run(scope, func(t *testing.T) { applySetKillSwitchWhileWaiting(t, scope) })
+	}
+}
+
+func applySetKillSwitchWhileWaiting(t *testing.T, scope string) {
 	e := newApplySetEnv(t)
 	e.boundBinding("team-a", "app", ciRepo)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -355,7 +376,7 @@ func TestRealPostgresApplySetKillSwitchWhileWaiting(t *testing.T) {
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ('global', 'test', 'op')`); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO runtime_kill_switches (scope, reason, set_by) VALUES ($1, 'test', 'op')`, scope); err != nil {
 		t.Fatal(err)
 	}
 	got := make(chan [2]any, 1)
