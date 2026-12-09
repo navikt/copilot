@@ -37,6 +37,8 @@ type object struct {
 	Kind     string
 	Metadata metadata
 	body     map[string]any
+	// specDropped: the declaration had a spec the core does not read; the summary says so.
+	specDropped bool
 }
 
 func (o object) MarshalJSON() ([]byte, error) { return json.Marshal(o.body) }
@@ -137,8 +139,15 @@ func readInventory(root, sha string) ([]object, []string, *object, error) {
 	if err != nil {
 		return nil, nil, nil, invErr(".nais/fleet", "kunne ikke leses")
 	}
-	if len(entries) > maxFiles {
-		return nil, nil, nil, invErr(".nais/fleet", "har flere enn 50 filer")
+	// The core's limit is on objects: the declaration and ignored files do not count.
+	manifests := 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.name, ".yaml") && e.name != declFile {
+			manifests++
+		}
+	}
+	if manifests > maxFiles {
+		return nil, nil, nil, invErr(".nais/fleet", "har flere enn 50 objektfiler (.yaml)")
 	}
 	objects := []object{}
 	var ignored []string
@@ -169,6 +178,7 @@ func readInventory(root, sha string) ([]object, []string, *object, error) {
 			return nil, nil, nil, invErr(name, "RepositoryBinding hører hjemme i "+declFile+", og bare der")
 		}
 		if name == declFile {
+			_, obj.specDropped = obj.body["spec"]
 			delete(obj.body, "spec")
 			decl = &obj
 			continue
@@ -231,6 +241,12 @@ func readObject(root, oid string) (object, error) {
 		return object{}, errors.New("mangler metadata.name eller metadata.namespace (tekst)")
 	case len(md) != 2:
 		return object{}, errors.New("har andre felt i metadata enn name og namespace")
+	}
+	// The core decodes with DisallowUnknownFields; dropping a key here would send what it never checked.
+	for k := range full {
+		if k != "apiVersion" && k != "kind" && k != "metadata" && k != "spec" {
+			return object{}, errors.New("har andre felt øverst enn apiVersion, kind, metadata og spec")
+		}
 	}
 	body := map[string]any{"apiVersion": av, "kind": kind, "metadata": map[string]any{"name": name, "namespace": ns}}
 	if spec, ok := full["spec"]; ok {
