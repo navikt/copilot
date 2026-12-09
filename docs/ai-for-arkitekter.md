@@ -101,7 +101,7 @@ Nav investerer ikke i egne modeller. Vi bygger *harness*, tilpasningslaget som g
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  Governance-lag: Bevisst AI-bruk, grønn/rød sone │
+│  Governance-lag: Bevisst KI-bruk, grønn/rød sone │
 ├─────────────────────────────────────────────────┤
 │  Agent-lag: nav-pilot, security-champion, ...    │
 ├─────────────────────────────────────────────────┤
@@ -119,13 +119,9 @@ Laget er modell-agnostisk med vilje. Bytter leverandøren modell under oss, beho
 
 ### Grønn og rød sone
 
-Forskningsfunnene er bakt inn i AI-instruksene, ikke bare skrevet ned i et policydokument:
+Forskningsfunnene er bakt inn i KI-instruksene, ikke bare skrevet ned i et policydokument. Listene over hva som hører til grønn og rød sone står i [`deliberate-ai-use.instructions.md`](../instructions/deliberate-ai-use.instructions.md).
 
-**🟢 Grønn sone (AI-egnet):** boilerplate, Nais-manifest, CRUD, kjent teknologi, konfigurasjon, testdata
-
-**🔴 Rød sone (kod manuelt først):** debugging, nye konsepter, kjernelogikk, sikkerhetskritisk kode, arkitekturbeslutninger
-
-**Tre-forsøks-regelen:** prøv å løse problemet selv tre ganger før du spør AI.
+**Tre-forsøks-regelen** (Nav-praksis, ikke et forskningsfunn): prøv selv på tre måter før du ber KI om svaret.
 
 Teamet har en intern oversikt over agenter, skills, instruksjoner og de områdene vi bevisst holder AI unna.
 
@@ -185,7 +181,7 @@ MCP-registryet holder listen over godkjente servere, som er den praktiske grense
 2. **Grønn/rød sone i praksis**: vis hvordan instruksjonen markerer kjernelogikk
 3. **MCP-registry**: vis kontrollert verktøytilgang for agenter
 4. **Code review-agent**: vis automatisk kvalitetskontroll
-5. **Bevisst AI-bruk**: vis generer-så-forstå-mønsteret live
+5. **Bevisst KI-bruk**: vis generer-så-forstå-mønsteret live
 
 ## Videre lesning
 
