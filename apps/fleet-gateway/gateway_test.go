@@ -38,6 +38,7 @@ type testEnv struct {
 	mu                 sync.Mutex
 	entraToken         string
 	entraRefreshToken  string
+	entraRotatedRT     string // overrides the rotated Entra RT on refresh
 	entraStatus        int
 	entraRefreshStatus int
 	entraRefreshCount  int
@@ -76,6 +77,16 @@ func makeTestIDToken(claims map[string]any) string {
 		full[k] = v
 	}
 	return makeTestJWT(full)
+}
+
+// newTestGateway is newGateway with cfg.Routes loaded as if fleet-control had
+// sent them as the first snapshot.
+func newTestGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
+	gw, err := newGateway(cfg, now)
+	if err == nil {
+		gw.swapRoutes(cfg.Routes)
+	}
+	return gw, err
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -149,6 +160,7 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 					status = te.entraStatus
 				}
 				omitRT := te.entraRefreshOmitRT
+				rotatedRT := te.entraRotatedRT
 				expiresIn := te.entraExpiresIn
 				hook := te.entraRefreshHook
 				te.mu.Unlock()
@@ -172,6 +184,9 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 				}
 				if !omitRT {
 					resp["refresh_token"] = fmt.Sprintf("entra-rotated-refresh-%d", idx)
+					if rotatedRT != "" {
+						resp["refresh_token"] = rotatedRT
+					}
 				}
 				httpx.WriteJSON(w, http.StatusOK, resp)
 				return
@@ -273,12 +288,13 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 	baseURL := "https://fleet-gateway.intern.dev.nav.no"
 	te.resource = baseURL + "/mcp/team-etterlevelse/etterlevelse"
 
-	cfg := &Config{
+	cfg := &Config{ //nolint:gosec // test URLs, not credentials
 		Port:                "8080",
 		LogLevel:            slog.LevelInfo,
 		BaseURL:             baseURL,
 		AllowedClientIDs:    map[string]bool{te.clientID: true},
 		AllowedRedirectURIs: map[string]bool{te.redirectURI: true},
+		PrimaryResource:     te.resource,
 		Routes: []routing.Route{
 			{
 				Route:       "/mcp/team-etterlevelse/etterlevelse",
@@ -290,6 +306,9 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 		TeamTokenStrategy:       strategyOBO,
 		TexasExchangeEndpoint:   te.texasServer.URL,
 		TexasIntrospectEndpoint: introspectServer.URL,
+		FleetControlURL:         "http://fleet-control.invalid",
+		TexasTokenEndpoint:      "http://texas.invalid/token",
+		FleetControlAudience:    "api://test.fleet-control/.default",
 		EntraScope:              "openid",
 		AzureClientID:           "azure-client-id",
 		AzureIssuer:             testIssuer,
@@ -317,7 +336,7 @@ func newTestEnvWithUpstream(t *testing.T, upstream http.Handler) *testEnv {
 	}
 	cfg.Routes[0].ParsedURL = parsedUpstream
 
-	gw, err := newGateway(cfg, func() time.Time {
+	gw, err := newTestGateway(cfg, func() time.Time {
 		te.mu.Lock()
 		defer te.mu.Unlock()
 		return te.now
@@ -1260,7 +1279,6 @@ func TestCallback_IdentityFromIntrospection(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			te := newTestEnv(t)
-			te.gw.cfg.IdentitySource = identitySourceIntrospection
 			if tc.noOpenID {
 				te.gw.cfg.EntraScope = "api://azure-client-id/.default"
 			}
@@ -1306,31 +1324,6 @@ func TestCallback_IdentityFromIntrospection(t *testing.T) {
 	}
 }
 
-// TestCallback_LegacyIdentitySource pins today's behaviour while
-// IDENTITY_SOURCE=legacy is the default: NAVident from id_token, then the access token.
-func TestCallback_LegacyIdentitySource(t *testing.T) {
-	verifier := "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
-	te := newTestEnv(t)
-	if te.gw.cfg.IdentitySource != identitySourceLegacy {
-		t.Fatalf("default identity source = %q, want legacy", te.gw.cfg.IdentitySource)
-	}
-	te.mu.Lock()
-	te.navIdent = ""
-	te.entraToken = makeTestJWT(map[string]any{"NAVident": "A987654"})
-	te.introspectStatus = http.StatusInternalServerError
-	te.mu.Unlock()
-	code := te.obtainAuthCode(verifier)
-	ic, ok, err := te.gw.oauth().PopCode(context.Background(), code)
-	if err != nil || !ok || ic.Session.NAVIdent != "A987654" {
-		t.Fatalf("legacy NAVident wrong (ok=%v err=%v)", ok, err)
-	}
-	te.mu.Lock()
-	defer te.mu.Unlock()
-	if len(te.introspectedTokens) != 0 {
-		t.Fatal("legacy mode must not call introspection")
-	}
-}
-
 func TestCallback_RequiresAccessTokenForOBO(t *testing.T) {
 	verifier := "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
 
@@ -1355,25 +1348,9 @@ func TestCallback_RequiresAccessTokenForOBO(t *testing.T) {
 		}
 	})
 
-	t.Run("refresh strategy accepts empty access_token when id_token is present", func(t *testing.T) {
+	// The access token is the only identity source (#2594).
+	t.Run("refresh strategy rejects empty access_token", func(t *testing.T) {
 		te := newTestEnv(t)
-		te.gw.cfg.TeamTokenStrategy = strategyRefresh
-		te.mu.Lock()
-		te.entraToken = ""
-		te.mu.Unlock()
-
-		entraState, stateCookie := te.startLogin(verifier)
-		resp := te.callback(entraState, stateCookie)
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("expected consent page (200) in refresh mode, got %d", resp.StatusCode)
-		}
-	})
-
-	// In introspection mode the access token is the only identity source (#2594).
-	t.Run("introspection mode: refresh strategy rejects empty access_token", func(t *testing.T) {
-		te := newTestEnv(t)
-		te.gw.cfg.IdentitySource = identitySourceIntrospection
 		te.gw.cfg.TeamTokenStrategy = strategyRefresh
 		te.mu.Lock()
 		te.entraToken = ""

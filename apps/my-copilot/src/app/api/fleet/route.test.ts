@@ -138,6 +138,19 @@ describe("POST /api/fleet", () => {
     );
   });
 
+  it("engages and releases the Git deploy switch, and refuses any other scope before any call", async () => {
+    expect((await post({ action: "engage", namespace: "", scope: "global", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: "", scope: "", reason: "x" })).status).toBe(400);
+    expect((await post({ action: "engage", namespace: "team-a", scope: "ci", reason: "x" })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+    await post({ action: "engage", namespace: "", scope: "ci", reason: "x" });
+    await post({ action: "release", namespace: "", scope: "ci", reason: "x" });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://fc/apis/fleet.nav.no/v1alpha1/killswitches/ci/engage",
+      "http://fc/apis/fleet.nav.no/v1alpha1/killswitches/ci/release",
+    ]);
+  });
+
   it("says only the operator group may use the kill switch on 403", async () => {
     fetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ kind: "Status", reason: "NotOperatorTeam" }), { status: 403 })
@@ -373,7 +386,9 @@ describe("POST /api/fleet", () => {
   });
 
   it("marks the field from details.causes, and falls back to the detail for unknown fields", async () => {
-    fetch.mockResolvedValueOnce(status(422, "Invalid", "route.upstream_url: host must be docs.team-a", ["spec"]));
+    fetch.mockResolvedValueOnce(
+      status(422, "Invalid", "host must be docs.team-a or docs.team-a.svc.cluster.local", ["spec.upstream.url"])
+    );
     let out = await (await post(register)).json();
     expect(out.fields.url).toMatch(/intern(e)? URL/i);
     expect(out.detail).toBeUndefined();
@@ -818,39 +833,18 @@ describe("POST /api/fleet", () => {
     expect((await post({ ...grant, serverName: "../x" })).status).toBe(400);
   });
 
-  const teamApprove = { action: "teamApprove", namespace: "team-a", name: "agent", generation: "3", contentHash: "h3" };
+  const opApprove = {
+    action: "profileOperatorApprove",
+    namespace: "team-a",
+    name: "agent",
+    generation: "3",
+    contentHash: "h3",
+  };
 
-  it("approves for the team with the generation and hash the page showed, never refetched", async () => {
-    const res = await post(teamApprove);
-    await expect(res.json()).resolves.toEqual({ href: "/fleet/agenter/team-a/agent" });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/agentprofiles/agent/approval");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
-    expect((await post({ ...teamApprove, contentHash: "" })).status).toBe(400);
-    for (const generation of ["", "0", "-1", "1.5", "abc", undefined])
-      expect((await post({ ...teamApprove, generation })).status).toBe(400);
-    expect(fetch).toHaveBeenCalledTimes(1);
+  it("has no team approval of a profile any more (F180)", async () => {
+    expect((await post({ ...opApprove, action: "teamApprove" })).status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
   });
-
-  it.each([
-    [404, "NotFound", "Bare medlemmer av team-a kan godkjenne agentprofilen. Be en på teamet godkjenne."],
-    [403, "SubmitterNotPerson", "Ingen person sendte inn versjon 3. Noen på team-a må sende den inn på nytt."],
-    [403, "SelfApproval", "Du sendte inn denne versjonen selv. En annen på team-a må godkjenne den."],
-    [409, "ContentHashMismatch", "Profilen er endret. Last inn siden på nytt og se over endringene."],
-    [409, "GenerationNotPending", "Profilen er endret. Last inn siden på nytt og se over endringene."],
-    [409, "AlreadyGranted", "Profilen er allerede godkjent av teamet."],
-    [410, "PendingExpired", "Versjonen er utløpt. Noen på teamet må sende inn profilen på nytt."],
-    [422, "ContentBlocked", "Innholdet er sperret og kan ikke godkjennes. Send inn en endret profil."],
-  ])("maps team approval %i %s", async (code, reason, error) => {
-    fetch.mockResolvedValueOnce(status(code, reason, "x"));
-    const res = await post(teamApprove);
-    expect(res.status).toBe(code);
-    await expect(res.json()).resolves.toMatchObject({ error });
-  });
-
-  const opApprove = { ...teamApprove, action: "profileOperatorApprove" };
 
   it("approves for team copilot with the generation and hash the page showed", async () => {
     await expect((await post(opApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang" });
@@ -863,17 +857,9 @@ describe("POST /api/fleet", () => {
   });
 
   it.each([
-    [
-      409,
-      "GenerationNotPending",
-      "Versjon 3 er endret, allerede godkjent, eller ikke godkjent av team-a ennå. Last inn siden på nytt.",
-    ],
-    [
-      409,
-      "OperatorApprovalNotNeeded",
-      "Endringen trenger ikke godkjenning fra team copilot. team-a godkjenner den alene.",
-    ],
-    [403, "SelfApproval", "Du sendte inn eller godkjente versjon 3. En annen på team copilot må godkjenne den."],
+    [409, "GenerationNotPending", "Versjon 3 er endret eller allerede godkjent. Last inn siden på nytt."],
+    [409, "OperatorApprovalNotNeeded", "Endringen trenger ikke godkjenning fra team copilot."],
+    [403, "SelfApproval", "Du sendte inn versjon 3. En annen på team copilot må godkjenne den."],
     [403, "NotOperatorTeam", "Bare team copilot kan godkjenne dette."],
     [404, "NotFound", "Agentprofilen venter ikke lenger på team copilot. Last inn siden på nytt."],
     [418, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt."],
@@ -883,21 +869,21 @@ describe("POST /api/fleet", () => {
     await expect(res.json()).resolves.toMatchObject({ error });
   });
 
-  const wbApprove = { ...teamApprove, action: "wbApprove", name: "app" };
+  const wbApprove = { ...opApprove, action: "wbOperatorApprove", name: "app" };
   const WB = "http://fc/apis/fleet.nav.no/v1alpha1/namespaces/team-a/workloadbindings/app";
 
   it("approves App-tilgang with the generation and hash the page showed, never refetched", async () => {
-    await expect((await post(wbApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang/team-a/app" });
-    await expect((await post({ ...wbApprove, action: "wbOperatorApprove" })).json()).resolves.toEqual({
-      href: "/fleet/app-tilgang",
-    });
-    expect(fetch.mock.calls.map((c) => c[0])).toEqual([`${WB}/approval`, `${WB}/operatorapproval`]);
+    await expect((await post(wbApprove)).json()).resolves.toEqual({ href: "/fleet/app-tilgang" });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([`${WB}/operatorapproval`]);
     for (const [, init] of fetch.mock.calls)
       expect(JSON.parse(init.body)).toEqual({ generation: 3, contentHash: "h3" });
     expect((await post({ ...wbApprove, contentHash: "" })).status).toBe(400);
     for (const generation of ["", "0", "1.5", undefined])
       expect((await post({ ...wbApprove, generation })).status).toBe(400);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // The team's own approval route is gone (F180): the action is refused before any call.
+    expect((await post({ ...wbApprove, action: "wbApprove" })).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   const wbSubmit = {
@@ -949,13 +935,9 @@ describe("POST /api/fleet", () => {
     [409, "GenerationNotPending", "Versjonen er endret eller allerede godkjent av en annen."],
     [409, "ClientIDChanged", "Klient-ID-en til en av appene er endret siden versjon 3 ble sendt inn."],
     [409, "WorkloadInUse", "En av appene har allerede App-tilgang med en annen agentprofil."],
-    [409, "AppAlreadyKnown", "så godkjenningen fra team-a er nok."],
-    [
-      403,
-      "SelfApproval",
-      "Du sendte inn eller har allerede godkjent versjon 3. En annen på team-a eller team copilot må godkjenne den.",
-    ],
-    [403, "SomethingNew", "Bare medlemmer av team-a kan gjøre dette."],
+    [409, "AppAlreadyKnown", "så team copilot trenger ikke godkjenne."],
+    [403, "SelfApproval", "Du sendte inn versjon 3. En annen på team copilot må godkjenne den."],
+    [403, "SomethingNew", "Bare team copilot kan godkjenne dette."],
     [409, "SomethingNew", "Noen andre har endret App-tilgangen. Last inn siden på nytt."],
     [500, "SomethingNew", "Vi får ikke kontakt med Fleet akkurat nå."],
   ])("maps App-tilgang approval %i %s, never the raw reason", async (code, reason, error) => {
@@ -964,12 +946,6 @@ describe("POST /api/fleet", () => {
     const body = await res.json();
     expect(body.error).toContain(error);
     expect(body.error).not.toContain("SomethingNew");
-  });
-
-  it("names team copilot when an operator approval is refused", async () => {
-    fetch.mockResolvedValueOnce(status(403, "SomethingNew", "x"));
-    const res = await post({ ...wbApprove, action: "wbOperatorApprove" });
-    expect((await res.json()).error).toBe("Bare team copilot kan godkjenne dette.");
   });
 
   it("maps a failed edit: stale resourceVersion is a conflict, a bad field is marked", async () => {

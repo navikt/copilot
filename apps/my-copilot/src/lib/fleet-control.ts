@@ -103,11 +103,8 @@ export type AgentProfile = {
       // The hash «gi tilgang» sends back for this grant.
       contentHash?: string;
     }[];
-    // Another member of the profile's team who approved it (#3583); owner team only.
-    teamApprovedBy?: Actor;
     awaitingOperatorApproval?: boolean;
     operatorApprovedBy?: Actor;
-    teamApprovedAt?: string;
     conditions?: Condition[];
   };
 };
@@ -142,7 +139,7 @@ export type AuditEvent = {
 
 /** One job kill switch: metadata.name "global", or "team" in the team's namespace. The list holds only engaged switches. */
 export type KillSwitch = {
-  metadata: { name: "global" | "team"; namespace?: string };
+  metadata: { name: "global" | "ci" | "team"; namespace?: string };
   status: { engaged: boolean; reason?: string; setBy?: Actor; setAt?: string; setByOperator?: boolean };
 };
 
@@ -158,7 +155,7 @@ export function killSwitchList(data: unknown): List<KillSwitch> {
       const m = i?.metadata;
       const st = i?.status;
       return (
-        ((m?.name === "global" && m.namespace === undefined) ||
+        (((m?.name === "global" || m?.name === "ci") && m.namespace === undefined) ||
           (m?.name === "team" && typeof m.namespace === "string" && TEAM_NS.test(m.namespace))) &&
         st?.engaged === true &&
         typeof st.reason === "string" &&
@@ -202,7 +199,6 @@ export type WorkloadBinding = {
       spec?: WorkloadBindingSpec;
     };
     pendingWorkloads?: BoundWorkload[];
-    teamApprovedBy?: Actor;
     operatorApprovedBy?: Actor;
     workloads?: BoundWorkload[];
     conditions?: Condition[];
@@ -437,9 +433,6 @@ export const fleetApi = {
       serverRef: { ...serverRef, namespace: seg(serverRef.namespace), name: seg(serverRef.name) },
       contentHash,
     }),
-  /** Team approval (#3583): no serverRef, the generation and hash the approver saw. */
-  approveProfile: (namespace: string, name: string, generation: number, contentHash: string) =>
-    fleetGet<AgentProfile>(`${ns(namespace)}/agentprofiles/${seg(name)}/approval`, "POST", { generation, contentHash }),
   bindings: (namespace: string) => fleetPaged(`${ns(namespace)}/workloadbindings`, bindingList),
   binding: (namespace: string, name: string) => fleetGet(wb(namespace, name), "GET", undefined, decodeWorkloadBinding),
   bindingHistory: (namespace: string, name: string) =>
@@ -449,8 +442,6 @@ export const fleetApi = {
   /** resourceVersion: the one the form loaded; fleet-control answers 409 if it has changed. */
   updateBinding: (namespace: string, name: string, resourceVersion: string, spec: WorkloadBindingSpec) =>
     fleetGet<WorkloadBinding>(wb(namespace, name), "PUT", wbBody(namespace, name, spec, resourceVersion)),
-  approveBinding: (namespace: string, name: string, generation: number, contentHash: string) =>
-    fleetGet<WorkloadBinding>(`${wb(namespace, name)}/approval`, "POST", { generation, contentHash }),
   revokeBinding: (namespace: string, name: string, reason: string) =>
     fleetGet<WorkloadBinding>(`${wb(namespace, name)}/revocation`, "POST", { reason }),
   /** Team copilot only: bindings waiting for it. */
@@ -477,9 +468,12 @@ export const fleetApi = {
   revokeRuntimeBinding: (name: string) =>
     fleetGet<RuntimeBinding>(`${API}/runtimebindings/${seg(name)}/revocation`, "POST", {}),
   /** engage never takes a resourceVersion: a stop must not fail on a stale page. */
-  setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string) =>
+  /** ci stops Git deploys (applysets) only; team is then ignored. */
+  setKillSwitch: (team: string | null, verb: "engage" | "release", reason: string, ci = false) =>
     fleetGet<KillSwitch>(
-      `${team === null ? API : ns(team)}/killswitches/${team === null ? "global" : "team"}/${verb}`,
+      ci
+        ? `${API}/killswitches/ci/${verb}`
+        : `${team === null ? API : ns(team)}/killswitches/${team === null ? "global" : "team"}/${verb}`,
       "POST",
       {
         reason,

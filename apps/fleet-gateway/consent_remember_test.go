@@ -137,8 +137,8 @@ func httptestGet(target string) *http.Request {
 	return httptest.NewRequest(http.MethodGet, target, nil)
 }
 
-// A rolling deploy runs old pods (consent before Entra, pending_entra) next to
-// new ones. Neither may complete the other's login without the consent page.
+// Old pods wrote pending_entra (consent before Entra). Such a row must never
+// complete a login (#3609).
 func TestConsent_RollingDeployNeverSkipsConsent(t *testing.T) {
 	ctx := context.Background()
 
@@ -153,21 +153,20 @@ func TestConsent_RollingDeployNeverSkipsConsent(t *testing.T) {
 		}
 	})
 
-	t.Run("old pod's pending state always gets the consent page", func(t *testing.T) {
+	t.Run("pending_entra row from an old pod is refused", func(t *testing.T) {
 		te := newTestEnv(t)
-		_ = te.obtainAuthCode(consentVerifier) // consent now remembered
 		st, sc := te.startLogin(consentVerifier)
 		raw, ok, err := te.gw.store.Pop(ctx, kindPendingEntra, oauth.HashToken(st))
 		if err != nil || !ok {
 			t.Fatalf("pop: %v %v", ok, err)
 		}
-		if err := te.gw.store.Put(ctx, kindPendingEntraLegacy, st, raw, time.Minute); err != nil {
+		if err := te.gw.store.Put(ctx, "pending_entra", st, raw, time.Minute); err != nil {
 			t.Fatal(err)
 		}
 		resp := te.callback(st, sc)
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("legacy pending state skipped consent: %d", resp.StatusCode)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("old-kind pending state accepted: %d, want 400", resp.StatusCode)
 		}
 	})
 }

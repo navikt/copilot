@@ -41,10 +41,11 @@ Repoet erklærer repo-tilgangen i `.nais/fleet/repositorybinding.yaml` (kind `Re
 - Hver fil har ett YAML-dokument. Et dokument nummer to (`---`) gir feil.
 - Samme nøkkel to ganger i en fil gir feil. Det gjør også YAML-ankere, alias (`&`, `*`) og `<<`.
 - Hver fil har `apiVersion: fleet.nav.no/v1alpha1`, en `kind`, `metadata.namespace` og `metadata.name`. Navn og namespace er tekst, og `metadata` har ingen andre felt.
+- Øverst i filen er bare `apiVersion`, `kind`, `metadata` og `spec` lov. Andre felt (for eksempel `status` eller en skrivefeil som `sepc`) gir feil.
 - En mappe som heter noe med `.yaml`, gir feil.
 - Workflowen leser filene slik de er i commiten, ikke slik de ligger i arbeidskatalogen. `.gitattributes` endrer ikke det som blir sendt.
 - To filer med samme kind, namespace og navn gir feil.
-- Grenser: høyst 50 filer, høyst 64 KiB per fil og høyst 256 KiB til sammen.
+- Grenser: høyst 50 objektfiler (`.yaml`, uten `repositorybinding.yaml`), høyst 64 KiB per fil og høyst 256 KiB til sammen.
 - Symbolske lenker er ikke lov, verken for `.nais`, `.nais/fleet` eller filene. De gir feil.
 
 Feil i en fil stopper hele kjøringen før noe blir sendt. Ingenting blir publisert halvveis.
@@ -65,7 +66,7 @@ Kinds som virker i dag: `MCPServer`. Agentprofiler og app-tilganger kommer sener
 
 ## Hva workflowen sender
 
-Workflowen sender én forespørsel (ApplySet) til fleet. Hvert objekt har feltene fra filen og `source`, som sier hvilken fil og hvilken Git-blob det kom fra. Erklæringen fra `repositorybinding.yaml` sendes for seg, uten `spec`.
+Workflowen sender én forespørsel (ApplySet) til fleet. Hvert objekt har feltene fra filen og `source`, som sier hvilken fil og hvilken Git-blob det kom fra. Erklæringen fra `repositorybinding.yaml` sendes for seg, uten `spec`. Har erklæringen `spec`, står det i oppsummeringen at den ikke blir sendt.
 
 ```json
 {
@@ -103,7 +104,12 @@ Det er fleet som avgjør hva som er prøvekjøring og publisering, ut fra hendel
 
 ## Godkjenning
 
-Noen endringer må godkjennes av en annen på teamet før de blir publisert. Da står det «Venter på godkjenning fra en annen på team-a», med lenke til /fleet. Jobben er likevel grønn. I en PR står det «Må godkjennes av en annen på team-a etter merge».
+Noen endringer må godkjennes før de blir publisert. Jobben er likevel grønn.
+
+- Ved publisering står det «Venter på godkjenning», med lenke til /fleet.
+- I en PR står det hvem som må godkjenne etter merge:
+  - «Venter på godkjenning fra team copilot»: ny app eller ny klient-ID.
+  - «Venter på godkjenning fra teamet som eier team-b/server»: objektet bruker en server et annet team eier. Navnet vises bare når serveren er en av filene i samme kjøring. Ellers står det «fra teamet som eier en server objektet bruker».
 
 ## Slette
 
@@ -193,12 +199,27 @@ Tokenet ble ikke godtatt. Kjør jobben på nytt. Sjekk `permissions: id-token: w
 <a id="feil-403"></a>
 ### 403 `Forbidden`
 
-Hendelsen eller branchen er ikke tillatt. Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen.
+Hendelsen eller branchen er ikke tillatt, eller repo-tilgangen er trukket tilbake (se /fleet). Fleet kjører på `pull_request`, og på `push` og `workflow_dispatch` på standardbranchen.
 
 <a id="feil-403-workflow"></a>
 ### 403 `WorkflowNotAllowed`
 
 Workflowen eller versjonen er ikke godkjent. Bruk `navikt/copilot/.github/workflows/fleet-deploy.yaml@v1`. Kjør hele workflowen på nytt, ikke bare feilede jobber.
+
+<a id="feil-403-erklaering"></a>
+### 403 `DeclarationMissing` eller `DeclarationMismatch`
+
+Repoet mangler `.nais/fleet/repositorybinding.yaml`, eller erklæringen peker ikke på en godkjent repo-tilgang for dette repoet. Sjekk at namespace og navn i erklæringen er de samme som i /fleet.
+
+<a id="feil-403-branch"></a>
+### 403 `BranchNotProtected`
+
+Publisering kjører bare fra standardbranchen repo-tilgangen gjelder, og den branchen må være beskyttet med branch protection eller et ruleset. Har standardbranchen endret seg, må repo-tilgangen endres i /fleet.
+
+<a id="feil-403-namespace"></a>
+### 403 `NamespaceMismatch`
+
+Et objekt ligger i et annet namespace enn repo-tilgangen. Alle filer i `.nais/fleet/` bruker namespace fra erklæringen.
 
 <a id="feil-404"></a>
 ### 404
@@ -206,9 +227,23 @@ Workflowen eller versjonen er ikke godkjent. Bruk `navikt/copilot/.github/workfl
 Fant ingen repo-tilgang for dette repoet. Se /fleet.
 
 <a id="feil-409"></a>
-### 409
+### 409 `StaleRun` eller `OperationConflict`
 
-Commiten er eldre enn den som sist ble publisert, eller den ble sendt før med annet innhold. Kjør workflowen fra siste commit på `main`.
+En nyere commit er allerede publisert, eller denne commiten ble sendt før med annet innhold. Kjør workflowen fra siste commit på `main`.
+
+<a id="feil-409-konflikt"></a>
+### 409 `Conflict`
+
+Et objekt er endret i /fleet utenfor Git, så ingenting ble publisert. Oppsummeringen sier per objekt hva du gjør:
+
+- Endret i /fleet etter siste publisering: gjør repoet likt /fleet, eller angre endringen i /fleet.
+- Finnes allerede i /fleet: slett den i /fleet, eller gi den nytt navn i repoet.
+- En person har en endring som venter på godkjenning i /fleet.
+
+<a id="feil-409-bundet"></a>
+### 409 `RepositoryAlreadyBound`
+
+Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet.
 
 <a id="feil-413"></a>
 ### 413

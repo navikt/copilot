@@ -114,42 +114,22 @@ func TestSliding_LockoutStillKillsAfterRefreshes(t *testing.T) {
 	}
 }
 
-// A refresh token minted before this change has EXP = IAT + 12 h and no other login time: IAT is the login time.
-func TestSliding_LegacyTokenTreatsIATAsLogin(t *testing.T) {
+// A refresh token minted before ABS existed is refused as invalid, never refreshed (#3609).
+func TestRefresh_RefusesTokenWithoutABS(t *testing.T) {
 	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
 	_, rt, _ := te.obtainTokensForResource(te.resource)
 	p, err := te.gw.oauth().OpenRefreshToken(rt)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	p.EXP = p.IAT + int64((12 * time.Hour).Seconds())
-	p.ABS = 0 // issued before ABS existed
-	legacy, err := te.gw.oauth().SealRefreshToken(*p)
+	p.ABS = 0
+	old, err := te.gw.oauth().SealRefreshToken(*p)
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
-	te.advance(6 * time.Hour)
-	status, body := te.refresh(legacy)
-	if status != http.StatusOK {
-		t.Fatalf("legacy RT inside its 12 h: %d %v", status, body)
-	}
-	np, err := te.gw.oauth().OpenRefreshToken(body["refresh_token"].(string))
-	if err != nil {
-		t.Fatalf("open new: %v", err)
-	}
-	if want := p.IAT + int64((7 * 24 * time.Hour).Seconds()); np.ABS != want {
-		t.Fatalf("legacy family gets its hard cap at the first rotation: abs %d want %d", np.ABS, want)
-	}
-	if np.IAT != p.IAT {
-		t.Fatalf("login time must carry over: got %d want %d", np.IAT, p.IAT)
-	}
-	if want := te.gw.now().Add(12 * time.Hour).Unix(); np.EXP != want {
-		t.Fatalf("new idle deadline: got %d want %d", np.EXP, want)
-	}
-	// And a legacy RT past its own EXP is rejected as idle.
-	te.advance(7 * time.Hour)
-	if status, _ := te.refresh(legacy); status != http.StatusBadRequest {
-		t.Fatalf("legacy RT past EXP: got %d, want 400", status)
+	te.advance(time.Minute)
+	if status, body := te.refresh(old); status != http.StatusBadRequest || body["error"] != "invalid_grant" || body["error_description"] != "invalid refresh token" {
+		t.Fatalf("RT without abs: %d %v, want 400 invalid refresh token", status, body)
 	}
 }
 
@@ -203,77 +183,6 @@ func TestSliding_GraceRetryAcrossIdleDeadline(t *testing.T) {
 	}
 	if got := lastRefreshOutcome(buf); !strings.Contains(got, `"outcome":"grace_replay"`) {
 		t.Fatalf("want grace_replay, got %s", got)
-	}
-}
-
-// legacyRT turns a fresh token into one minted before ABS existed: no ABS, exp = iat + 12 h.
-func legacyRT(t *testing.T, te *testEnv, rt string) string {
-	t.Helper()
-	p, err := te.gw.oauth().OpenRefreshToken(rt)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	p.ABS = 0
-	p.EXP = p.IAT + int64((12 * time.Hour).Seconds())
-	out, err := te.gw.oauth().SealRefreshToken(*p)
-	if err != nil {
-		t.Fatalf("seal: %v", err)
-	}
-	return out
-}
-
-func TestSliding_LegacyReplayUnderLoweredCapRevokesFamilyPastIt(t *testing.T) {
-	buf := captureAudit(t)
-	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
-	_, rt, _ := te.obtainTokensForResource(te.resource)
-	legacy := legacyRT(t, te, rt)
-	status, body := te.refresh(legacy) // rotated under the 7 d cap: rt2 gets abs = iat+7d
-	if status != http.StatusOK {
-		t.Fatalf("rotate legacy: %d %v", status, body)
-	}
-	rt2, _ := body["refresh_token"].(string)
-	te.advance(11 * time.Hour)
-	status, body = te.refresh(rt2) // rt3 lives until 23 h, past the legacy token's own exp
-	if status != http.StatusOK {
-		t.Fatalf("rotate rt2: %d %v", status, body)
-	}
-	rt3, _ := body["refresh_token"].(string)
-
-	te.advance(30 * time.Minute)
-	te.gw.cfg.SessionAbsoluteMaxAge = 12 * time.Hour
-	if status, _ := te.refresh(legacy); status != http.StatusBadRequest {
-		t.Fatalf("replay: %d", status)
-	}
-	if got := lastRefreshOutcome(buf); !strings.Contains(got, `"outcome":"replayed_family_revoked"`) {
-		t.Fatalf("want replayed_family_revoked, got %s", got)
-	}
-	te.advance(2 * time.Hour) // past the lowered cap and past the legacy token's exp
-	te.gw.cfg.SessionAbsoluteMaxAge = 7 * 24 * time.Hour
-	if status, _ := te.refresh(rt3); status != http.StatusBadRequest {
-		t.Fatalf("descendant revived after the cap was restored: %d", status)
-	}
-	if got := lastRefreshOutcome(buf); !strings.Contains(got, `"outcome":"family_revoked"`) {
-		t.Fatalf("want family_revoked, got %s", got)
-	}
-}
-
-func TestSliding_LegacyConsumedUnderLoweredCapStaysUsed(t *testing.T) {
-	buf := captureAudit(t)
-	te := newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false))
-	_, rt, _ := te.obtainTokensForResource(te.resource)
-	legacy := legacyRT(t, te, rt)
-	te.advance(30 * time.Minute)
-	te.gw.cfg.SessionAbsoluteMaxAge = time.Hour
-	if status, body := te.refresh(legacy); status != http.StatusOK {
-		t.Fatalf("consume under lowered cap: %d %v", status, body)
-	}
-	te.advance(2 * time.Hour) // still before the legacy token's own exp (iat+12 h)
-	te.gw.cfg.SessionAbsoluteMaxAge = 7 * 24 * time.Hour
-	if status, _ := te.refresh(legacy); status != http.StatusBadRequest {
-		t.Fatalf("consumed legacy RT usable again after the cap was restored: %d", status)
-	}
-	if got := lastRefreshOutcome(buf); !strings.Contains(got, `"outcome":"replayed_family_revoked"`) {
-		t.Fatalf("want reuse detection, got %s", got)
 	}
 }
 

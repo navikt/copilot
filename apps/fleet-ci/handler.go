@@ -59,6 +59,8 @@ type outcome struct {
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := s.now()
 	reqID := newRequestID()
+	// Set before handle so every answer carries it: own rejections and forwarded core answers alike.
+	w.Header().Set("X-Request-Id", reqID)
 	o := s.handle(w, r, reqID)
 	s.requests.WithLabelValues(o.verdict, o.reason).Inc()
 	attrs := []any{"request_id", reqID, "verdict", o.verdict, "reason", o.reason, "latency_ms", s.now().Sub(start).Milliseconds()}

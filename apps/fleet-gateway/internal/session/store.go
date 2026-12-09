@@ -17,18 +17,17 @@ const (
 	KindPendingConsent = "pending_consent"
 	// KindPendingEntra asks consent after the Entra callback. A new kind so
 	// old pods (consent before Entra) never pop it and skip consent mid-rollout.
-	KindPendingEntra       = "pending_entra_v2"
-	KindPendingEntraLegacy = "pending_entra" // written by old pods; always gets the consent page
-	KindCode               = "code"
-	KindSession            = "session"
-	KindConsent            = "consent" // remembered consent per (NAVident, client_id, resource)
-	KindMCPSession         = "mcp_session"
-	KindMCPSessionUser     = "mcp_session_user" // per-user count of mcp_session bindings
-	KindDCRClient          = "dcr_client"
-	KindRefreshGrace       = "refresh_grace"       // pair issued for a rotated RT, keyed by its jti
-	KindUserRevoked        = "user_revoked"        // per-user lockout record keyed by HMAC(NAVident)
-	KindUserRevokedMarker  = "user_revoked_marker" // set when a lockout record is written; startup refuses without LOCKOUT_KEY
-	KindAuditOutbox        = "audit_outbox"        // queued audit entries written by CLI, drained by server sweeper
+	KindPendingEntra      = "pending_entra_v2"
+	KindCode              = "code"
+	KindSession           = "session"
+	KindConsent           = "consent" // remembered consent per (NAVident, client_id, resource)
+	KindMCPSession        = "mcp_session"
+	KindMCPSessionUser    = "mcp_session_user" // per-user count of mcp_session bindings
+	KindDCRClient         = "dcr_client"
+	KindRefreshGrace      = "refresh_grace"       // pair issued for a rotated RT, keyed by its jti
+	KindUserRevoked       = "user_revoked"        // per-user lockout record keyed by HMAC(NAVident)
+	KindUserRevokedMarker = "user_revoked_marker" // set when a lockout record is written; startup refuses without LOCKOUT_KEY
+	KindAuditOutbox       = "audit_outbox"        // queued audit entries written by CLI, drained by server sweeper
 )
 
 // ErrStoreFull is returned when a capped item kind has no free slot.

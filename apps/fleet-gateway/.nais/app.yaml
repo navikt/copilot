@@ -85,18 +85,6 @@ spec:
     - name: DCR_ENABLED
       value: "{{dcr_enabled}}"
 {{/if}}
-{{#if identity_source}}
-    - name: IDENTITY_SOURCE
-      value: "{{identity_source}}"
-{{/if}}
-{{#if routes_source}}
-    - name: ROUTES_SOURCE
-      value: "{{routes_source}}"
-{{/if}}
-{{#if routes_shadow_source}}
-    - name: ROUTES_SHADOW_SOURCE
-      value: "{{routes_shadow_source}}"
-{{/if}}
 {{#if fleet_control_audience}}
     - name: FLEET_CONTROL_URL
       value: "http://fleet-control"
@@ -110,10 +98,8 @@ spec:
     - name: PROBE_ALLOWED_AZP
       value: "{{probe_allowed_azp}}"
 {{/if}}
-{{#if pilot_routes_file}}
-    - name: PILOT_ROUTES_FILE
-      value: "{{pilot_routes_file}}"
-{{/if}}
+    - name: PRIMARY_RESOURCE
+      value: "{{primary_resource}}"
   accessPolicy:
 {{#if probe_allowed_azp}}
     inbound:
@@ -240,7 +226,6 @@ spec:
             consequence: The pods keep serving their last route table, so route changes and revocations in fleet-control do not reach them.
             action: "Search fleet-gateway pod logs for `fleet-control routes not updated`; the error says whether fleet-control is down or its snapshot is refused (contract mismatch, see docs/runbook.md)."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-gateway/docs/runbook.md#fleetgatewayroutesyncfailing
-{{#if routes_source}}
         - alert: FleetGatewayRouteNeverSynced
           # The age gauge appears on the first successful sync (#2637), so the stale alert cannot see a pod that never synced.
           # Evaluated per cluster today; the source selector keeps it correct if deployed in prod or evaluated tenant-wide (#2949).
@@ -256,7 +241,6 @@ spec:
             consequence: The pod serves no route table from fleet-control, so MCP routes fail closed.
             action: "Search the pod's logs for `fleet-control routes not updated` and check fleet-control health."
             runbook_url: https://github.com/navikt/copilot/blob/main/apps/fleet-gateway/docs/runbook.md#fleetgatewayrouteneversynced
-{{/if}}
         - alert: FleetGatewayNoReadyPods
           expr: sum by (k8s_cluster_name) (kube_deployment_status_replicas_available{namespace="copilot", deployment="fleet-gateway"}) == 0
           for: 2m

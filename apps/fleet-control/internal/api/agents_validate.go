@@ -98,7 +98,8 @@ func grantHash(spec AgentProfileSpec, g AgentGrantV1) (string, error) {
 // checkGrantServers requires every grant to name a published, unrevoked
 // gateway server that lists every granted tool.
 func checkGrantServers(ctx context.Context, q store.Querier, grants []AgentGrantV1) error {
-	servers, err := store.QueryServers(ctx, q)
+	// Only the tools are read; the target's cluster does not matter here.
+	servers, err := store.QueryServers(ctx, q, "")
 	if err != nil {
 		return err
 	}

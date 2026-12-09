@@ -1,0 +1,11 @@
+200 OK
+application/json
+{
+  "authorization_servers": [
+    "https://fleet-gateway.intern.nav.no"
+  ],
+  "bearer_methods_supported": [
+    "header"
+  ],
+  "resource": "https://fleet-gateway.intern.nav.no/mcp/copilot/onboarding"
+}

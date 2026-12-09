@@ -24,13 +24,10 @@ import (
 	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
-// Routes come from the Git file (PILOT_ROUTES_FILE) unless ROUTES_SOURCE is
-// fleet-control (#2641). Then the gateway serves no routes from the file: MCP
-// routes answer 503 and /ready fails until the first valid snapshot (#2797),
-// live or stored (#2892).
-// The file only pins the primary resource.
+// Routes come only from fleet-control (#2641). Until the first valid snapshot,
+// live or stored (#2892), MCP routes answer 503 and /ready fails (#2797).
+// PRIMARY_RESOURCE pins the resource every snapshot must keep.
 const (
-	routesSourceGit          = "git"
 	routesSourceFleetControl = "fleet-control"
 
 	fleetControlSyncInterval = 30 * time.Second
@@ -343,17 +340,14 @@ func (g *Gateway) loadStoredSnapshot(ctx context.Context, f *fleetControlRoutes)
 	slog.Warn("route table loaded from stored snapshot, fleet-control unreachable", "routes", len(routes), "generation", snap.Generation, "age", time.Since(snap.CheckedAt).Round(time.Second).String())
 }
 
-// awaitingSnapshot reports fleet-control mode before the first valid snapshot.
+// awaitingSnapshot reports that no valid snapshot has arrived yet.
 // A valid snapshot is never empty, so an empty table means none has arrived.
 func (g *Gateway) awaitingSnapshot() bool {
-	return g.cfg.RoutesSource == routesSourceFleetControl && len(g.table().Routes) == 0
+	return len(g.table().Routes) == 0
 }
 
 // startRouteSync syncs at startup and then every interval until ctx ends.
 func (g *Gateway) startRouteSync(ctx context.Context, interval time.Duration) {
-	if g.cfg.RoutesSource != routesSourceFleetControl {
-		return
-	}
 	f := &fleetControlRoutes{cfg: g.cfg, client: g.cfg.HTTPClient}
 	g.syncRoutes(ctx, f)
 	if g.awaitingSnapshot() {

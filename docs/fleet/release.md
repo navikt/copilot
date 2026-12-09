@@ -33,9 +33,9 @@ Når en SHA blir erstattet, får den utløpsdato 30 dager fram: `FLEET_CI_WORKFL
 ## Tilbakerulling ved sikkerhetsfeil
 
 1. Flytt `v1` tilbake til P med en gang.
-2. Slå på Pause for `ci` (#3601). Da svarer fleet 503 på alle kall fra CI.
+2. Slå på «Pause deploy fra Git» på `/fleet/pause` (scope `ci`, #3601). Da svarer fleet-control 503 på alle `applysets`-kall fra fleet-ci, også forhåndsvisningen i pull requests. Jobbene går som vanlig.
 3. Fjern C fra listen og deploy. Sjekk at hver pod avviser C.
-4. Slå av Pause.
+4. Slå av pausen for deploy fra Git.
 5. Gå gjennom det som ble skrevet av kjøringer på C.
 
 En flyttet tagg stopper ikke jobber som kjører, og angrer ikke det som er skrevet.

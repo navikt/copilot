@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -99,7 +100,17 @@ func decide(ctx context.Context, getenv func(string) string, d deps, log io.Writ
 	r, _ := apply(ctx, d, c, reqURL, reqToken, sha, objects, decl)
 	if r.resp != nil {
 		v.requestID = r.resp.requestID
-		_, _ = fmt.Fprintf(log, "fleet: HTTP %d, X-Request-Id %q\n", r.resp.code, r.resp.requestID)
+		var st status
+		_ = json.Unmarshal(r.resp.body, &st)
+		reason := knownReason(r.resp.code, st.Reason)
+		switch {
+		case r.resp.code >= 200 && r.resp.code < 300:
+			_, _ = fmt.Fprintf(log, "fleet: HTTP %d, X-Request-Id %q\n", r.resp.code, r.resp.requestID)
+		case reason == "":
+			_, _ = fmt.Fprintf(log, "fleet: HTTP %d, ukjent årsak, X-Request-Id %q\n", r.resp.code, r.resp.requestID)
+		default:
+			_, _ = fmt.Fprintf(log, "fleet: HTTP %d, reason %s, X-Request-Id %q\n", r.resp.code, reason, r.resp.requestID)
+		}
 	}
 	if v.dryRun && r.resp != nil && hasDrift(r.resp.body) {
 		_, _ = fmt.Fprintln(log, "fleet: contract breach: status.drift on pull_request, ignored")

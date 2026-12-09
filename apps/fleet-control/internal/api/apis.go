@@ -382,7 +382,7 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"POST " + ns + "mcpservers/{name}/approval", "mcpservers", s.approveServer},
 		{"POST " + ns + "mcpservers/{name}/revocation", "mcpservers", s.revokeServer},
 		{"POST " + ns + "mcpservers/{name}/rollback", "mcpservers", s.rollbackServer},
-		{"GET " + ns + "mcpservers/{name}/history", "mcpservers", historyOf("MCPServer", serverActions, s.teamReader)},
+		{"GET " + ns + "mcpservers/{name}/history", "mcpservers", historyOf("MCPServer", s.teamReader)},
 		{"GET " + apisPrefix + "/mcpservercatalogentries", "mcpservercatalogentries", listCatalog},
 		{"GET " + ns + "mcpservercatalogentries", "mcpservercatalogentries", listCatalog},
 		{"GET " + ns + "mcpservercatalogentries/{name}", "mcpservercatalogentries", getCatalogEntry},
@@ -395,21 +395,21 @@ func (s *server) apisRoutes(mux *http.ServeMux, a *auth.Authz, adminClientID str
 		{"GET " + ns + "agentprofiles/{name}/generations/{n}", "agentprofiles", s.getProfileGeneration},
 		{"POST " + ns + "agentprofiles/{name}/approval", "agentprofiles", approveProfile},
 		{"POST " + ns + "agentprofiles/{name}/revocation", "agentprofiles", s.revokeProfile},
-		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", agentActionsV1, s.teamReader)},
+		{"GET " + ns + "agentprofiles/{name}/history", "agentprofiles", historyOf("AgentProfile", s.teamReader)},
 		{"GET " + ns + "workloadbindings", "workloadbindings", s.listBindingsNS},
 		{"POST " + ns + "workloadbindings", "workloadbindings", s.createWB},
 		{"GET " + ns + "workloadbindings/{name}", "workloadbindings", s.getBinding},
 		{"PUT " + ns + "workloadbindings/{name}", "workloadbindings", s.putBinding},
 		{"DELETE " + ns + "workloadbindings/{name}", "workloadbindings", methodNotAllowed},
 		{"POST " + ns + "workloadbindings/{name}/revocation", "workloadbindings", s.revokeBindingHTTP},
-		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", nil, s.teamReader)},
+		{"GET " + ns + "workloadbindings/{name}/history", "workloadbindings", historyOf("WorkloadBinding", s.teamReader)},
 		{"GET " + ns + "repositorybindings", "repositorybindings", listRepoBindings},
 		{"POST " + ns + "repositorybindings", "repositorybindings", s.createBinding},
 		{"GET " + ns + "repositorybindings/{name}", "repositorybindings", getRepoBinding},
 		{"PUT " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"DELETE " + ns + "repositorybindings/{name}", "repositorybindings", bindingNotAllowed},
 		{"POST " + ns + "repositorybindings/{name}/revocation", "repositorybindings", revokeBinding},
-		{"GET " + ns + "repositorybindings/{name}/history", "repositorybindings", historyOf(bindingKind, nil, bindingGuard)},
+		{"GET " + ns + "repositorybindings/{name}/history", "repositorybindings", historyOf(bindingKind, bindingGuard)},
 		{"GET " + ns + "agentsessions", "agentsessions", s.listSessions},
 		{"POST " + ns + "agentsessions", "agentsessions", s.createSession},
 		{"GET " + ns + "agentsessions/{name}", "agentsessions", s.getSession},
@@ -684,11 +684,9 @@ type AuditEvent struct {
 	Detail     json.RawMessage `json:"detail,omitempty"`
 }
 
-var agentActionsV1 = []string{"agent_profile_submitted", "agent_profile_access_granted", "agent_profile_team_approved", "agent_profile_published", "agent_profile_revoked", "agent_profile_access_revoked", "metadata_updated", "approval_expired"}
-
 // historyOf serves the audit trail to whoever may read the resource: for an
 // MCPServer also the platform team, which approves it.
-func historyOf(kind string, legacyActions []string, reader func(caller, string) error) apisHandler {
+func historyOf(kind string, reader func(caller, string) error) apisHandler {
 	return func(w http.ResponseWriter, r *http.Request, c caller, db *DB) error {
 		ns, name := r.PathValue("namespace"), r.PathValue("name")
 		if err := reader(c, ns); err != nil {
@@ -701,7 +699,7 @@ func historyOf(kind string, legacyActions []string, reader func(caller, string) 
 		if after.Name != "" {
 			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
 		}
-		items, found, err := db.history(r.Context(), kind, ns, name, legacyActions, after.ID, limit+1)
+		items, found, err := db.history(r.Context(), kind, ns, name, after.ID, limit+1)
 		if err != nil {
 			return err
 		}

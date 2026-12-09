@@ -1,6 +1,6 @@
 # T7: manual prod verification
 
-> Note (2026-11-26): dev and prod fleet-gateway now read routes from fleet-control (`routes_source: fleet-control`, #3059), and `pilot-routes.prod.yaml` is frozen (`routes_freeze_test.go`). Steps that edit or load `pilot-routes.<env>.yaml` are historical. To stop one route today, use «Avpubliser» in `/fleet` or `GATEWAY_DISABLED_ROUTES` (see the runbook).
+> Note (2026-11-26): dev and prod fleet-gateway now read routes from fleet-control (#3059); the `routes_source` switch and the `pilot-routes.<env>.yaml` files have since been removed. Steps that edit or load them are historical. To stop one route today, use «Avpubliser» in `/fleet` or `GATEWAY_DISABLED_ROUTES` (see the runbook).
 
 Run after each prod deploy of fleet-gateway. Cluster `prod-gcp`, namespace `copilot`.
 Step 3 deletes one prod pod. That is the only step that changes prod. Steps 2, 4 and 5 log in and out with your own user, and step 7 writes a temporary local file. Never read secrets (`kubectl get secret`, `nais secret`).
@@ -73,11 +73,11 @@ kubectl -n $NS logs -l app=fleet-gateway --prefix --tail=-1 --since=5m | grep -i
 
 ## 6. Kill switch dry run
 
-Do not merge. On a branch, set `enabled: false` on the `/mcp/copilot/onboarding` route in `apps/fleet-gateway/pilot-routes.prod.yaml`. Run `mise check` and `go test ./...` in `apps/fleet-gateway`; both must pass with the route disabled. Push the branch, but do not deploy it.
+Historical (route files removed): Do not merge. On a branch, set `enabled: false` on the `/mcp/copilot/onboarding` route in `apps/fleet-gateway/pilot-routes.prod.yaml`. Run `mise check` and `go test ./...` in `apps/fleet-gateway`; both must pass with the route disabled. Push the branch, but do not deploy it.
 
 Expected: tests green.
 
-Optional runtime check in dev: dev loads `pilot-routes.dev.yaml` (`pilot_routes_file` in `.nais/dev-gcp.yaml`), not the prod file. On a separate branch, set `enabled: false` on the route in `apps/fleet-gateway/pilot-routes.dev.yaml` and deploy that branch to dev. Calls to the route are then refused and the log shows `route disabled by kill switch`:
+Historical (route files removed): Optional runtime check in dev: dev loads `pilot-routes.dev.yaml` (`pilot_routes_file` in `.nais/dev-gcp.yaml`), not the prod file. On a separate branch, set `enabled: false` on the route in `apps/fleet-gateway/pilot-routes.dev.yaml` and deploy that branch to dev. Calls to the route are then refused and the log shows `route disabled by kill switch`:
 
 ```sh
 kubectl --context dev-gcp -n $NS logs -l app=fleet-gateway --prefix --tail=-1 --since=5m | grep 'kill switch'
