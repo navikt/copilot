@@ -428,7 +428,7 @@ Every committed `audit_events` row is also written to stdout as one JSON line, `
 
 ## Alerts
 
-The PrometheusRule `fleet-control-alerts` in `.nais/app.yaml` links each alert to a section here. Metrics are on `/metrics`, all prefixed `fleet_control_`.
+The PrometheusRule `fleet-control-alerts` in `.nais/app.yaml` links each alert to a section here. The AlertmanagerConfig `fleet-control-slack` sends alerts with `alert_type: custom` and `app` `fleet-control` or `fleet-ci` to #github-copilot-alerts. Metrics are on `/metrics`, all prefixed `fleet_control_`.
 
 ### FleetControlDown
 
@@ -449,6 +449,16 @@ Severity warning. More than 5 failed statements in 10 minutes (`fleet_control_db
 ### FleetControlSnapshotStale
 
 Severity warning. No successful snapshot build of one kind for 10 minutes (`fleet_control_snapshot_last_success_timestamp_seconds`). Snapshots are built when a gateway or the registry polls. Search the logs for `snapshot rebuild failed`. A build refused by the fail-closed checks (for example a route over the team budget) needs the offending MCPServer fixed or revoked. `fleet_control_snapshot_build_duration_seconds` and `fleet_control_snapshot_bytes` show build time and size.
+
+### FleetControlAuditWriteFailing
+
+Severity critical. An `INSERT INTO audit_events` failed in the last 10 minutes (`fleet_control_audit_write_failures_total`). The change in the same transaction rolled back. Read the DB errors in the pod logs. A pause writes its audit row in the same transaction (`internal/api/runs.go`), so it can fail for the same reason. Only if a pause you need fails, stop the runtime directly:
+
+```sh
+kubectl --context <cluster> -n <namespace> scale deployment/<runtime-app> --replicas=0
+```
+
+Then confirm the stop as [Pause and resume](#pause-and-resume-runbook) describes.
 
 ### FleetNodstoppSignal
 
