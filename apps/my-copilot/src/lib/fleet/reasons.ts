@@ -228,6 +228,7 @@ export const REASONS = {
     v1: [403, "forbidden"],
   },
   ServerRevoked: { v1: [409, "blocked"] },
+  SessionExpired: { text: () => "Agentøkten har utløpt. Start en ny agentøkt.", v1: [409, "blocked"] },
   ServiceUnavailable: { v1: [503, "dependency_unavailable"] },
   StaleResourceVersion: {
     text: () => "Noen andre har endret dette. Last inn siden på nytt.",
