@@ -460,7 +460,7 @@ func TestRealPostgresMessageAfterExpiry(t *testing.T) {
 			e := sessEnv(t)
 			e.create(delegated("A111111"), "x1", "studio")
 			e.endLiveRun("x1")
-			e.exec(`UPDATE agent_sessions SET `+col+` = clock_timestamp() - interval '1 second' WHERE name = 'x1'`)
+			e.exec(`UPDATE agent_sessions SET ` + col + ` = clock_timestamp() - interval '1 second' WHERE name = 'x1'`)
 			if rec := do(t, e.h, http.MethodPost, sessBase+"/x1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ReasonSessionExpired) {
 				t.Errorf("message after expiry = %d %s, want 409 SessionExpired", rec.Code, rec.Body)
 			}
