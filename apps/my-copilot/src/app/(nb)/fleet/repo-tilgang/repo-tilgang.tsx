@@ -58,6 +58,7 @@ export function CreateRepoBinding({ team }: { team: string }) {
             description="Skriv eier/navn, for eksempel navikt/copilot."
             name="repository"
             autoComplete="off"
+            onChange={() => setLookupError(undefined)}
             error={lookupError ?? post.error?.fields?.repository}
           />
           <Button type="button" variant="secondary" loading={looking} onClick={lookup}>

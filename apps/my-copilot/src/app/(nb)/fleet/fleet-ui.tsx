@@ -64,6 +64,7 @@ export const ACTIONS: Record<string, string> = {
   approval_expired: "Versjonen utløp",
   repository_binding_created: "Repo-tilgang gitt",
   repository_binding_revoked: "Repo-tilgang fjernet",
+  binding_declaration_verified: "Repoet bekreftet tilgangen",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (

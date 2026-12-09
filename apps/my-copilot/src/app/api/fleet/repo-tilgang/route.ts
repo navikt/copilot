@@ -31,6 +31,7 @@ function fleetFailure(err: unknown) {
       : e.fields.includes("spec.defaultBranch")
         ? fail("Ugyldig branch.", 422, { defaultBranch: "Skriv et branchnavn, for eksempel main." })
         : fail("Fleet godtok ikke endringen. Sjekk feltene og prøv igjen.", 422);
+  if (e?.status === 400) return fail("Fleet godtok ikke endringen. Last inn siden på nytt og prøv igjen.", 400);
   if (e?.status === 401) return fail("Logg inn på nytt og prøv igjen.", 401);
   if (e?.status === 403 || e?.status === 404) return fail("Du har ikke tilgang til dette teamet i Fleet.", 403);
   return fail("Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt.", 503);

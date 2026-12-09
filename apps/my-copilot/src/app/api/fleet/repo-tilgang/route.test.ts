@@ -102,3 +102,12 @@ describe("POST /api/fleet/repo-tilgang", () => {
     expect(text).not.toContain("SERVER-SECRET");
   });
 });
+
+describe("fleet-control 400", () => {
+  it("has its own message, not the unavailable one", async () => {
+    api.revokeRepoBinding.mockRejectedValue(new FleetControlError(400, "ReasonRequired", "SERVER-SECRET"));
+    const res = await post({ action: "revoke", team: "team-a", name: "demo-1", reason: "ok" });
+    expect(res.status).toBe(400);
+    expect(await res.text()).not.toContain("SERVER-SECRET");
+  });
+});
