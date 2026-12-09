@@ -52,6 +52,13 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		if err != nil {
 			return err
 		}
+		// F183: servers before any grant row (auditLapsedGrants), in serverRef order, as a narrowing
+		// publish locks its server before the grant rows it revokes.
+		for _, gr := range spec.Grants {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = $1 AND name = $2 FOR SHARE`, gr.ServerRef.Namespace, gr.ServerRef.Name); err != nil {
+				return err
+			}
+		}
 		if !create {
 			if err := requireResourceVersion(m.ResourceVersion, row.RV); err != nil {
 				return err
@@ -62,7 +69,9 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			}
 			var same bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_profile_generations WHERE namespace = $1 AND name = $2
-				AND spec_hash = $5 AND (generation = $4 OR (generation = $3 AND created_at > now() - $6::interval)))`,
+				AND spec_hash = $5 AND ((generation = $4 AND NOT EXISTS (SELECT 1 FROM agent_profile_grants a
+					WHERE a.namespace = $1 AND a.name = $2 AND a.generation = $4 AND a.basis = 'Level' AND a.revoked_at IS NOT NULL))
+				OR (generation = $3 AND created_at > now() - $6::interval)))`,
 				ns, name, row.Pending, row.Published, hash, pendingValidity).Scan(&same); err != nil {
 				return err
 			}

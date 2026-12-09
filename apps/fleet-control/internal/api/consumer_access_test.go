@@ -167,7 +167,7 @@ func TestRealPostgresConsumerAccessWidenNarrow(t *testing.T) {
 	}
 	// 6: Level grants are revoked; 7: Consent stays.
 	for _, name := range []string{"waiting", "early"} {
-		if _, g := e.grantOf(name); g.Granted || g.Basis != "Level" || g.Reason != "AccessRevoked" {
+		if _, g := e.grantOf(name); g.Granted || g.Basis != "Level" || g.GrantedAt != nil {
 			t.Fatalf("%s: narrowing must revoke the Level grant: %+v", name, g)
 		}
 	}
@@ -323,6 +323,7 @@ func TestClassifyConsumerAccess(t *testing.T) {
 		{"5: to unset publishes", spec(accessApproveWrites, nil, "a"), spec("", nil, "a"), false},
 		{"11: Write to Read under Open", spec(accessOpen, map[string]string{"a": "write"}, "a"), spec(accessOpen, map[string]string{"a": "read"}, "a"), true},
 		{"19: stricter level and a new tool", spec(accessOpen, nil, "a"), spec("", nil, "a", "b"), true},
+		{"non-string level escalates", spec("", nil, "a"), json.RawMessage(`{"consumerAccess":1,"dataCategory":"Intern","allowedTools":["a"]}`), true},
 		{"unknown level escalates", spec("", nil, "a"), json.RawMessage(`{"consumerAccess":"Other","dataCategory":"Intern","allowedTools":["a"]}`), true},
 	} {
 		if got := model.Classify(c.prev, c.next, false); got.Escalates != c.escalates {
@@ -353,5 +354,49 @@ func TestRealPostgresConsumerAccessRevokedLevelIsPending(t *testing.T) {
 	e.want(200, "POST", nsBase+"aksel-studio/agentprofiles/two/approval", person("B444444"), grantBody(1, "team-b/kodeverk", hash["team-b/kodeverk"]))
 	if q, g := e.grantOf("two"); !g.Granted || g.Basis != "Consent" || q.Status.PublishedGeneration != 1 {
 		t.Fatalf("the owner team's grant after a level revoke is Consent and publishes: %+v %+v", g, q.Status)
+	}
+}
+
+// A tool the server no longer lists is not covered: removing it (a narrowing)
+// revokes the Level grant. The team then submits the same spec again and gets
+// a new pending generation, not a metadata-only update.
+func TestRealPostgresConsumerAccessToolRemovedRevokes(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", withAccess(accessOpen, nil), "lookup", "other")
+	submitStudio(e, "user", "team-b/kodeverk=other")
+	submitStudio(e, "lk", "team-b/kodeverk=lookup")
+	if _, g := e.grantOf("user"); !g.Granted || g.Basis != "Level" {
+		t.Fatalf("Open must grant by level: %+v", g)
+	}
+	if n := e.putAccess("kodeverk", withAccess(accessOpen, nil), "lookup"); n.Status.Pending != nil {
+		t.Fatalf("removing a tool must publish at once: %+v", n.Status)
+	}
+	if _, g := e.grantOf("user"); g.Granted {
+		t.Fatalf("a removed tool must revoke the Level grant: %+v", g)
+	}
+	if _, g := e.grantOf("lk"); !g.Granted {
+		t.Fatalf("a tool still listed keeps its Level grant: %+v", g)
+	}
+	e.putAccess("kodeverk", nil, "lookup")
+	p, _ := e.grantOf("lk")
+	q := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/lk", person("A111111"), profileJSON("aksel-studio", "lk", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	if q.Status.Pending == nil || q.Status.Pending.Generation != 2 {
+		t.Fatalf("an identical resubmission after a level revoke must make a new pending generation: %+v", q.Status)
+	}
+}
+
+// A rollback that restores a tool on an Open server widens: a tool the server
+// does not list is never covered.
+func TestLevelWidens(t *testing.T) {
+	open1 := MCPServerSpec{ConsumerAccess: accessOpen, DataCategory: "Intern", AllowedTools: []string{"a"}}
+	open2 := MCPServerSpec{ConsumerAccess: accessOpen, DataCategory: "Intern", AllowedTools: []string{"a", "b"}}
+	if !levelWidens(open1, open2) {
+		t.Fatal("restoring a tool under Open must widen")
+	}
+	if levelWidens(open2, open1) {
+		t.Fatal("removing a tool must not widen")
+	}
+	if levelCovers(open2, nil) {
+		t.Fatal("no tools covers nothing")
 	}
 }

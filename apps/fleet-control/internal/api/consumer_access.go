@@ -6,8 +6,11 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/navikt/copilot/fleet-control/internal/canon"
 )
 
 // Consumer access level grants (F183, option B). One grant per (profile,
@@ -95,7 +98,7 @@ type pendingRef struct {
 // commit, grantPendingByLevel gives those next covers.
 func reconcileLevelGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, prev, next MCPServerSpec, approvedBy string) ([]pendingRef, error) {
 	key := ns + "/" + name
-	if prev.ConsumerAccess != next.ConsumerAccess {
+	if accessName(prev.ConsumerAccess) != accessName(next.ConsumerAccess) {
 		change := "narrowing"
 		if levelWidens(prev, next) {
 			change = "widening"
@@ -110,7 +113,10 @@ func reconcileLevelGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name str
 	}
 	rows, err := tx.Query(ctx, `SELECT a.namespace, a.name, a.generation, COALESCE(g.spec->'grants', 'null')::text FROM agent_profile_grants a
 		JOIN agent_profile_generations g ON g.namespace = a.namespace AND g.name = a.name AND g.generation = a.generation
-		WHERE a.server = $1 AND a.basis = 'Level' AND a.revoked_at IS NULL ORDER BY 1, 2, 3`, key)
+		JOIN agent_profile_resources r ON r.namespace = a.namespace AND r.name = a.name
+		WHERE a.server = $1 AND a.basis = 'Level' AND a.revoked_at IS NULL AND a.lapsed_at IS NULL
+		  AND (a.generation = r.pending_generation OR (a.generation = r.published_generation AND NOT r.revoked))
+		ORDER BY 1, 2, 3`, key)
 	if err != nil {
 		return nil, err
 	}
@@ -126,9 +132,9 @@ func reconcileLevelGrants(ctx context.Context, tx pgx.Tx, c caller, ns, name str
 	notified := map[string]bool{}
 	for _, lg := range list {
 		var grants []AgentGrantV1
-		_ = json.Unmarshal([]byte(lg.Grants), &grants) // unparsable: no tools, revoked below
+		bad := json.Unmarshal([]byte(lg.Grants), &grants) != nil // unparsable: revoked (fail closed)
 		i := slices.IndexFunc(grants, func(g AgentGrantV1) bool { return g.ServerRef.key() == key })
-		if i >= 0 && levelCovers(next, grants[i].AllowedTools) {
+		if !bad && i >= 0 && levelCovers(next, grants[i].AllowedTools) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_profile_grants SET revoked_at = clock_timestamp() WHERE namespace = $1 AND name = $2 AND generation = $3 AND server = $4`,
@@ -204,8 +210,15 @@ func (d *DB) grantPendingByLevel(ctx context.Context, c caller, refs []pendingRe
 			if !now.Before(g.pendingExpiresAt()) {
 				return nil
 			}
+			// The checks grantProfile makes on stored content: a pre-revoke or blocked generation stays pending (logged).
 			if err := approvableProfileAfterRevoke(ctx, tx, row, g.CreatedAt); err != nil {
-				return err // a pre-revoke generation: logged, stays pending
+				return err
+			}
+			if !strings.HasPrefix(g.Hash, canon.Prefix) {
+				return nil
+			}
+			if err := profileGenNotBlocked(ctx, tx, p.NS, p.Name, g); err != nil {
+				return err
 			}
 			if err := levelGrantsTx(ctx, tx, c, p.NS, p.Name, p.Gen, g.Spec, g.GrantHashes); err != nil {
 				return err

@@ -150,6 +150,10 @@ func openDataCategory(dc string) bool { return dc == "Aapen" || dc == "Intern" }
 // below Fortrolig; a tool without toolRisk follows defaultRisk, and without
 // that it is write. readOnlyHint from the server is never read.
 func levelCovers(spec MCPServerSpec, tools []string) bool {
+	// Only tools the server still lists; no tools covers nothing (fail closed).
+	if len(tools) == 0 || slices.ContainsFunc(tools, func(t string) bool { return !slices.Contains(spec.AllowedTools, t) }) {
+		return false
+	}
 	switch spec.ConsumerAccess {
 	case accessOpen:
 		return openDataCategory(spec.DataCategory)

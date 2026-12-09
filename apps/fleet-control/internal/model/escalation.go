@@ -116,8 +116,8 @@ func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 			// F183: a looser level is a widening; a stricter one publishes at once.
 			var a, b string
 			_ = json.Unmarshal(p[k], &a)
-			_ = json.Unmarshal(n[k], &b)
-			if AccessLevelRank(b) > AccessLevelRank(a) || AccessLevelRank(b) < 0 {
+			bad := !absent(n[k]) && json.Unmarshal(n[k], &b) != nil // not a string: escalate
+			if bad || AccessLevelRank(b) > AccessLevelRank(a) || AccessLevelRank(b) < 0 {
 				esc("consumer access changed from %q to %q", a, b)
 			}
 		case "registry":
