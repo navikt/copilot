@@ -210,6 +210,10 @@ func TestRealPostgresSessionAutonomousVisibility(t *testing.T) {
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A222222"), ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"tittel"`) || !strings.Contains(rec.Body.String(), `"server":"copilot/dolly"`) {
 		t.Errorf("ApproverOnly: approver's requests = %d %s", rec.Code, rec.Body)
 	}
+	// F181: the starter cannot approve, so under ApproverOnly does not read the arguments either.
+	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("A111111"), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("ApproverOnly: starter's requests = %d, want 404", rec.Code)
+	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/godkj/inputrequests", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("other team requests = %d, want 404", rec.Code)
 	}
@@ -444,7 +448,7 @@ func TestRealPostgresSessionList(t *testing.T) {
 // mayDecide needs membership of the team now for ProfileTeam, also when the route's own scope check is
 // bypassed. Guard: the c.in check in mayDecide.
 func TestMayDecideProfileTeamNeedsMember(t *testing.T) {
-	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
+	sess := sessionRow{NS: "team-a", Visibility: VisibilityTeam, CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
 	if err := mayDecide(sess, "ProfileTeam", caller{Oid: testOid("C333333")}); err == nil {
 		t.Error("a non-member may decide")
 	}

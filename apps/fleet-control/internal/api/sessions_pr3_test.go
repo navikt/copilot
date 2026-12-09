@@ -390,6 +390,54 @@ func TestRealPostgresAutonomousWithoutVisibilityFailsClosed(t *testing.T) {
 	}
 }
 
+// Nor is a request in such a row decided. Guard: the stored-visibility check in mayDecide (reverted, 200).
+func TestRealPostgresDecisionWithoutVisibilityFailsClosed(t *testing.T) {
+	e := sessEnv(t)
+	autonomousViaApp(t, e, "gml")
+	e.exec(`UPDATE agent_sessions SET visibility = NULL WHERE name = 'gml'`)
+	id := e.pendingRequest("gml", "ProfileTeam")
+	if rec := decide(e, delegated("A222222"), "gml", id, argsHash); rec.Code != http.StatusNotFound {
+		t.Errorf("decision = %d %s, want 404", rec.Code, rec.Body)
+	}
+}
+
+// An app's list filters hidden Autonomous agentøkter in SQL, before LIMIT: a non-member still pages to their own.
+// Guard: the membership parameter in listSessions (reverted, the first page is empty with no continue).
+func TestRealPostgresAppListPagesPastHiddenAutonomous(t *testing.T) {
+	e := sessEnv(t)
+	autonomousViaApp(t, e, "aaa")
+	e.create(userTok("A111111"), "aab", "lag")
+	e.create(delegated("C333333"), "zzz", "studio")
+	if rec := do(t, e.h, http.MethodGet, sessBase+"?limit=1", delegated("C333333"), ""); !strings.Contains(rec.Body.String(), `"zzz"`) {
+		t.Errorf("non-member list = %d %s, want their own agentøkt", rec.Code, rec.Body)
+	}
+}
+
+// Profile revocation takes the kill-switch lock before the profile row, the order session starts use; else a
+// queued engage deadlocks a revoke against a start. Guard: lockSwitchShared at the top of revokeProfileV1
+// (reverted, the revoke holds the profile row while it waits).
+func TestRealPostgresRevokeTakesSwitchLockBeforeProfile(t *testing.T) {
+	e := newRunEnv(t)
+	tx, err := e.db.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(t.Context(), `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- e.db.revokeProfileV1(context.Background(), caller{Ident: "A111111", Oid: testOid("A111111"), Teams: []string{"team-a"}}, "A111111", "team-a", "studio", "test", nil)
+	}()
+	waitForLockWait(t, e.db)
+	if _, err = tx.Exec(t.Context(), `SELECT 1 FROM agent_profile_resources WHERE namespace = 'team-a' AND name = 'studio' FOR UPDATE NOWAIT`); err != nil {
+		t.Errorf("the revoke holds the profile row while it waits for the kill-switch lock: %v", err)
+	}
+	_ = tx.Rollback(t.Context())
+	<-done
+}
+
 // The OBO exception (part 6.1, 14.13): the app decides who its users are, so a person outside the team starts
 // a Delegated agentøkt through it, and reads only their own. Guard: no membership check in sessionScope
 // (restored, 403).
@@ -540,7 +588,7 @@ func TestEmptyIdentitiesFailClosed(t *testing.T) {
 	if (sessionRow{PersonOid: &person}).contentFor(caller{Oid: person}) {
 		t.Error("a caller with no azp reads a Delegated agentøkt with no stored azp")
 	}
-	sess := sessionRow{NS: "team-a", CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
+	sess := sessionRow{NS: "team-a", Visibility: VisibilityTeam, CreatedByAzp: appClientID, CreatedBy: `{"kind":"User","oid":"` + testOid("A111111") + `"}`}
 	if err := mayDecide(sess, "ProfileTeam", caller{Teams: []string{"team-a"}, ClientID: appClientID, Azp: appClientID}); err == nil {
 		t.Error("a caller without oid may decide")
 	}

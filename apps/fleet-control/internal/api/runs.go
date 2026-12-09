@@ -128,6 +128,12 @@ var (
 // call row. A bulk update of agent_sessions locks its rows in uid order.
 const killSwitchLock = `hashtextextended('fleet-control/kill-switch', 0)`
 
+// lockSwitchShared takes the kill-switch lock shared for the rest of tx.
+func lockSwitchShared(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`)
+	return err
+}
+
 // runSwitchOn is true when a kill switch covers session alias s.
 const runSwitchOn = `EXISTS (SELECT 1 FROM runtime_kill_switches k WHERE k.scope IN ('global', 'team:' || s.namespace))`
 
@@ -237,8 +243,8 @@ func (d *DB) SetKillSwitch(ctx context.Context, by caller, scope string, on bool
 // killProfileRuns kills the live runs of every open agentøkt under profile ns/name and closes those
 // agentøkter: a revoked or changed profile ends them (part 2, ProfileRevoked/ProfileChanged).
 func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedReason string) error {
-	// The lock order starts here whatever the caller took: shared, so a caller holding it already is not blocked.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(`+killSwitchLock+`)`); err != nil {
+	// Callers take it before the profile row; taking it again here is a no-op and covers any new caller.
+	if err := lockSwitchShared(ctx, tx); err != nil {
 		return err
 	}
 	rows, err := tx.Query(ctx, `SELECT r.uid::text FROM agent_runs r JOIN agent_sessions s ON s.uid = r.session_uid
@@ -248,6 +254,10 @@ func killProfileRuns(ctx context.Context, tx pgx.Tx, c caller, ns, name, closedR
 	}
 	uids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
+		return err
+	}
+	// Every session of the profile in uid order before endRun locks them one by one in run order.
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM agent_sessions WHERE profile_namespace = $1 AND profile_name = $2 ORDER BY uid FOR UPDATE`, ns, name); err != nil {
 		return err
 	}
 	for _, uid := range uids {

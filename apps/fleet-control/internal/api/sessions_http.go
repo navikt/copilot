@@ -20,9 +20,11 @@ import (
 )
 
 // The agentøkt routes under /apis (#3812 PR2, okter-design part 1, 3, 4, 5 and 14). Who reads what:
-//   - metadata: the team (via /fleet), team copilot (the operator team) and the app that started it;
+//   - metadata: the team (via /fleet or the team's apps), team copilot (the operator team), and the app a
+//     Delegated agentøkt was started through;
 //   - content (title, message, events, input requests with arguments): Delegated, only the person
-//     through the app that started it; Autonomous, the team unless the profile says ApproverOnly.
+//     through the app that started it; Autonomous, the team via /fleet or any of its apps unless the
+//     profile says ApproverOnly.
 //
 // Anyone else gets 404, the same answer as for a name that does not exist. Every content read is audited.
 
@@ -379,9 +381,10 @@ func (s *server) listSessions(w http.ResponseWriter, r *http.Request, c caller, 
 	if err != nil {
 		return err
 	}
-	// An app lists only what it started; via /fleet the team and team copilot list all, as metadata.
+	// An app lists what the person started through it and, for a member, the team's Autonomous agentøkter;
+	// via /fleet the team and team copilot list all, as metadata. Filtered in SQL before LIMIT, so pages stay full.
 	rows, err := db.pool.Query(r.Context(), `SELECT `+sessionCols+` FROM agent_sessions s
-		WHERE s.namespace = $1 AND s.name > $2 AND ($3 = '' OR s.person_oid IS NULL OR (s.created_by_azp = $3 AND s.person_oid = $5)) ORDER BY s.name LIMIT $4`, ns, after.Name, c.ClientID, limit+1, c.Oid)
+		WHERE s.namespace = $1 AND s.name > $2 AND ($3 = '' OR (s.person_oid IS NULL AND $6) OR (s.created_by_azp = $3 AND s.person_oid = $5)) ORDER BY s.name LIMIT $4`, ns, after.Name, c.ClientID, limit+1, c.Oid, c.in(ns))
 	if err != nil {
 		return err
 	}
@@ -819,14 +822,22 @@ func mayDecide(s sessionRow, policy string, c caller) error {
 		if c.ClientID == "" {
 			return stErr(http.StatusForbidden, ReasonForbidden, "answer this request in the team's app, not in /fleet")
 		}
-		// F181: nobody approves their own; the person who started the agentøkt does not approve its requests.
-		var by struct{ Oid string }
-		if json.Unmarshal([]byte(s.CreatedBy), &by) != nil || by.Oid == "" || c.Oid == "" || by.Oid == c.Oid {
+		// A row an older version wrote without visibility is not decided on (fail closed).
+		if s.Visibility != VisibilityTeam && s.Visibility != VisibilityApproverOnly {
+			return errV1NotFound
+		}
+		if !s.notStarter(c) {
 			return stErr(http.StatusForbidden, ReasonForbidden, "another member of the team must answer a request in an agentøkt you started")
 		}
 		return nil
 	}
 	return errV1NotFound
+}
+
+// notStarter is F181: the caller has an oid and is not the person who started the agentøkt.
+func (s sessionRow) notStarter(c caller) bool {
+	var by struct{ Oid string }
+	return json.Unmarshal([]byte(s.CreatedBy), &by) == nil && by.Oid != "" && c.Oid != "" && by.Oid != c.Oid
 }
 
 // TerminationRequest is POST .../termination.
@@ -933,6 +944,22 @@ func (d *DB) eventsAfter(ctx context.Context, s sessionRow, after int64, limit i
 	})
 }
 
+// eventKept is nil for no cursor or a stored id. An id that is not stored (replaced deltas, retention, or never
+// sent) is 410 EventsExpired: the app reads the agentøkt again (part 3).
+func (d *DB) eventKept(ctx context.Context, s sessionRow, after int64) error {
+	if after == 0 {
+		return nil
+	}
+	var kept bool
+	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_session_events WHERE session_uid = $1 AND id = $2)`, s.UID, after).Scan(&kept); err != nil {
+		return err
+	}
+	if !kept {
+		return stErr(http.StatusGone, ReasonEventsExpired, "event %d is no longer stored; read the agentøkt again", after)
+	}
+	return nil
+}
+
 // eventCursor reads where to start: Last-Event-ID wins over ?after; both are whole numbers.
 func eventCursor(r *http.Request) (int64, error) {
 	v := r.Header.Get("Last-Event-ID")
@@ -990,15 +1017,8 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 	if err != nil {
 		return err
 	}
-	// An id that is not stored (replaced deltas, retention, or never sent) is 410: the app reads the agentøkt again (part 3).
-	if after > 0 {
-		var kept bool
-		if err = db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_session_events WHERE session_uid = $1 AND id = $2)`, sess.UID, after).Scan(&kept); err != nil {
-			return err
-		}
-		if !kept {
-			return stErr(http.StatusGone, ReasonEventsExpired, "event %d is no longer stored; read the agentøkt again", after)
-		}
+	if err = db.eventKept(ctx, sess, after); err != nil {
+		return err
 	}
 	if err = db.auditContentRead(ctx, c, sess, "events"); err != nil {
 		return err
@@ -1012,6 +1032,9 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 			return stErr(http.StatusBadRequest, ReasonBadRequest, "invalid continue")
 		case cur.ID > 0:
 			after = max(after, cur.ID)
+			if err = db.eventKept(ctx, sess, after); err != nil {
+				return err
+			}
 		}
 		events, evErr := db.eventsAfter(ctx, sess, after, limit+1)
 		if evErr != nil {
@@ -1064,6 +1087,14 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		}
 		_ = rc.Flush()
 		if len(events) == eventPageSize {
+			// A long replay still rechecks access when it is due.
+			select {
+			case <-recheck.C:
+				if !s.streamStillReadable(ctx, db, c, sess) {
+					return nil
+				}
+			default:
+			}
 			continue
 		}
 		if len(events) == 0 {
@@ -1124,7 +1155,7 @@ func (s *server) listInputRequests(w http.ResponseWriter, r *http.Request, c cal
 	if err != nil {
 		return err
 	}
-	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.in(sess.NS)
+	approverOnly := !sess.delegated() && sess.Visibility == VisibilityApproverOnly && c.in(sess.NS) && sess.notStarter(c)
 	// /fleet never shows the arguments of a Delegated agentøkt (part 14.11), even to its person.
 	if (!sess.contentFor(c) && !approverOnly) || (sess.delegated() && c.ClientID == "") {
 		return errV1NotFound
