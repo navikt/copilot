@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const sessBase = apisPrefix + "/namespaces/team-a/agentsessions"
@@ -257,6 +259,18 @@ func TestRealPostgresDecisionAutonomous(t *testing.T) {
 	e.create(userTok("A111111"), "aut", "lag")
 	e.endLiveRun("aut")
 	id := e.pendingRequest("aut", "ProfileTeam")
+	if got := e.scalar(`SELECT count(*)::text FROM run_tokens t JOIN agent_runs r ON r.uid = t.run_uid JOIN agent_sessions s ON s.uid = r.session_uid WHERE s.name = 'aut'`); got != "0" {
+		t.Errorf("Autonomous runs hold %s tokens, want 0", got)
+	}
+	// An app that is not bound in a live workload binding is 401 before any decision, Approve or Reject.
+	// Guard: sessionScope at the top of decideInput.
+	unbound := "user:99999999-9999-9999-9999-999999999999:A222222"
+	for _, d := range []string{"Approve", "Reject"} {
+		rec := do(t, e.h, http.MethodPost, sessBase+"/aut/inputrequests/"+id+"/decision", unbound, `{"decision":"`+d+`","argumentsHash":"`+argsHash+`"}`)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s from an unbound app = %d %s, want 401", d, rec.Code, rec.Body)
+		}
+	}
 	if rec := decide(e, appClientID, "aut", id, argsHash); rec.Code != http.StatusUnauthorized {
 		t.Errorf("app token = %d, want 401", rec.Code)
 	}
@@ -479,38 +493,114 @@ func TestPrepareRefusesTokenForAnotherOid(t *testing.T) {
 	if st := o.prepare(t.Context(), "Bearer "+delegated("A111111"), newUUID(), testOid("A111111"), time.Now().Add(time.Hour)); st.cause != "oid_mismatch" {
 		t.Errorf("cause = %q, want oid_mismatch", st.cause)
 	}
+	// Both empty: never seal under no oid. Guard: oid == "" in prepare.
+	o.obo = &fakeOBO{exp: time.Now().Add(30 * time.Minute), oid: "-"}
+	if st := o.prepare(t.Context(), "Bearer x", newUUID(), "", time.Now().Add(time.Hour)); st.cause != "oid_mismatch" {
+		t.Errorf("empty oid: cause = %q, want oid_mismatch", st.cause)
+	}
 	o.obo = &fakeOBO{exp: time.Now().Add(30 * time.Minute), oid: testOid("A111111")}
 	if st := o.prepare(t.Context(), "Bearer "+delegated("A111111"), newUUID(), testOid("A111111"), time.Now().Add(time.Hour)); st.cause != "" {
 		t.Errorf("matching oid: cause = %q, want none", st.cause)
 	}
 }
 
-// A follow-up runs under the binding stored on the agentøkt, not the app's binding now. Guard: the
-// BindingNS/BindingName check in lockForRun (reverted, the message starts a kjøring).
+// A follow-up runs under the binding stored on the agentøkt, not the app's binding now. Guard: the stored
+// binding check in lockForRun (reverted, the message and the decision start a kjøring).
 func TestRealPostgresFollowUpNeedsStoredBinding(t *testing.T) {
 	e := sessEnv(t)
 	e.create(delegated("A111111"), "f1", "studio")
 	e.endLiveRun("f1")
 	e.exec(`UPDATE agent_sessions SET binding_name = 'en-annen' WHERE name = 'f1'`)
-	if rec := do(t, e.h, http.MethodPost, sessBase+"/f1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "started under another") {
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/f1/messages", delegated("A111111"), `{"text":"hei"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "started under") {
 		t.Errorf("message under another binding = %d %s, want 403", rec.Code, rec.Body)
+	}
+	id := e.pendingRequest("f1", "SessionPrincipal")
+	if rec := decide(e, delegated("A111111"), "f1", id, argsHash); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "started under") {
+		t.Errorf("decision under another binding = %d %s, want 403", rec.Code, rec.Body)
+	}
+	// No binding at all (a caller without an app) never continues an agentøkt started through one.
+	peek, err := e.db.sessionByName(t.Context(), "team-a", "f1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = pgx.BeginFunc(t.Context(), e.db.pool, func(tx pgx.Tx) error { _, lockErr := lockForRun(t.Context(), tx, nil, peek); return lockErr })
+	if err == nil || !strings.Contains(err.Error(), "started under") {
+		t.Errorf("lockForRun without a binding = %v, want 403", err)
 	}
 }
 
-// The stream ends at the first of the agentøkt's expiry, the token's exp and the access interval. Guards:
-// each of the three bounds in streamDeadline.
+// The stream ends at the first of the agentøkt's expiry, its idle expiry, the token's exp and the access
+// interval. Guards: each bound in streamDeadline.
 func TestStreamDeadline(t *testing.T) {
 	now := time.Now()
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	if d := streamDeadline(r, now.Add(time.Hour)); d.After(now.Add(sseAccessInterval + time.Second)) {
+	far := now.Add(time.Hour)
+	if d := streamDeadline(caller{TokenExp: far}, sessionRow{Expires: far, IdleExpires: far}); d.After(now.Add(sseAccessInterval + time.Second)) {
 		t.Errorf("deadline %s past the access interval", d)
 	}
-	if d := streamDeadline(r, now.Add(time.Minute)); !d.Equal(now.Add(time.Minute)) {
-		t.Errorf("deadline %s, want the agentøkt's expiry", d)
+	for name, sess := range map[string]sessionRow{"expiry": {Expires: now.Add(time.Minute), IdleExpires: far}, "idle expiry": {Expires: far, IdleExpires: now.Add(time.Minute)}} {
+		if d := streamDeadline(caller{TokenExp: far}, sess); !d.Equal(now.Add(time.Minute)) {
+			t.Errorf("deadline %s, want the agentøkt's %s", d, name)
+		}
 	}
-	r.Header.Set("Authorization", "Bearer "+fakeJWT(now.Add(2*time.Minute), "x"))
-	if d := streamDeadline(r, now.Add(time.Hour)); d.Unix() != now.Add(2*time.Minute).Unix() {
+	if d := streamDeadline(caller{TokenExp: now.Add(time.Minute)}, sessionRow{Expires: far, IdleExpires: far}); !d.Equal(now.Add(time.Minute)) {
 		t.Errorf("deadline %s, want the token's exp", d)
+	}
+}
+
+// sessionEvents serves nothing past the deadline: an expired agentøkt's stream sends no event. Guard: the
+// context deadline in sessionEvents (reverted, the stored events go out).
+func TestRealPostgresStreamNothingPastDeadline(t *testing.T) {
+	e := sessEnv(t)
+	e.create(delegated("A111111"), "d1", "studio")
+	e.exec(`UPDATE agent_sessions SET expires_at = now() - interval '1 second', idle_expires_at = now() - interval '1 second' WHERE name = 'd1'`)
+	start := time.Now()
+	if got := streamIDs(t, e, "d1", ""); len(got) != 0 || time.Since(start) > 2*time.Second {
+		t.Errorf("expired stream sent %v after %s, want nothing at once", got, time.Since(start))
+	}
+}
+
+// A stream without a verified token exp is refused before it opens. Guard: the TokenExp check in sessionEvents.
+func TestRealPostgresStreamNeedsTokenExp(t *testing.T) {
+	e := sessEnv(t)
+	autonomousProfile(t, e, "lag", "")
+	e.create(userTok("A111111"), "x1", "lag")
+	noExp := `claims:{"azp":"` + adminID + `","NAVident":"A222222","preferred_username":"A222222","tid":"` + testTenant + `","oid":"` + testOid("A222222") + `"}`
+	req := httptest.NewRequest(http.MethodGet, sessBase+"/x1/events", nil)
+	req.Header.Set("Authorization", "Bearer "+noExp)
+	req.Header.Set("Accept", "text/event-stream")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("stream without exp = %d %s, want 401", rec.Code, rec.Body)
+	}
+	req.Header.Set("Authorization", "Bearer "+userTok("A222222"))
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	rec = httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req.WithContext(ctx))
+	if rec.Code != http.StatusOK {
+		t.Errorf("stream with exp = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+// An open stream checks access again and ends when the app's binding stops binding it. Guard: the recheck case
+// in sessionEvents (reverted, the stream runs to the 3 s cap).
+func TestRealPostgresStreamEndsOnRevoke(t *testing.T) {
+	e := sessEnv(t)
+	old := sseRecheck
+	sseRecheck = 100 * time.Millisecond
+	t.Cleanup(func() { sseRecheck = old })
+	e.create(delegated("A111111"), "v1", "studio")
+	binding := e.scalar(`SELECT binding_name FROM agent_sessions WHERE name = 'v1'`)
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		// The binding stops binding the app without closing the agentøkt, so only the recheck can end the stream.
+		_, _ = e.db.pool.Exec(context.Background(), `UPDATE workload_binding_generations SET revoked_at = now() WHERE namespace = 'team-a' AND name = $1`, binding)
+	}()
+	start := time.Now()
+	streamIDs(t, e, "v1", "")
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("stream ran %s after revoke, want an end within the recheck", time.Since(start))
 	}
 }
 

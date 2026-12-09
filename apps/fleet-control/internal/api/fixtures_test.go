@@ -147,6 +147,9 @@ func (f *fakeOBO) Exchange(_ context.Context, userToken string) (string, error) 
 	if f.oid != "" {
 		oid = f.oid
 	}
+	if oid == "-" {
+		oid = ""
+	}
 	return fakeJWT(f.exp, oid), nil
 }
 

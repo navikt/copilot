@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -97,7 +98,7 @@ func fakeTexas(t *testing.T) *httptest.Server {
 			// leaves the claim out.
 			// A fifth part sets oid (empty: no oid); otherwise oid follows from the NAVident.
 			if parts := strings.Split(in.Token, ":"); len(parts) >= 3 && len(parts) <= 5 && parts[0] == "user" {
-				claims := map[string]any{"active": true, "azp": parts[1], "NAVident": parts[2], "preferred_username": parts[2], "tid": testTenant, "oid": testOid(parts[2])}
+				claims := map[string]any{"active": true, "azp": parts[1], "NAVident": parts[2], "preferred_username": parts[2], "tid": testTenant, "oid": testOid(parts[2]), "exp": time.Now().Add(time.Hour).Unix()}
 				if len(parts) == 5 {
 					claims["oid"] = parts[4]
 					if parts[4] == "" {

@@ -33,6 +33,9 @@ const (
 	sseAccessInterval = 5 * time.Minute
 )
 
+// sseRecheck is how often an open stream checks the caller's access again (a var for tests).
+var sseRecheck = 30 * time.Second
+
 // liveBindingSQL finds the live workload for a client id ($1) and its published, unrevoked binding with
 // principal Delegated. The live index allows one row per client id.
 const liveBindingSQL = `SELECT r.namespace, r.name, r.uid::text, r.published_generation, g.spec->'profileRef'->>'name', w.client_id::text, w.cluster, w.app
@@ -569,10 +572,6 @@ func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow
 		if err := lockLiveBinding(ctx, tx, b); err != nil {
 			return peek, err
 		}
-		// A follow-up runs under the binding stored on the agentøkt at create, not whatever binds the app now.
-		if peek.BindingNS == nil || peek.BindingName == nil || *peek.BindingNS != b.NS || *peek.BindingName != b.Name {
-			return peek, stErr(http.StatusForbidden, ReasonBindingNotReady, "the agentøkt was started under another workload binding than %s", b.Name)
-		}
 		if b.Profile != peek.ProfileName {
 			return peek, stErr(http.StatusForbidden, ReasonBindingNotReady, "workload binding %s now binds this app to another agent profile", b.Name)
 		}
@@ -587,7 +586,16 @@ func lockForRun(ctx context.Context, tx pgx.Tx, b *boundBinding, peek sessionRow
 	if err == nil && sess.UID != peek.UID {
 		err = errV1NotFound
 	}
-	return sess, err
+	if err != nil {
+		return sess, err
+	}
+	// A follow-up runs under the binding stored on the locked agentøkt at create, not whatever binds the app
+	// now, and an agentøkt started through an app never continues without it.
+	stored := sess.BindingNS != nil || sess.BindingName != nil
+	if stored && (b == nil || sess.BindingNS == nil || sess.BindingName == nil || *sess.BindingNS != b.NS || *sess.BindingName != b.Name) {
+		return sess, stErr(http.StatusForbidden, ReasonBindingNotReady, "the agentøkt continues only through the workload binding it was started under")
+	}
+	return sess, nil
 }
 
 // lockSessionTurn serializes everything that starts or stops a kjøring of one agentøkt, before any of them
@@ -907,17 +915,30 @@ func eventCursor(r *http.Request) (int64, error) {
 	return n, nil
 }
 
-// streamDeadline is when an event stream must end: the agentøkt's expiry, the bearer token's exp (verified
-// by the auth layer before this runs), and at most sseAccessInterval from now.
-func streamDeadline(r *http.Request, sessionExpires time.Time) time.Time {
+// streamDeadline is when an event stream must end: the first of the agentøkt's expiry and idle expiry,
+// the caller's verified token exp, and sseAccessInterval from now.
+func streamDeadline(c caller, sess sessionRow) time.Time {
 	d := time.Now().Add(sseAccessInterval)
-	if sessionExpires.Before(d) {
-		d = sessionExpires
-	}
-	if exp, _, err := tokenExp(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); err == nil && exp.Before(d) {
-		d = exp
+	for _, t := range []time.Time{sess.Expires, sess.IdleExpires, c.TokenExp} {
+		if t.Before(d) {
+			d = t
+		}
 	}
 	return d
+}
+
+// streamStillReadable checks access again during a stream: binding, team membership now, visibility.
+func (s *server) streamStillReadable(ctx context.Context, db *DB, c caller, sess sessionRow) bool {
+	if c.teamsNow == nil {
+		return false
+	}
+	teams, err := c.teamsNow(ctx)
+	if err != nil {
+		return false
+	}
+	c.Teams = teams
+	now, err := s.readableSession(ctx, db, c, sess.NS, sess.Name, false)
+	return err == nil && now.UID == sess.UID && now.contentFor(c)
 }
 
 // sessionEvents serves the event stream: SSE with Accept: text/event-stream, else a JSON page.
@@ -955,6 +976,9 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		writeList(w, "AgentSessionEventList", events[:min(len(events), limit)], len(events) > limit, func(e SessionEvent) serverCursor { return serverCursor{ID: e.id} })
 		return nil
 	}
+	if c.TokenExp.IsZero() {
+		return stErr(http.StatusUnauthorized, ReasonPersonTokenRequired, "the token has no exp")
+	}
 	rc := http.NewResponseController(w)
 	// Headers before the first flush: a flush commits them.
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -965,17 +989,24 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 	}
 	// The stream ends at the first of the agentøkt's expiry, the caller's token expiry and the access interval.
 	// The client reconnects with Last-Event-ID, and that request rechecks token, binding, membership and visibility.
-	end := time.NewTimer(time.Until(streamDeadline(r, sess.Expires)))
-	poll, keepAlive := time.NewTicker(ssePoll), time.NewTicker(sseKeepAlive)
-	defer end.Stop()
+	ctx, cancel := context.WithDeadline(ctx, streamDeadline(c, sess))
+	defer cancel()
+	poll, keepAlive, recheck := time.NewTicker(ssePoll), time.NewTicker(sseKeepAlive), time.NewTicker(sseRecheck)
 	defer poll.Stop()
 	defer keepAlive.Stop()
+	defer recheck.Stop()
 	for {
+		if ctx.Err() != nil {
+			return nil
+		}
 		events, err := db.eventsAfter(ctx, sess, after, eventPageSize)
 		if err != nil {
 			return nil // headers are sent; the client reconnects with Last-Event-ID
 		}
 		for _, e := range events {
+			if ctx.Err() != nil {
+				return nil
+			}
 			raw, _ := json.Marshal(e)
 			// No event: line: the type is in the JSON envelope, so nothing stored is written outside JSON.
 			if _, err = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", e.id, raw); err != nil { //nolint:gosec // text/event-stream of JSON, not HTML
@@ -1002,11 +1033,16 @@ func (s *server) sessionEvents(w http.ResponseWriter, r *http.Request, c caller,
 		case <-ctx.Done():
 			return nil
 		case <-keepAlive.C:
+			if ctx.Err() != nil {
+				return nil
+			}
 			if _, err = fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
 				return nil
 			}
-		case <-end.C:
-			return nil
+		case <-recheck.C:
+			if !s.streamStillReadable(ctx, db, c, sess) {
+				return nil
+			}
 		case <-poll.C:
 		}
 	}

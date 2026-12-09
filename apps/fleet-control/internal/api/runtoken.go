@@ -157,7 +157,7 @@ func (o *ordererTokens) prepare(ctx context.Context, authorization, runUID, oid 
 		return sealedToken{cause: "token_invalid"}
 	}
 	// The exchanged token must be the agentøkt's person's: never seal someone else's token under their oid.
-	if tokOid != oid {
+	if oid == "" || tokOid != oid {
 		return sealedToken{cause: "oid_mismatch"}
 	}
 	// Never longer than the kjøring may run; whole seconds, because expires_at is in the AAD.
