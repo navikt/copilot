@@ -265,6 +265,7 @@ describe("EditServer and the shared fields", () => {
         allowedTools: ["save"],
         defaultRisk: "read",
         toolRisk: { save: "write" },
+        consumerAccess: "ApproveAll",
         rosRef: "https://ros.example/1",
         // null: no entry in the form, so an entry held by fleet-control is removed (explicit, never by omission).
         registry: null,
@@ -277,6 +278,103 @@ describe("EditServer and the shared fields", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
     expect(within(changes()!).getByText("Datakategori: Interne data til Fortrolige data")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeEnabled();
+  });
+});
+
+describe("consumer access level (F183)", () => {
+  let fetch: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    router.push.mockClear();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("starts at «Godkjenn alle» and explains each level", () => {
+    render(<EditServer {...props} />);
+    expect(screen.getByRole("radio", { name: "Godkjenn alle" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Åpen" })).toHaveAccessibleDescription(/uten at dere godkjenner/);
+    expect(screen.getByRole("radio", { name: "Godkjenn skriving" })).toHaveAccessibleDescription(
+      /risikonivået «Leser»/
+    );
+  });
+
+  it("disables «Åpen» with the reason when the data is Fortrolig", () => {
+    render(<EditServer {...props} />);
+    expect(screen.getByRole("radio", { name: "Åpen" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
+    const open = screen.getByRole("radio", { name: "Åpen" });
+    expect(open).toBeDisabled();
+    expect(open).toHaveAccessibleDescription(/Bare servere med åpne eller interne data/);
+  });
+
+  it("refuses a held «Åpen» once the data turns Fortrolig, before anything is sent", () => {
+    const open = { ...spec, consumerAccess: "Open" };
+    render(<EditServer {...props} server={{ ...server, spec: open }} published={open} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
+    expect(screen.getAllByText(/Bare servere med åpne eller interne data/).length).toBeGreaterThan(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a looser level waits for team copilot, a stricter one publishes at once", () => {
+    render(<EditServer {...props} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Åpen" }));
+    expect(changes()).toHaveTextContent(
+      /Tilgang for andre team: Godkjenn alle til Åpen.*Må godkjennes av team copilot/
+    );
+    const open = { ...spec, consumerAccess: "Open" };
+    render(<EditServer {...props} server={{ ...server, spec: open }} published={open} />);
+    fireEvent.click(screen.getAllByRole("radio", { name: "Godkjenn skriving" })[1]);
+    expect(screen.getAllByRole("list", { name: "Endringer mot den publiserte versjonen" })[1]).toHaveTextContent(
+      /Åpen til Godkjenn skriving.*Publiseres med en gang/
+    );
+  });
+
+  it("keeps the level through the BFF to fleet-control", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubEnv("NAIS_CLUSTER_NAME", undefined);
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", undefined);
+    const open = { ...spec, consumerAccess: "Open" };
+    const held = { ...server, spec: open };
+    fetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/api/fleet"
+        ? POST({
+            headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+            json: async () => JSON.parse(String(init?.body)),
+          } as unknown as Request)
+        : reply(init?.method === "PUT" ? {} : held)
+    );
+    render(<EditServer {...props} server={held} published={open} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tillat search" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Publiser endringen" }));
+      await fetch.mock.results[0].value;
+    });
+    const [, put] = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    // Dropping it would narrow the server to «Godkjenn alle» on every unrelated edit.
+    expect(JSON.parse(put.body).spec.consumerAccess).toBe("Open");
+  });
+
+  it("keeps the held level for an older form without the field, and sends «Godkjenn alle» as unset", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubEnv("NAIS_CLUSTER_NAME", undefined);
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", undefined);
+    const open = { ...spec, consumerAccess: "Open" };
+    fetch.mockImplementation(async (_url: string, init?: RequestInit) =>
+      reply(init?.method === "PUT" ? {} : { ...server, spec: open })
+    );
+    const post = (s: object) =>
+      POST({
+        headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+        json: async () => ({ action: "edit", namespace: "team-a", name: "docs", resourceVersion: "7", spec: s }),
+      } as unknown as Request);
+    const sent = () => JSON.parse(fetch.mock.calls.findLast(([, init]) => init?.method === "PUT")![1].body).spec;
+    expect((await post(spec)).status).toBe(200);
+    expect(sent().consumerAccess).toBe("Open");
+    expect((await post({ ...spec, consumerAccess: "ApproveAll" })).status).toBe(200);
+    expect(sent()).not.toHaveProperty("consumerAccess");
+    expect((await post({ ...spec, consumerAccess: "Everyone" })).status).toBe(400);
   });
 });
 

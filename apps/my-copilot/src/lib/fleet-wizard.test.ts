@@ -13,6 +13,7 @@ import {
   toRegistryOnlySpec,
   validateRegistry,
   validateRegistryOnly,
+  validateData,
   toSpec,
   validateStep,
   type WizardState,
@@ -237,6 +238,7 @@ describe("toSpec", () => {
       tools: [{ name: "hent", description: "Henter" }],
       defaultRisk: "read",
       toolRisk: { lagre: "write" },
+      consumerAccess: "ApproveAll",
       readme: "# Hei",
     });
   });
@@ -419,5 +421,34 @@ describe("mergeHeld", () => {
       "3.0.0"
     );
     expect(mergeHeld(bare, formEntry(form, bare), true).remotes).toBeUndefined();
+  });
+});
+
+describe("consumer access (F183)", () => {
+  const base = { dataCategory: "Intern", upstream: { app: "a", url: "http://a.team-a/mcp" }, allowedTools: ["x"] };
+  it("always sends the level, so the BFF can tell «Godkjenn alle» from an older form", () => {
+    const s = fromSpec("team-a", "docs", base);
+    expect(toSpec(s).consumerAccess).toBe("ApproveAll");
+    expect(toSpec({ ...s, consumerAccess: "Open" }).consumerAccess).toBe("Open");
+    expect(fromSpec("team-a", "docs", { ...base, consumerAccess: "ApproveWrites" }).consumerAccess).toBe(
+      "ApproveWrites"
+    );
+  });
+  it("needs team copilot only for a looser level", () => {
+    expect(specChanges(base, { ...base, consumerAccess: "ApproveWrites" })).toEqual([
+      { text: "Tilgang for andre team: Godkjenn alle til Godkjenn skriving", approval: true },
+    ]);
+    expect(specChanges({ ...base, consumerAccess: "Open" }, base)).toEqual([
+      { text: "Tilgang for andre team: Åpen til Godkjenn alle", approval: false },
+    ]);
+    expect(specChanges(base, { ...base, consumerAccess: "ApproveAll" })).toEqual([]);
+  });
+  it.each([
+    ["Aapen", false],
+    ["Intern", false],
+    ["Fortrolig", true],
+    ["", true],
+  ])("Open with %j refused: %s", (dataCategory, refused) => {
+    expect("consumerAccess" in validateData({ dataCategory, readme: "", consumerAccess: "Open" })).toBe(refused);
   });
 });

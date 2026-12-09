@@ -22,8 +22,12 @@ import {
 } from "@navikt/ds-react";
 import type { TeamApp } from "@/lib/fleet-control";
 import {
+  ACCESS_LABEL,
+  CONSUMER_ACCESS,
   DATA_CATEGORIES,
   DATA_LABEL,
+  OPEN_REFUSED,
+  openAllowed,
   RISKS,
   RISK_LABEL,
   TOOL_NAME,
@@ -321,6 +325,31 @@ export function DataFields({ s, set, errors }: FieldProps) {
         onChange={(e) => set({ readme: e.target.value })}
       />
     </VStack>
+  );
+}
+
+/** spec.consumerAccess (F183): how other teams' agent profiles get access. Only the owner team reaches this form. */
+export function AccessFields({ s, set, errors }: FieldProps) {
+  const open = openAllowed(s.dataCategory);
+  return (
+    <RadioGroup
+      legend="Hvordan får andre team tilgang?"
+      description="Gjelder agentprofiler fra andre team. Agentprofiler fra deres eget team får alltid tilgang."
+      value={s.consumerAccess || "ApproveAll"}
+      onChange={(v: string) => set({ consumerAccess: v })}
+      error={errors.consumerAccess}
+    >
+      {CONSUMER_ACCESS.map((a) => (
+        <Radio
+          key={a}
+          value={a}
+          disabled={a === "Open" && !open && s.consumerAccess !== "Open"}
+          description={a === "Open" && !open ? `${ACCESS_LABEL[a][1]} ${OPEN_REFUSED}` : ACCESS_LABEL[a][1]}
+        >
+          {ACCESS_LABEL[a][0]}
+        </Radio>
+      ))}
+    </RadioGroup>
   );
 }
 

@@ -59,3 +59,33 @@ describe("failure", () => {
     expect(out.fields).toEqual({ defaultRisk: "Velg Leser, Foreslår eller Utfører for verktøyene." });
   });
 });
+
+describe("failure: consumer access (F183)", () => {
+  it("explains a rollback to a looser level", async () => {
+    const detail =
+      "generation 2 gives other teams more access without consent; submit it as a new generation for team copilot to approve";
+    const out = await body(new FleetControlError(409, "RollbackTargetNotApproved", detail, ["toGeneration"]));
+    expect(out.error).toBe(
+      "Versjonen gir andre team mer tilgang enn den som gjelder nå. Send den inn som en ny versjon, så kan team copilot godkjenne den."
+    );
+  });
+
+  it("keeps the old text for a rollback to a never approved version", async () => {
+    const detail = "generation 2 was not approved by the platform team";
+    const out = await body(new FleetControlError(409, "RollbackTargetNotApproved", detail, ["toGeneration"]));
+    expect(out.error).toMatch(/har ikke godkjent versjon/);
+  });
+
+  it("marks the level field when Open meets Fortrolig", async () => {
+    const detail = 'a server with spec.dataCategory "Fortrolig" cannot be Open: use ApproveWrites or ApproveAll';
+    const out = await body(new FleetControlError(422, "Invalid", detail, ["spec.consumerAccess"]));
+    expect(out.fields).toEqual({
+      consumerAccess: "Bare servere med åpne eller interne data kan ha nivået «Åpen».",
+    });
+  });
+
+  it("asks for a level from the list on an unknown value", async () => {
+    const out = await body(new FleetControlError(422, "Invalid", "must be one of", ["spec.consumerAccess"]));
+    expect(out.fields).toEqual({ consumerAccess: "Velg et nivå fra listen." });
+  });
+});

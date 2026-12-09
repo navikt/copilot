@@ -65,11 +65,13 @@ export default async function ServerPage({ params, searchParams }: Props) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new FleetControlError(503);
       return { owner: false as const, entry, myTeams: me.teams };
     }
-    const [history, me, pending] = await Promise.all([
+    const [history, me, pending, entry] = await Promise.all([
       fleetApi.history("mcpservers", namespace, name),
       fleetApi.whoami(),
       // The agent profiles waiting for «gi tilgang»; a failure shows a warning, not an empty list.
       fleetApi.pending().catch(() => null),
+      // Under «Åpen» the owner team sees its consumers (F183); the catalogue entry lists them.
+      server.spec?.consumerAccess === "Open" ? fleetApi.catalogEntry(namespace, name).catch(() => null) : null,
     ]);
     const { publishedGeneration, pending: pendingVersion } = server.status;
     const lastGeneration = history.items.reduce(
@@ -112,6 +114,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
       approver: me.teams.includes(PLATFORM_TEAM),
       agents: pending?.items ?? [],
       agentsFailed: pending === null,
+      consumers: entry?.status.consumers ?? (entry ? [] : null),
     };
   });
 
@@ -209,6 +212,7 @@ export default async function ServerPage({ params, searchParams }: Props) {
               approver={result.data.approver}
               agents={result.data.agents}
               agentsFailed={result.data.agentsFailed}
+              consumers={result.data.consumers}
               grafanaUrl={
                 result.data.server.status.publishedGeneration && result.data.server.status.route
                   ? fleetGrafanaUrl(result.data.server.status.route.path)

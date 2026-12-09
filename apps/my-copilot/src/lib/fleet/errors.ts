@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { FleetControlError } from "@/lib/fleet-control";
+import { OPEN_REFUSED } from "@/lib/fleet-wizard";
 import { reasonEntry, REASONS, type Reason } from "./reasons";
 
 export const fail = (error: string, status: number, detail?: string, fields?: Record<string, string>) =>
@@ -18,6 +19,10 @@ const FORBIDDEN_REASONS: string[] = [
 
 // Fixed start of fleet-control's refusal (validateConfidentialToolRisk); the tool names quoted in other toolRisk errors never start so.
 const CONFIDENTIAL_WRITE_PREFIX = "servers with spec.dataCategory Fortrolig cannot have write tools:";
+// fleet-control's two RollbackTargetNotApproved refusals share a reason; only the level one says this (F183).
+const LOOSER_LEVEL_ROLLBACK = "gives other teams more access without consent";
+export const LOOSER_LEVEL_ROLLBACK_TEXT =
+  "Versjonen gir andre team mer tilgang enn den som gjelder nå. Send den inn som en ny versjon, så kan team copilot godkjenne den.";
 
 /**
  * A 422 cause field as a message by the form field it belongs to; "" is the form as a whole.
@@ -45,6 +50,8 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
         "rosRef",
         "Endringen krever en ROS. Lim inn lenken til ROS-en. Gjelder det verktøy som utfører, kan du i stedet sette dem til «Leser» eller «Foreslår».",
       ];
+    case "spec.consumerAccess":
+      return ["consumerAccess", detail.includes("cannot be Open") ? OPEN_REFUSED : "Velg et nivå fra listen."];
     case "spec.readme":
       return ["readme", "Beskrivelsen kan være høyst 64 KiB."];
     case "spec.dataCategory":
@@ -90,6 +97,8 @@ export function failure(err: unknown, team: string, name: string, generation: nu
   }
   if (status === 404) return fail(`Fant ikke ${what}, eller du har ikke tilgang.`, 404);
   if (status === 409) {
+    if (fce?.reason === "RollbackTargetNotApproved" && detail.includes(LOOSER_LEVEL_ROLLBACK))
+      return fail(LOOSER_LEVEL_ROLLBACK_TEXT, 409);
     const text = reasonEntry(fce?.reason)?.text;
     if (text) return fail(text(ctx), 409);
     if (fce?.reason)
