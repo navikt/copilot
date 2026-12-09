@@ -47,6 +47,8 @@ See [`docs/VIDEO_HUD_ARCHITECTURE.md`](./docs/VIDEO_HUD_ARCHITECTURE.md#4-video-
 
 ## Development
 
+A pull request deploys to dev only when it has the `deploy-dev` label. Add the label to put the PR in dev; `main` always deploys.
+
 ### Prerequisites
 
 - Node.js (version 22 or higher)
