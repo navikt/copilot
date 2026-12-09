@@ -56,21 +56,24 @@ for s in $SKILLS; do
 done
 
 mkdir -p "$OUT"
-H="$OUT/home"
-mkdir -p "$H/.copilot" "$H/.nav-pilot" "$H/.config" "$H/.local/share" "$H/.local/state" "$H/.cache"
-export HOME="$H" COPILOT_HOME="$H/.copilot" NAV_PILOT_CONFIG="$H/.nav-pilot/config.toml" \
-  XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" XDG_STATE_HOME="$H/.local/state" \
-  XDG_CACHE_HOME="$H/.cache"
-DB="$COPILOT_HOME/session-store.db"
-USAGE_HELPER="$REPO_ROOT/scripts/copilot-usage.py"
-
-# Tokenet hentes som i skill-selvutlosning-probe.sh og skrives aldri ut.
+# Tokenet hentes som i skill-selvutlosning-probe.sh og skrives aldri ut, før HOME
+# copilot startes: gh kan være en mise-shim som trenger brukerens egen HOME.
 if [[ -z "${COPILOT_GITHUB_TOKEN:-}" ]]; then
   COPILOT_GITHUB_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
   [[ -n "$COPILOT_GITHUB_TOKEN" ]] || COPILOT_GITHUB_TOKEN="$(gh auth token 2>"$OUT/gh-auth-token.err")" || true
   [[ -n "$COPILOT_GITHUB_TOKEN" ]] || { echo "ingen GitHub-token. Sett COPILOT_GITHUB_TOKEN." >&2; sed 's/^/  /' "$OUT/gh-auth-token.err" >&2 2>/dev/null; exit 2; }
 fi
 export COPILOT_GITHUB_TOKEN
+H="$OUT/home"
+mkdir -p "$H/.copilot" "$H/.nav-pilot" "$H/.config" "$H/.local/share" "$H/.local/state" "$H/.cache"
+# Bare copilot får isolert miljø: jq og python3 kan være mise-shims som trenger
+# brukerens HOME.
+ISO=(HOME="$H" COPILOT_HOME="$H/.copilot" NAV_PILOT_CONFIG="$H/.nav-pilot/config.toml"
+  XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" XDG_STATE_HOME="$H/.local/state"
+  XDG_CACHE_HOME="$H/.cache")
+DB="$H/.copilot/session-store.db"
+USAGE_HELPER="$REPO_ROOT/scripts/copilot-usage.py"
+
 
 # Promptliste: skill|type|språk|nr|prompt
 PROMPTS="$OUT/prompts.psv"; : >"$PROMPTS"
@@ -98,7 +101,7 @@ run_one() {
   local args=(-p "$prompt" --model "$MODEL" --allow-all-tools --no-color --log-level none --session-id "$sid")
   [[ -n "$EFFORT" ]] && args+=(--reasoning-effort "$EFFORT")
   echo "  $skill/$kind/$nr run $run" >&2
-  (cd "$ws" && timeout 300 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
+  (cd "$ws" && env "${ISO[@]}" timeout 300 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
   local pid=$!; wait "$pid"; rc=$?
   kill "$pid" 2>/dev/null
   bytes="$(wc -c <"$out" | tr -d ' ')"

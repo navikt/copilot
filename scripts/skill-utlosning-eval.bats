@@ -12,6 +12,10 @@ setup() {
   cat >"$SHIM/copilot" <<'STUB'
 #!/usr/bin/env bash
 prompt="$2"
+# Isolasjonen: uten den gir stubben tomt transkript, og kjøringen blir ugyldig.
+[[ "$HOME" == "$EXPECT_HOME"/* && "$COPILOT_HOME" == "$HOME/.copilot" && "$NAV_PILOT_CONFIG" == "$HOME"/* \
+  && "$XDG_CONFIG_HOME" == "$HOME"/* && "$XDG_DATA_HOME" == "$HOME"/* && "$XDG_STATE_HOME" == "$HOME"/* \
+  && "$XDG_CACHE_HOME" == "$HOME"/* ]] || exit 1
 printf 'transkript %.0s' $(seq 1 30); echo
 fire="${STUB_FIRE:-}"
 [[ "$prompt" == *Playwright* && -z "${STUB_NEVER:-}" ]] && fire="$fire,playwright-testing"
@@ -19,6 +23,7 @@ for s in ${fire//,/ }; do echo "● skill($s)"; done
 STUB
   chmod +x "$SHIM/copilot"
   OUTDIR="$(mktemp -d)"
+  export EXPECT_HOME="$OUTDIR"
 }
 
 teardown() { rm -rf "$SHIM" "$OUTDIR"; }
