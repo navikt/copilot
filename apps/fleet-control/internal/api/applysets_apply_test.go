@@ -199,9 +199,7 @@ func TestRealPostgresApplySetQuotaOnlyForAllowedApplies(t *testing.T) {
 	for range ciRatePerHour + 1 {
 		e.wantApply(http.StatusForbidden, ReasonBranchNotProtected, applyBody("team-a", "app"), func(c map[string]any) { c["ref"] = "refs/heads/feature" })
 	}
-	if code, _, _ := e.postApplyRaw(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-b", "svc", "", "", "t1")), nil); code == http.StatusCreated {
-		t.Fatal("an object outside the binding namespace was applied")
-	}
+	e.wantApply(http.StatusForbidden, ReasonNamespaceMismatch, applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-b", "svc", "", "", "t1")), nil)
 	if n := e.count(`SELECT count(*) FROM ci_rate`); n != 0 {
 		t.Fatalf("refused branch or namespace counted: %d rows", n)
 	}

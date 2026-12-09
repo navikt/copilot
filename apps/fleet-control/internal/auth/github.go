@@ -240,14 +240,7 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 		v.lastTry = now
 		done := make(chan struct{})
 		v.inflight = done
-		v.mu.Unlock()
-		// Detached from the request: a cancelled caller must not burn the once-a-minute fetch.
-		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), githubTimeout)
-		keys, err := v.fetch(fctx)
-		cancel()
-		v.mu.Lock()
-		v.inflight = nil
-		close(done)
+		keys, err := v.fetchUnlocked(ctx, done)
 		v.lastOK = err == nil
 		if err != nil {
 			slog.Warn("github jwks fetch failed", "error", err)
@@ -266,6 +259,21 @@ func (v *GitHubVerifier) key(ctx context.Context, kid string) (*rsa.PublicKey, e
 		return nil, ErrJWKSUnavailable
 	}
 	return nil, ErrUnauthorized
+}
+
+// fetchUnlocked runs fetch without mu; the caller holds mu and gets it back, inflight cleared and done
+// closed, even if fetch panics.
+func (v *GitHubVerifier) fetchUnlocked(ctx context.Context, done chan struct{}) (map[string]*rsa.PublicKey, error) {
+	v.mu.Unlock()
+	defer func() {
+		v.mu.Lock()
+		v.inflight = nil
+		close(done)
+	}()
+	// Detached from the request: a cancelled caller must not burn the once-a-minute fetch.
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), githubTimeout)
+	defer cancel()
+	return v.fetch(fctx)
 }
 
 func (v *GitHubVerifier) fetch(ctx context.Context) (map[string]*rsa.PublicKey, error) {

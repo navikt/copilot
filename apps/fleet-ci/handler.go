@@ -27,7 +27,7 @@ const (
 	// maxCoreBytes bounds a core response (agreed 1 MiB). An ApplySet answer
 	// lists results for at most 256 KiB of input, so this leaves ample room.
 	maxCoreBytes = 1 << 20
-	// maxBodyReaders caps unauthenticated body reads in flight: 64 x 256 KiB
+	// maxBodyReaders caps body reads in flight, which start only after the token and owner check: 64 x 256 KiB
 	// is 16 MiB worst case, well under the pod's 128 MiB.
 	maxBodyReaders = 64
 )
@@ -122,17 +122,17 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request, reqID string) ou
 	case s.bodySlots <- struct{}{}:
 	default:
 		writeStatus(w, http.StatusTooManyRequests, "TooManyRequests", "rate limit", 1)
-		return outcome{"rejected", "body_slots", nil}
+		return outcome{"rejected", "body_slots", c}
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	<-s.bodySlots
 	if mbe := (*http.MaxBytesError)(nil); errors.As(err, &mbe) {
 		writeStatus(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "body over 256 KiB", 0)
-		return outcome{"rejected", "too_large", nil}
+		return outcome{"rejected", "too_large", c}
 	}
 	if err != nil {
 		writeStatus(w, http.StatusBadRequest, "BadRequest", "could not read body", 0)
-		return outcome{"rejected", "body_read", nil}
+		return outcome{"rejected", "body_read", c}
 	}
 
 	if !json.Valid(body) {

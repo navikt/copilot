@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -414,10 +415,13 @@ func TestGitHubWorkflowSHAExpiry(t *testing.T) {
 }
 
 // M6: a slow refresh holds no lock. A cached kid answers at once, and a second caller for the missing kid
-// waits for the same fetch instead of starting one.
+// waits for the same fetch and gets the new key, instead of a 401 from the cooldown.
 func TestGitHubJWKSFetchHoldsNoLock(t *testing.T) {
 	j := newTestJWKS(t)
 	j.hold = make(chan struct{})
+	release := sync.OnceFunc(func() { close(j.hold) })
+	t.Cleanup(release)
+	j.keys.Store(&[]map[string]string{ghJWK("k1", &testGHKey.PublicKey), ghJWK("k2", &testGHKey.PublicKey)})
 	now := time.Unix(1_800_000_000, 0)
 	v := testVerifier(t, j, now)
 	v.keys, v.fetched, v.lastTry, v.lastOK = map[string]*rsa.PublicKey{"k1": &testGHKey.PublicKey}, now, now, true
@@ -445,10 +449,15 @@ func TestGitHubJWKSFetchHoldsNoLock(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("cached kid waited for the JWKS fetch")
 	}
-	close(j.hold)
+	select {
+	case err := <-errs:
+		t.Fatalf("a caller for the missing kid returned before the fetch ended: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
 	for range 2 {
-		if err := <-errs; !errors.Is(err, ErrUnauthorized) {
-			t.Errorf("unknown kid after the refresh: %v, want 401", err)
+		if err := <-errs; err != nil {
+			t.Errorf("missing kid after the refresh: %v, want the new key", err)
 		}
 	}
 	if n := j.fetches.Load(); n != 1 {
