@@ -1,6 +1,6 @@
 ---
 title: "Dette måler vi neste gang"
-date: 2026-12-07
+date: 2026-12-09
 author: starefossen
 category: nav
 excerpt: "Etter målingene i desember har vi fire spørsmål: Skyldes tilbakegangen for GPT-6.2 Sol modellen eller klienten? Er Neon like god på vanskeligere oppgaver? Gir høyere innsats bedre resultater for Opus? Kan vi stole på KI-dommeren?"
