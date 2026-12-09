@@ -19,9 +19,12 @@ func (s *server) operatorRoutes(g gate) {
 	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, caller, *DB) error{
 		"GET " + apisPrefix + "/killswitches":                                      listKillSwitches,
 		"GET " + apisPrefix + "/killswitches/global":                               getKillSwitch("global"),
+		"GET " + apisPrefix + "/killswitches/ci":                                   getKillSwitch("ci"),
 		"GET " + apisPrefix + "/namespaces/{namespace}/killswitches/team":          getKillSwitch("team"),
 		"POST " + apisPrefix + "/killswitches/global/engage":                       setKillSwitch("global", true),
 		"POST " + apisPrefix + "/killswitches/global/release":                      setKillSwitch("global", false),
+		"POST " + apisPrefix + "/killswitches/ci/engage":                           setKillSwitch("ci", true),
+		"POST " + apisPrefix + "/killswitches/ci/release":                          setKillSwitch("ci", false),
 		"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/engage":  setKillSwitch("team", true),
 		"POST " + apisPrefix + "/namespaces/{namespace}/killswitches/team/release": setKillSwitch("team", false),
 	} {
@@ -116,7 +119,7 @@ func getKillSwitch(scope string) func(http.ResponseWriter, *http.Request, caller
 	}
 }
 
-// KillSwitch is one switch: metadata.name global (cluster) or team in the team's namespace.
+// KillSwitch is one switch: metadata.name global or ci (cluster) or team in the team's namespace.
 type KillSwitch struct {
 	APIVersion string           `json:"apiVersion"`
 	Kind       string           `json:"kind"`
@@ -134,7 +137,7 @@ type KillSwitchStatus struct {
 }
 
 func newKillSwitch(scope string) KillSwitch {
-	k := KillSwitch{APIVersion: apiGroupVersion, Kind: "KillSwitch", Metadata: ObjectMeta{Name: "global"}}
+	k := KillSwitch{APIVersion: apiGroupVersion, Kind: "KillSwitch", Metadata: ObjectMeta{Name: scope}}
 	if team, ok := strings.CutPrefix(scope, "team:"); ok {
 		k.Metadata = ObjectMeta{Name: "team", Namespace: team}
 	}
@@ -157,7 +160,7 @@ func readKillSwitches(r *http.Request, db *DB, scope string) ([]KillSwitch, erro
 		st.SetByOperator = &byOperator
 		k := newKillSwitch(sc)
 		team := k.Metadata.Namespace
-		if byOperator || sc == "global" {
+		if byOperator || sc == "global" || sc == "ci" {
 			team = operatorTeamOf(r.Context())
 		}
 		st.Engaged, st.SetAt, st.SetBy = true, &at, newActor(r.Context(), "User", by, "", display, team)

@@ -14,13 +14,6 @@ import (
 
 // --- storage ---
 
-// legacySpecSQL builds a v1alpha1 spec from the pre-005 columns, for
-// versions written before 005. It has no dataCategory.
-const legacySpecSQL = `(CASE WHEN v.route_path IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
-		'upstream', jsonb_build_object('app', split_part(v.target, ':', 3), 'url', v.upstream_url),
-		'allowedTools', (SELECT jsonb_agg(t ORDER BY t COLLATE "C") FROM unnest(v.tools) t)) END
-	|| CASE WHEN v.registry IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('registry', v.registry) END)`
-
 type serverRow struct {
 	NS, Name, UID      string
 	RV                 int64
@@ -109,7 +102,7 @@ func deref(s *string) string {
 func loadVersion(ctx context.Context, q store.Querier, ns, name string, version int) (versionRow, error) {
 	v := versionRow{NS: ns}
 	var spec string
-	err := q.QueryRow(ctx, `SELECT v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
+	err := q.QueryRow(ctx, `SELECT v.version, v.spec::text, v.spec_hash, v.submitted_by_kind, v.submitted_by,
 		v.approved_by, v.approved_at, v.published_at, v.revoked_at, v.blocked, v.submitted_by_oid::text, v.registry->>'name', v.approved_by_oid::text, v.created_at, v.origin,
 		(SELECT n.name FROM person_names n WHERE n.ident = v.submitted_by), (SELECT n.name FROM person_names n WHERE n.ident = v.approved_by)
 		FROM server_versions v WHERE v.namespace = $1 AND v.name = $2 AND v.version = $3`, ns, name, version).
@@ -125,9 +118,9 @@ func loadVersion(ctx context.Context, q store.Querier, ns, name string, version 
 
 // lastEvents returns the time of the newest event per action for one
 // resource. It reads resource_status, which outlives audit retention.
-func lastEvents(ctx context.Context, q store.Querier, kind, ns, name string, legacy []string) (map[string]time.Time, error) {
+func lastEvents(ctx context.Context, q store.Querier, kind, ns, name string) (map[string]time.Time, error) {
 	rows, err := q.Query(ctx, `SELECT action, max(at) FROM resource_status WHERE namespace = $1 AND name = $2
-		AND (kind = $3 OR (kind = '' AND action = ANY($4))) GROUP BY action`, ns, name, kind, legacy)
+		AND kind = $3 GROUP BY action`, ns, name, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +216,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 	if obj.Spec.Upstream != nil {
 		st.Route = &RouteStatus{Path: "/mcp/" + row.NS + "/" + row.Name}
 	}
-	ev, err := lastEvents(ctx, q, "MCPServer", row.NS, row.Name, serverActions)
+	ev, err := lastEvents(ctx, q, "MCPServer", row.NS, row.Name)
 	if err != nil {
 		return obj, err
 	}
@@ -247,7 +240,7 @@ func buildServer(ctx context.Context, q store.Querier, row serverRow) (MCPServer
 	if revoked {
 		revReason = "RevokedByOwner"
 		var by string
-		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
+		_ = q.QueryRow(ctx, `SELECT by_role FROM resource_status WHERE namespace = $1 AND name = $2 AND kind = 'MCPServer' AND action = 'revoked' ORDER BY at DESC LIMIT 1`, row.NS, row.Name).Scan(&by)
 		if by == "platform" {
 			revReason = "RevokedByPlatform"
 		}

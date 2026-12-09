@@ -161,6 +161,9 @@ func loadConfigFromEnv() (*Config, error) {
 			return nil, fmt.Errorf("%s=%q is no longer supported (#3609): routes always come from fleet-control and login always uses introspection; remove it from the manifest", name, v)
 		}
 	}
+	if _, ok := os.LookupEnv("PILOT_ROUTES_FILE"); ok {
+		slog.Warn("PILOT_ROUTES_FILE is ignored; routes come from fleet-control")
+	}
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BASE_URL")), "/")
 	clientIDs := config.CSVSet(os.Getenv("ALLOWED_CLIENT_IDS"))
 	redirectURIs := config.CSVSet(os.Getenv("ALLOWED_REDIRECT_URIS"))

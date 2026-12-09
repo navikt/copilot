@@ -83,7 +83,7 @@ func (d *DB) consumers(ctx context.Context, server string) ([]ConsumerRef, error
 
 // catalog lists published, unrevoked servers, optionally for one namespace or name.
 func (d *DB) catalog(ctx context.Context, ns, name string) ([]CatalogEntry, error) {
-	rows, err := d.pool.Query(ctx, `SELECT s.namespace, s.name, v.version, COALESCE(v.spec, `+legacySpecSQL+`)::text, v.approved_at
+	rows, err := d.pool.Query(ctx, `SELECT s.namespace, s.name, v.version, v.spec::text, v.approved_at
 		FROM servers s JOIN server_versions v ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version
 		WHERE s.status = 'published' AND ($1 = '' OR s.namespace = $1) AND ($2 = '' OR s.name = $2)
 		ORDER BY s.namespace, s.name`, ns, name)

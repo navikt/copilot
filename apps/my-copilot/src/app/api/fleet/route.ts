@@ -171,17 +171,20 @@ const reasonOf = (b: Body) => {
   return reason && reason.length <= 500 ? reason : null;
 };
 
-/** The kill switch. namespace "" is the global switch. fleet-control checks the operator group again. */
+/** The kill switch. namespace "" is the global switch, or with scope "ci" the Git deploy switch. fleet-control checks the operator group again. */
 async function killSwitch(b: Body, verb: "engage" | "release") {
   // Only the literal "" is global: a missing or garbled team must never widen a stop to every team.
   const team = b.namespace;
   if (typeof team !== "string" || (team !== "" && !isName(team))) return fail(BAD_FORM, 400);
+  // Only the literal "ci", and only without a team: anything else is refused, never read as another switch.
+  const ci = b.scope === "ci";
+  if ((b.scope !== undefined && !ci) || (ci && team !== "")) return fail(BAD_FORM, 400);
   const reason = reasonOf(b);
   // fleet-control counts bytes: æ, ø and å count twice.
   if (!reason || new TextEncoder().encode(reason).length > 500)
     return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
   try {
-    await fleetApi.setKillSwitch(team || null, verb, reason);
+    await fleetApi.setKillSwitch(team || null, verb, reason, ci);
   } catch (err) {
     if (err instanceof FleetControlError && err.status === 403) return fail("Bare team copilot kan bruke pausen.", 403);
     return failure(err, team, "", NaN, "pausen");

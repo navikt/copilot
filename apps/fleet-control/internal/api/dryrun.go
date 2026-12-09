@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 // ?dryRun=All (#3717 point 11) runs the real handler in a transaction that is
@@ -100,7 +102,7 @@ func dryRun(ctx context.Context, w http.ResponseWriter, r *http.Request, db *DB,
 		rb := rollbackOnly{tx}
 		// Also on panic: the deferred rollback runs before net/http recovers.
 		defer func() { _ = rb.Rollback(context.WithoutCancel(ctx)) }()
-		return h(context.WithValue(ctx, dryRunKey{}, true), rec, r2, &DB{pool: rb, maxRuntime: db.maxRuntime})
+		return h(context.WithValue(ctx, dryRunKey{}, true), rec, r2, &DB{Store: &store.Store{Cluster: db.Cluster}, pool: rb, maxRuntime: db.maxRuntime})
 	}()
 	maps.Copy(w.Header(), rec.Header())
 	if rec.Body.Len() > 0 || rec.Code != http.StatusOK || err == nil {

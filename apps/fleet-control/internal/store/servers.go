@@ -13,7 +13,11 @@ import (
 )
 
 // Store holds the server and snapshot queries on a pool.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// Cluster is NAIS_CLUSTER_NAME, the first part of every route target.
+	Cluster string
+}
 
 // New wraps pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
@@ -23,8 +27,14 @@ const LockKey int64 = 0x666c65657463
 
 // Servers returns every server at its published version, revoked ones included.
 func (d *Store) Servers(ctx context.Context) ([]model.Server, error) {
-	return QueryServers(ctx, d.pool)
+	if d.Cluster == "" {
+		return nil, errNoCluster
+	}
+	return QueryServers(ctx, d.pool, d.Cluster)
 }
+
+// errNoCluster keeps targets without a cluster out of every snapshot.
+var errNoCluster = errors.New("NAIS_CLUSTER_NAME is not set; route targets need a cluster")
 
 // Querier is a pool or a transaction.
 type Querier interface {
@@ -32,11 +42,15 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// QueryServers returns every server at its published version through q.
-func QueryServers(ctx context.Context, q Querier) ([]model.Server, error) {
+// QueryServers returns every server at its published version through q. The
+// route comes from spec alone: path /mcp/<ns>/<name>, target
+// <cluster>:<ns>:<spec.upstream.app>. A published version without spec is
+// an error, never a server without a route.
+func QueryServers(ctx context.Context, q Querier, cluster string) ([]model.Server, error) {
 	rows, err := q.Query(ctx, `
-		SELECT s.namespace, s.name, COALESCE(s.registry_name, ''), s.status,
-		       v.registry::text, v.route_path, v.target, v.upstream_url, v.enabled, v.tools,
+		SELECT s.namespace, s.name, COALESCE(s.registry_name, ''), s.status, v.version, v.registry::text, v.spec IS NOT NULL,
+		       v.spec->'upstream'->>'app', COALESCE(v.spec->'upstream'->>'url', ''),
+		       ARRAY(SELECT jsonb_array_elements_text(COALESCE(v.spec->'allowedTools', '[]'::jsonb))),
 		       COALESCE(v.spec->>'dataCategory', ''), (v.spec->'toolRisk')::text, COALESCE(v.spec->>'defaultRisk', '')
 		FROM servers s JOIN server_versions v
 		  ON v.namespace = s.namespace AND v.name = s.name AND v.version = s.published_version
@@ -46,19 +60,22 @@ func QueryServers(ctx context.Context, q Querier) ([]model.Server, error) {
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.Server, error) {
 		var s model.Server
-		var registry, path, target, upstream *string
-		var enabled bool
+		var version int
+		var registry, app, toolRisk *string
+		var hasSpec bool
+		var url, defaultRisk string
 		var tools []string
-		var toolRisk *string
-		var defaultRisk string
-		if err := row.Scan(&s.Namespace, &s.Name, &s.RegistryName, &s.Status, &registry, &path, &target, &upstream, &enabled, &tools, &s.DataClass, &toolRisk, &defaultRisk); err != nil {
+		if err := row.Scan(&s.Namespace, &s.Name, &s.RegistryName, &s.Status, &version, &registry, &hasSpec, &app, &url, &tools, &s.DataClass, &toolRisk, &defaultRisk); err != nil {
 			return s, err
+		}
+		if !hasSpec {
+			return s, fmt.Errorf("%s/%s: published version %d has no spec; fill spec from the legacy columns by hand", s.Namespace, s.Name, version)
 		}
 		if registry != nil {
 			s.Registry = json.RawMessage(*registry)
 		}
-		if path != nil {
-			s.Route = &model.Route{Path: *path, Target: *target, UpstreamURL: *upstream, Enabled: enabled, Tools: tools}
+		if app != nil {
+			s.Route = &model.Route{Path: "/mcp/" + s.Namespace + "/" + s.Name, Target: cluster + ":" + s.Namespace + ":" + *app, UpstreamURL: url, Enabled: true, Tools: tools}
 			if toolRisk != nil {
 				if err := json.Unmarshal([]byte(*toolRisk), &s.Route.ToolRisk); err != nil {
 					return s, fmt.Errorf("%s/%s: spec.toolRisk: %w", s.Namespace, s.Name, err)
@@ -101,12 +118,15 @@ func SnapshotLockKey(kind string) int64 {
 
 // Publish builds and stores the next snapshot of kind under its advisory lock.
 func (d *Store) Publish(ctx context.Context, kind string, build func(string, []model.Server, *model.Snapshot) (*model.Snapshot, error)) (*model.Snapshot, error) {
+	if kind == "routes" && d.Cluster == "" {
+		return nil, errNoCluster
+	}
 	var out *model.Snapshot
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", SnapshotLockKey(kind)); err != nil {
 			return err
 		}
-		servers, err := QueryServers(ctx, tx)
+		servers, err := QueryServers(ctx, tx, d.Cluster)
 		if err != nil {
 			return err
 		}

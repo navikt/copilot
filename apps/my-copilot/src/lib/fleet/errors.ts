@@ -59,13 +59,12 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
         "",
         `Navnet i MCP-registeret tilhører ikke ${team}. Bruk no.nav.${team}/<navn> eller io.github.navikt/${team}, eller be team copilot registrere navnet.`,
       ];
+    case "spec.upstream.url":
+      return [
+        "url",
+        `Den interne URL-en må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
+      ];
     case "spec":
-      // The upstream URL check reports the whole spec; its message names route.upstream_url.
-      if (detail.startsWith("route.upstream_url"))
-        return [
-          "url",
-          `Den interne URL-en må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
-        ];
       if (detail.startsWith("registry"))
         return [
           "",

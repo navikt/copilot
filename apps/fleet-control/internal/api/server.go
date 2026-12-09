@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -138,6 +137,7 @@ func (a *API) Connect(ctx context.Context) {
 			slog.Error("seeding runtime bindings from FLEET_RUNTIME_CLIENT_IDS failed; workers without a binding get 403", "error", err)
 		}
 	}
+	db.Cluster = a.srv.cluster
 	a.srv.store.Store(&storeBox{db})
 	go legacyProfileLoop(ctx, db, a.srv.cluster, 5*time.Minute)
 	if a.srv.notifier != nil {
@@ -187,13 +187,6 @@ func setupDB(ctx context.Context) (*DB, error) {
 	defer owner.Close()
 	if err := owner.Migrate(ctx); err != nil {
 		return nil, err
-	}
-	// Every start: fills spec and spec_hash on published versions written
-	// before 005 or by an older pod.
-	if n, err := owner.BackfillSpecs(ctx); err != nil {
-		return nil, fmt.Errorf("backfill specs: %w", err)
-	} else if n > 0 {
-		slog.Info("backfilled v1alpha1 specs", "versions", n)
 	}
 	entraIssuer = strings.TrimSpace(os.Getenv("AZURE_OPENID_CONFIG_ISSUER"))
 	if entraIssuer == "" {

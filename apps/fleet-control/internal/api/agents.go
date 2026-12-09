@@ -167,11 +167,6 @@ func seedAgentsFromEnv(ctx context.Context, db *DB) error {
 	return nil
 }
 
-// Audit actions the pre-v1alpha1 code wrote; history still shows them.
-var (
-	serverActions = []string{"draft_submitted", "auto_published", "approved_published", "revoked", "rolled_back", "approval_expired"}
-)
-
 func nonNil(v []string) []string {
 	if v == nil {
 		return []string{}
