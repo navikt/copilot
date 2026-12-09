@@ -51,8 +51,8 @@ const SECURITY: { title: string; text: string }[] = [
     text: "Gatewayen sjekker hvem du er og gir et eget token til akkurat denne serveren (OBO). Ditt eget token sendes aldri videre.",
   },
   {
-    title: "Godkjente verktøy",
-    text: "Bare verktøy teamet som eier serveren har godkjent, slipper gjennom. Andre kall stoppes i gatewayen.",
+    title: "Verktøy",
+    text: "Teamet bak serveren bestemmer hvilke verktøy andre får bruke. Andre kall stoppes i gatewayen.",
   },
   {
     title: "Ratelimit",
@@ -81,7 +81,7 @@ const FLEET: { name: string; status: string; variant: "success" | "info" | "neut
     name: "fleet-control",
     status: "I dev",
     variant: "info",
-    text: "Servere, ruter, verktøy og agentprofiler. Jobb-API: jobb-ID inn, artefakt ut. Skrive-API og godkjenning i dev.",
+    text: "Servere, ruter, verktøy, agentprofiler og agentøkter, i dev og prod.",
   },
   {
     name: "fleet-runtime",
@@ -94,7 +94,7 @@ const FLEET: { name: string; status: string; variant: "success" | "info" | "neut
 const VISION: { title: string; text: string }[] = [
   {
     title: "Ola starter en agentøkt i appen",
-    text: "Appen starter en agentøkt gjennom jobb-API-et i fleet-control og får en jobb-ID. Agentøkten kjører i en egen sandkasse i fleet-runtime.",
+    text: "Appen starter en agentøkt i fleet-control under en agentprofil. Agentøkten kjører i en egen sandkasse i fleet-runtime.",
   },
   {
     title: "Agenten spør teamets egen modell",

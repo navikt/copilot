@@ -108,8 +108,10 @@ Noen endringer må godkjennes før de blir publisert. Jobben er likevel grønn.
 
 - Ved publisering står det «Venter på godkjenning», med lenke til /fleet.
 - I en PR står det hvem som må godkjenne etter merge:
-  - «Venter på godkjenning fra team copilot»: ny app eller ny klient-ID.
+  - «Venter på godkjenning fra team copilot»: ny app eller ny klient-ID, en agentprofil som byttes til «På vegne av team», eller en MCP-server som gir mer tilgang enn før.
   - «Venter på godkjenning fra teamet som eier team-b/server»: objektet bruker en server et annet team eier. Navnet vises bare når serveren er en av filene i samme kjøring. Ellers står det «fra teamet som eier en server objektet bruker».
+
+Team copilot kan godkjenne et utkast fra CI selv om endringen kom fra deres egen push. CI-utkast lagrer ikke hvem som pushet, så sjekken mot egen godkjenning slår ikke til. Branch protection i teamets repo er eneste kontroll (F153, se [SECURITY.md](../../SECURITY.md)).
 
 ## Slette
 
