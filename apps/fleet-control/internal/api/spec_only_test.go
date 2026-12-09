@@ -88,10 +88,17 @@ func TestRealPostgresRegistryOnlyPublishedAfterDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
 	for _, s := range servers {
-		if s.Name == "ro" && s.Route != nil {
-			t.Fatalf("registry-only server got a route: %+v", s.Route)
+		if s.Name == "ro" {
+			found = true
+			if s.Route != nil {
+				t.Fatalf("registry-only server got a route: %+v", s.Route)
+			}
 		}
+	}
+	if !found {
+		t.Fatalf("registry-only server missing from Servers(): %+v", servers)
 	}
 	e.want(200, "GET", base, person("A111111"), "")
 	e.want(200, "GET", base+"/ro", person("A111111"), "")
@@ -99,7 +106,7 @@ func TestRealPostgresRegistryOnlyPublishedAfterDrop(t *testing.T) {
 	if err != nil || !strings.Contains(string(routes.Items), "/mcp/team-a/svc") || strings.Contains(string(routes.Items), "team-a/ro") {
 		t.Fatalf("routes snapshot must hold svc and skip ro: %v %s", err, routes.Items)
 	}
-	if _, err := e.srv.resolve(context.Background(), "registry"); err != nil {
-		t.Fatalf("registry snapshot: %v", err)
+	if reg, err := e.srv.resolve(context.Background(), "registry"); err != nil || !strings.Contains(string(reg.Items), "no.nav.team-a/ro") {
+		t.Fatalf("registry snapshot must hold ro: %v %s", err, reg.Items)
 	}
 }

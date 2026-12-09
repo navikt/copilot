@@ -5,7 +5,8 @@
 DO $$
 DECLARE n bigint;
 BEGIN
-    -- JSON null counts as missing, and a legacy route needs spec.upstream.app.
+    -- JSON null counts as missing. Each legacy column needs its spec counterpart:
+    -- route_path/target spec.upstream.app, upstream_url spec.upstream.url, tools spec.allowedTools.
     -- Rerunnable: the legacy columns are gone once this migration has run.
     -- pg_attribute on the regclass resolves the same table as the statements below.
     IF EXISTS (SELECT 1 FROM pg_attribute
@@ -13,13 +14,15 @@ BEGIN
         -- 1800 dropped the CHECK that tied the legacy columns together, so check each one.
         EXECUTE $q$SELECT count(*) FROM server_versions
             WHERE spec IS NULL OR jsonb_typeof(spec) <> 'object'
-               OR ((route_path IS NOT NULL OR target IS NOT NULL OR upstream_url IS NOT NULL OR tools IS NOT NULL)
-                   AND COALESCE(spec->'upstream'->>'app', '') = '')$q$ INTO n;
+               OR ((route_path IS NOT NULL OR target IS NOT NULL) AND COALESCE(spec->'upstream'->>'app', '') = '')
+               OR (upstream_url IS NOT NULL AND COALESCE(spec->'upstream'->>'url', '') = '')
+               OR (tools IS NOT NULL AND (jsonb_typeof(spec->'allowedTools') IS DISTINCT FROM 'array'
+                                          OR jsonb_array_length(spec->'allowedTools') = 0))$q$ INTO n;
     ELSE
         SELECT count(*) INTO n FROM server_versions WHERE spec IS NULL OR jsonb_typeof(spec) <> 'object';
     END IF;
     IF n > 0 THEN
-        RAISE EXCEPTION 'server_versions: % row(s) have no spec object, or a legacy route column without spec.upstream.app; the route would be lost. Fill spec (and spec_hash) from the legacy columns before this migration; do not delete rows a server points to', n;
+        RAISE EXCEPTION 'server_versions: % row(s) have no spec object, or a legacy route column without its spec value (upstream.app, upstream.url, allowedTools); the route would be lost. Fill spec (and spec_hash) from the legacy columns before this migration; do not delete rows a server points to', n;
     END IF;
 END $$;
 

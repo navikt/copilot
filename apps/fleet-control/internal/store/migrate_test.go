@@ -567,10 +567,17 @@ func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
 			t.Fatalf("spec %s: want the migration to stop, got %v", spec, err)
 		}
 	}
-	// Each legacy column alone also needs spec.upstream.app: 1800 dropped the CHECK that tied them.
-	for _, col := range []string{"target = 'dev-gcp:t:old'", "upstream_url = 'http://old.t'", "tools = ARRAY['a']"} {
+	// Each legacy column alone needs its spec value: 1800 dropped the CHECK that tied them.
+	for _, c := range [][2]string{
+		{`'{"registry":{}}'`, "route_path = '/mcp/t/old'"},
+		{`'{"registry":{}}'`, "target = 'dev-gcp:t:old'"},
+		{`'{"upstream":{"app":"old"}}'`, "upstream_url = 'http://old.t'"},
+		{`'{"upstream":{"app":"old","url":"http://old.t"}}'`, "tools = ARRAY['a']"},
+		{`'{"upstream":{"app":"old","url":"http://old.t"},"allowedTools":[]}'`, "tools = ARRAY['a']"},
+	} {
+		col := c[1]
 		for _, q := range []string{
-			`UPDATE server_versions SET spec = '{"registry":{}}', route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`,
+			`UPDATE server_versions SET spec = ` + c[0] + `, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`,
 			`UPDATE server_versions SET ` + col + ` WHERE name = 'old'`,
 		} {
 			if _, err := db.pool.Exec(ctx, q); err != nil {
@@ -578,12 +585,12 @@ func TestMigrationDropRouteColumnsStopsOnVersionWithoutSpec(t *testing.T) {
 			}
 		}
 		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
-			t.Fatalf("%s: want the migration to stop, got %v", col, err)
+			t.Fatalf("%s with spec %s: want the migration to stop, got %v", col, c[0], err)
 		}
 	}
 	// A registry-only row (no legacy columns) without a spec object stops it on its own.
 	for _, spec := range []string{`NULL`, `'null'`} {
-		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+`, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`); err != nil {
+		if _, err := db.pool.Exec(ctx, `UPDATE server_versions SET spec = `+spec+`, route_path = NULL, target = NULL, upstream_url = NULL, tools = NULL WHERE name = 'old'`); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "1 row(s) have no spec object") {
