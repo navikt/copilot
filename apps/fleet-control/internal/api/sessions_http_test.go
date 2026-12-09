@@ -278,7 +278,7 @@ func TestRealPostgresDecisionAutonomous(t *testing.T) {
 	if rec := decide(e, userTok("C333333"), "aut", id, argsHash); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
-	// /fleet is for reading: a member there gets 403 and the request stays Pending (team-app approval is PR3).
+	// /fleet is for reading: a member there gets 403 and the request stays Pending.
 	if rec := decide(e, userTok("A222222"), "aut", id, argsHash); rec.Code != http.StatusForbidden {
 		t.Errorf("member via /fleet = %d %s, want 403", rec.Code, rec.Body)
 	}

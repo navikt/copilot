@@ -31,11 +31,12 @@ Before the lease is written, fleet-control reserves the run's budget (see [Budge
   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "deadline": "2026-12-04T11:00:00Z",
   "profile": {"namespace": "team-a", "name": "studio", "generation": 1},
-  "message": "..."
+  "message": {"text": "..."},
+  "resume": {"inputRequest": "<uuid>", "decision": "Approve", "reason": "...", "toolCall": {"tool": "...", "arguments": {}}}
 }
 ```
 
-`message` is the agentøkt's first message for a `Create` run, and `null` once retention has removed it. If the outcome of a claim is unknown, send the same `claim_token` again: the same runtime gets the same lease with its remaining TTL. Once that lease is gone the token gets `410`.
+`message` is the agentøkt's first message for a `Create` run and the user's message (`{text}`) for a `Message` run; `null` for a `Decision` run and once retention has removed it. `resume` is on `Decision` runs only: the decision, its reason and, on `Approve` only, `toolCall` with the stored call, which the adapter sends first, before the model. On `Reject` the adapter tells the model the person said no. If the outcome of a claim is unknown, send the same `claim_token` again: the same runtime gets the same lease with its remaining TTL. Once that lease is gone the token gets `410`.
 
 ## Lease and heartbeat
 
@@ -82,7 +83,7 @@ Any other reason, including one that belongs to the other route, is stored as `H
 - fleet-gateway sends the pair, `?run_uid=<uuid>&lease_id=<uuid>`, from the `X-Fleet-Run-Id` and `X-Fleet-Lease-Id` headers it has checked against the actor JWT.
 - fleet-gateway-runtime sends `?run_uid=<uuid>` only. The actor JWT (`sub` = `actor/fleet-<team>/r-<runUID>`) names no lease, and a run has one lease, so the run names it. The runtime takes the lease ID from this answer and sets `X-Fleet-Lease-Id` on its MCP calls itself.
 
-`200 OK` with `Cache-Control: no-store` returns `run_uid`, `session_uid`, `team`, `lease_id`, `trace_id`, `lease_ttl_seconds`, `lease_expires_at`, `principal` (`Delegated` or `Autonomous`), `profile` (`namespace`, `name`, `generation`, `uid`: the generation the agentøkt was created under) and `grants` (that generation's MCP grants: `route` `<namespace>/<name>`, `tools`, `max_risk` in lower case). Lease and grants come from one statement. The answer never carries `claim_token`, the message or the person's oid.
+`200 OK` with `Cache-Control: no-store` returns `run_uid`, `session_uid`, `team`, `lease_id`, `trace_id`, `lease_ttl_seconds`, `lease_expires_at`, `principal` (`Delegated` or `Autonomous`), `profile` (`namespace`, `name`, `generation`, `uid`: the generation the agentøkt was created under) and `grants` (that generation's MCP grants: `route` `<namespace>/<name>`, `tools`, `max_risk` in lower case, `approval` `Required` or `None`) and `policyVersion` (1). A grant above `read` has `approval: Required`, and is left out unless the request carries `Fleet-Capabilities: approval=v1` (okter-design 14.7), so a gateway without the approval flow never gets it. Lease and grants come from one statement. The answer never carries `claim_token`, the message or the person's oid.
 
 | HTTP | Meaning |
 | --- | --- |
