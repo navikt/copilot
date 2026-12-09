@@ -192,11 +192,11 @@ export function AgentTable({ t }: { t: TeamData }) {
   );
 }
 
-/** What the owner team has done with one grant. Another team's view of the profile leaves out who granted access. */
-function grantGiven(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: ServerRef): string {
+/**
+ * What the owner team has done with one grant. A Level grant a narrowing took back from a pending generation has
+ * no grantedAt and no reason, so it reads as waiting (F183). Another team's view of the profile leaves out who granted access. */
+export function grantGiven(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: ServerRef): string {
   const st = grants.find((s) => refKey(s.serverRef) === refKey(ref));
-  // A Level grant a narrowing took back from a pending generation waits again (F183): no grantedAt.
-  if (st && !st.granted && !st.grantedAt && st.basis === "Level") return "tilgang ikke godkjent";
   if (["AccessRevoked", "ServerRevoked"].includes(st?.reason ?? "")) return "tilgang fjernet";
   if (st?.granted)
     // The level gave it, no person: the basis line says so.
@@ -214,7 +214,7 @@ function grantGiven(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: 
 export function grantBasis(grants: NonNullable<AgentProfile["status"]["grants"]>, ref: ServerRef): string | undefined {
   const st = grants.find((s) => refKey(s.serverRef) === refKey(ref));
   if (!st?.granted) return undefined;
-  return st.basis === "Level" ? "Gitt av nivået" : st.basis === "Consent" ? "Samtykke fra eierteamet" : undefined;
+  return st.basis === "Level" ? "Gitt av nivået" : st.basis === "Consent" ? `Samtykke fra ${ref.namespace}` : undefined;
 }
 
 function GrantTag({ given, team }: { given: string; team: string }) {

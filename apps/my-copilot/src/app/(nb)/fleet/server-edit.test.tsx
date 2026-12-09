@@ -265,6 +265,7 @@ describe("EditServer and the shared fields", () => {
         allowedTools: ["save"],
         defaultRisk: "read",
         toolRisk: { save: "write" },
+        consumerAccess: "ApproveAll",
         rosRef: "https://ros.example/1",
         // null: no entry in the form, so an entry held by fleet-control is removed (explicit, never by omission).
         registry: null,
@@ -293,7 +294,9 @@ describe("consumer access level (F183)", () => {
     render(<EditServer {...props} />);
     expect(screen.getByRole("radio", { name: "Godkjenn alle" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Åpen" })).toHaveAccessibleDescription(/uten at dere godkjenner/);
-    expect(screen.getByRole("radio", { name: "Godkjenn skriving" })).toHaveAccessibleDescription(/risikonivå Leser/);
+    expect(screen.getByRole("radio", { name: "Godkjenn skriving" })).toHaveAccessibleDescription(
+      /risikonivået «Leser»/
+    );
   });
 
   it("disables «Åpen» with the reason when the data is Fortrolig", () => {
@@ -302,7 +305,7 @@ describe("consumer access level (F183)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
     const open = screen.getByRole("radio", { name: "Åpen" });
     expect(open).toBeDisabled();
-    expect(open).toHaveAccessibleDescription(/Åpen kan bare velges for åpne eller interne data/);
+    expect(open).toHaveAccessibleDescription(/Bare servere med åpne eller interne data/);
   });
 
   it("refuses a held «Åpen» once the data turns Fortrolig, before anything is sent", () => {
@@ -310,7 +313,7 @@ describe("consumer access level (F183)", () => {
     render(<EditServer {...props} server={{ ...server, spec: open }} published={open} />);
     fireEvent.click(screen.getByRole("radio", { name: "Fortrolige data" }));
     fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
-    expect(screen.getAllByText(/Åpen kan bare velges/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Bare servere med åpne eller interne data/).length).toBeGreaterThan(0);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -351,6 +354,27 @@ describe("consumer access level (F183)", () => {
     const [, put] = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
     // Dropping it would narrow the server to «Godkjenn alle» on every unrelated edit.
     expect(JSON.parse(put.body).spec.consumerAccess).toBe("Open");
+  });
+
+  it("keeps the held level for an older form without the field, and sends «Godkjenn alle» as unset", async () => {
+    vi.stubEnv("FLEET_CONTROL_URL", "http://fc");
+    vi.stubEnv("NAIS_CLUSTER_NAME", undefined);
+    vi.stubEnv("NAIS_TOKEN_EXCHANGE_ENDPOINT", undefined);
+    const open = { ...spec, consumerAccess: "Open" };
+    fetch.mockImplementation(async (_url: string, init?: RequestInit) =>
+      reply(init?.method === "PUT" ? {} : { ...server, spec: open })
+    );
+    const post = (s: object) =>
+      POST({
+        headers: new Headers({ origin: "https://my.nav.no", host: "my.nav.no" }),
+        json: async () => ({ action: "edit", namespace: "team-a", name: "docs", resourceVersion: "7", spec: s }),
+      } as unknown as Request);
+    const sent = () => JSON.parse(fetch.mock.calls.findLast(([, init]) => init?.method === "PUT")![1].body).spec;
+    expect((await post(spec)).status).toBe(200);
+    expect(sent().consumerAccess).toBe("Open");
+    expect((await post({ ...spec, consumerAccess: "ApproveAll" })).status).toBe(200);
+    expect(sent()).not.toHaveProperty("consumerAccess");
+    expect((await post({ ...spec, consumerAccess: "Everyone" })).status).toBe(400);
   });
 });
 

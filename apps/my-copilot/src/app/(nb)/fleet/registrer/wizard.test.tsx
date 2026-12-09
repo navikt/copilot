@@ -204,6 +204,7 @@ describe("RegisterWizard", () => {
         upstream: { app: "kodeverk-mcp", url: "http://kodeverk-mcp.team-a/mcp" },
         allowedTools: ["hent"],
         defaultRisk: "read",
+        consumerAccess: "ApproveAll",
       },
     });
 

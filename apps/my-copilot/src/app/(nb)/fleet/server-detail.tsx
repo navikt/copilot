@@ -174,7 +174,9 @@ export function ServerDetail({
           </Box>
         </VStack>
       )}
-      {!isRegistryOnly(spec) && <ConsumerAccess server={server} live={live} owner={owner} consumers={consumers} />}
+      {!isRegistryOnly(spec) && (
+        <ConsumerAccess server={server} live={live} owner={owner} consumers={consumers} expired={pendingExpired} />
+      )}
       {server.status.route && live ? (
         <VStack gap="space-16">
           <TestCurl path={server.status.route!.path} />
@@ -275,17 +277,21 @@ export function ConsumerAccess({
   live,
   owner,
   consumers,
+  expired = false,
 }: {
   server: MCPServer;
   live: boolean;
   owner: boolean;
   consumers?: { namespace: string; name: string }[] | null;
+  expired?: boolean;
 }) {
   const { namespace, name } = server.metadata;
   const now = live ? server.spec?.consumerAccess : undefined;
   const next = server.status.pending?.spec;
-  const waiting = live && !!next && accessRank(next.consumerAccess) > accessRank(now);
-  const level = (now || "ApproveAll") as keyof typeof ACCESS_LABEL;
+  // Not published: nothing applies yet, so show the level the waiting version asks for.
+  const shown = live ? now : next?.consumerAccess;
+  const looser = !!next && (!live || accessRank(next.consumerAccess) > accessRank(now));
+  const waiting = looser && !expired;
   return (
     <VStack gap="space-8">
       <HStack justify="space-between" align="end" gap="space-8">
@@ -294,25 +300,36 @@ export function ConsumerAccess({
         </Heading>
         {owner && (
           <Link as={NextLink} href={`/fleet/mcp-servere/${namespace}/${name}/endre`}>
-            Endre nivå
+            Endre tilgangsnivå
           </Link>
         )}
       </HStack>
       <Box background="default" borderWidth="1" borderColor="neutral-subtle" borderRadius="12" padding="space-20">
         <VStack gap="space-12">
           <HStack gap="space-8" align="center">
-            <BodyShort weight="semibold">{accessLabel(now)}</BodyShort>
+            <BodyShort weight="semibold">{accessLabel(shown)}</BodyShort>
             {waiting && (
               <Tag size="small" variant="warning">
                 Venter på {APPROVER}
               </Tag>
             )}
           </HStack>
-          <BodyShort size="small">{ACCESS_LABEL[level]?.[1]}</BodyShort>
-          {waiting && (
+          <BodyShort size="small">{ACCESS_LABEL[shown || "ApproveAll"]?.[1]}</BodyShort>
+          {!live && waiting && (
             <BodyShort size="small">
-              Dere har bedt om «{accessLabel(next?.consumerAccess)}». Det gir andre team mer tilgang, så {APPROVER} må
-              godkjenne det først. Til da gjelder «{accessLabel(now)}».
+              Ingen versjon er publisert ennå. Nivået gjelder når {APPROVER} har godkjent.
+            </BodyShort>
+          )}
+          {live && waiting && (
+            <BodyShort size="small">
+              {namespace} vil endre nivået til «{accessLabel(next?.consumerAccess)}». Til {APPROVER} har godkjent
+              endringen, gjelder «{accessLabel(now)}».
+            </BodyShort>
+          )}
+          {looser && expired && (
+            <BodyShort size="small">
+              Fristen for å godkjenne «{accessLabel(next?.consumerAccess)}» er ute. {namespace} må sende inn versjonen
+              på nytt.
             </BodyShort>
           )}
           {owner && now === "Open" && (

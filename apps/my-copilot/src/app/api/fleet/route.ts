@@ -77,8 +77,7 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
     }),
     ...(isRisk(s.defaultRisk) && { defaultRisk: s.defaultRisk as string }),
     ...(Object.keys(toolRisk).length && { toolRisk: toolRisk as Record<string, string> }),
-    ...(typeof s.consumerAccess === "string" &&
-      s.consumerAccess !== "ApproveAll" && { consumerAccess: s.consumerAccess }),
+    ...(typeof s.consumerAccess === "string" && { consumerAccess: s.consumerAccess }),
     ...(s.rosRef && { rosRef: s.rosRef as string }),
     ...(readme && { readme }),
     ...(registry !== undefined && { registry }),
@@ -103,6 +102,9 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   // The form has no level for these; keep the held one so an edit never changes it.
   return { dataCategory, ...(readme && { readme }), rosRef, registry, consumerAccess: held.consumerAccess };
 }
+
+/** fleet-control stores ApproveAll as unset (same contentHash), so send it that way. */
+const storedLevel = (level?: string) => (level === "ApproveAll" ? undefined : level);
 
 /** mcp-registry rejects a snapshot with a loopback (http) remote that has no tools, and the form cannot set tools. */
 const LOOPBACK_NEW = "URL-er med http://localhost kan ikke legges til her. Bruk en https-URL.";
@@ -312,6 +314,7 @@ export async function POST(request: Request) {
         const spec = parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
         if (newLoopback(spec.registry, undefined)) return fail(LOOPBACK_NEW, 400);
+        spec.consumerAccess = storedLevel(spec.consumerAccess);
         await fleetApi.createServer(ns, name, { ...spec, registry: spec.registry ?? undefined });
         break;
       }
@@ -326,6 +329,8 @@ export async function POST(request: Request) {
             ? parseRegistryOnlySpec(b.spec, ns, name, heldSpec)
             : parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
+        // An older form without the field keeps the held level, so an unrelated edit never narrows it.
+        spec.consumerAccess = storedLevel(spec.consumerAccess ?? heldSpec?.consumerAccess);
         const held = heldSpec?.registry;
         if (newLoopback(spec.registry, held)) return fail(LOOPBACK_NEW, 400);
         const registry =

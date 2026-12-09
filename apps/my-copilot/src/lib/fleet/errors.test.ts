@@ -66,7 +66,7 @@ describe("failure: consumer access (F183)", () => {
       "generation 2 gives other teams more access without consent; submit it as a new generation for team copilot to approve";
     const out = await body(new FleetControlError(409, "RollbackTargetNotApproved", detail, ["toGeneration"]));
     expect(out.error).toBe(
-      "Tilbakerulling til et løsere nivå må sendes inn som ny versjon og godkjennes av team copilot."
+      "Versjonen gir andre team mer tilgang enn den som gjelder nå. Send den inn som en ny versjon, så kan team copilot godkjenne den."
     );
   });
 
@@ -80,7 +80,7 @@ describe("failure: consumer access (F183)", () => {
     const detail = 'a server with spec.dataCategory "Fortrolig" cannot be Open: use ApproveWrites or ApproveAll';
     const out = await body(new FleetControlError(422, "Invalid", detail, ["spec.consumerAccess"]));
     expect(out.fields).toEqual({
-      consumerAccess: "Åpen kan bare velges for åpne eller interne data. Velg et annet nivå.",
+      consumerAccess: "Bare servere med åpne eller interne data kan ha nivået «Åpen».",
     });
   });
 

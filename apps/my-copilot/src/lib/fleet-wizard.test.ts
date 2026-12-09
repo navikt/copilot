@@ -238,6 +238,7 @@ describe("toSpec", () => {
       tools: [{ name: "hent", description: "Henter" }],
       defaultRisk: "read",
       toolRisk: { lagre: "write" },
+      consumerAccess: "ApproveAll",
       readme: "# Hei",
     });
   });
@@ -425,9 +426,9 @@ describe("mergeHeld", () => {
 
 describe("consumer access (F183)", () => {
   const base = { dataCategory: "Intern", upstream: { app: "a", url: "http://a.team-a/mcp" }, allowedTools: ["x"] };
-  it("leaves out ApproveAll, as fleet-control stores it", () => {
+  it("always sends the level, so the BFF can tell «Godkjenn alle» from an older form", () => {
     const s = fromSpec("team-a", "docs", base);
-    expect(toSpec({ ...s, consumerAccess: "ApproveAll" })).not.toHaveProperty("consumerAccess");
+    expect(toSpec(s).consumerAccess).toBe("ApproveAll");
     expect(toSpec({ ...s, consumerAccess: "Open" }).consumerAccess).toBe("Open");
     expect(fromSpec("team-a", "docs", { ...base, consumerAccess: "ApproveWrites" }).consumerAccess).toBe(
       "ApproveWrites"

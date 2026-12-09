@@ -210,6 +210,8 @@ export function validateData(
 
 export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): Record<string, string> {
   const e = { ...validateData(s), ...validateRegistry(s, true, requireRemotes) };
+  // This form has no level field: put the refusal on the data category the person just changed.
+  if (e.consumerAccess) e.dataCategory = `${OPEN_REFUSED} Velg åpne eller interne data.`;
   if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
   return e;
 }
@@ -268,6 +270,8 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
     dataCategory: s.dataCategory,
     ...(s.readme.trim() && { readme: s.readme }),
     ...(s.rosRef.trim() && { rosRef: s.rosRef.trim() }),
+    // No field for it on this form; the held level goes back unchanged.
+    ...(s.consumerAccess && { consumerAccess: s.consumerAccess }),
     registry: toRegistry(s, true),
   };
 }
@@ -340,8 +344,8 @@ export function toSpec(s: WizardState): MCPServerSpec {
     allowedTools: allowed.map((t) => t.name),
     ...(docs.length && { tools: docs }),
     ...(s.defaultRisk && { defaultRisk: s.defaultRisk }),
-    // An explicit ApproveAll is stored as unset in fleet-control, so leave it out.
-    ...(s.consumerAccess && s.consumerAccess !== "ApproveAll" && { consumerAccess: s.consumerAccess }),
+    // Always sent, so the BFF can tell «Godkjenn alle» from an older form that does not know the field.
+    consumerAccess: s.consumerAccess || "ApproveAll",
     ...(Object.keys(toolRisk).length && { toolRisk }),
     ...(s.rosRef && { rosRef: s.rosRef }),
     ...(s.readme.trim() && { readme: s.readme }),
@@ -358,10 +362,10 @@ export const RISK_LABEL: Record<Risk, string> = {
 /** spec.consumerAccess (F183), loosest first. Mirrors AccessLevelRank in fleet-control's model/escalation.go. */
 export const CONSUMER_ACCESS = ["Open", "ApproveWrites", "ApproveAll"] as const;
 export const ACCESS_LABEL: Record<string, [string, string]> = {
-  Open: ["Åpen", "Alle agentprofiler i Nav får tilgang til alle verktøyene uten at dere godkjenner."],
+  Open: ["Åpen", "Agentprofiler fra andre team får tilgang til verktøyene de ber om, uten at dere godkjenner."],
   ApproveWrites: [
     "Godkjenn skriving",
-    "Agentprofiler som bare bruker verktøy med risikonivå Leser, får tilgang uten at dere godkjenner. Dere godkjenner resten. Med fortrolige data godkjenner dere alle.",
+    "Agentprofiler som bare ber om verktøy med risikonivået «Leser», får tilgang uten at dere godkjenner. Andre må dere godkjenne. Med fortrolige data godkjenner dere alle.",
   ],
   ApproveAll: ["Godkjenn alle", "Dere godkjenner hver agentprofil fra andre team før den får tilgang."],
 };
@@ -369,7 +373,7 @@ export const accessLabel = (a?: string) => ACCESS_LABEL[a || "ApproveAll"]?.[0] 
 export const accessRank = (a?: string) => ["ApproveAll", "ApproveWrites", "Open"].indexOf(a || "ApproveAll");
 /** Open is only for data below Fortrolig; a missing category counts as the strictest (openDataCategory). */
 export const openAllowed = (dataCategory?: string) => dataCategory === "Aapen" || dataCategory === "Intern";
-export const OPEN_REFUSED = "Åpen kan bare velges for åpne eller interne data. Velg et annet nivå.";
+export const OPEN_REFUSED = "Bare servere med åpne eller interne data kan ha nivået «Åpen».";
 
 export const DATA_LABEL: Record<string, [string, string]> = {
   Aapen: ["Åpne data", "Kan deles med alle, også utenfor Nav. For eksempel offentlige kodeverk og regelverk."],

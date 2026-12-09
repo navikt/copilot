@@ -22,7 +22,7 @@ const CONFIDENTIAL_WRITE_PREFIX = "servers with spec.dataCategory Fortrolig cann
 // fleet-control's two RollbackTargetNotApproved refusals share a reason; only the level one says this (F183).
 const LOOSER_LEVEL_ROLLBACK = "gives other teams more access without consent";
 export const LOOSER_LEVEL_ROLLBACK_TEXT =
-  "Tilbakerulling til et løsere nivå må sendes inn som ny versjon og godkjennes av team copilot.";
+  "Versjonen gir andre team mer tilgang enn den som gjelder nå. Send den inn som en ny versjon, så kan team copilot godkjenne den.";
 
 /**
  * A 422 cause field as a message by the form field it belongs to; "" is the form as a whole.
