@@ -1,5 +1,5 @@
 {
-  "description": "Oversikt over Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og autorisering av bruker- og M2M-tokener. Bruk når du setter opp innlogging eller tokenvalidering (authentication, authorization). Bruk tokenx-auth for TokenX.",
+  "description": "Entra ID, ID-porten og Maskinporten i Nais, tokenvalidering via Texas og autorisering. Bruk når du setter opp innlogging (authentication). Bruk tokenx-auth for TokenX.",
   "domain": "auth",
   "tags": ["auth", "azure-ad", "tokenx", "id-porten", "maskinporten", "jwt", "oasis"]
 }

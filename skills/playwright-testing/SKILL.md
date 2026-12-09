@@ -1,6 +1,6 @@
 ---
 name: playwright-testing
-description: 'Lag og kjør Playwright-tester (E2E tests) for webapplikasjoner, med page objects, auth fixtures og tilgjengelighetstester. Bruk når brukeren vil skrive, kjøre eller fikse ende-til-ende-tester i nettleseren.'
+description: 'Lag og kjør Playwright-tester med page objects, auth fixtures og tilgjengelighetstester. Bruk når du skriver, kjører eller fikser ende-til-ende-tester (E2E tests).'
 license: MIT
 compatibility: Node.js with Playwright
 metadata:

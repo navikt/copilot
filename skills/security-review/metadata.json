@@ -1,5 +1,5 @@
 {
-  "description": "Sikkerhetssjekk av endringene dine før commit, push eller pull request. Bruk når brukeren ber om en sikkerhetsgjennomgang (security review) eller vil vite om koden er trygg å merge.",
+  "description": "Sikkerhetssjekk av endringene før commit, push eller pull request. Bruk når du vil vite om koden er trygg å merge (security review).",
   "domain": "auth",
   "tags": ["security", "pre-commit", "vulnerability-scanning", "code-review"],
   "references": [

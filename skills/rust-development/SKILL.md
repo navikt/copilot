@@ -1,6 +1,6 @@
 ---
 name: rust-development
-description: 'Idiomatisk Rust med cargo, clippy, feilhåndtering, async, unsafe og testing, med de cratene repoet allerede bruker. Bruk når du skriver, endrer eller går gjennom Rust-kode.'
+description: 'Idiomatisk Rust med cargo, clippy, feilhåndtering, async og testing. Bruk når du skriver eller går gjennom Rust-kode.'
 license: MIT
 compatibility: Rust project with Cargo
 metadata:

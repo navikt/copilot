@@ -1,6 +1,6 @@
 ---
 name: api-design
-description: 'Designmønstre for REST API-er i Nav: versjonering, feilhåndtering med Problem Details (RFC 9457) og OpenAPI-konvensjoner. Bruk når du designer, endrer eller går gjennom et REST API (endpoints, error responses, API versioning).'
+description: 'REST API-design for Nav: versjonering, feilhåndtering (RFC 9457) og OpenAPI. Bruk når du designer eller går gjennom et API (endpoints, error responses).'
 license: MIT
 compatibility: Go or Kotlin backend on Nais
 metadata:

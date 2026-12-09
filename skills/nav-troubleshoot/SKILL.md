@@ -1,6 +1,6 @@
 ---
 name: nav-troubleshoot
-description: 'Strukturerte feilsøkingstrær for vanlige problemer på Nais, som pod-krasj, autentiseringsfeil, Kafka-lag og databaseproblemer. Bruk når en app på Nais feiler og du ikke vet hvor du skal begynne (troubleshooting, CrashLoopBackOff).'
+description: 'Feilsøkingstrær for Nais: pod-krasj, auth-feil, Kafka-lag og databaseproblemer. Bruk når en app på Nais feiler og du ikke vet hvor du skal begynne (troubleshooting).'
 license: MIT
 compatibility: Applikasjon på Nais
 metadata:

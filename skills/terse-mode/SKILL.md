@@ -1,6 +1,6 @@
 ---
 name: terse-mode
-description: 'Kompakt svarstil som kutter fyllord og beholder teknisk innhold, så svarene bruker færre tokens uten å miste presisjon. Bruk når brukeren ber om korte eller konsise svar (terse, concise, fewer tokens).'
+description: 'Kompakt svarstil som kutter fyllord og beholder teknisk innhold. Bruk når brukeren ber om korte svar (terse, concise, fewer tokens).'
 license: "MIT"
 ---
 

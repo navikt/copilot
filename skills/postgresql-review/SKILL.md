@@ -1,6 +1,6 @@
 ---
 name: postgresql-review
-description: 'Gjennomgang og optimalisering av PostgreSQL-spørringer, med beste praksis for Nav-applikasjoner. Bruk når en spørring er treg, du skal vurdere indekser eller gå gjennom SQL (query review, performance).'
+description: 'Gjennomgang og optimalisering av PostgreSQL-spørringer for Nav-apper. Bruk når en spørring er treg eller du vurderer indekser (query review, performance).'
 license: MIT
 compatibility: PostgreSQL database
 metadata:

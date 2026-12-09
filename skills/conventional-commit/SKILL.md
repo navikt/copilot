@@ -1,6 +1,6 @@
 ---
 name: conventional-commit
-description: 'Lag commit-meldinger etter Conventional Commits, med Nav-relevante scopes og format for breaking changes. Bruk når brukeren vil skrive eller rette en commit-melding (commit message) eller PR-tittel.'
+description: 'Commit-meldinger etter Conventional Commits, med Nav-scopes og breaking changes. Bruk når du skal skrive en commit-melding (commit message).'
 license: MIT
 metadata:
   domain: general

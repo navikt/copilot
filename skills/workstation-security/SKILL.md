@@ -1,6 +1,6 @@
 ---
 name: workstation-security
-description: 'Sikkerhetssjekk av macOS-maskiner for utviklere: brannmur, SSH, Git, hemmeligheter, nettverk og Nav-plattformverktøy. Bruk når brukeren vil sjekke eller herde sin egen maskin (workstation security, hardening).'
+description: 'Sikkerhetssjekk av macOS-maskiner for utviklere: brannmur, SSH, Git, hemmeligheter og nettverk. Bruk når du vil sjekke eller herde maskinen din (workstation security).'
 license: MIT
 compatibility: macOS developer workstation
 metadata:

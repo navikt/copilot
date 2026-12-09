@@ -1,6 +1,6 @@
 ---
 name: ktor-scaffold
-description: 'Sett opp et nytt Ktor-prosjekt med database, migreringer, dependency injection og Nais-konfigurasjon. Bruk når brukeren vil starte en ny Ktor-tjeneste (scaffold a new Ktor app).'
+description: 'Nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon. Bruk når du starter en ny Ktor-tjeneste (scaffold Ktor app).'
 license: MIT
 compatibility: Kotlin with Ktor on Nais
 metadata:

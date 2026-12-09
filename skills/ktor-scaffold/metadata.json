@@ -1,5 +1,5 @@
 {
-  "description": "Sett opp et nytt Ktor-prosjekt med database, migreringer, dependency injection og Nais-konfigurasjon. Bruk når brukeren vil starte en ny Ktor-tjeneste (scaffold a new Ktor app).",
+  "description": "Nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon. Bruk når du starter en ny Ktor-tjeneste (scaffold Ktor app).",
   "domain": "backend",
   "tags": ["kotlin", "ktor", "scaffold", "nais"],
   "references": ["references/kotlin-testing-examples.md"],

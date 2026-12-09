@@ -1,5 +1,5 @@
 {
-  "description": "Arkitekturplanlegging med beslutningstrær for auth, kommunikasjon, database og Nais-konfigurasjon. Bruk når du planlegger en ny tjeneste eller en større endring før du skriver kode (architecture planning).",
+  "description": "Arkitekturplanlegging med beslutningstrær for auth, kommunikasjon, database og Nais. Bruk når du planlegger en ny tjeneste før du koder (architecture planning).",
   "domain": "general",
   "tags": ["planning", "architecture", "scaffold", "nais", "nav-pilot", "modernization", "migration"],
   "references": [

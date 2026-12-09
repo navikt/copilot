@@ -1,6 +1,6 @@
 ---
 name: ai-news-research
-description: 'Skriv månedlige oppsummeringer av KI-nyheter (AI news) for utviklere på norsk, med kildelenker som virker. Bruk når brukeren vil skrive nyhetssaker, oppsummere KI-trender, lage en månedlig oppdatering eller finne ut hva som er nytt i GitHub Copilot, coding agents, AGENTS.md, skills, memory, agentic workflows eller developer experience.'
+description: 'Månedlige oppsummeringer av KI-nyheter (AI news) for utviklere, med kildelenker som virker. Bruk når du skriver nyhetssaker eller vil vite hva som er nytt i Copilot, coding agents og skills.'
 license: MIT
 metadata:
   domain: general

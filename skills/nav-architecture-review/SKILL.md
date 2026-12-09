@@ -1,6 +1,6 @@
 ---
 name: nav-architecture-review
-description: 'Lag arkitekturbeslutninger (Architecture Decision Records, ADR) med review fra flere perspektiver, tilpasset Nav. Bruk når en arkitekturbeslutning skal tas, dokumenteres eller vurderes.'
+description: 'Arkitekturbeslutninger (ADR) med review fra flere perspektiver. Bruk når en arkitekturbeslutning skal tas eller dokumenteres (architecture decision record).'
 license: MIT
 metadata:
   domain: general

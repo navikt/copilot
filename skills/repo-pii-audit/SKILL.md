@@ -1,6 +1,6 @@
 ---
 name: repo-pii-audit
-description: 'Kartlegg personopplysninger i repo-filer og Git-historikk og planlegg trygg opprydding. Bruk når du skal gjøre en PII-audit eller finner fødselsnummer i testdata eller sensitive data i logger, og ved opprydding med BFG Repo-Cleaner eller git-filter-repo.'
+description: 'Finn personopplysninger i repo og Git-historikk, og planlegg trygg opprydding. Bruk når du gjør PII-audit eller finner fødselsnummer i testdata (BFG, git-filter-repo).'
 license: MIT
 metadata:
   domain: auth

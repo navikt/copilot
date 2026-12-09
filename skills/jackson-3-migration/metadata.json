@@ -1,5 +1,5 @@
 {
-  "description": "Migrer Jackson 2.x til Jackson 3.x (tools.jackson) i Kotlin- og Java-prosjekter: automatisk OpenRewrite-kjøring, deretter manuell Kotlin-opprydding og verifisering. Bruk når et prosjekt skal oppgradere til Jackson 3 (Jackson 3 migration).",
+  "description": "Migrer fra Jackson 2 til Jackson 3 (tools.jackson) i Kotlin og Java med OpenRewrite og manuell opprydding. Bruk når et prosjekt skal over på Jackson 3.",
   "domain": "backend",
   "tags": ["jackson", "kotlin", "java", "migration", "serialization", "openrewrite", "ktor"],
   "examples": [
