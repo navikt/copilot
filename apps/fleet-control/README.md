@@ -245,6 +245,14 @@ SELECT public.fleet_pause_engage('team:<name>', '<NAVident>', '<reason>');  -- o
 
 There is no role of its own. The function is `SECURITY DEFINER` with `EXECUTE` to `PUBLIC`, but it refuses any login that lacks one of the table rights it uses, and the owner itself. It grants nothing new: whoever passes could already write the tables directly. It gives one locked, audited path. The gate checks the login (`session_user`), not a role taken with `SET ROLE`. A Nais `read` login is refused. Break-glass has no `ci` scope; `global` also stops Git deploys. The function only turns a switch on, with the same lock, audit rows and killed kjøringer as the button, in one transaction, and closes an agentøkt that reached its budget `BudgetExceeded` as the button does. The actor and `set_by` are the database login; the NAVident given is only stored as `claimed_ident`. The function cannot release a switch; in the app only the operator group can. A personal write login could delete the row directly, as it could any row. A call blocked on the kill-switch lock fails after 10 seconds instead of hanging. Break-glass audit rows are written by the database, so they are not in the `audit fleet-control` log lines in Loki, only in `audit_events` and in the Nais audit log of the personal access. `fleet_break_glass_engage` stays until the rollback window is over; the migration takes every grant on it, so only the owner can call it.
 
+Break-glass drill in dev (done 2026-12-09, #3852):
+
+- Personal access `nais postgres psql fleet-control --access-level write`, autocommit: `fleet_pause_engage('team:fleet-drill', …)` returned 0 (no kjøringer to kill). `session_user` was the personal login.
+- From a new connection with `--access-level read`: the switch was on (`set_by_operator` true), and the audit row was `kill_switch` with `via` `break-glass` and the given ident only as `claimed_ident`.
+- The same call with `--access-level read` was refused: «lacks INSERT on public.runtime_kill_switches: break-glass needs Nais --access-level write».
+- `team:fleet-drill` is not a real team. Its switch stays on until someone in the operator group releases it in /fleet.
+- Not tested: the drill with Entra or my-copilot actually down.
+
 fleet-runtime calls, with an Entra app token (`idtyp=app`) whose `azp` is in `FLEET_RUNTIME_CLIENT_IDS` and that has an approved `RuntimeBinding`. Without one, every runtime route is 403 (plain text). A runtime claims only kjøringer of the teams its binding names. Claim, a claim retry, heartbeat and finish check the binding against the agentøkt's team in their own transaction, so a revocation or a narrower binding stops the next call. The lease lookup (`GET /internal/v1/runtime/leases`) answers 404 for a lease the binding no longer serves:
 
 | Route | Body | Answer |
