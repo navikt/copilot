@@ -363,7 +363,7 @@ Dev only. With `FLEET_SMOKE_ENABLED` exactly `true`, the app token of the Naisjo
 - The smoke may call only the routes in `smokeRoutes` (`internal/api/smoke.go`): `whoami`, discovery, the team's MCP servers and agent profiles, and the `team` kill switch, all in namespace `smoke-fleet`. Every other route answers 403, a route added later included, and the 403 is written to `audit_events` as `smoke_forbidden`. It never gets the global or `ci` switch, and it cannot approve MCP servers.
 - Audit rows use `actor_kind` `Application`, actor `smoke:fleet-smoke`, the token's real `oid` and its client id.
 - The template variable `fleet_smoke: true` adds the flag, the inbound rule and the `FleetSmokeFailed` alert. It is on in `dev-gcp.yaml`. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
-- The Naisjob `fleet-smoke` (`.nais/smoke.yaml`, image from `smoke/Dockerfile`) runs every hour in dev-gcp. It takes a token from Texas for `dev-gcp:copilot:fleet-control` and runs `TestDevSmoke` (`smoke/dev_test.go`) against `http://fleet-control`: reads, an MCP server draft `smoke-<run>`, the `team` switch on and off, then revocation of its servers. `TestSmoke` runs the same flow in CI. The workflow deploys the job to dev-gcp before fleet-control and never to prod; a failed job deploy does not stop fleet-control's deploy.
+- The Naisjob `fleet-smoke` (`.nais/smoke.yaml`, image from `smoke/Dockerfile`) runs every hour in dev-gcp. It takes a token from Texas for `dev-gcp:copilot:fleet-control` and runs `TestDevSmoke` (`smoke/dev_test.go`) against `http://fleet-control`: reads, the MCP server draft `smoke-server` (created once, resubmitted each run, since a server that was never published cannot be revoked or deleted), and the `team` switch on and off. `TestSmoke` runs the same flow in CI. The workflow deploys the job to dev-gcp before fleet-control and never to prod; a failed job deploy does not stop fleet-control's deploy.
 
 ## The person's token for MCP (#3744)
 
@@ -475,7 +475,7 @@ Severity critical. A criterion has had no successful check on any replica for 3 
 
 ### FleetSmokeFailed
 
-Severity warning, dev only. The hourly `fleet-smoke` run failed; the alert clears about an hour after the run. Read the log with `kubectl -n copilot logs job/<job name>` in dev-gcp: the failing step and the status fleet-control answered are in the `--- FAIL` lines. A 401 on every call usually means fleet-control started without the smoke client (check `AZURE_APP_PRE_AUTHORIZED_APPS` and `FLEET_SMOKE_ENABLED`). A 403 means a route the smoke uses is no longer in `smokeRoutes`. Leftover `smoke-*` servers in `smoke-fleet` are revoked by the next run. Run it again with `kubectl -n copilot create job --from=cronjob/fleet-smoke fleet-smoke-manual`.
+Severity warning, dev only. The hourly `fleet-smoke` run failed; the alert clears about an hour after the run. Read the log with `kubectl -n copilot logs job/<job name>` in dev-gcp: the failing step and the status fleet-control answered are in the `--- FAIL` lines. A 401 on every call usually means fleet-control started without the smoke client (check `AZURE_APP_PRE_AUTHORIZED_APPS` and `FLEET_SMOKE_ENABLED`). A 403 means a route the smoke uses is no longer in `smokeRoutes`. Run it again with `kubectl -n copilot create job --from=cronjob/fleet-smoke fleet-smoke-manual`.
 
 ### Legacy agent profiles (no alert)
 

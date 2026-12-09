@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +58,7 @@ func texasToken(ctx context.Context, t *testing.T, endpoint, target string) stri
 	return out.AccessToken
 }
 
-// devFlow is what the smoke does in dev: reads, a server draft, Pause for its own team, and cleanup.
+// devFlow is what the smoke does in dev: reads, a server draft, and Pause for its own team on and off.
 // TestSmoke runs it against fleet-control in Docker, so CI catches a flow that dev would refuse.
 func devFlow(c client, tok, run string) {
 	t := c.t
@@ -77,34 +76,23 @@ func devFlow(c client, tok, run string) {
 	c.want(403, "GET", "/namespaces/copilot/mcpservers", tok, "")
 	c.want(403, "POST", "/killswitches/global/engage", tok, `{"reason":"smoke"}`)
 
-	// Cleanup first: what an earlier run left behind (a crash skips its cleanup), then this run's, even on failure.
-	var list struct {
-		Items []struct {
-			Metadata struct{ Name string }
-			Status   struct {
-				Conditions []struct{ Type, Status string }
-			}
-		}
+	// One server draft with a fixed name, reused every run: fleet-control cannot revoke or delete a server
+	// that was never published, so a name per run would leave a draft behind each hour.
+	t.Cleanup(func() { c.want(200, "POST", ns+"/killswitches/team/release", tok, `{"reason":"smoke done"}`) })
+	const name = "smoke-server"
+	srv := func(rv string) string {
+		return fmt.Sprintf(`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":%q,"namespace":%q,"resourceVersion":%q},
+		"spec":{"dataCategory":"Intern","defaultRisk":"read","upstream":{"app":"svc","url":"http://svc.%s/mcp"},"allowedTools":["les"]}}`, name, smokeTeam, rv, smokeTeam)
 	}
-	c.decode(c.want(200, "GET", ns+"/mcpservers", tok, ""), &list)
-	for _, it := range list.Items {
-		revoked := slices.ContainsFunc(it.Status.Conditions, func(c struct{ Type, Status string }) bool { return c.Type == "Revoked" && c.Status == "True" })
-		if strings.HasPrefix(it.Metadata.Name, "smoke-") && !revoked {
-			revoke(c, tok, it.Metadata.Name)
-		}
+	if status(c, tok, ns+"/mcpservers/"+name) == http.StatusNotFound {
+		// F181: the platform team approves; the smoke stops at waiting for approval.
+		c.header(c.want(201, "POST", ns+"/mcpservers", tok, srv("")), "Fleet-Requires-Approval", "true")
 	}
-	name := "smoke-" + run
-	t.Cleanup(func() {
-		revoke(c, tok, name)
-		c.want(200, "POST", ns+"/killswitches/team/release", tok, `{"reason":"smoke done"}`)
-	})
-
-	srv := fmt.Sprintf(`{"apiVersion":"fleet.nav.no/v1alpha1","kind":"MCPServer","metadata":{"name":%q,"namespace":%q},
-		"spec":{"dataCategory":"Intern","defaultRisk":"read","upstream":{"app":"svc","url":"http://svc.%s/mcp"},"allowedTools":["les"]}}`, name, smokeTeam, smokeTeam)
-	resp := c.want(201, "POST", ns+"/mcpservers", tok, srv)
-	// F181: the platform team approves; the smoke stops at waiting for approval.
-	c.header(resp, "Fleet-Requires-Approval", "true")
-	c.want(200, "GET", ns+"/mcpservers/"+name, tok, "")
+	var cur struct {
+		Metadata struct{ ResourceVersion string }
+	}
+	c.decode(c.want(200, "GET", ns+"/mcpservers/"+name, tok, ""), &cur)
+	c.want(200, "PUT", ns+"/mcpservers/"+name, tok, srv(cur.Metadata.ResourceVersion))
 
 	var ks struct{ Status struct{ Engaged bool } }
 	c.decode(c.want(200, "POST", ns+"/killswitches/team/engage", tok, `{"reason":"smoke `+run+`"}`), &ks)
@@ -113,18 +101,14 @@ func devFlow(c client, tok, run string) {
 	}
 }
 
-// revoke revokes a smoke server; 404 means there is nothing to clean up.
-func revoke(c client, tok, name string) {
-	req, _ := http.NewRequestWithContext(c.ctx, http.MethodPost, c.base+"/namespaces/"+smokeTeam+"/mcpservers/"+name+"/revocation", strings.NewReader(`{"reason":"smoke cleanup"}`))
+// status is the HTTP status of a GET.
+func status(c client, tok, path string) int {
+	req, _ := http.NewRequestWithContext(c.ctx, http.MethodGet, c.base+path, nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req) //nolint:gosec // fleet-control base URL from the test
 	if err != nil {
-		c.t.Errorf("revoke %s: %v", name, err)
-		return
+		c.t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
-		c.t.Errorf("revoke %s: %d", name, resp.StatusCode)
-	}
+	return resp.StatusCode
 }
