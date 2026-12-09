@@ -44,8 +44,9 @@ func (d *DB) SweepSessionRetention(ctx context.Context) (RetentionResult, error)
 	var errs []error
 	// Each step runs even when the other fails, so a blocked deletion never keeps content past 30 days.
 	for _, step := range []func(context.Context, *RetentionResult) (int, error){d.deleteSessionBatch, d.blankContentBatch} {
+		sctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		for {
-			n, err := step(ctx, &total)
+			n, err := step(sctx, &total)
 			if err != nil {
 				errs = append(errs, err)
 				break
@@ -54,6 +55,7 @@ func (d *DB) SweepSessionRetention(ctx context.Context) (RetentionResult, error)
 				break
 			}
 		}
+		cancel()
 	}
 	return total, errors.Join(errs...)
 }
@@ -108,7 +110,7 @@ func (d *DB) blankContentBatch(ctx context.Context, total *RetentionResult) (int
 // deleteSessionBatch deletes agentøkter closed more than 90 days ago, children first in foreign key
 // order. audit_events has no foreign key and keeps its own 90 days on `at` (store.PruneAudit).
 func (d *DB) deleteSessionBatch(ctx context.Context, total *RetentionResult) (int, error) {
-	n := 0
+	n, deleted := 0, 0
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT s.uid::text FROM agent_sessions s WHERE s.closed_at < now() - make_interval(days => $1)
 			  AND `+liveRun+`
@@ -122,8 +124,9 @@ func (d *DB) deleteSessionBatch(ctx context.Context, total *RetentionResult) (in
 		}
 		// A late budget settlement (CloseCall) locks the run before the agentøkt. Lock the runs without
 		// waiting and leave out an agentøkt whose run another transaction holds, so the two never deadlock.
-		rows, err = tx.Query(ctx, `SELECT DISTINCT session_uid::text FROM agent_runs WHERE session_uid = ANY($1::uuid[])
-			EXCEPT SELECT session_uid::text FROM (SELECT session_uid FROM agent_runs WHERE session_uid = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED) l`, uids)
+		// Compared per run: one free run must not hide a held sibling.
+		rows, err = tx.Query(ctx, `WITH l AS MATERIALIZED (SELECT uid FROM agent_runs WHERE session_uid = ANY($1::uuid[]) FOR UPDATE SKIP LOCKED)
+			SELECT DISTINCT session_uid::text FROM agent_runs WHERE session_uid = ANY($1::uuid[]) AND uid NOT IN (SELECT uid FROM l)`, uids)
 		if err != nil {
 			return err
 		}
@@ -131,10 +134,13 @@ func (d *DB) deleteSessionBatch(ctx context.Context, total *RetentionResult) (in
 		if err != nil {
 			return err
 		}
+		selected := len(uids)
 		uids = slices.DeleteFunc(uids, func(u string) bool { return slices.Contains(held, u) })
 		if len(uids) == 0 {
 			return nil
 		}
+		// A full batch with some held still means more may be waiting; a batch of only held ones stops.
+		n = selected
 		const runs = `(SELECT uid FROM agent_runs WHERE session_uid = ANY($1::uuid[]))`
 		for _, q := range []string{
 			`DELETE FROM run_budget_calls WHERE run_uid IN ` + runs,
@@ -150,13 +156,13 @@ func (d *DB) deleteSessionBatch(ctx context.Context, total *RetentionResult) (in
 				return err
 			}
 		}
-		n = len(uids)
-		return retentionAudit(ctx, tx, map[string]any{"step": "metadata", "sessions": n})
+		deleted = len(uids)
+		return retentionAudit(ctx, tx, map[string]any{"step": "metadata", "sessions": deleted})
 	})
 	if err != nil {
 		return 0, err
 	}
-	total.DeletedSessions += int64(n)
+	total.DeletedSessions += int64(deleted)
 	return n, nil
 }
 
@@ -176,9 +182,7 @@ func retentionLoop(ctx context.Context, d *DB, every time.Duration) {
 			return
 		case <-t.C:
 		}
-		sctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		r, err := d.SweepSessionRetention(sctx)
-		cancel()
+		r, err := d.SweepSessionRetention(ctx)
 		if err != nil && ctx.Err() == nil {
 			retentionFailures.Inc()
 			slog.Warn("agentøkt retention sweep failed", "error", err)

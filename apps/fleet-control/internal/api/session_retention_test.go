@@ -196,9 +196,11 @@ func TestRealPostgresRetentionLiveRunWaits(t *testing.T) {
 func TestRealPostgresRetentionSkipsHeldRunAndContent(t *testing.T) {
 	e := newRunEnv(t)
 	run := e.closedSession("held-run", 95)
+	// A second, free run: a held sibling must still keep the agentøkt out.
+	e.exec(`INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state) VALUES ($1, 2, 'Message', 1, now(), 'Succeeded')`, run)
 	other := e.closedSession("free", 95)
 	young := e.closedSession("held-young", 35)
-	releaseRun := holdRows(t, e.db, `SELECT 1 FROM agent_runs WHERE session_uid = $1 FOR UPDATE`, run)
+	releaseRun := holdRows(t, e.db, `SELECT 1 FROM agent_runs WHERE session_uid = $1 AND n = 1 FOR UPDATE`, run)
 	releaseYoung := holdRows(t, e.db, `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, young)
 	release := func() { releaseRun(); releaseYoung() }
 	within(t, release, "retention sweep", func() { e.sweepRetention() })
