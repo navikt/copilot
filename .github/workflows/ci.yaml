@@ -997,7 +997,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Run BATS
-        run: mise exec -- bats scripts/install.bats scripts/publish-release.bats scripts/sync-pr-body.bats scripts/skill-selvutlosning-probe.bats scripts/nav-pilot-golden.bats scripts/obs-query.bats scripts/mcp-compliance-next-version.bats cli/mcp-compliance/resolve-version.bats
+        run: mise exec -- bats scripts/install.bats scripts/publish-release.bats scripts/sync-pr-body.bats scripts/skill-selvutlosning-probe.bats scripts/skill-utlosning-eval.bats scripts/nav-pilot-golden.bats scripts/obs-query.bats scripts/mcp-compliance-next-version.bats cli/mcp-compliance/resolve-version.bats
       - name: Benchmark checks (offline)
         run: mise run benchmark:check
 
