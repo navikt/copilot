@@ -209,6 +209,10 @@ func TestGetRepository(t *testing.T) {
 		case "/repos/navikt/old":
 			w.Header().Set("Location", "/repositories/7")
 			w.WriteHeader(http.StatusMovedPermanently)
+		case "/repositories/7": // where a renamed repo redirects; must never be followed
+			_, _ = w.Write([]byte(`{"id":7,"full_name":"navikt/old","default_branch":"main","owner":{"id":9,"login":"navikt"}}`))
+		case "/repos/navikt/moved-owner":
+			_, _ = w.Write([]byte(`{"id":8,"full_name":"other/x","default_branch":"main","owner":{"id":3,"login":"other"}}`))
 		case "/repos/navikt/flaky":
 			w.WriteHeader(http.StatusBadGateway)
 		default:
@@ -218,7 +222,12 @@ func TestGetRepository(t *testing.T) {
 	defer srv.Close()
 	g := &Client{httpClient: &http.Client{Transport: rewrite{srv}}, org: "navikt",
 		token: "inst", tokenExpiry: time.Now().Add(time.Hour), repoCache: cache.New(time.Minute)}
+	defer g.repoCache.Stop()
 	ctx := context.Background()
+	if _, err := g.GetRepository(ctx, "navikt", "moved-owner"); err == nil || errors.Is(err, ErrRepoNotFound) {
+		t.Fatalf("owner mismatch: err = %v, want an unexpected-response error", err)
+	}
+	calls = 0
 
 	r, err := g.GetRepository(ctx, "navikt", "secret")
 	if err != nil || r.ID != 7 || r.OwnerID != 9 || !r.Private || r.DefaultBranch != "main" {
