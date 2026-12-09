@@ -300,8 +300,9 @@ func decideBinding(manifest map[string][]string, approve bool) func(http.Respons
 		var out runtimeBinding
 		err := pgx.BeginFunc(r.Context(), db.pool, func(tx pgx.Tx) error {
 			if !approve {
-				// Exclusive, before the binding row: every run transaction holds it shared, so none holds a
-				// run row while waiting on this binding, and the revocation can wait for every run it ends.
+				// Exclusive, before the binding row. Run transactions that read runtime_bindings hold it shared,
+				// so none of them holds a run row while waiting on this binding. cancelBindingJobs locks runs
+				// without it, but never waits on runtime_bindings, so it cannot close a cycle with this one.
 				if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 					return err
 				}

@@ -606,6 +606,15 @@ func TestRealPostgresPauseEngageClosesOverBudget(t *testing.T) {
 	if got := e.scalar(`SELECT count(*)::text FROM agent_session_events WHERE session_uid = $1 AND type = 'session.closed' AND data->>'reason' = 'BudgetExceeded'`, session); got != "1" {
 		t.Errorf("session.closed events = %s, want 1", got)
 	}
+	// Guard: break-glass writes the session_closed audit row the app writes, actor the login, not the ident.
+	if got := e.scalar(`SELECT count(*) || '/' || min(a.actor) || '/' || min(a.actor_kind) || '/' || min(a.resource_kind) || '/' || min(a.detail->>'reason') || '/' ||
+		min(a.detail->>'claimed_ident') || '/' || bool_and(a.namespace = s.namespace AND a.name = s.name AND a.trace_id IS NOT DISTINCT FROM s.trace_id)
+		FROM audit_events a JOIN agent_sessions s ON s.uid = a.session_uid WHERE a.action = 'session_closed' AND a.session_uid = $1`, session); got != "1/"+pauseWriter+"/User/AgentSession/BudgetExceeded/A123456/true" {
+		t.Errorf("session_closed audit = %s", got)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM audit_events WHERE action = 'session_closed' AND session_uid = $1`, under); got != "0" {
+		t.Errorf("session_closed audit under the cap = %s, want 0", got)
+	}
 }
 
 // A deadline inside the 2-minute margin gives no token, so mcp_until is never in the past at claim.
