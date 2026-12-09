@@ -42,13 +42,14 @@ func routeMatches(matchers []routeMatcher, labels map[string]string) bool {
 
 type renderedAlerts struct {
 	alerts   map[string]map[string]string
+	exprs    map[string]string
 	matchers []routeMatcher
 	slack    map[string]string
 }
 
 func decodeAlertRouting(t *testing.T, rendered string) renderedAlerts {
 	t.Helper()
-	out := renderedAlerts{alerts: map[string]map[string]string{}}
+	out := renderedAlerts{alerts: map[string]map[string]string{}, exprs: map[string]string{}}
 	decoder := yaml.NewDecoder(strings.NewReader(rendered))
 	amcs := 0
 	for {
@@ -59,12 +60,23 @@ func decodeAlertRouting(t *testing.T, rendered string) renderedAlerts {
 				Groups []struct {
 					Rules []struct {
 						Alert  string
+						Expr   string
 						Labels map[string]string
 					}
 				}
 				Receivers []struct {
 					Name         string
-					SlackConfigs []map[string]any `yaml:"slackConfigs"`
+					SlackConfigs []struct {
+						APIURL struct {
+							Name string
+							Key  string
+						} `yaml:"apiURL"`
+						SendResolved bool `yaml:"sendResolved"`
+						Channel      string
+						Title        string
+						Text         string
+						Color        string
+					} `yaml:"slackConfigs"`
 				}
 				Route struct {
 					Receiver string
@@ -84,6 +96,7 @@ func decodeAlertRouting(t *testing.T, rendered string) renderedAlerts {
 			for _, g := range doc.Spec.Groups {
 				for _, r := range g.Rules {
 					out.alerts[r.Alert] = r.Labels
+					out.exprs[r.Alert] = strings.TrimSpace(r.Expr)
 				}
 			}
 		case "AlertmanagerConfig":
@@ -91,13 +104,18 @@ func decodeAlertRouting(t *testing.T, rendered string) renderedAlerts {
 			if doc.Metadata.Name != "fleet-control-slack" || doc.Spec.Route.Receiver != "fleet-control-slack" || len(doc.Spec.Receivers) != 1 || len(doc.Spec.Receivers[0].SlackConfigs) != 1 {
 				t.Fatalf("unexpected AlertmanagerConfig %q", doc.Metadata.Name)
 			}
-			out.matchers = doc.Spec.Route.Matchers
-			out.slack = map[string]string{}
-			for k, v := range doc.Spec.Receivers[0].SlackConfigs[0] {
-				if s, ok := v.(string); ok {
-					out.slack[k] = s
-				}
+			if doc.Spec.Receivers[0].Name != doc.Spec.Route.Receiver {
+				t.Fatalf("route receiver %q is not the declared receiver %q", doc.Spec.Route.Receiver, doc.Spec.Receivers[0].Name)
 			}
+			sc := doc.Spec.Receivers[0].SlackConfigs[0]
+			if sc.APIURL.Name != "slack-webhook" || sc.APIURL.Key != "apiUrl" {
+				t.Fatalf("slack apiURL = %+v, want secret slack-webhook key apiUrl", sc.APIURL)
+			}
+			if !sc.SendResolved {
+				t.Fatal("sendResolved must be true")
+			}
+			out.matchers = doc.Spec.Route.Matchers
+			out.slack = map[string]string{"channel": sc.Channel, "title": sc.Title, "text": sc.Text, "color": sc.Color}
 		}
 	}
 	if amcs != 1 {
@@ -133,6 +151,11 @@ func TestEveryFleetControlAlertRoutesToSlack(t *testing.T) {
 			r := decodeAlertRouting(t, renderManifest(t, source, vars))
 			if len(r.alerts) == 0 {
 				t.Fatalf("%s: no alerts rendered", env.name)
+			}
+			// String check, not promtool: the repo has no promtool.
+			const auditExpr = `sum(increase(fleet_control_audit_write_failures_total{namespace="copilot"}[10m])) > 0`
+			if got, ok := r.exprs["FleetControlAuditWriteFailing"]; !ok || got != auditExpr {
+				t.Errorf("%s nodstopp=%v: FleetControlAuditWriteFailing expr = %q (present %v), want %q", env.name, nodstopp, got, ok, auditExpr)
 			}
 			if nodstopp && r.alerts["FleetNodstoppSignal"] == nil {
 				t.Fatalf("%s: nodstopp alerts not rendered", env.name)

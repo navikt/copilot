@@ -442,7 +442,13 @@ Severity warning. No successful snapshot build of one kind for 10 minutes (`flee
 
 ### FleetControlAuditWriteFailing
 
-Severity critical. An `INSERT INTO audit_events` failed in the last 10 minutes (`fleet_control_audit_write_failures_total`). The change in the same transaction rolled back. Read the DB errors in the pod logs. A pause writes its audit row in the same transaction (`api/runs.go`), so it can fail for the same reason: stop the runtime directly (`kubectl scale --replicas=0`).
+Severity critical. An `INSERT INTO audit_events` failed in the last 10 minutes (`fleet_control_audit_write_failures_total`). The change in the same transaction rolled back. Read the DB errors in the pod logs. A pause writes its audit row in the same transaction (`internal/api/runs.go`), so it can fail for the same reason. Only if a pause you need fails, stop the runtime directly:
+
+```sh
+kubectl --context <cluster> -n <namespace> scale deployment/<runtime-app> --replicas=0
+```
+
+Then confirm the stop as [Pause and resume](#pause-and-resume-runbook) describes.
 
 ### FleetNodstoppSignal
 
