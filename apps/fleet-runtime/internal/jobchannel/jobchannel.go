@@ -1,5 +1,5 @@
-// Package jobchannel is the worker's side of the fleet-control job contract
-// (apps/fleet-control/docs/fleet-runtime-job-contract.md).
+// Package jobchannel is the worker's side of the fleet-control run contract
+// (apps/fleet-control/docs/fleet-runtime-run-contract.md).
 package jobchannel
 
 import (

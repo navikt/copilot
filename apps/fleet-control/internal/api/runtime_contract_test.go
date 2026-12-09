@@ -25,7 +25,7 @@ const (
 
 func contractFixture(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(runtimeContractDir, name))
+	b, err := os.ReadFile(filepath.Join(runtimeContractDir, name)) //nolint:gosec // fixed test path
 	if err != nil {
 		t.Fatal(err)
 	}
