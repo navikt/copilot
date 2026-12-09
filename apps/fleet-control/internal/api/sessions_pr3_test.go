@@ -176,8 +176,11 @@ func TestRealPostgresSessionRuns(t *testing.T) {
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/r1-r1", delegated("A111111"), ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"trigger":"Create"`) {
 		t.Errorf("run get = %d %s", rec.Code, rec.Body)
 	}
-	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/r1-r2", delegated("A111111"), ""); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown run = %d, want 404", rec.Code)
+	// Only the canonical name, read by (session_uid, n). Guard: the name parse in sessionRuns.
+	for _, name := range []string{"r1-r2", "r1-r01", "r1-r0", "x-r1", "r1-1"} {
+		if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs/"+name, delegated("A111111"), ""); rec.Code != http.StatusNotFound {
+			t.Errorf("run %s = %d, want 404", name, rec.Code)
+		}
 	}
 	if rec := do(t, e.h, http.MethodGet, sessBase+"/r1/runs", userTok("C333333"), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
@@ -357,8 +360,8 @@ func TestRealPostgresOnlyStartingAppReadsAutonomous(t *testing.T) {
 	}
 }
 
-// lateChargeEnv: an ended kjøring of an agentøkt that has spent 23 USD, with an open call of 1 USD.
-func lateChargeEnv(t *testing.T) (e *runEnv, session, run, lease, call string) {
+// lateChargeEnv: a kjøring with an open call of 1 USD in an agentøkt whose earlier kjøring spent spentMicro.
+func lateChargeEnv(t *testing.T, spentMicro int64) (e *runEnv, session, run, lease, call string) {
 	t.Helper()
 	e = newRunEnv(t)
 	session, run = e.queueRun("team-a", "sen", time.Hour)
@@ -368,14 +371,14 @@ func lateChargeEnv(t *testing.T) (e *runEnv, session, run, lease, call string) {
 		t.Fatal(err)
 	}
 	old := e.scalar(`INSERT INTO agent_runs (session_uid, n, trigger, profile_generation, deadline, state, finished_at) VALUES ($1, 50, 'Message', 1, now(), 'Succeeded', now()) RETURNING uid::text`, session)
-	e.exec(`INSERT INTO run_budget_reservations (run_uid, session_uid, lease_id, reserved_micro_usd, settled_micro_usd, closed_at) VALUES ($1, $2, gen_random_uuid(), 23000000, 23000000, now())`, old, session)
+	e.exec(`INSERT INTO run_budget_reservations (run_uid, session_uid, lease_id, reserved_micro_usd, settled_micro_usd, closed_at) VALUES ($1, $2, gen_random_uuid(), $3, $3, now())`, old, session, spentMicro)
 	return e, session, run, l.LeaseID, call
 }
 
 // A late charge never closes an agentøkt while a follow-up kjøring is queued: that kjøring settles it.
 // Guard: the live-run check in closeOverBudget (reverted, the agentøkt closes and the queued run is stranded).
 func TestRealPostgresLateChargeWaitsForFollowUp(t *testing.T) {
-	e, session, run, lease, call := lateChargeEnv(t)
+	e, session, run, lease, call := lateChargeEnv(t, 23_000_000)
 	if code := e.finish("complete", run, lease, "Completed"); code != http.StatusNoContent {
 		t.Fatalf("complete = %d", code)
 	}
@@ -388,15 +391,20 @@ func TestRealPostgresLateChargeWaitsForFollowUp(t *testing.T) {
 	}
 }
 
-// Late settlement reads the spend under the session row lock: it waits for a holder of that lock.
-// Guard: FOR UPDATE in closeOverBudget (reverted, CloseCall finishes while the row is held).
+// Two late settlements of one agentøkt read its spend in turn. The test holds the other settlement open (its
+// charge written, the session row locked, as closeOverBudget does) while CloseCall runs: CloseCall must wait,
+// then see both charges and close at the cap. Guard: FOR UPDATE in closeOverBudget (reverted, CloseCall reads
+// only its own charge, finds 24 USD, and the agentøkt stays open after the other commits).
 func TestRealPostgresLateChargeLocksSession(t *testing.T) {
-	e, session, run, lease, call := lateChargeEnv(t)
+	e, session, run, lease, call := lateChargeEnv(t, 22_000_000)
 	if code := e.finish("complete", run, lease, "Completed"); code != http.StatusNoContent {
 		t.Fatalf("complete = %d", code)
 	}
 	tx, err := e.db.pool.Begin(t.Context())
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(t.Context(), `UPDATE run_budget_reservations SET settled_micro_usd = 24000000 WHERE session_uid = $1 AND run_uid <> $2`, session, run); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(t.Context(), `SELECT 1 FROM agent_sessions WHERE uid = $1 FOR UPDATE`, session); err != nil {
@@ -407,24 +415,30 @@ func TestRealPostgresLateChargeLocksSession(t *testing.T) {
 		_, _, cerr := e.db.CloseCall(context.Background(), run, lease, call, BudgetSettle, 2_000_000)
 		done <- cerr
 	}()
+	early := false
 	select {
-	case <-done:
-		t.Error("CloseCall settled without the session row lock")
+	case cerr := <-done:
+		early = true
+		t.Errorf("CloseCall finished while another settlement held the agentøkt: %v", cerr)
 	case <-time.After(500 * time.Millisecond):
 	}
-	_ = tx.Rollback(t.Context())
-	if err = <-done; err != nil {
+	if err = tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	if !early {
+		if err = <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got := e.scalar(`SELECT COALESCE(closed_reason, 'open') FROM agent_sessions WHERE uid = $1`, session); got != "BudgetExceeded" {
-		t.Errorf("after the lock = %s, want BudgetExceeded", got)
+		t.Errorf("after both settlements = %s, want BudgetExceeded", got)
 	}
 }
 
 // A lease that is no longer live is not a finished kjøring: releasing a call of a Running kjøring whose lease
 // expired (not yet swept) closes nothing. Guard: the ended check in CloseCall (reverted, !live closes it).
 func TestRealPostgresExpiredLeaseIsNotEnded(t *testing.T) {
-	e, session, run, lease, call := lateChargeEnv(t)
+	e, session, run, lease, call := lateChargeEnv(t, 23_000_000)
 	e.exec(`UPDATE run_leases SET expires_at = now() - interval '1 second' WHERE run_uid = $1`, run)
 	if _, _, err := e.db.CloseCall(t.Context(), run, lease, call, BudgetRelease, 0); err != nil {
 		t.Fatal(err)
