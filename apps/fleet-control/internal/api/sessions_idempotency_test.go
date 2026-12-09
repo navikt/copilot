@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -147,5 +148,42 @@ func TestRealPostgresIdempotencySweep(t *testing.T) {
 	}
 	if got := e.scalar(`SELECT count(*)::text FROM idempotency_keys`); got != "0" {
 		t.Errorf("keys after sweep = %s, want 0", got)
+	}
+}
+
+// Guard: Connect starts the idempotency sweep without runtime auth. Move the start behind a.ra != nil
+// and the expired row stays.
+func TestRealPostgresIdempotencySweepWithoutRuntimeAuth(t *testing.T) {
+	e := sessEnv(t)
+	for _, key := range []string{"old", "live"} {
+		if rec := doKey(t, e.h, http.MethodPost, sessBase, delegated("A111111"), sessionJSON("s-"+key, "studio", ""), key); rec.Code != http.StatusCreated {
+			t.Fatalf("create = %d %s", rec.Code, rec.Body)
+		}
+	}
+	if _, err := e.db.pool.Exec(t.Context(), `UPDATE idempotency_keys SET expires_at = now() - interval '1 second' WHERE key = 'v2:old'`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	a := &API{srv: newServer(), idemEvery: 20 * time.Millisecond}
+	a.serve(ctx, e.db)
+	deadline := time.Now().Add(5 * time.Second)
+	for e.scalar(`SELECT count(*)::text FROM idempotency_keys WHERE key = 'v2:old'`) != "0" {
+		if time.Now().After(deadline) {
+			t.Fatal("expired key not swept without runtime auth")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := e.scalar(`SELECT count(*)::text FROM idempotency_keys WHERE key = 'v2:live'`); got != "1" {
+		t.Errorf("live keys = %s, want 1", got)
+	}
+	cancel()
+	// After cancel the loop has stopped: a newly expired row stays.
+	time.Sleep(60 * time.Millisecond)
+	if _, err := e.db.pool.Exec(t.Context(), `UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := e.scalar(`SELECT count(*)::text FROM idempotency_keys`); got != "1" {
+		t.Errorf("keys after cancel = %s, want 1 (loop still running)", got)
 	}
 }
