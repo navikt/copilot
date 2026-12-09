@@ -52,7 +52,7 @@ export default async function RepoTilgangPage({ searchParams }: Props) {
           <KortFortalt>
             <BodyLong>
               Et repo med tilgang kan sende endringer i Fleet-ressursene til {team} fra standard-branchen sin. Tilgangen
-              gjelder med en gang. Alle i teamet ser hvem som ga og trakk tilbake tilgang.
+              gjelder med en gang. Alle i teamet ser hvem som ga og fjernet tilgang.
             </BodyLong>
           </KortFortalt>
           <RepoBindingTable team={team} rows={rows} />

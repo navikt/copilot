@@ -15,7 +15,7 @@ const isTrue = (b: RepositoryBinding, type: string) =>
   b.status.conditions?.some((c) => c.type === type && c.status === "True") ?? false;
 
 function status(b: RepositoryBinding) {
-  if (isTrue(b, "Revoked") || b.status.revokedAt) return { label: "Trukket tilbake", variant: "neutral" as const };
+  if (isTrue(b, "Revoked") || b.status.revokedAt) return { label: "Fjernet", variant: "neutral" as const };
   if (isTrue(b, "Ready")) return { label: "Aktiv", variant: "success" as const };
   return { label: "Ikke klar", variant: "warning" as const };
 }
@@ -86,10 +86,10 @@ export function RevokeRepoBinding({ team, name, repo }: { team: string; name: st
   return (
     <ConfirmForm
       onSubmit={post.onSubmit}
-      heading={`Trekke tilbake tilgangen for ${repo}?`}
+      heading={`Fjerne tilgangen for ${repo}?`}
       question={`Fleet tar ikke lenger imot endringer fra ${repo} for ${team}. Det kan ikke angres. Vil dere ha tilgang igjen, legger dere repoet til på nytt.`}
-      confirm="Trekk tilbake…"
-      confirmModal="Trekk tilbake"
+      confirm="Fjern tilgang…"
+      confirmModal="Fjern tilgang"
       busy={post.busy}
       validate={(d) => (reasonOk(String(d.get("reason") ?? "")) ? {} : { reason: `Skriv 1 til ${REASON_MAX} tegn.` })}
       fields={(id, errors) => (
@@ -129,7 +129,7 @@ export function RepoBindingTable({ team, rows }: { team: string; rows: RepoRow[]
               content={
                 <VStack gap="space-16">
                   <Historikk events={history} />
-                  {s.label !== "Trukket tilbake" && <RevokeRepoBinding team={team} name={b.metadata.name} repo={label} />}
+                  {s.label !== "Fjernet" && <RevokeRepoBinding team={team} name={b.metadata.name} repo={label} />}
                 </VStack>
               }
             >

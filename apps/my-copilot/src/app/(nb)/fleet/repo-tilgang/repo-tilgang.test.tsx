@@ -29,7 +29,9 @@ describe("CreateRepoBinding", () => {
   });
 
   it("shows our message and never a detail the server sends", async () => {
-    fetch.mockResolvedValue(Response.json({ error: "Teamet har allerede tilgang.", detail: "SERVER-SECRET" }, { status: 409 }));
+    fetch.mockResolvedValue(
+      Response.json({ error: "Teamet har allerede tilgang.", detail: "SERVER-SECRET" }, { status: 409 })
+    );
     render(<CreateRepoBinding team="team-a" />);
     fireEvent.submit(screen.getByRole("form", { name: "Gi repo-tilgang" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Teamet har allerede tilgang.");

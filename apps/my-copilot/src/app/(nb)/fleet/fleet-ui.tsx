@@ -63,7 +63,7 @@ export const ACTIONS: Record<string, string> = {
   workload_binding_revoked: "Tilgang fjernet",
   approval_expired: "Versjonen utløp",
   repository_binding_created: "Repo-tilgang gitt",
-  repository_binding_revoked: "Repo-tilgang trukket tilbake",
+  repository_binding_revoked: "Repo-tilgang fjernet",
 };
 
 export const StatusTag = ({ s }: { s: { label: string; variant: TagVariant } }) => (
