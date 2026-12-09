@@ -383,9 +383,10 @@ func (h *BudgetRaiseHandlers) listRaises(ctx context.Context, login string, mont
 	return out, rows.Err()
 }
 
-// budgetGetRaisesTimeout caps what Postgres can add to GET /budget, which
-// nav-pilot and my-copilot already call.
-const budgetGetRaisesTimeout = time.Second
+// budgetGetRaisesTimeout caps what Postgres and the two GitHub calls in
+// eligibility can add to GET /budget, which nav-pilot and my-copilot already
+// call. At 1 s, GitHub latency alone could refuse a valid top-up.
+const budgetGetRaisesTimeout = 3 * time.Second
 
 func (h *BudgetRaiseHandlers) monthRaises(ctx context.Context, login string, month time.Time) ([]raiseView, raiseEligibility, error) {
 	ctx, cancel := context.WithTimeout(ctx, budgetGetRaisesTimeout)
