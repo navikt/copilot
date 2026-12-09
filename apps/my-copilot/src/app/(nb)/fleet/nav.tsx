@@ -130,6 +130,12 @@ export function FleetNav({ team, teams = [], pending = 0, inCatalog = false, app
           team: true,
         },
         {
+          label: "Repo-tilgang",
+          href: `/fleet/repo-tilgang?team=${team}`,
+          current: path.startsWith("/fleet/repo-tilgang"),
+          team: true,
+        },
+        {
           label: "Til godkjenning",
           href: `/fleet/godkjenning?team=${team}`,
           current: path.startsWith("/fleet/godkjenning"),

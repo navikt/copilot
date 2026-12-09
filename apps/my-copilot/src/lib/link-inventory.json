@@ -340,6 +340,10 @@
     ],
     "anchors": {}
   },
+  "/fleet/repo-tilgang": {
+    "sources": ["apps/my-copilot/src/app/(nb)/fleet/repo-tilgang/page.tsx"],
+    "anchors": {}
+  },
   "/fleet/runtime": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
