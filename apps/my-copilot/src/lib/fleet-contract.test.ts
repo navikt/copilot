@@ -111,6 +111,12 @@ describe("fleet-control contract", () => {
 
   it("rejects an AgentProfile without spec and a list with a bad item", () => {
     expect(decodeAgentProfile({ ...agentReady, spec: undefined })).toBeNull();
+    // The approval summary reads quota and every grant's allowedTools.
+    const noQuota: Record<string, unknown> = { ...agentReady.spec };
+    delete noQuota.quota;
+    expect(decodeAgentProfile({ ...agentReady, spec: noQuota })).toBeNull();
+    const grants = [{ serverRef: { namespace: "team-a", name: "docs" } }];
+    expect(decodeAgentProfile({ ...agentReady, spec: { ...agentReady.spec, grants } })).toBeNull();
     expect(decodeList(decodeMCPServer)({ items: [serverPublished, {}] })).toBeNull();
   });
 });
