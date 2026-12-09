@@ -495,3 +495,17 @@ func TestRequirePutsCallerInContext(t *testing.T) {
 		t.Errorf("CallerFrom outside Require = %q, want empty", got)
 	}
 }
+
+// An unset operator group refuses everyone, even a token whose groups claim holds an empty string.
+func TestOperatorEmptyGroupIDFailsClosed(t *testing.T) {
+	a := testAuthz(t)
+	const admin, group = "44444444-4444-4444-4444-444444444444", "77777777-7777-4777-8777-777777777777"
+	claims, _ := json.Marshal(map[string]any{"azp": admin, "NAVident": "O777777", "preferred_username": "O777777", "tid": testTenant, "oid": testOid("O777777"), "groups": []string{"", group}})
+	tok := "Bearer claims:" + string(claims)
+	if _, _, _, err := a.Operator(context.Background(), tok, admin, group); err != nil {
+		t.Fatalf("control: member of the operator group refused: %v", err)
+	}
+	if _, _, _, err := a.Operator(context.Background(), tok, admin, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("empty groupID: err = %v, want ErrForbidden", err)
+	}
+}

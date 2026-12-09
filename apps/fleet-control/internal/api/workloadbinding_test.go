@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The threat list in the WorkloadBinding design (#3756, part 8): one test
@@ -451,4 +453,34 @@ func TestWB_AllowApplicationTokens_400(t *testing.T) {
 	e := newWBEnv(t)
 	body := strings.Replace(wbJSON("b", "", "assistant", studioWL), `"workloads"`, `"allowApplicationTokens":true,"workloads"`, 1)
 	e.want(400, "POST", wbBase, person("A111111"), body)
+}
+
+// A pending binding is approvable for 30 days, then refused with 410 PendingExpired and one audit row.
+func TestWB_ApprovalAfterExpiry_410(t *testing.T) {
+	e := newWBEnv(t)
+	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
+	age(t, e, "workload_binding_generations", "b", 31*24*time.Hour)
+	e.wantReason(410, "PendingExpired", "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
+	if got := expiredAudits(t, e, "b"); got != 1 {
+		t.Fatalf("want one approval_expired audit row, got %d", got)
+	}
+}
+
+// Only a person's submission can be approved: one made by an application is refused.
+func TestWB_ApplicationSubmitterRefused(t *testing.T) {
+	e := newWBEnv(t)
+	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
+	e.exec(`UPDATE workload_binding_generations SET submitted_by_kind = 'Application' WHERE name = 'b'`)
+	e.wantReason(403, ReasonSubmitterNotPerson, "POST", wbBase+"/b/operatorapproval", appOpTok, teamBody(p.Generation, p.ContentHash))
+}
+
+// The four-eyes check compares oids, so an approver without one is refused before anything is read.
+func TestWB_ApproverWithoutOidRefused(t *testing.T) {
+	e := newWBEnv(t)
+	p := e.submitBinding(201, "b", "", "assistant", studioWL).Status.Pending
+	err := e.db.approveWB(context.Background(), caller{Ident: "O777777"}, "aksel-studio", "b", p.Generation, p.ContentHash, nil)
+	var se *statusError
+	if !errors.As(err, &se) || se.reason != ReasonApproverNoOid {
+		t.Fatalf("approveWB without oid = %v, want %s", err, ReasonApproverNoOid)
+	}
 }

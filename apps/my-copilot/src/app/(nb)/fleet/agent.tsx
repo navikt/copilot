@@ -259,7 +259,7 @@ export function principalInfo(principal: string | undefined): { label: string; t
     case "Delegated":
       return {
         label: "På vegne av person",
-        text: "Agenten handler for personen som bestiller jobben. Den kan foreslå endringer i en PR og bruke MCP-verktøy med risikonivå Leser.",
+        text: "Agenten handler for personen som starter agentøkten. Den kan foreslå endringer i en PR og bruke MCP-verktøy med risikonivå Leser.",
       };
     case "Autonomous":
       return {

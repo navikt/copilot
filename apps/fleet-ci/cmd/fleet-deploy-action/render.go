@@ -58,7 +58,16 @@ var byReason = map[int]map[string]reasonText{
 		"OperationConflict":      {"feil-409", "Denne commiten ble sendt før med annet innhold. Kjør workflowen fra siste commit på `main`."},
 		"Conflict":               {"feil-409-konflikt", "Et objekt er endret i /fleet utenfor Git. Ingenting er publisert. Gjør det som står under, og kjør workflowen på nytt."},
 		"RepositoryAlreadyBound": {"feil-409-bundet", "Repoet er allerede koblet til en annen repo-tilgang i fleet. Ingenting er publisert. Se /fleet."},
+		"RegistryNameTaken":      {"feil-409-registernavn", "Registernavnet (`spec.registry.name`) brukes av en annen server. Ingenting er publisert. Velg et annet navn."},
+		"OverTeamBudget":         {"feil-409-storrelse", "Teamets servere blir for store til å publiseres samlet. Ingenting er publisert. Fjern eller krymp servere i `.nais/fleet/`."},
+		"OverSnapshotBudget":     {"feil-409-storrelse", "Fleet har ikke plass til flere ruter nå. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon."},
+		"InvalidSnapshot":        {"feil-409-ruter", "Endringen ville gitt et ugyldig rutesett i fleet. Ingenting er publisert. Meld fra i #ki-produktutvikling-diskusjon."},
 	},
+}
+
+// byReason422 gives a 422 its own text only for these reasons; any other 422 keeps "Ugyldig innhold.".
+var byReason422 = map[string]reasonText{
+	"RegistryNameNotYours": {"feil-422-registernavn", "Teamet kan ikke bruke dette registernavnet. Bruk `no.nav.<namespace>/<navn>` eller `io.github.navikt/<namespace>`."},
 }
 
 // standardReasons are the Kubernetes StatusReasons fleet-ci and fleet-control send outside the 403/409 tables.
@@ -66,6 +75,8 @@ var standardReasons = map[string]bool{
 	"BadRequest": true, "Unauthorized": true, "NotFound": true, "RequestEntityTooLarge": true,
 	"UnsupportedMediaType": true, "Invalid": true, "TooManyRequests": true, "ServiceUnavailable": true,
 	"MethodNotAllowed": true, "InternalError": true,
+	// fleet-control's own names for 429, 413 and the 503 pause; the status code already picks the text.
+	"RateLimited": true, "RequestTooLarge": true, "KillSwitchOn": true,
 }
 
 // knownReason returns the reason only when the client maps it, so no server value is echoed; "" otherwise.
@@ -74,6 +85,9 @@ func knownReason(httpCode int, reason string) string {
 		return reason
 	}
 	if _, ok := causeTexts[reason]; ok {
+		return reason
+	}
+	if _, ok := byReason422[reason]; ok && httpCode == 422 {
 		return reason
 	}
 	return ""
@@ -105,6 +119,9 @@ func k8sCause(reason string) string {
 
 // reasonFor picks the fixed text. An unmapped 403 or 409 reason gets the generic text, never a guess.
 func reasonFor(code int, reason string) reasonText {
+	if t, ok := byReason422[reason]; code == 422 && ok {
+		return t
+	}
 	if m, ok := byReason[code]; ok {
 		if t, ok := m[reason]; ok {
 			return t
@@ -502,6 +519,10 @@ var causeTexts = map[string]string{
 	"ChangedOutsideGit":  "Endret i /fleet etter siste publisering. Gjør repoet likt /fleet, eller angre endringen i /fleet.",
 	"ExistsOutsideGit":   "Finnes allerede i /fleet. Slett den i /fleet eller gi den nytt navn i repoet.",
 	"PersonDraftPending": "En person har en endring som venter på godkjenning i /fleet.",
+	"RegistryNameTaken":  "Registernavnet (`spec.registry.name`) brukes av en annen server. Velg et annet navn.",
+	"OverTeamBudget":     "Teamets servere blir for store. Fjern eller krymp servere i `.nais/fleet/`.",
+	"OverSnapshotBudget": "Fleet har ikke plass til flere ruter nå. Meld fra i #ki-produktutvikling-diskusjon.",
+	"InvalidSnapshot":    "Ville gitt et ugyldig rutesett i fleet. Meld fra i #ki-produktutvikling-diskusjon.",
 }
 
 func causeText(reason string) string {

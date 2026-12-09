@@ -155,10 +155,14 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 			if v == nil || d.Match != 0 {
 				continue
 			}
-			var h *string
+			var h, kind *string
 			var at time.Time
-			if err = tx.QueryRow(ctx, `SELECT spec_hash, created_at FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`, row.NS, row.Name, *v).Scan(&h, &at); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT spec_hash, created_at, submitted_by_kind FROM server_versions WHERE namespace = $1 AND name = $2 AND version = $3`, row.NS, row.Name, *v).Scan(&h, &at, &kind); err != nil {
 				return d, err
+			}
+			// A person resubmitting an Application's (the smoke's) draft gets a generation of their own to approve.
+			if v == row.Pending && deref(kind) == "Application" && !c.CI && c.actor().Kind == "User" {
+				continue
 			}
 			// An expired pending generation does not count: the same content may be submitted again.
 			if live := v == row.Published || now.Before(at.Add(pendingValidity)); live && deref(h) == d.Hash {
@@ -175,7 +179,7 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 	if d.specJSON, err = json.Marshal(spec); err != nil {
 		return d, err
 	}
-	if d.Change, err = classifySubmit(ctx, tx, row, row.NS, row.Name, d.specJSON, c.CI); err != nil {
+	if d.Change, err = classifySubmit(ctx, tx, row, row.NS, row.Name, d.specJSON, c.CI || c.Kind == "Application"); err != nil {
 		return d, err
 	}
 	// Owner decision 2026-12-06: a server without upstream that is new or
@@ -287,7 +291,7 @@ func supersedeCIDraft(ctx context.Context, tx pgx.Tx, c caller, row serverRow) (
 // kind CI with no oid: submitted_by is ci:<binding uid>, with the binding and
 // GitHub's numeric actor_id beside it. No GitHub username is stored.
 func insertServerVersion(ctx context.Context, tx pgx.Tx, c caller, sv model.Server, version int, registry *string, specJSON []byte, hash string) error {
-	kind, by, oid := "User", c.Ident, &c.Oid
+	kind, by, oid := c.actor().Kind, c.Ident, &c.Oid
 	var bindingUID *string
 	var actorID *int64
 	if c.CI {

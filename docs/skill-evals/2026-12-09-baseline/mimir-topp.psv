@@ -1,0 +1,36 @@
+# Mimir mimir.nav.cloud.nais.io, X-Scope-OrgID: nais, hentet 2026-12-09T12:52:46Z
+# query: sort_desc(sum by (skill) (increase(nav_pilot_session_skill_loads_total[30d])))
+# skill|lastinger_30d
+other|105.8
+klarsprak|46
+aksel-builder|18
+security-owasp|2.4
+playwright-testing|2.3
+security-review|2
+nav-auth|1.6
+kafka|1.5
+appsec-advisory|1.4
+observability-debugging|1.1
+flyway-migration|1.1
+fyllut-create-pr|0
+observability-setup|0
+fyllut-unslop|0
+fyllut-review-before-pr|0
+fyllut-observability-debugging|0
+nais|0
+fyllut-investigate-incident|0
+nav-dekoratoren|0
+nav-plan|0
+nav-troubleshoot|0
+dependency-upgrade|0
+fyllut-review-core|0
+deliberate-ai-use|0
+conventional-commit|0
+postgresql-review|0
+readme-review|0
+repo-pii-audit|0
+api-design|0
+aksel-spacing|0
+threat-model|0
+vulnerability-triage|0
+web-design-reviewer|0

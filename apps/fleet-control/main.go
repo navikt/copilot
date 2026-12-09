@@ -74,6 +74,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	smokeID, err := auth.SmokeClientIDFromEnv()
+	if err != nil {
+		return err
+	}
 	a, err := api.New(api.Config{
 		Authz:         authz,
 		Teams:         teams,
@@ -87,6 +91,7 @@ func run() error {
 		ProdCallerSubs:   os.Getenv("FLEET_PROD_CALLER_SUBS"),
 		GitHubOrgID:      orgID,
 		FleetCI:          fleetCI,
+		SmokeClientID:    smokeID,
 		SlackWebhookURL:  cmp.Or(os.Getenv("FLEET_SLACK_WEBHOOK_URL"), os.Getenv("apiUrl")),
 	})
 	if err != nil {

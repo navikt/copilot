@@ -42,6 +42,7 @@ const (
 	opGroup   = "66666666-6666-4666-8666-666666666666"
 	otherApp  = "77777777-7777-4777-8777-777777777777"
 	teamApp   = "88888888-8888-4888-8888-888888888888" // team-a's own app, bound to its profile
+	smokeID   = "99999999-9999-4999-8999-999999999999" // fleet-smoke, the dev smoke's app
 
 	apis = "/apis/fleet.nav.no/v1alpha1"
 )
@@ -61,6 +62,7 @@ var personas = map[string]map[string]any{
 	// Right person, wrong client: must be refused.
 	"wrongazp": person("A111111", "owner@nav.no", "aaaaaaaa-0000-4000-8000-000000000002", otherApp),
 	"gateway":  {"idtyp": "app", "azp": gatewayID, "aud": fcID, "tid": tenantID},
+	"smoke":    {"idtyp": "app", "azp": smokeID, "aud": fcID, "tid": tenantID, "oid": "aaaaaaaa-0000-4000-8000-0000000000ff"},
 }
 
 func person(ident, email, oid, azp string, groups ...string) map[string]any {
@@ -267,6 +269,7 @@ func TestSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close(context.Background()) })
+	t.Run("dev smoke flow", func(t *testing.T) { devFlow(root.with(t), tok["smoke"], "ci") })
 	t.Run("agent sessions", func(t *testing.T) { sessions(t, root.with(t), db, tok) })
 	t.Run("idempotency", func(t *testing.T) { idempotency(root.with(t), tok) })
 	t.Run("consumer access level", func(t *testing.T) { consumerAccess(root.with(t), tok) })
@@ -386,6 +389,7 @@ func startFleetControl(ctx context.Context, t *testing.T, env map[string]string)
 		Cluster:         "dev-gcp",
 		OperatorTeam:    "copilot",
 		OperatorGroupID: opGroup,
+		SmokeClientID:   smokeID,
 	})
 	if err != nil {
 		t.Fatal(err)

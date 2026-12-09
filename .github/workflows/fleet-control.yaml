@@ -31,8 +31,9 @@ permissions:
 
 jobs:
   build:
-    # A failing Postgres test stops the deploy.
-    needs: db-test
+    # A failing Postgres test stops the deploy. smoke-job only orders the deploys: fleet-control with
+    # fleet_smoke on needs the fleet-smoke app in Entra, and its result never stops this job.
+    needs: [db-test, smoke-job]
     if: ${{ !cancelled() && needs.db-test.result == 'success' }}
     permissions:
       contents: read
@@ -56,6 +57,35 @@ jobs:
       # Prod for the closed pilot (#2754). Owner steps after the first deploy: apps/fleet-control/README.md, "Prod rollout".
       nais-clusters: '["dev-gcp", "prod-gcp"]'
       deploy-prod-after-dev: true
+
+  # The fleet-smoke Naisjob (.nais/smoke.yaml): built and deployed to dev-gcp only, on main.
+  smoke-job:
+    name: fleet-smoke Naisjob (dev)
+    needs: db-test
+    if: ${{ needs.db-test.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: nais/docker-build-push@3e42fae6ac1ea2bd479af6e343f711cc0a47f6ef # ratchet:nais/docker-build-push@v1.0.1
+        id: docker-push
+        with:
+          team: copilot
+          image_suffix: fleet-smoke
+          dockerfile: apps/fleet-control/smoke/Dockerfile
+          docker_context: .
+          cache_from: type=gha
+          cache_to: type=gha,mode=max
+      - uses: nais/deploy/actions/deploy@427e29c94d911626a023a76f402f6dcae1f840b7 # ratchet:nais/deploy/actions/deploy@v3
+        env:
+          CLUSTER: dev-gcp
+          TEAM: copilot
+          RESOURCE: apps/fleet-control/.nais/smoke.yaml
+          IMAGE: ${{ steps.docker-push.outputs.image }}
+          TELEMETRY: ${{ steps.docker-push.outputs.telemetry }}
 
   # Runs the Postgres-backed tests, which skip without TEST_DATABASE_URL.
   db-test:

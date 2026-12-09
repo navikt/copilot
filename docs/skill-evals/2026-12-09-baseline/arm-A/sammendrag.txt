@@ -1,0 +1,14 @@
+
+resultat (gpt-6.2-sol, low, 3 kjøringer per prompt):
+  aksel-builder        nesten   falsk 0/12 (4 prompter)
+  aksel-builder        positiv  treff 27/27 (9 prompter)
+  credits totalt: 350.6
+  klarsprak            nesten   falsk 0/12 (4 prompter)
+  klarsprak            positiv  treff 12/12 (4 prompter)
+  playwright-testing   nesten   falsk 0/12 (4 prompter)
+  playwright-testing   positiv  treff 15/15 (5 prompter)
+  security-owasp       nesten   falsk 0/12 (4 prompter)
+  security-owasp       positiv  treff 14/15 (5 prompter)
+  security-review      nesten   falsk 0/12 (4 prompter)
+  security-review      positiv  treff 6/6 (2 prompter)
+kontroll: tidevann fyrte 0 ganger, harnesset er gyldig

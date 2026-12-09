@@ -34,7 +34,7 @@ function Approve({ b }: { b: RuntimeBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Godkjenne Runtime-tilgangen?"
-      question={`Runtime-appen ${b.spec.clientID} kan da hente agentjobbene til ${b.spec.teams.join(", ")}.`}
+      question={`Runtime-appen ${b.spec.clientID} kan da hente agentøktene til ${b.spec.teams.join(", ")}.`}
       confirm="Godkjenn Runtime-tilgang"
       variant="secondary"
       busy={post.busy}
@@ -52,7 +52,7 @@ function Revoke({ b }: { b: RuntimeBinding }) {
     <ConfirmForm
       onSubmit={post.onSubmit}
       heading="Fjerne Runtime-tilgangen?"
-      question="Runtime-appen får ikke nye agentjobber fra disse teamene. Vil du gi Runtime-tilgang igjen, må du foreslå den på nytt."
+      question="Runtime-appen får ikke nye agentøkter fra disse teamene. Vil du gi Runtime-tilgang igjen, må du foreslå den på nytt."
       confirm="Fjern tilgang…"
       confirmModal="Fjern tilgang"
       busy={post.busy}
@@ -133,7 +133,7 @@ function Propose() {
             />
             <TextField
               label="Team"
-              description="Nais-teamene runtime-appen kan hente agentjobber fra, skilt med komma."
+              description="Nais-teamene runtime-appen kan hente agentøkter fra, skilt med komma."
               name="teams"
               form={formId}
               autoComplete="off"

@@ -173,9 +173,11 @@ function parseRegistry(
   };
 }
 
+// fleet-control counts bytes: æ, ø and å count twice.
+const REASON_TOO_LONG = "Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.";
 const reasonOf = (b: Body) => {
   const reason = str(b, "reason");
-  return reason && reason.length <= 500 ? reason : null;
+  return reason && new TextEncoder().encode(reason).length <= 500 ? reason : null;
 };
 
 /** The kill switch. namespace "" is the global switch, or with scope "ci" the Git deploy switch. fleet-control checks the operator group again. */
@@ -187,9 +189,7 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   const ci = b.scope === "ci";
   if ((b.scope !== undefined && !ci) || (ci && team !== "")) return fail(BAD_FORM, 400);
   const reason = reasonOf(b);
-  // fleet-control counts bytes: æ, ø and å count twice.
-  if (!reason || new TextEncoder().encode(reason).length > 500)
-    return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
+  if (!reason) return fail(REASON_TOO_LONG, 400);
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason, ci);
   } catch (err) {
@@ -279,8 +279,7 @@ async function workloadBinding(b: Body, ns: string, name: string) {
       }
       default: {
         const reason = reasonOf(b);
-        if (!reason || new TextEncoder().encode(reason).length > 500)
-          return fail("Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.", 400);
+        if (!reason) return fail(REASON_TOO_LONG, 400);
         await fleetApi.revokeBinding(ns, name, reason);
         return NextResponse.json({ href });
       }
@@ -341,14 +340,15 @@ export async function POST(request: Request) {
         break;
       }
       case "approve": {
-        const generation = Number(b.generation);
-        if (!Number.isInteger(generation)) return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
-        await fleetApi.approveServer(ns, name, generation, str(b, "contentHash"));
+        const generation = generationOf(b.generation);
+        const hash = str(b, "contentHash");
+        if (!(Number.isSafeInteger(generation) && generation > 0) || !hash) return fail(BAD_FORM, 400);
+        await fleetApi.approveServer(ns, name, generation, hash);
         break;
       }
       case "revoke": {
         const reason = reasonOf(b);
-        if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
+        if (!reason) return fail(REASON_TOO_LONG, 400);
         // Empty when the page had no published generation. Anything else that is not a version number
         // is refused: dropping it would turn a conditional revoke into an unconditional one.
         const raw: unknown = b.generation;
@@ -361,27 +361,28 @@ export async function POST(request: Request) {
         break;
       }
       case "rollback": {
-        const [from, to] = [Number(b.fromGeneration), Number(b.generation)];
-        if (!Number.isInteger(from) || !Number.isInteger(to))
-          return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+        const [from, to] = [generationOf(b.fromGeneration), generationOf(b.generation)];
+        if (!(Number.isSafeInteger(from) && from > 0) || !(Number.isSafeInteger(to) && to > 0))
+          return fail(BAD_FORM, 400);
         const reason = reasonOf(b);
-        if (!reason) return fail("Skriv en begrunnelse på høyst 500 tegn.", 400);
+        if (!reason) return fail(REASON_TOO_LONG, 400);
         await fleetApi.rollbackServer(ns, name, from, to, reason);
         break;
       }
       case "grant": {
         // namespace and name are the agent profile; the MCP server is serverNamespace/serverName.
         const [sns, sname] = [str(b, "serverNamespace"), str(b, "serverName")];
-        const generation = Number(b.generation);
-        if (!isName(sns) || !isName(sname) || !Number.isInteger(generation))
-          return fail("Noe er galt med skjemaet. Last inn siden på nytt.", 400);
+        const generation = generationOf(b.generation);
+        const hash = str(b, "contentHash");
+        if (!isName(sns) || !isName(sname) || !(Number.isSafeInteger(generation) && generation > 0) || !hash)
+          return fail(BAD_FORM, 400);
         try {
           await fleetApi.grantAccess(
             ns,
             name,
             generation,
             { group: "fleet.nav.no", kind: "MCPServer", namespace: sns, name: sname },
-            str(b, "contentHash")
+            hash
           );
         } catch (err) {
           return failure(err, sns, sname, generation, "agentprofilen");

@@ -252,7 +252,7 @@ func decodeSegment(seg string, v any) error {
 func eventAllowed(c *claims) bool {
 	switch c.EventName {
 	case "push", "workflow_dispatch":
-		return c.RefType == "branch"
+		return c.RefType == "branch" && strings.HasPrefix(c.Ref, "refs/heads/")
 	case "pull_request":
 		return pullMergeRef.MatchString(c.Ref)
 	}

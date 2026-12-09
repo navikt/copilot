@@ -354,6 +354,17 @@ The `/apis` routes are mounted only with the local my-copilot id. In `dev-*`, th
 
 If no Console service account token path or local static list is configured, the app starts, every team lookup answers 503, and `/ready` reports it while still returning 200. A change rolls out pod by pod, so for a short time old and new replicas may accept different callers.
 
+## Dev smoke caller (fleet-smoke)
+
+Dev only. With `FLEET_SMOKE_ENABLED` exactly `true`, the app token of the Naisjob `fleet-smoke` acts as a synthetic member of team `smoke-fleet`. Any other flag value turns it off.
+
+- With the flag on, startup fails unless `NAIS_CLUSTER_NAME` is exactly `dev-gcp` and `AZURE_APP_PRE_AUTHORIZED_APPS` holds exactly one `dev-gcp:copilot:fleet-smoke` entry with a lowercase UUID. No other env variable is read. Startup also fails if that id matches another caller or admin client.
+- The token must have `idtyp` `app`, an `azp` that matches the id exactly and a UUID `oid`. A person token from the same client never becomes the smoke.
+- The smoke may call only the routes in `smokeRoutes` (`internal/api/smoke.go`): `whoami`, discovery, the team's MCP servers and agent profiles, and the `team` kill switch, all in namespace `smoke-fleet`. Every other route answers 403, a route added later included, and the 403 is written to `audit_events` as `smoke_forbidden`. It never gets the global or `ci` switch, and it cannot approve MCP servers.
+- Audit rows use `actor_kind` `Application`, actor `smoke:fleet-smoke`, the token's real `oid` and its client id.
+- The template variable `fleet_smoke: true` adds the flag, the inbound rule and the `FleetSmokeFailed` alert. It is on in `dev-gcp.yaml`. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
+- The Naisjob `fleet-smoke` (`.nais/smoke.yaml`, image from `smoke/Dockerfile`) runs every hour in dev-gcp. It takes a token from Texas for `dev-gcp:copilot:fleet-control` and runs `TestDevSmoke` (`smoke/dev_test.go`) against `http://fleet-control`: reads, the MCP server draft `smoke-server` (created once, resubmitted each run, since a server that was never published cannot be revoked or deleted), and the `team` switch on and off. `TestSmoke` runs the same flow in CI. The workflow deploys the job to dev-gcp before fleet-control and never to prod; a failed job deploy does not stop fleet-control's deploy.
+
 ## The person's token for MCP (#3744)
 
 Phase 1 of the MCP pilot (design: copilot-intern `underlag/fleet/plan/mcp-pilot-design.md`, parts 2, 5 and 7).
@@ -418,7 +429,7 @@ Every committed `audit_events` row is also written to stdout as one JSON line, `
 
 ## Alerts
 
-The PrometheusRule `fleet-control-alerts` in `.nais/app.yaml` links each alert to a section here. Metrics are on `/metrics`, all prefixed `fleet_control_`.
+The PrometheusRule `fleet-control-alerts` in `.nais/app.yaml` links each alert to a section here. The AlertmanagerConfig `fleet-control-slack` sends alerts with `alert_type: custom` and `app` `fleet-control` or `fleet-ci` to #github-copilot-alerts. Metrics are on `/metrics`, all prefixed `fleet_control_`.
 
 ### FleetControlDown
 
@@ -440,6 +451,16 @@ Severity warning. More than 5 failed statements in 10 minutes (`fleet_control_db
 
 Severity warning. No successful snapshot build of one kind for 10 minutes (`fleet_control_snapshot_last_success_timestamp_seconds`). Snapshots are built when a gateway or the registry polls. Search the logs for `snapshot rebuild failed`. A build refused by the fail-closed checks (for example a route over the team budget) needs the offending MCPServer fixed or revoked. `fleet_control_snapshot_build_duration_seconds` and `fleet_control_snapshot_bytes` show build time and size.
 
+### FleetControlAuditWriteFailing
+
+Severity critical. An `INSERT INTO audit_events` failed in the last 10 minutes (`fleet_control_audit_write_failures_total`). The change in the same transaction rolled back. Read the DB errors in the pod logs. A pause writes its audit row in the same transaction (`internal/api/runs.go`), so it can fail for the same reason. Only if a pause you need fails, stop the runtime directly:
+
+```sh
+kubectl --context <cluster> -n <namespace> scale deployment/<runtime-app> --replicas=0
+```
+
+Then confirm the stop as [Pause and resume](#pause-and-resume-runbook) describes.
+
 ### FleetNodstoppSignal
 
 Severity critical. A nødstopp criterion is met (`fleet_nodstopp_signal > 0`); the `criterion` and `team` labels say which. The alert stays until the rows in `nodstopp_signals` are acknowledged (see [Pause and resume](#pause-and-resume-runbook)). `security_incident`: a runtime acted on a team it does not serve. Pause first, then investigate: per team, or globally when `team="unknown"` (see [Pause and resume](#pause-and-resume-runbook)). Then read the runtime's rows in `audit_events` (`ref` is the audit row id). `lease_not_expiring`: the sweep has stalled or did not end expired leases in time (`ref` is the lease id). Stop the runtime app directly (`kubectl scale --replicas=0`), then check `fleet_control_db_errors_total` and the logs for the sweep. Confirm the stop as the runbook describes before you resume.
@@ -451,6 +472,10 @@ Severity warning. Nødstopp reads failed in 10 minutes, held for 5 minutes (`fle
 ### FleetNodstoppCheckStale
 
 Severity critical. A criterion has had no successful check on any replica for 3 sweeps (105 s with the default 15 s interval, including scrape slack; raise the threshold with the interval), or no replica reports it at all. The detector is blind or not running, so a met criterion would not alert. Check that fleet-control runs with `FLEET_NODSTOPP=on`, then search the logs for `nødstopp: read failed`. Pause by hand if the pilot runs while it is blind.
+
+### FleetSmokeFailed
+
+Severity warning, dev only. The hourly `fleet-smoke` run failed; the alert clears about an hour after the run. Read the log with `kubectl -n copilot logs job/<job name>` in dev-gcp: the failing step and the status fleet-control answered are in the `--- FAIL` lines. A 401 on every call usually means fleet-control started without the smoke client (check `AZURE_APP_PRE_AUTHORIZED_APPS` and `FLEET_SMOKE_ENABLED`). A 403 means a route the smoke uses is no longer in `smokeRoutes`. Run it again with `kubectl -n copilot create job --from=cronjob/fleet-smoke fleet-smoke-manual`.
 
 ### Legacy agent profiles (no alert)
 
