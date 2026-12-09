@@ -16,6 +16,7 @@
 # DETEKSJON: Copilot CLI skriver «● skill(<navn>)» i transkriptet når den laster
 # en skill (samme som skill-selvutlosning-probe.sh).
 #
+# VERKTØY: shell og skriving er nektet; deteksjonen trenger bare skill-lasting.
 # ISOLASJON: HOME, COPILOT_HOME, XDG_* og NAV_PILOT_CONFIG peker under --out.
 # Tom COPILOT_HOME, så brukerens installerte skills konkurrerer ikke.
 #
@@ -101,7 +102,7 @@ run_one() {
   cp -R "$CONTROL_DIR" "$ws/.github/skills/$CONTROL"
   sid="$(python3 -c 'import uuid; print(uuid.uuid4())')"
   [[ -f "$DB" ]] && cursor="$(python3 "$USAGE_HELPER" cursor "$DB" 2>/dev/null || echo 0)"
-  local args=(-p "$prompt" --model "$MODEL" --allow-all-tools --no-color --log-level none --session-id "$sid")
+  local args=(-p "$prompt" --model "$MODEL" --deny-tool shell --deny-tool write --no-color --log-level none --session-id "$sid")
   [[ -n "$EFFORT" ]] && args+=(--reasoning-effort "$EFFORT")
   echo "  $skill/$kind/$nr run $run" >&2
   (cd "$ws" && env "${ISO[@]}" timeout 300 copilot "${args[@]}") >"$out" 2>"${out%.txt}.err" &
