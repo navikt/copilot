@@ -39,5 +39,6 @@ operator_group_id: f59c8c77-7b73-4753-890a-2b483a07d18a
 fleet_ci_github_audience: https://fleet-deploy.ekstern.dev.nav.no
 fleet_ci_workflow_ref: navikt/copilot/.github/workflows/fleet-deploy.yaml@refs/tags/v1
 fleet_ci_workflow_shas: 7180b2872b2a19fed64a20855628a8d5b768d060
-# Dev smoke Naisjob fleet-smoke may call fleet-control in team smoke-fleet. Never set in prod.
-fleet_smoke: true
+# Dev smoke (fleet-smoke): true adds FLEET_SMOKE_ENABLED and the inbound rule. Off until the
+# fleet-smoke Naisjob exists, or fleet-control refuses to start. Never set in prod.
+fleet_smoke: false

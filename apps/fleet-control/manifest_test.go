@@ -425,9 +425,6 @@ func TestFleetCIIsDevOnly(t *testing.T) {
 func TestFleetSmokeAbsentInProd(t *testing.T) {
 	source := string(readManifestFile(t, "app.yaml"))
 	dev, prod := readManifestVars(t, "dev-gcp.yaml"), readManifestVars(t, "prod-gcp.yaml")
-	if dev["fleet_smoke"] != true {
-		t.Fatal("dev-gcp.yaml must set fleet_smoke: true")
-	}
 	if _, ok := prod["fleet_smoke"]; ok {
 		t.Fatal("prod-gcp.yaml must not name fleet_smoke, with any value")
 	}
@@ -436,7 +433,9 @@ func TestFleetSmokeAbsentInProd(t *testing.T) {
 			prod[k] = nil
 		}
 	}
-	devOut, prodOut := renderManifest(t, source, dev), renderManifest(t, source, prod)
+	on := maps.Clone(dev)
+	on["fleet_smoke"] = true
+	devOut, prodOut := renderManifest(t, source, on), renderManifest(t, source, prod)
 	for _, s := range []string{"FLEET_SMOKE_ENABLED", "application: fleet-smoke"} {
 		if !strings.Contains(devOut, s) {
 			t.Errorf("dev manifest lacks %q", s)

@@ -362,7 +362,7 @@ Dev only. With `FLEET_SMOKE_ENABLED` exactly `true`, the app token of the Naisjo
 - The token must have `idtyp` `app`, an `azp` that matches the id exactly and a UUID `oid`. A person token from the same client never becomes the smoke.
 - The smoke may call only the routes in `smokeRoutes` (`internal/api/smoke.go`): `whoami`, discovery, the team's MCP servers and agent profiles, and the `team` kill switch, all in namespace `smoke-fleet`. Every other route answers 403, a route added later included, and the 403 is written to `audit_events` as `smoke_forbidden`. It never gets the global or `ci` switch, and it cannot approve MCP servers.
 - Audit rows use `actor_kind` `Application`, actor `smoke:fleet-smoke`, the token's real `oid` and its client id.
-- `.nais/dev-gcp.yaml` sets `fleet_smoke: true`, which adds the flag and the inbound rule. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
+- The template variable `fleet_smoke: true` adds the flag and the inbound rule. `dev-gcp.yaml` keeps it `false` until the `fleet-smoke` Naisjob exists. `TestFleetSmokeAbsentInProd` fails if `prod-gcp.yaml` names `fleet_smoke` at all.
 
 ## The person's token for MCP (#3744)
 
