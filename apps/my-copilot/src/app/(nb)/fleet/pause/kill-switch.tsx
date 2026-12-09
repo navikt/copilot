@@ -51,11 +51,11 @@ function Release({ s }: { s: KillSwitch }) {
         </BodyShort>
         <ConfirmForm
           onSubmit={release.onSubmit}
-          heading={ci ? "Fortsette deploy fra Git?" : `Fortsette jobbene for ${label(team)}?`}
+          heading={ci ? "Fortsette deploy fra Git?" : `Fortsette agentøktene for ${label(team)}?`}
           question={
             ci
               ? "Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Endringer som ble avvist, kommer ikke av seg selv: teamet må kjøre deployen på nytt."
-              : "Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Jobber som ble stoppet, starter ikke av seg selv."
+              : "Dette avslutter bare denne pausen. Andre pauser gjelder fortsatt. Agentøkter som ble stoppet, starter ikke av seg selv."
           }
           confirm="Fortsett…"
           confirmModal="Fortsett"
@@ -78,18 +78,18 @@ function Engage({ team }: { team: boolean }) {
   return (
     <VStack gap="space-8">
       <Heading level="2" size="medium">
-        {team ? "Pause ett team" : "Pause alle jobber"}
+        {team ? "Pause ett team" : "Pause alle agentøkter"}
       </Heading>
       <BodyLong>
         {team
-          ? "Pauser jobbene til ett team. De andre teamene merker ingenting."
-          : "Pauser jobbene til alle team. Bruk dette når du er i tvil, og undersøk etterpå."}
+          ? "Pauser agentøktene til ett team. De andre teamene merker ingenting."
+          : "Pauser agentøktene til alle team. Bruk dette når du er i tvil, og undersøk etterpå."}
       </BodyLong>
       <ConfirmForm
         onSubmit={engage.onSubmit}
-        heading={team ? "Pause for jobbene til teamet?" : "Pause alle jobber?"}
-        question="Nye jobber får nei, og køen tømmes. Jobber som kjører, stoppes og startes ikke på nytt. Bare team copilot kan fortsette jobbene etter en pause."
-        confirm={team ? "Pause teamet…" : "Pause alle jobber…"}
+        heading={team ? "Pause for agentøktene til teamet?" : "Pause alle agentøkter?"}
+        question="Nye agentøkter får nei, og køen tømmes. Kjøringer som pågår, stoppes og startes ikke på nytt. Bare team copilot kan fortsette etter en pause."
+        confirm={team ? "Pause teamet…" : "Pause alle agentøkter…"}
         confirmModal="Pause"
         busy={engage.busy}
         validate={team ? validateTeam : validateReason}
@@ -123,7 +123,7 @@ function EngageCI() {
       <Heading level="2" size="medium">
         Pause deploy fra Git
       </Heading>
-      <BodyLong>Stopper alle endringer som kommer fra Git gjennom fleet-ci. Jobbene går som vanlig.</BodyLong>
+      <BodyLong>Stopper alle endringer som kommer fra Git gjennom fleet-ci. Agentøktene går som vanlig.</BodyLong>
       <ConfirmForm
         onSubmit={engage.onSubmit}
         heading="Pause deploy fra Git?"

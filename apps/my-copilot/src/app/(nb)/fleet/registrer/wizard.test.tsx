@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 
 const router = { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() };
@@ -170,6 +170,29 @@ describe("RegisterWizard", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Foreslår" }));
     next();
     expect(heading("Data og beskrivelse")).toBeInTheDocument();
+  });
+
+  it("sends one request for a double click", async () => {
+    render(<RegisterWizard {...props} />);
+    await toStep3();
+    next();
+    fireEvent.change(screen.getByLabelText("Legg til verktøy"), { target: { value: "hent" } });
+    fireEvent.click(screen.getByRole("button", { name: "Legg til" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Leser" }));
+    next();
+    fireEvent.click(screen.getByRole("radio", { name: "Interne data" }));
+    next();
+    heading("Se over");
+    fetch.mockReturnValue(new Promise(() => {}));
+    const button = screen.getByRole("button", { name: "Send til godkjenning" });
+    // Both clicks in one act: the second comes before React re-renders the busy button.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("needs a data class, submits the spec, and opens the step fleet-control refused", async () => {

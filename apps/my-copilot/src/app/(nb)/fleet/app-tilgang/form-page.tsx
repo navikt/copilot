@@ -34,7 +34,7 @@ export async function BindingFormPage({
     <FleetFrame
       nav={"data" in result ? await navFor(result.data.teams) : undefined}
       title={name ? `Endre ${name}` : "Ny App-tilgang"}
-      description={`Hvilke apper i ${namespace} som kan bestille agentjobber med en agentprofil.`}
+      description={`Hvilke apper i ${namespace} som kan starte agentøkter med en agentprofil.`}
       crumbs={[
         { label: namespace, href: `/fleet?team=${namespace}#app-tilgang` },
         ...(name ? [{ label: name, href: `/fleet/app-tilgang/${namespace}/${name}` }] : []),

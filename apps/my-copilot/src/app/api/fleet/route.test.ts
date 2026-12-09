@@ -973,4 +973,51 @@ describe("POST /api/fleet", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).fields.tools).toMatch(/verktøy/i);
   });
+
+  describe("refuses a generation that is not a version number, or an empty hash", () => {
+    const forms = {
+      approve: { action: "approve", namespace: "team-a", name: "docs", generation: "3", contentHash: "h3" },
+      grant: {
+        action: "grant",
+        namespace: "team-b",
+        name: "agent",
+        serverNamespace: "team-a",
+        serverName: "docs",
+        generation: "2",
+        contentHash: "g2",
+      },
+      rollback: {
+        action: "rollback",
+        namespace: "team-a",
+        name: "docs",
+        fromGeneration: "2",
+        generation: "1",
+        reason: "r",
+      },
+    };
+    it.each(
+      Object.entries(forms).flatMap(([action, form]) =>
+        [
+          ...(["", "0", "abc", null, false, true] as unknown[]).map((generation) => ({ ...form, generation })),
+          action === "rollback" ? { ...form, fromGeneration: "" } : { ...form, contentHash: "" },
+        ].map((body): [string, unknown] => [action, body])
+      )
+    )("%s: %j", async (_, body) => {
+      const res = await post(body);
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({ error: "Noe er galt med skjemaet. Last inn siden på nytt." });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    { action: "revoke", namespace: "team-a", name: "docs" },
+    { action: "rollback", namespace: "team-a", name: "docs", fromGeneration: "2", generation: "1" },
+  ])("$action counts the reason in bytes, like fleet-control", async (form) => {
+    // 400 characters, 520 bytes.
+    const res = await post({ ...form, reason: "æøå".repeat(40) + "x".repeat(280) });
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ error: expect.stringMatching(/Æ, ø og å teller som to/) });
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

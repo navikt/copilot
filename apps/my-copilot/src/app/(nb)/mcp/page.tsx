@@ -87,14 +87,14 @@ const FLEET: { name: string; status: string; variant: "success" | "info" | "neut
     name: "fleet-runtime",
     status: "Ikke bygget",
     variant: "neutral",
-    text: "Sandkasse per agentjobb, stengt for trafikk ut. Prøves ut først.",
+    text: "Sandkasse per agentøkt, stengt for trafikk ut. Prøves ut først.",
   },
 ];
 
 const VISION: { title: string; text: string }[] = [
   {
-    title: "Ola starter en jobb i appen",
-    text: "Appen starter en agentjobb gjennom jobb-API-et i fleet-control og får en jobb-ID. Jobben kjører i en egen sandkasse i fleet-runtime.",
+    title: "Ola starter en agentøkt i appen",
+    text: "Appen starter en agentøkt gjennom jobb-API-et i fleet-control og får en jobb-ID. Agentøkten kjører i en egen sandkasse i fleet-runtime.",
   },
   {
     title: "Agenten spør teamets egen modell",
@@ -104,10 +104,10 @@ const VISION: { title: string; text: string }[] = [
     title: "Agenten søker i Dolly gjennom fleet-gateway",
     text: "fleet-control sier hva agentprofilen har lov til. Dolly lager bare syntetiske testpersoner.",
   },
-  { title: "Ola godkjenner bestillingen", text: "Å bestille er skriving. Appen spør Ola, og jobben venter." },
+  { title: "Ola godkjenner bestillingen", text: "Å bestille er skriving. Appen spør Ola, og agentøkten venter." },
   {
     title: "Agenten bestiller gjennom fleet-gateway",
-    text: "fleet-gateway sjekker godkjenningen. Jobben avsluttes, og resultatet kommer som et artefakt.",
+    text: "fleet-gateway sjekker godkjenningen. Agentøkten avsluttes, og resultatet kommer som et artefakt.",
   },
 ];
 
