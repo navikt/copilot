@@ -532,15 +532,15 @@ func TestRealPostgresPauseEngageLockTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = holder.Rollback(ctx) }()
-	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
+	if _, err = holder.Exec(ctx, `SELECT pg_advisory_xact_lock(`+killSwitchLock+`)`); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
 	err = e.asLogin(pauseWriter, func(conn *pgxpool.Conn) error {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		_, err := conn.Exec(cctx, `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`)
-		return err
+		_, execErr := conn.Exec(cctx, `SELECT public.fleet_pause_engage('global', 'A123456', 'drill')`)
+		return execErr
 	})
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {

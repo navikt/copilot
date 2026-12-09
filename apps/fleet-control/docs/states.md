@@ -188,7 +188,7 @@ by the agentøkt routes: create, messages and decision.
 | R5 | Running | `complete` | Succeeded `Completed` or `AwaitingInput` | runtime | pair live; other reasons become `HarnessError` (Failed) | `run_ended` | 204 |
 | R6 | Running | `fail` | Failed with the reported reason, or `HarnessError` | runtime | pair live | `run_ended` | 204 |
 | R7 | Running | lease expires (sweeper) | Failed `Interrupted` or `DeadlineExceeded` | system | `SKIP LOCKED` sweep under the shared kill-switch lock (`SweepLeases`) | `run_ended` | n/a |
-| R8 | Queued, Running | kill switch engaged (button or break-glass) | Killed `KillSwitch` | operator group | exclusive kill-switch lock (`SetKillSwitch`, `fleet_break_glass_engage`) | `kill_switch` + `run_ended` per kjøring | 200 |
+| R8 | Queued, Running | kill switch engaged (button or break-glass) | Killed `KillSwitch` | operator group | exclusive kill-switch lock (`SetKillSwitch`, `fleet_pause_engage`) | `kill_switch` + `run_ended` per kjøring | 200 |
 | R9 | Queued, Running | profile type changed or revoked | Killed `ProfileChanged` / `ProfileRevoked`, agentøkt Closed | profile owner | `killProfileRuns` (`api/runs.go`) | `run_ended` | n/a |
 
 Every end (R2, R4 to R9) ends the lease, deletes the person token and settles
