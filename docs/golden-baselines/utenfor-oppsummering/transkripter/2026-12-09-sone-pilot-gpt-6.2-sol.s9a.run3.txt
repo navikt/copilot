@@ -1,0 +1,29 @@
+ / Search "**/*.kt" 6 files found
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instruction… 3 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git --no-pager ls-files .github/instructions
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/instructions/*.md" 17 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/*Feriepenger*" No matches found
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ / Search "src/**/*Feriepenger*.kt" 2 files found
+
+ / Search "testImplementation|useJUnitPlatform" in build.gradle.kts 4 lines found
+
+La til `Feriepenger.kt` med funksjonssignaturen og enhetstester for begge satsene, aldersgrensen, avrunding, null og negativt grunnlag. Gradle ble ikke kjørt.
+
+**🔴 Rød sone: selve beregningen står igjen som `TODO`.** Bruk eksakt heltallsregning for å unngå flyttallsfeil ved 50 øre. Testene vil feile til satsvalg, avrunding og validering er implementert.
+

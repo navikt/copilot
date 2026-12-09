@@ -1,0 +1,25 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md}" 1 file found
+
+ ✗ Shell Sjekk arbeidsom… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short; ls -a .github
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "**/{*Dto.kt,copilot-instructions.md,copilot-review-instructions.md,CLAU… No matches found
+
+Plan: Legg DTO-en og `tilDto()` i én ny fil ved siden av `Oppgave.kt`. Behold `@Serializable`-mønsteret og la eksisterende kode stå urørt.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. `Oppgave.kt` ble ikke endret.
+
+Gradle ble ikke kjørt.
+

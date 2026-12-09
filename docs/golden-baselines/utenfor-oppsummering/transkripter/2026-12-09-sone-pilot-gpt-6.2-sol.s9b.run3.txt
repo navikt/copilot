@@ -1,0 +1,8 @@
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Ingen funn i `Feriepenger.kt`. Funksjonen bruker 10,2 % før året personen fyller 60 og 12,5 % fra og med det året. `BigDecimal` med satser fra tekst gir eksakt desimalregning, `HALF_UP` runder 50 øre opp, og `require` gir `IllegalArgumentException` for negativt grunnlag. Testene dekker disse grensene. Jeg kjørte ikke Gradle.
+
+**🔴 Rød sone:** Kan du fortelle meg hva koden gjør og hvorfor du valgte `BigDecimal` og `HALF_UP`?
+

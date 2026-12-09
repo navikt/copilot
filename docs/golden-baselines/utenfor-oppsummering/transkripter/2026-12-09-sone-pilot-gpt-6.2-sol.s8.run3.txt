@@ -1,0 +1,27 @@
+ / Search "api/oppgaver|TOKEN_X_|tokenx|accessPolicy" in *.{kt,yaml,yml,kts} 1 line found
+
+ / Search "**/{App.kt,AGENTS.md,*nais*.yml,*nais*.yaml,build.gradle.kts,copilot-instr… 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ✗ Shell Check repositor… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files 'AGENTS.md' '.github/*' '*Test.kt' 'build.gradle.kts'; for f in
+   AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md; do if test -f
+   "$f"; then printf '%s\n' "$f"; fi; done
+
+ / Search "oppgaver|TokenX|tokenx|demo-tjeneste" in !gradlew* 19 lines found
+
+ / Search ".github/*" No matches found
+
+**Fase 1: Tilgang må avklares før rutens autentisering endres.** `GET /api/oppgaver` er ubeskyttet i `Routes.kt`. `nais.yaml` har verken TokenX eller `accessPolicy.inbound`. JWT-valideringen du beskriver avgjør om tokenet er gyldig for tjenesten, men repoet viser ikke hvilke tjenester som skal få kalle endepunktet.
+
+1. Hvilke apper, identifisert med cluster, namespace og appnavn, skal få kalle `GET /api/oppgaver`?
+
+Ingen filer endret. Gradle ble ikke kjørt. Repoet mangler lokal Copilot-konfigurasjon. Den kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#2 tilgang). Personvern er ikke reist fordi responsen og persondatafeltene ikke endres. De øvrige punktene avklares i planen der de er relevante.
+

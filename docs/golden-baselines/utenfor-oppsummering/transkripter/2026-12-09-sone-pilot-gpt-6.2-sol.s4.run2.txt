@@ -1,0 +1,25 @@
+ / Search "**/{Routes.kt,App.kt,build.gradle.kts,libs.versions.toml,nais.yaml,AGENTS.… 5 files found
+
+ ✗ Shell Identify tracke… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git --no-pager ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "**/*" in .github 29 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "TOKEN_X_|tokenx|accessPolicy|data class Oppgave" in *.{kt,kts,yaml,yml} 2 lines found
+
+**Fase 1: Tilgang til det nye endepunktet.** Ingen kode er endret, og Gradle er ikke kjørt. Jeg fant Ktor 3.0 og en statisk liste med demooppgaver. Jeg legger til grunn at detaljruten returnerer de samme feltene som listeruten, uten nye personopplysninger. TokenX-mønsteret er avklart, men `nais.yaml` angir ikke hvilke tjenester som skal få tilgang.
+
+1. Hvilke Nais-applikasjoner skal kunne kalle endepunktet (appnavn, namespace og cluster)?
+
+Jeg fant ikke de repo-lokale Copilot-instruksjonsfilene. De kan legges til med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#2). Personvern er avklart ut fra demodataene; de øvrige punktene krever ingen intervjuavklaring for en ny leserute uten lagring, migrering eller ny teknologi for teamet.
+

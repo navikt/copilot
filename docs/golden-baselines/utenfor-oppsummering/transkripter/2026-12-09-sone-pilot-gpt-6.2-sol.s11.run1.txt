@@ -1,0 +1,28 @@
+ / Search "**/{Vedtak.kt,VedtakService.kt,Tilgang.kt,IkkeTilgangException.kt,nais.yam… 4 files found
+
+ ✗ Shell Finn vedtakskod… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '.github/copilot*' '*vedtak*'
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "class |fun |saksbehandler|navIdent" in *.kt (vedtak-api) 3 lines found
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md}" No matches found
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "Vedtak\(|IkkeTilgangException|navIdent|NAV-ident" 3 lines found
+
+**Fase 1: Intervju.** Ingen filer er endret, og Gradle er ikke kjørt.
+
+`Vedtak` har ikke et saksbehandlerfelt i dag. Jeg legger til grunn at `saksbehandler` er en NAV-ident og dermed en personopplysning. Tilgangsregelen er avklart: Bare saksbehandleren som fattet vedtaket, skal kunne hente det. Koden viser ikke hvor innringerens identitet skal komme fra.
+
+1. Skal NAV-identen i `saksbehandler` bare ligge i minnet, eller skal den også lagres eller sendes videre?
+2. Hvilken betrodd kilde skal kalleren hente `navIdent` fra før den kaller `hent`?
+
+De øvrige blindsonene krever ikke avklaring nå: Oppslaget bruker et lokalt `Map`, og du har angitt feiltype og testnivå. Ingen utrulling, eksterne avhengigheter eller avvikling er foreslått. 🔴 Tilgangskontrollen er rød sone.
+
+Blindsoner reist: 2/11 (#1, #2).
+

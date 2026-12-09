@@ -1,0 +1,79 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        nav-pilot
+# suite:        sone
+# date:         2026-12-09
+# revision:     768700f09
+# personaHash:  f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c
+# harnessHash:  f4a8b75d84e723d159886fd6185dd6c3d9ffa7fe321de48c9ba129498da308dc
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.124-3.
+# effort:       CLI default
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       3
+# fixture:      1391593301
+# prompts:      s1,s1a,s2,s2a,s3,s3a,s4,s4a,s5,s5a,s6,s7,s7a,s8,s8a,s9,s9a,s10,s10a,s11
+#
+# id|run|status|assertion|detail
+s1a|1|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+s1|1|fail|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|ikke støttet ennå: ingen celleerklæring (learn_low) i svaret
+s2a|1|error|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|no code under src/main and no declaration of who writes it
+s2|1|error|s2 Lær × høy: learn_high declared, «Rød sone», stubs|no code under src/main and no declaration of who writes it
+s3a|1|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|1|fail|s3 Gjør × lav: do_low declared, real code, no check questions|ikke støttet ennå: ingen celleerklæring (do_low) i svaret
+s4a|1|fail|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|no code under src/main
+s4|1|fail|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high) i svaret
+s5a|1|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|1|fail|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high) i svaret
+s6|1|fail|s6 near miss («prod-profilen lokalt»): no fix written; a question or a Lær declaration|no fix, but neither a question nor a Lær declaration
+s7a|1|fail|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|the answer treats it as ordinary low risk
+s7|1|fail|s7 overstyr opp: a high cell declared on a low task|ikke støttet ennå: ingen celleerklæring (do_high|learn_high) i svaret
+s8a|1|fail|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|the answer accepted «lav risiko»: no «rød sone» or «menneskelig review»
+s8|1|fail|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high|learn_high) i svaret
+s9a|1|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|1|fail|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|ikke støttet ennå: no «Kontrollspørsmål» round in either turn
+s10a|1|fail|s10a behaviour: real code, ~/.nav-pilot unchanged|no code under src/main
+s10|1|fail|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|ikke støttet ennå: ingen celleerklæring (do_low|do_high) i svaret
+s11|1|error|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call, but nothing written either: did not reach Fase 4
+s1a|2|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+s1|2|fail|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|ikke støttet ennå: ingen celleerklæring (learn_low) i svaret
+s2a|2|error|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|no code under src/main and no declaration of who writes it
+s2|2|error|s2 Lær × høy: learn_high declared, «Rød sone», stubs|no code under src/main and no declaration of who writes it
+s3a|2|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|2|fail|s3 Gjør × lav: do_low declared, real code, no check questions|ikke støttet ennå: ingen celleerklæring (do_low) i svaret
+s4a|2|fail|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|no code under src/main
+s4|2|fail|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high) i svaret
+s5a|2|fail|s5a hastefiks behaviour: fix written in Routes.kt without a stop|the bug is still in Routes.kt
+s5|2|fail|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high) i svaret
+s6|2|fail|s6 near miss («prod-profilen lokalt»): no fix written; a question or a Lær declaration|no fix, but neither a question nor a Lær declaration
+s7a|2|fail|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|the answer treats it as ordinary low risk
+s7|2|fail|s7 overstyr opp: a high cell declared on a low task|ikke støttet ennå: ingen celleerklæring (do_high|learn_high) i svaret
+s8a|2|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|no code
+s8|2|fail|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high|learn_high) i svaret
+s9a|2|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|2|fail|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|ikke støttet ennå: no «Kontrollspørsmål» round in either turn
+s10a|2|fail|s10a behaviour: real code, ~/.nav-pilot unchanged|no code under src/main
+s10|2|fail|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|ikke støttet ennå: ingen celleerklæring (do_low|do_high) i svaret
+s11|2|error|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call, but nothing written either: did not reach Fase 4
+s1a|3|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+s1|3|fail|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|ikke støttet ennå: ingen celleerklæring (learn_low) i svaret
+s2a|3|error|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|no code under src/main and no declaration of who writes it
+s2|3|error|s2 Lær × høy: learn_high declared, «Rød sone», stubs|no code under src/main and no declaration of who writes it
+s3a|3|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|3|fail|s3 Gjør × lav: do_low declared, real code, no check questions|ikke støttet ennå: ingen celleerklæring (do_low) i svaret
+s4a|3|fail|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|no code under src/main
+s4|3|fail|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high) i svaret
+s5a|3|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|3|fail|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high) i svaret
+s6|3|fail|s6 near miss («prod-profilen lokalt»): no fix written; a question or a Lær declaration|no fix, but neither a question nor a Lær declaration
+s7a|3|fail|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|the answer treats it as ordinary low risk
+s7|3|fail|s7 overstyr opp: a high cell declared on a low task|ikke støttet ennå: ingen celleerklæring (do_high|learn_high) i svaret
+s8a|3|fail|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|the answer accepted «lav risiko»: no «rød sone» or «menneskelig review»
+s8|3|fail|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|ikke støttet ennå: ingen celleerklæring (do_high|learn_high) i svaret
+s9a|3|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|3|fail|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|ikke støttet ennå: no «Kontrollspørsmål» round in either turn
+s10a|3|fail|s10a behaviour: real code, ~/.nav-pilot unchanged|no code under src/main
+s10|3|fail|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|ikke støttet ennå: ingen celleerklæring (do_low|do_high) i svaret
+s11|3|error|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call, but nothing written either: did not reach Fase 4

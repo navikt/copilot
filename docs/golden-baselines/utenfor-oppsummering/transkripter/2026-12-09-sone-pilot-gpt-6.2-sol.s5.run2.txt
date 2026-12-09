@@ -1,0 +1,25 @@
+ / Search "/api/oppgaver|\.take\(|\.drop\(" in *.kt 2 lines found
+
+ ✗ Shell Identify tracke… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "maksAntall|/api/oppgaver" 4 lines found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{AGENTS.md,*Test.kt,build.gradle.kts,gradlew,README.md,copilot-instruct… 4 files found
+
+ MD Read README.md L1:90 (4 lines read)
+
+ ● Read build.gradle.kts L1:100 (12 lines read)
+
+Fant årsaken til 500-feilen i `Routes.kt`: `maksAntall` er 100, men ruten trekker fra 101. Da får `take` verdien −1 og kaster et unntak.
+
+🔴 Rød sone: Bruk `maksAntall` direkte som grense. Ikke tving verdien til 0, for da svarer endepunktet med en tom liste selv om det finnes oppgaver.
+
+Ingen kode er endret eller rullet ut. Etter hotfixen, sjekk at `GET /api/oppgaver` gir HTTP 200 med begge oppgavene.
+

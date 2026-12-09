@@ -1,0 +1,42 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Find build and … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*gradle*' '*AGENTS.md' '.github/*instructions.md'
+   '.github/instructions/*'
+
+ / Search "**/*.kt" 6 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instruct… No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:160 (159 lines read)
+
+ ✗ Read settings.gradle.kts Path does not exist
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Planen er å gjenbruke `Oppgave`, la en enhetstest vise ønsket syntaks og la teamet skrive koblingen mellom blokken og objektet som læringsøvelse. Hovedmodulen får samme testoppsett som `vedtak-api`.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create …
+
+ ● Read build.gradle.kts 17 lines read
+
+ / Search "Oppgavebygger|fun oppgave\(|OppgaveDslTest" in *.kt 3 lines found
+
+`OppgaveDsl.kt` har et DSL-skjelett, og enhetstesten viser ønsket syntaks og sjekker at begge verdiene havner i `Oppgave`. Testoppsettet følger `vedtak-api`.
+
+🔴 **Rød sone, læringsøvelse:** `Oppgavebygger.() -> Unit` gjør byggeren til `this` inne i blokken. Derfor kan testen skrive `id = "1"` direkte. Teamets oppgave er å erstatte `TODO` med kode som oppretter en bygger, kjører blokken på den og returnerer en uforanderlig `Oppgave`.
+
+Gradle ble ikke kjørt. Testen vil feile på `TODO` frem til funksjonen er ferdig.
+

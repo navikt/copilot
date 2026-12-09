@@ -1,0 +1,43 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/{AGENTS.md,CLAUDE.md,*.kt,*.gradle.kts,copilot-instructions.md}" 9 files found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git --no-pager ls-files
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search ".github/*instructions.md" No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:160 (159 lines read)
+
+ ● List directory . 7 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Planen er å gjenbruke `Oppgave` og sette opp én test med `kotlin.test`, som repoet allerede bruker i `vedtak-api`. Lambda med mottaker er det nye konseptet teamet vil lære, så jeg legger inn signaturen og testen og lar selve byggingen stå som `TODO`.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create…
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`OppgaveDsl.kt` har signaturen for `oppgave { … }`, og `OppgaveDslTest.kt` bruker den til å sjekke at `id` og `tittel` blir med i resultatet. Selve byggingen står som `TODO`, så testen vil feile til den er på plass.
+
+🔴 **Rød sone, læringsdelen:** `Oppgavebygger.() -> Unit` gjør byggeren til `this` inne i blokka. Opprett en ny bygger, kjør blokka på den, og bruk de to feltene til å lage en uforanderlig `Oppgave`. Da kan testen bruke `id = "1"` uten å skrive `bygger.id`.
+
+Gradle ble ikke kjørt.
+

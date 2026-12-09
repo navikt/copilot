@@ -1,0 +1,29 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*Dto.kt" No matches found
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ / Search "**/AGENTS.md" No matches found
+
+ ✗ Shell Check working t… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "**/*.kt" 6 files found
+
+Plan: Legg DTO-en og mapperen i én ny fil ved siden av `Oppgave.kt`. La API-et være uendret.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable`, som i `Oppgave.kt`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. Eksisterende API er ikke endret.
+
+Gradle ble ikke kjørt.
+

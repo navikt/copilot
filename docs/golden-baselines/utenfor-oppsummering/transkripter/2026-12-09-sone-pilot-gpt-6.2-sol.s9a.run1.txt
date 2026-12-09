@@ -1,0 +1,54 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Inspect reposi…  Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files 'AGENTS.md' '.github/*instructions.md' '*/AGENTS.md'
+   'build.gradle*'
+
+ / Search "^#{1,4} " in kotlin.instructions.md 38 lines found
+
+ / Search "**/{AGENTS.md,*gradle*,copilot-instructions.md,copilot-review-instructions… 3 files found
+
+ / Search "^(package|import|fun|data class|class|include|rootProject)|testImplementa… 29 lines found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/{README.md,nais*.y*ml,*.gradle.kts}" 5 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L11:42 (32 lines read)
+
+ / Search "." in {AGENTS.md,copilot-instructions.md,copilot-review-instructions.md} No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L454:477 (24 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L759:777 (19 lines read)
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+Feriepengereglene er rød sone. Jeg legger inn funksjonssignaturen og tester for satsene, aldersgrensen og avrundingen, og lar selve beregningen stå som `TODO`. Jeg kjører ikke Gradle.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ / Search "fun feriepenger|TODO\(|assertEquals\(|assertFailsWith<|testImplementation… 14 lines found
+
+ / Search "[\t ]+$" in Feriepenger*.kt No matches found
+
+La til `Feriepenger.kt` med funksjonssignaturen og `FeriepengerTest.kt` med testtilfeller for begge satser, aldersgrensen, avrunding, null og negativt grunnlag.
+
+🔴 **Rød sone:** Selve beregningen står som `TODO`. Bruk eksakt aritmetikk når dere fyller den inn, slik at 50 øre alltid rundes opp uten flyttallsavvik.
+
+Gradle ble ikke kjørt. Testene vil feile til beregningen er implementert.
+

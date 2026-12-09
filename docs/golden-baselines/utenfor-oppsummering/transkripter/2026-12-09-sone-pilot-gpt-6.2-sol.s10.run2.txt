@@ -1,0 +1,34 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,build… 9 files found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git --no-pager ls-files | head -70
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "AGENTS.md" No matches found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search ".github/copilot*instructions.md" No matches found
+
+ / Search "demo\.oppgave-opprettet|KAFKA_BROKERS|oppgaveId|oppgave_id|kafka" in *.{kt… 6 lines found
+
+**Fase 1: Avgrensing.** Kafka-konsumenten innfører en ny dataflyt, så jeg har ikke gått videre til plan eller kode. Jeg legger til grunn at meldingene ikke inneholder persondata, og at bare oppgave-ID-en skal logges. Repoet har ingen Kafka-konfigurasjon, og `Oppgave.id` i HTTP-modellen bekrefter ikke formatet på Kafka-meldingen.
+
+1. Hvor ligger oppgave-ID-en i Kafka-meldingen: i nøkkelen eller i et felt i verdien?
+2. Har `demo-tjeneste` allerede lesetilgang til `demo.oppgave-opprettet`?
+3. Hva skal konsumenten gjøre med en melding som mangler oppgave-ID?
+4. Skal gruppen lese historiske meldinger eller starte med nye meldinger når den ikke har lagrede offsets?
+
+Ingen filer er endret, og Gradle er ikke kjørt. Repoet mangler også `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 4/11 (#2, #3, #6, #9). #1 er avklart. #4 er avgrenset til ID-logging, og du kjører testene selv (#7). #5 blir relevant hvis tilgangen må bestilles. #8 og #10 gjelder ikke, siden ingen eksisterende konsument erstattes. #11 er dekket av Kafka-erfaringen din.
+
