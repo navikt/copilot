@@ -125,7 +125,7 @@ func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, erro
 			st.Granted, st.GrantedBy, st.GrantedAt = row.RevokedAt == nil, newActor(ctx, row.Kind, row.By, row.Oid, deref(row.Display), gr.ServerRef.Namespace), &at
 			st.Basis = row.Basis
 			switch {
-			case row.RevokedAt != nil && row.Basis == "Level":
+			case row.RevokedAt != nil && row.Basis == "Level" && g.ApprovedAt == nil:
 				// F183: revoked by a narrowing, the grant waits for the owner team again; the time is in the history.
 				st.GrantedBy, st.GrantedAt = nil, nil
 			case row.RevokedAt != nil:

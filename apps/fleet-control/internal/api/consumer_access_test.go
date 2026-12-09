@@ -167,7 +167,7 @@ func TestRealPostgresConsumerAccessWidenNarrow(t *testing.T) {
 	}
 	// 6: Level grants are revoked; 7: Consent stays.
 	for _, name := range []string{"waiting", "early"} {
-		if _, g := e.grantOf(name); g.Granted || g.Basis != "Level" || g.GrantedAt != nil {
+		if _, g := e.grantOf(name); g.Granted || g.Basis != "Level" || g.Reason != "AccessRevoked" {
 			t.Fatalf("%s: narrowing must revoke the Level grant: %+v", name, g)
 		}
 	}
@@ -348,8 +348,8 @@ func TestRealPostgresConsumerAccessRevokedLevelIsPending(t *testing.T) {
 		hash[g.ServerRef.key()] = g.ContentHash
 	}
 	e.want(200, "POST", nsBase+"aksel-studio/agentprofiles/two/approval", person("B444444"), grantBody(1, "team-b/legacy", hash["team-b/legacy"]))
-	if q, _ := e.grantOf("two"); q.Status.PublishedGeneration != 0 {
-		t.Fatalf("a revoked Level grant must keep the generation pending: %+v", q.Status)
+	if q, g := e.grantOf("two"); q.Status.PublishedGeneration != 0 || g.GrantedAt != nil || g.Basis != "Level" {
+		t.Fatalf("a revoked Level grant must keep the generation pending and show as waiting: %+v %+v", g, q.Status)
 	}
 	e.want(200, "POST", nsBase+"aksel-studio/agentprofiles/two/approval", person("B444444"), grantBody(1, "team-b/kodeverk", hash["team-b/kodeverk"]))
 	if q, g := e.grantOf("two"); !g.Granted || g.Basis != "Consent" || q.Status.PublishedGeneration != 1 {
@@ -398,5 +398,23 @@ func TestLevelWidens(t *testing.T) {
 	}
 	if levelCovers(open2, nil) {
 		t.Fatal("no tools covers nothing")
+	}
+}
+
+// An owner team's revoke of a Level grant is its own decision: an identical
+// resubmission stays a metadata update and the level does not give it back.
+func TestRealPostgresConsumerAccessOwnerRevokeSticks(t *testing.T) {
+	e := newApisEnv(t)
+	e.publishAccess("kodeverk", withAccess(accessOpen, readRisk), "lookup")
+	submitStudio(e, "user", "team-b/kodeverk=lookup")
+	e.want(200, "POST", nsBase+"aksel-studio/agentprofiles/user/revocation", person("B444444"),
+		`{"reason":"no","serverRef":{"group":"fleet.nav.no","kind":"MCPServer","namespace":"team-b","name":"kodeverk"}}`)
+	p, g := e.grantOf("user")
+	if g.Granted || g.Basis != "Consent" || g.Reason != "AccessRevoked" {
+		t.Fatalf("an owner revoke is Consent and shown as revoked: %+v", g)
+	}
+	q := decodeProfile(t, e.want(200, "PUT", nsBase+"aksel-studio/agentprofiles/user", person("A111111"), profileJSON("aksel-studio", "user", p.Metadata.ResourceVersion, "team-b/kodeverk=lookup")))
+	if q.Status.Pending != nil {
+		t.Fatalf("an identical resubmission after an owner revoke must not make a new generation: %+v", q.Status)
 	}
 }

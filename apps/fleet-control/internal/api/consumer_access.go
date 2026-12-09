@@ -39,10 +39,11 @@ func levelGrantsTx(ctx context.Context, tx pgx.Tx, c caller, ns, name string, ge
 		if err != nil {
 			return err
 		}
-		if !ok || !levelCovers(srv, gr.AllowedTools) {
+		k := ref.key()
+		// A legacy or missing grant hash gets no grant, as grantProfile refuses it.
+		if !ok || !levelCovers(srv, gr.AllowedTools) || !strings.HasPrefix(hashes[k], canon.Prefix) {
 			continue
 		}
-		k := ref.key()
 		// A Level grant revoked by a narrowing comes back when a later level covers it again.
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_kind, granted_at, basis)
 			VALUES ($1, $2, $3, $4, $5, 'level', 'System', clock_timestamp(), 'Level')

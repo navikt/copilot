@@ -465,7 +465,8 @@ func (d *DB) revokeProfileV1(ctx context.Context, c caller, by, ns, name, reason
 			return conflict("", ReasonNotPublished, "profile is not published")
 		}
 		if ref != nil {
-			tag, err := tx.Exec(ctx, `UPDATE agent_profile_grants SET revoked_at = clock_timestamp() WHERE namespace = $1 AND name = $2 AND generation = $3 AND server = $4 AND revoked_at IS NULL`,
+			// basis Consent: the owner team's decision, so a level never gives it back on resubmission (F183).
+			tag, err := tx.Exec(ctx, `UPDATE agent_profile_grants SET revoked_at = clock_timestamp(), basis = 'Consent' WHERE namespace = $1 AND name = $2 AND generation = $3 AND server = $4 AND revoked_at IS NULL`,
 				ns, name, *row.Published, ref.key())
 			if err != nil {
 				return err
