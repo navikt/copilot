@@ -88,6 +88,7 @@
         "expiresAt": "2026-01-01T00:00:00Z",
         "grants": [
           {
+            "basis": "Consent",
             "contentHash": "v1:sha256:bfabf9820810e807729a3dbf23d2853f31ca8a7833c82d897f6c4157d6a08461",
             "granted": true,
             "grantedAt": "2026-01-01T00:00:00Z",

@@ -37,6 +37,8 @@ export type MCPServerSpec = {
   tools?: { name: string; description?: string }[];
   // read, propose or write; a tool without a level is write (#2968).
   defaultRisk?: string;
+  // F183: unset is ApproveAll. Set by the owner team only.
+  consumerAccess?: "Open" | "ApproveWrites" | "ApproveAll";
   toolRisk?: Record<string, string>;
   rosRef?: string;
   registry?: RegistryEntry;
@@ -99,6 +101,8 @@ export type AgentProfile = {
       granted: boolean;
       grantedBy?: Actor;
       grantedAt?: string;
+      // F183: Level when the server's consumer access gave the grant, Consent when a person did.
+      basis?: "Level" | "Consent";
       reason?: string;
       // The hash «gi tilgang» sends back for this grant.
       contentHash?: string;

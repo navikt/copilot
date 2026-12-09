@@ -66,6 +66,12 @@ func validateServerSpec(cluster, platform, ns, name string, spec MCPServerSpec) 
 	if len(spec.ToolRisk) == 0 {
 		spec.ToolRisk = nil
 	}
+	if spec.ConsumerAccess == accessApproveAll {
+		spec.ConsumerAccess = ""
+	}
+	if err := validateConsumerAccess(spec); err != nil {
+		return spec, model.Server{}, err
+	}
 	if spec.RosRef != strings.TrimSpace(spec.RosRef) || len(spec.RosRef) > maxRosRefBytes {
 		return spec, model.Server{}, invalid("spec.rosRef", "spec.rosRef has no surrounding spaces and is at most %d bytes", maxRosRefBytes)
 	}
@@ -113,6 +119,64 @@ func validateConfidentialToolRisk(spec MCPServerSpec, resolved map[string]string
 		return invalid("spec.toolRisk", "servers with spec.dataCategory Fortrolig cannot have write tools: remove write tools from spec.allowedTools. Change spec.defaultRisk or spec.toolRisk to read or propose only for tools that do not write")
 	}
 	return nil
+}
+
+// Consumer access levels (F183), strictest first. Unset is ApproveAll.
+const (
+	accessApproveAll    = "ApproveAll"
+	accessApproveWrites = "ApproveWrites"
+	accessOpen          = "Open"
+)
+
+// validateConsumerAccess refuses an unknown level, and Open on a server whose
+// data is Fortrolig or has no class (F183). Approve and rollback run it too,
+// for generations an older pod accepted.
+func validateConsumerAccess(spec MCPServerSpec) error {
+	switch {
+	case model.AccessLevelRank(spec.ConsumerAccess) < 0:
+		return invalid("spec.consumerAccess", "spec.consumerAccess must be one of %s, %s, %s", accessOpen, accessApproveWrites, accessApproveAll)
+	case spec.ConsumerAccess == accessOpen && !openDataCategory(spec.DataCategory):
+		return invalid("spec.consumerAccess", "a server with spec.dataCategory %q cannot be Open: use ApproveWrites or ApproveAll", spec.DataCategory)
+	}
+	return nil
+}
+
+// openDataCategory: below Fortrolig. A missing class counts as the highest.
+func openDataCategory(dc string) bool { return dc == "Aapen" || dc == "Intern" }
+
+// levelCovers is true when the server's consumer access level gives another
+// team's profile access to every tool in tools without the owner team's
+// consent (F183, option B). ApproveWrites covers only read tools on a server
+// below Fortrolig; a tool without toolRisk follows defaultRisk, and without
+// that it is write. readOnlyHint from the server is never read.
+func levelCovers(spec MCPServerSpec, tools []string) bool {
+	switch spec.ConsumerAccess {
+	case accessOpen:
+		return openDataCategory(spec.DataCategory)
+	case accessApproveWrites:
+		if !openDataCategory(spec.DataCategory) {
+			return false
+		}
+		resolved := model.ResolveToolRisk(spec.AllowedTools, spec.ToolRisk, spec.DefaultRisk)
+		for _, t := range tools {
+			if toolRiskOf(resolved, t) != "read" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// levelWidens is true when next gives other teams access without consent
+// that prev does not: a looser level, or a tool next covers and prev does not.
+func levelWidens(prev, next MCPServerSpec) bool {
+	if model.AccessLevelRank(next.ConsumerAccess) > model.AccessLevelRank(prev.ConsumerAccess) {
+		return true
+	}
+	return slices.ContainsFunc(next.AllowedTools, func(t string) bool {
+		return levelCovers(next, []string{t}) && !levelCovers(prev, []string{t})
+	})
 }
 
 // riskRank orders tool risk levels: read < propose < write. Unknown is 0.

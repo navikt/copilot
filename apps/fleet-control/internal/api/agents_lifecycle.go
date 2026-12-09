@@ -114,6 +114,10 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 				return err
 			}
 		}
+		// F183: another team's server whose level covers every tool asked for is granted now too.
+		if err := levelGrantsTx(ctx, tx, c, ns, name, gen, spec, grantHashes); err != nil {
+			return err
+		}
 		g, gerr := loadProfileGen(ctx, tx, ns, name, gen)
 		if gerr != nil {
 			return gerr
@@ -230,7 +234,10 @@ func (d *DB) grantProfile(ctx context.Context, c caller, ns, name string, gen in
 			return err
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO agent_profile_grants (namespace, name, generation, server, content_hash, granted_by, granted_by_kind, granted_by_oid, granted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, 'User', $7::uuid, clock_timestamp()) ON CONFLICT DO NOTHING`, ns, name, gen, ref.key(), hash, c.Ident, c.Oid)
+			VALUES ($1, $2, $3, $4, $5, $6, 'User', $7::uuid, clock_timestamp())
+			ON CONFLICT (namespace, name, generation, server) DO UPDATE SET granted_by = EXCLUDED.granted_by, granted_by_kind = 'User', granted_by_oid = EXCLUDED.granted_by_oid,
+				granted_at = EXCLUDED.granted_at, content_hash = EXCLUDED.content_hash, revoked_at = NULL, lapsed_at = NULL, basis = 'Consent'
+			WHERE agent_profile_grants.basis = 'Level' AND agent_profile_grants.revoked_at IS NOT NULL`, ns, name, gen, ref.key(), hash, c.Ident, c.Oid)
 		if err != nil {
 			return err
 		}
@@ -272,7 +279,8 @@ func profileGenNotBlocked(ctx context.Context, tx pgx.Tx, ns, name string, g pro
 // the team's notice: a profile has no narrowing classification.
 func publishIfComplete(ctx context.Context, tx pgx.Tx, c caller, ns, name string, gen int, g profileGen, role string) error {
 	var granted int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3`, ns, name, gen).Scan(&granted); err != nil {
+	// A Level grant revoked by a narrowing (F183) is pending again.
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_profile_grants WHERE namespace = $1 AND name = $2 AND generation = $3 AND revoked_at IS NULL`, ns, name, gen).Scan(&granted); err != nil {
 		return err
 	}
 	// F154: the first Autonomous generation also needs team copilot.

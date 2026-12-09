@@ -252,7 +252,16 @@ func submitServerTx(ctx context.Context, tx pgx.Tx, cluster string, c caller, ro
 	res.Stored = true
 	if d.Publish {
 		res.Outcome = outcomePublished
-		return res, autoPublish(ctx, tx, cluster, c, sv, version, d.Hash, row.Pending, d.Change.Changed)
+		prev, _, perr := publishedServerSpec(ctx, tx, sv.Namespace, sv.Name)
+		if perr != nil {
+			return res, perr
+		}
+		if perr = autoPublish(ctx, tx, cluster, c, sv, version, d.Hash, row.Pending, d.Change.Changed); perr != nil {
+			return res, perr
+		}
+		// An auto-publish never widens (classifySubmit), so no pending profile becomes covered.
+		_, perr = reconcileLevelGrants(ctx, tx, c, sv.Namespace, sv.Name, version, prev, spec, "")
+		return res, perr
 	}
 	res.Outcome = outcomeAwaitingApproval
 	if _, err := tx.Exec(ctx, `UPDATE servers SET pending_version = $3, updated_at = now() WHERE namespace = $1 AND name = $2`, sv.Namespace, sv.Name, version); err != nil {
@@ -351,6 +360,7 @@ func autoPublish(ctx context.Context, tx pgx.Tx, cluster string, c caller, sv mo
 // User with an oid, or CI (applysets) with none.
 func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name string, gen int, hash string) error {
 	expired := false
+	var pending []pendingRef
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		row, err := lockServerRow(ctx, tx, ns, name)
 		if err != nil {
@@ -396,6 +406,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err = validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
+		if err = validateConsumerAccess(v.Spec); err != nil {
+			return err
+		}
 		// A generation an older pod accepted with case-variant keys is refused here.
 		if err = registryKeyCase(v.Spec.Registry); err != nil {
 			return err
@@ -419,6 +432,10 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if v.SubOid != nil && *v.SubOid == c.Oid || v.SubName == c.Ident {
 			return stErr(http.StatusForbidden, ReasonSelfApproval, "you submitted generation %d; another person in the platform team must approve it", gen)
 		}
+		prev, _, err := publishedServerSpec(ctx, tx, ns, name)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = $4, approved_by_oid = $5::uuid, approved_at = now(), published_at = now(), self_approved = false, approved_via = 'platform'
 			WHERE namespace = $1 AND name = $2 AND version = $3`, ns, name, gen, c.Ident, c.Oid); err != nil {
 			return err
@@ -434,10 +451,18 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			return err
 		}
 		detail := map[string]any{"contentHash": hash, "submittedBy": v.SubName, "outcome": "approved"}
-		return auditV1(ctx, tx, c, "approved_published", "MCPServer", ns, name, &gen, detail)
+		if err := auditV1(ctx, tx, c, "approved_published", "MCPServer", ns, name, &gen, detail); err != nil {
+			return err
+		}
+		p, rerr := reconcileLevelGrants(ctx, tx, c, ns, name, gen, prev, v.Spec, c.Ident)
+		pending = p
+		return rerr
 	})
 	if err == nil && expired {
 		return errPendingExpired(gen)
+	}
+	if err == nil {
+		d.grantPendingByLevel(ctx, c, pending)
 	}
 	return err
 }
@@ -549,6 +574,17 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		if err := validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err
 		}
+		if err := validateConsumerAccess(v.Spec); err != nil {
+			return err
+		}
+		prev, _, perr := publishedServerSpec(ctx, tx, ns, name)
+		if perr != nil {
+			return perr
+		}
+		// F183: a rollback to a looser level is a widening, which team copilot approves as a new generation.
+		if levelWidens(prev, v.Spec) {
+			return conflict("toGeneration", ReasonRollbackTargetNotApproved, "generation %d gives other teams more access without consent; submit it as a new generation for team copilot to approve", target)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE servers SET published_version = $3, registry_name = $4, updated_at = now() WHERE namespace = $1 AND name = $2`, ns, name, target, v.RegName); err != nil {
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 				return conflict("spec.registry.name", ReasonRegistryNameTaken, "registry name is used by another server")
@@ -558,6 +594,10 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		if err := checkRoutesFit(ctx, tx, d.Cluster, ns, before); err != nil {
 			return err
 		}
-		return auditV1(ctx, tx, c, "rolled_back", "MCPServer", ns, name, &target, map[string]any{"reason": reason, "from": from, "by": by})
+		if err := auditV1(ctx, tx, c, "rolled_back", "MCPServer", ns, name, &target, map[string]any{"reason": reason, "from": from, "by": by}); err != nil {
+			return err
+		}
+		_, rerr := reconcileLevelGrants(ctx, tx, c, ns, name, target, prev, v.Spec, "")
+		return rerr
 	})
 }

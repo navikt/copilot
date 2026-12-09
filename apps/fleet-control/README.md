@@ -150,6 +150,19 @@ A sender in each replica (every 30 s, `FOR UPDATE SKIP LOCKED`, one row per tran
 
 A cross-team grant also writes `agent_profile_access_granted` under the server, so its owner team sees it in the server's history.
 
+### Consumer access per MCP server (F183)
+
+`spec.consumerAccess` decides how freely other teams' agent profiles get access to a server. Design: copilot-intern `underlag/fleet/plan/forbrukerniva.md`.
+
+- `ApproveAll` (or unset): every grant waits for the owner team, as before. An explicit `ApproveAll` is stored unset, so both give the same `contentHash`.
+- `ApproveWrites`: a grant is given at submission only when every tool the profile asks for on the server is `read` (`toolRisk`, else `defaultRisk`, else `write`) and `dataCategory` is below `Fortrolig`. One write tool in the grant, and the whole grant waits. `readOnlyHint` from the server is never read.
+- `Open`: every grant is given at submission. Refused (422, cause `spec.consumerAccess`) unless `dataCategory` is `Aapen` or `Intern`; submission, approval and rollback check this.
+- An unknown value is 422, never the default.
+
+A grant has a `basis`: `Consent` (the owner team, or the team's own submission) or `Level` (written by fleet-control, `grantedBy` kind `System`). Existing grants are `Consent`. No client sets it. The level applies only to other teams' profiles, and only to a person's submission: a seeded draft gets nothing. `Autonomous` has no grants, and `Delegated` still gets only what the person has.
+
+A looser level, or a tool changing risk, waits for team copilot like any widening (C14, F181). On approval, pending generations the new level covers get `Level` grants and publish when nothing else is missing. A stricter level publishes at once: in the same transaction it revokes every `Level` grant the new level no longer covers (the grant is pending again; the owner team can grant it as `Consent`), keeps `Consent` grants and queues one `access-revoked` notice per consumer team. On a published profile the revoked grant stops it, as an owner revoke does; the team submits again. A rollback to a generation whose level gives more access is 409 `RollbackTargetNotApproved`: submit it as a new generation. A profile submission locks each other team's server row (`FOR SHARE`) before it reads the level, so a narrowing that commits first is the level it reads. Audit: `consumer_access_changed` (from, to, widening or narrowing, approver), and `grant.granted_by_level` / `grant.revoked_by_level` in both the profile's and the server's history.
+
 On every start fleet-control fills `spec` and `spec_hash` on published server versions that lack them.
 
 ### ApplySet token check (#3598)

@@ -69,7 +69,10 @@ type GrantStatus struct {
 	GrantedBy    *Actor     `json:"grantedBy,omitempty"`
 	GrantedAt    *time.Time `json:"grantedAt,omitempty"`
 	MissingTools []string   `json:"missingTools,omitempty"`
-	Reason       string     `json:"reason,omitempty"`
+	// Basis is Level when the server's consumer access level gave the grant
+	// (F183), Consent when a person did. Set only by fleet-control.
+	Basis  string `json:"basis,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // AgentProfileStatus is the status of an AgentProfile resource.
