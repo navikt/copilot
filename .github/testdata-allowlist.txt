@@ -6,6 +6,7 @@ aksel-mcp.nav.no
 aksel.nav.no
 f313d1ee-401a-49a3-8434-6ebc7e35b464
 fleet-gateway.intern.dev.nav.no
+fleet-gateway.intern.nav.no
 fleet.nav.no
 ki-utvikling.nav.no
 loki.nav.cloud.nais.io

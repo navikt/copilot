@@ -82,7 +82,7 @@ var (
 	// Alerts select on this so they stay correct if deployed in prod or evaluated tenant-wide; today rules run per cluster (#2949).
 	routesSource = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_gateway_routes_source_info",
-		Help: "Always 1; the source label says where this pod reads routes from (git or fleet-control).",
+		Help: "Always 1; the source label says where this pod reads routes from (always fleet-control).",
 	}, []string{"source"})
 
 	RouteSyncFailures = promauto.NewCounter(prometheus.CounterOpts{

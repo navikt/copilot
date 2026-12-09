@@ -47,7 +47,7 @@ func newClientEncryptedTestEnv(t *testing.T, rtKeys string) *testEnv {
 	for i := range cfgCopy.Routes {
 		cfgCopy.Routes[i].ParsedURL = parsedUpstream
 	}
-	gw, err := newGateway(&cfgCopy, te.gw.now)
+	gw, err := newTestGateway(&cfgCopy, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway failed: %v", err)
 	}
@@ -317,7 +317,7 @@ func TestRefreshToken_TamperWrongKIDAndKeyRotation(t *testing.T) {
 	cfgRotated := *te.gw.cfg
 	cfgRotated.RTKeys = "k2:" + k2 + ",k1:" + k1
 	cfgRotated.Store = shared
-	gwRotated, err := newGateway(&cfgRotated, te.gw.now)
+	gwRotated, err := newTestGateway(&cfgRotated, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway rotated: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestRefreshToken_TamperWrongKIDAndKeyRotation(t *testing.T) {
 	cfgOnlyNew := *te.gw.cfg
 	cfgOnlyNew.RTKeys = "k2:" + k2
 	cfgOnlyNew.Store = shared
-	gwOnlyNew, err := newGateway(&cfgOnlyNew, te.gw.now)
+	gwOnlyNew, err := newTestGateway(&cfgOnlyNew, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway onlyNew: %v", err)
 	}
@@ -582,7 +582,7 @@ func TestRefreshToken_ClientAndResourceMismatch(t *testing.T) {
 	}
 	status, body = te.postToken(url.Values{
 		"grant_type":    {"refresh_token"},
-		"refresh_token": {strings.Repeat("a", server.MaxLegacyRefreshTokenLen+1)},
+		"refresh_token": {strings.Repeat("a", server.MaxRefreshTokenLen+1)},
 		"client_id":     {te.clientID},
 	})
 	if status != http.StatusBadRequest || body["error"] != "invalid_grant" {
@@ -983,7 +983,7 @@ func TestConfig_RTStorageModesAndMetadata(t *testing.T) {
 				if err := validateConfig(&cfgCopy); err != nil {
 					t.Fatalf("validateConfig: %v", err)
 				}
-				gw, err := newGateway(&cfgCopy, te.gw.now)
+				gw, err := newTestGateway(&cfgCopy, te.gw.now)
 				if err != nil {
 					t.Fatalf("newGateway: %v", err)
 				}

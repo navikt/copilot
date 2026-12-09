@@ -80,7 +80,6 @@ export default async function AgentPage({ params }: Props) {
           profile={result.data.profile}
           events={result.data.events}
           me={result.data.me}
-          teams={result.data.teams}
           operatorView={result.data.operatorView}
         />
       )}

@@ -34,8 +34,8 @@ export default async function BindingQueuePage() {
     <FleetFrame title={TITLE} description={DESCRIPTION}>
       <KortFortalt>
         <BodyLong>
-          Når et team gir App-tilgang til en app eller klient-ID som er ny i Fleet, godkjenner team copilot etter
-          teamet. Den som sendte inn eller godkjente for teamet, kan ikke godkjenne for team copilot.
+          Når et team gir App-tilgang til en app eller klient-ID som er ny i Fleet, godkjenner team copilot. Den som
+          sendte inn, kan ikke godkjenne.
         </BodyLong>
         <BodyLong>
           {items.length === 0

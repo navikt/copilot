@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
+	"github.com/navikt/copilot/fleet-control/internal/store"
 )
 
 func prToken(c map[string]any) { c["event_name"], c["ref"] = "pull_request", "refs/pull/1/merge" }
@@ -131,7 +133,7 @@ func TestRealPostgresApplySetPreview(t *testing.T) {
 		t.Fatalf("preview: %d %s", code, raw)
 	}
 	allowed := map[string]bool{"apiVersion": true, "kind": true, "status": true, "results": true, "causes": true,
-		"namespace": true, "name": true, "result": true, "contentHash": true, "field": true, "reason": true}
+		"namespace": true, "name": true, "result": true, "contentHash": true, "requiresApproval": true, "approvals": true, "field": true, "reason": true}
 	var walk func(v any)
 	walk = func(v any) {
 		switch v := v.(type) {
@@ -200,20 +202,88 @@ func TestRealPostgresApplySetPreviewRevokedAfterResolution(t *testing.T) {
 	}
 }
 
-// The preview runs in a READ ONLY, REPEATABLE READ transaction, asserted inside it.
-func TestRealPostgresApplySetPreviewReadOnly(t *testing.T) {
+// #3818: the preview runs the write path in the dry-run transaction. It changes no row in any table (the
+// rate count is its own, earlier transaction), sends no notice, and never commits.
+func TestRealPostgresApplySetPreviewRollsBack(t *testing.T) {
 	e := newApplySetEnv(t)
 	verifiedBinding(t, e)
-	var ro, iso string
-	previewTxHook = func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT current_setting('transaction_read_only'), current_setting('transaction_isolation')`).Scan(&ro, &iso)
+	// svc publishes on a real apply (a readme change after approval), the one path that sends a Slack notice.
+	e.applyAt(http.StatusCreated, "", shaN(1), "", readServerJSON("team-a", "svc", "", "", "t1"))
+	e.approveCI("svc")
+	f := &fakeSlack{code: 200}
+	n, wg := f.start(t)
+	e.srv.notifier = n
+	var dry bool
+	previewTxHook = func(_ context.Context, tx pgx.Tx) error {
+		_, dry = tx.(rollbackOnly)
+		return nil
 	}
 	t.Cleanup(func() { previewTxHook = nil })
-	if code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken); code != http.StatusOK {
+	commits := dryRunCommits.Load()
+	before := dbFingerprint(t, e)
+	code, _, raw := e.postApplyRaw(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1"),
+		readServerJSON("team-a", "zz", "", "", "t1")), prToken)
+	if code != http.StatusOK || strings.Count(raw, `"result":"published"`) != 1 {
 		t.Fatalf("preview: %d %s", code, raw)
 	}
-	if ro != "on" || iso != "repeatable read" {
-		t.Fatalf("preview tx: read_only %q, isolation %q", ro, iso)
+	after := dbFingerprint(t, e)
+	for tb := range before {
+		if tb != "ci_rate" && tb != "ci_token_jti" && before[tb] != after[tb] {
+			t.Errorf("the preview changed table %s", tb)
+		}
+	}
+	if !dry {
+		t.Error("the preview did not run in the rollback-only transaction")
+	}
+	if got := dryRunCommits.Load() - commits; got != 0 {
+		t.Errorf("the preview transaction was committed %d times", got)
+	}
+	wg.Wait()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.texts) != 0 {
+		t.Errorf("the preview sent notices: %q", f.texts)
+	}
+}
+
+// #3818: the preview's requiresApproval and approvals are what DecideWrite reads after the real apply of
+// the same input.
+func TestRealPostgresApplySetPreviewApprovalMatchesApply(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		published bool
+		requires  bool
+		approvals []string
+	}{
+		{"new server waits for team copilot", false, true, []string{"Operator"}},
+		{"published server", true, false, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newApplySetEnv(t)
+			verifiedBinding(t, e)
+			if tc.published {
+				e.applyAt(http.StatusCreated, "", shaN(1), "")
+				e.approveCI("svc")
+			}
+			code, _, raw := e.postApplyRaw(applyBody("team-a", "app"), prToken)
+			var o previewOut
+			if err := json.Unmarshal([]byte(raw), &o); err != nil || code != http.StatusOK || o.Status.Results == nil || len(*o.Status.Results) != 1 {
+				t.Fatalf("preview: %d %s", code, raw)
+			}
+			p := (*o.Status.Results)[0]
+			e.applyAt(map[bool]int{false: http.StatusCreated, true: http.StatusOK}[tc.published], "", shaN(2), "")
+			d, err := DecideWrite(context.Background(), e.db.pool, "mcpservers", "team-a", "svc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Approvals == nil {
+				d.Approvals = []string{}
+			}
+			if p.RequiresApproval != tc.requires || !reflect.DeepEqual(p.Approvals, tc.approvals) ||
+				d.RequiresApproval != p.RequiresApproval || !reflect.DeepEqual(d.Approvals, p.Approvals) {
+				t.Fatalf("preview %v %q, apply %v %q, want %v %q", p.RequiresApproval, p.Approvals, d.RequiresApproval, d.Approvals, tc.requires, tc.approvals)
+			}
+		})
 	}
 }
 
@@ -298,5 +368,188 @@ func TestRealPostgresExtraCandidatesByteOrder(t *testing.T) {
 	cands, err := extraCandidates(ctx, tx, uid, nil)
 	if err != nil || len(cands) != 4 || !slices.IsSortedFunc(cands, func(x, y extraCandidate) int { return strings.Compare(x.name, y.name) }) {
 		t.Fatalf("candidates not in byte order: %v %+v", err, cands)
+	}
+}
+
+// #3818: the preview locks rows like an apply. Behind a running apply it answers 503 with Retry-After once
+// the lock timeout passes, never a partial result.
+func TestRealPostgresApplySetPreviewBusyBehindApply(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	ctx := context.Background()
+	tx, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// What an apply holds on the server row until it commits.
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM servers WHERE namespace = 'team-a' AND name = 'svc' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	code, reason, raw, h := e.postApplyResp(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1")), prToken)
+	if code != http.StatusServiceUnavailable || reason != ReasonServiceUnavailable || h.Get("Retry-After") == "" || strings.Contains(raw, "results") {
+		t.Fatalf("preview behind an apply: %d %s %q %s", code, reason, h.Get("Retry-After"), raw)
+	}
+}
+
+// previewAsync runs a preview in the background; fin is closed once it has answered.
+func (e *apisEnv) previewAsync(body string) (chan [3]string, chan struct{}) {
+	done, fin := make(chan [3]string, 1), make(chan struct{})
+	go func() {
+		code, reason, raw, h := e.postApplyResp(body, prToken)
+		done <- [3]string{strconv.Itoa(code) + " " + reason, h.Get("Retry-After"), raw}
+		close(fin)
+	}()
+	return done, fin
+}
+
+// #3818 review: the preview locks every server row before the first submit takes the routes lock. A writer
+// holding the second row and then the routes lock (what an approval does) never deadlocks with it.
+func TestRealPostgresApplySetPreviewLockOrder(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.applyAt(http.StatusCreated, "", shaN(1), "", readServerJSON("team-a", "a", "", "", "t1"), readServerJSON("team-a", "b", "", "", "t1"))
+	e.approveCI("a")
+	e.approveCI("b")
+	ctx := context.Background()
+	w, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Rollback(ctx) }()
+	if _, err = w.Exec(ctx, `SELECT 1 FROM servers WHERE name = 'b' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done, fin := e.previewAsync(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "a", "", "v2", "t1"), readServerJSON("team-a", "b", "", "v2", "t1")))
+	if waitForBlockedBackend(t, e.db, w.Conn().PgConn().PID(), fin) == 0 {
+		t.Fatalf("the preview did not wait for the writer: %v", <-done)
+	}
+	if _, err = w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, store.SnapshotLockKey("routes")); err != nil {
+		t.Fatalf("the writer: %v", err)
+	}
+	_ = w.Rollback(ctx)
+	if got := <-done; got[0] != "200 " || strings.Count(got[2], `"result":"published"`) != 2 {
+		t.Fatalf("preview: %v", got)
+	}
+}
+
+// #3818 review: the binding is read FOR SHARE. A revocation that commits while the preview waits gives the
+// revocation answer.
+func TestRealPostgresApplySetPreviewSeesRevocation(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	ctx := context.Background()
+	r, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Rollback(ctx) }()
+	if _, err = r.Exec(ctx, `UPDATE repository_bindings SET revoked_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	done, fin := e.previewAsync(applyBody("team-a", "app"))
+	// Without FOR SHARE the preview never waits; the answer below then shows it.
+	waitForBlockedBackend(t, e.db, r.Conn().PgConn().PID(), fin)
+	if err = r.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got[0] != "403 "+ReasonForbidden {
+		t.Fatalf("preview across a revocation: %v", got)
+	}
+}
+
+// #3818 review: a lock timeout on the routes lock is 503 with Retry-After, never a 500.
+func TestRealPostgresApplySetPreviewRoutesBusy(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	e.approveCI("svc")
+	ctx := context.Background()
+	w, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Rollback(ctx) }()
+	if _, err = w.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, store.SnapshotLockKey("routes")); err != nil {
+		t.Fatal(err)
+	}
+	code, reason, raw, h := e.postApplyResp(applySetJSON(ciSHA, "team-a", "app", readServerJSON("team-a", "svc", "", "v2", "t1")), prToken)
+	if code != http.StatusServiceUnavailable || reason != ReasonServiceUnavailable || h.Get("Retry-After") == "" {
+		t.Fatalf("preview behind the routes lock: %d %s %s", code, reason, raw)
+	}
+}
+
+// lockServerRow reads Latest after the lock: a version committed while it waited counts.
+func TestRealPostgresLockServerRowLatestAfterWait(t *testing.T) {
+	e := newApplySetEnv(t)
+	verifiedBinding(t, e)
+	e.applyAt(http.StatusCreated, "", shaN(1), "")
+	ctx := context.Background()
+	a, err := e.db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Rollback(ctx) }()
+	if _, err = a.Exec(ctx, `SELECT 1 FROM servers WHERE name = 'svc' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Exec(ctx, `INSERT INTO server_versions SELECT (jsonb_populate_record(NULL::server_versions, to_jsonb(v) || jsonb_build_object('version', v.version + 1))).*
+		FROM server_versions v WHERE v.name = 'svc' ORDER BY v.version DESC LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
+	got, fin := make(chan int, 1), make(chan struct{})
+	go func() {
+		defer close(fin)
+		_ = pgx.BeginFunc(ctx, e.db.pool, func(tx pgx.Tx) error {
+			row, lerr := lockServerRow(ctx, tx, "team-a", "svc")
+			if lerr != nil {
+				t.Error(lerr)
+			}
+			got <- row.Latest
+			return nil
+		})
+	}()
+	if waitForBlockedBackend(t, e.db, a.Conn().PgConn().PID(), fin) == 0 {
+		t.Fatal("lockServerRow did not wait for the lock")
+	}
+	if err = a.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l := <-got; l != 2 {
+		t.Fatalf("Latest %d after a version committed during the wait, want 2", l)
+	}
+}
+
+// approveCI has team copilot approve the pending generation of team-a/name.
+func (e *apisEnv) approveCI(name string) {
+	e.t.Helper()
+	gen, hash := e.pending(name)
+	e.want(http.StatusOK, "POST", nsBase+"team-a/mcpservers/"+name+"/approval", person("P999999"), approval(gen, hash))
+}
+
+// waitForBlockedBackend returns the backend waiting on blocker's lock, or 0 once done is closed.
+func waitForBlockedBackend(t *testing.T, db *DB, blocker uint32, done <-chan struct{}) uint32 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var pid uint32
+		if err := db.pool.QueryRow(ctx, `SELECT COALESCE(min(pid), 0) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND $1::bigint = ANY(pg_blocking_pids(pid))`, int64(blocker)).Scan(&pid); err != nil {
+			t.Fatal(err)
+		}
+		if pid != 0 {
+			return pid
+		}
+		select {
+		case <-done:
+			return 0
+		case <-ctx.Done():
+			t.Fatal("request never reached the expected PostgreSQL lock")
+		case <-ticker.C:
+		}
 	}
 }

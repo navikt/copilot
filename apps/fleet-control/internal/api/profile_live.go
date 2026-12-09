@@ -54,7 +54,7 @@ const profileGrantsLiveSQL = `(
 			  AND NULLIF(g.grant_hashes->>k, '') IS NOT NULL
 			  AND a.content_hash = g.grant_hashes->>k
 			  AND s.status = 'published'
-			  AND pv.route_path IS NOT NULL
+			  AND jsonb_typeof(pv.spec->'upstream') = 'object'
 			  AND pv.revoked_at IS NULL
 			  AND NOT pv.blocked
 			  AND NOT EXISTS (

@@ -161,9 +161,14 @@ func TestDocsAnchorsExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := []reasonText{txtCluster, txtProdClosed, txtPermissions, txtToken, txtInventory, txtUnexpected, txtLost, txtUnavailable, txtRateLimited, txtWorkflowNotAllowed, txtClient}
+	all := []reasonText{txtCluster, txtProdClosed, txtPermissions, txtToken, txtInventory, txtUnexpected, txtLost, txtUnavailable, txtRateLimited, txtProtocol, txtClient}
 	for _, r := range byCode {
 		all = append(all, r)
+	}
+	for _, m := range byReason {
+		for _, r := range m {
+			all = append(all, r)
+		}
 	}
 	for _, r := range all {
 		if r.anchor != "" && !strings.Contains(string(b), `<a id="`+r.anchor+`"></a>`) {

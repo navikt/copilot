@@ -40,7 +40,7 @@ func cloneTestEnvWithSharedStore(t *testing.T, base *testEnv, shared SessionStor
 		cfgCopy.Routes[i].ParsedURL = parsedUpstream
 	}
 
-	gw, err := newGateway(&cfgCopy, nowFn)
+	gw, err := newTestGateway(&cfgCopy, nowFn)
 	if err != nil {
 		t.Fatalf("newGateway clone failed: %v", err)
 	}
@@ -514,7 +514,7 @@ func TestConfig_SessionStoreValidationAndSealing(t *testing.T) {
 	}
 	sealedCfg := *te.gw.cfg
 	sealedCfg.RTKeys = validKey
-	sealedGW, err := newGateway(&sealedCfg, te.gw.now)
+	sealedGW, err := newTestGateway(&sealedCfg, te.gw.now)
 	if err != nil {
 		t.Fatalf("newGateway with RT_KEYS failed: %v", err)
 	}

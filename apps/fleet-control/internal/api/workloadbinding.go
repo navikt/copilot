@@ -777,7 +777,7 @@ func (d *DB) buildBinding(ctx context.Context, row wbRow) (WorkloadBindingV1, er
 	case pend != nil:
 		pendReason = "AwaitingPublish"
 	}
-	ev, err := lastEvents(ctx, d.pool, "WorkloadBinding", row.NS, row.Name, nil)
+	ev, err := lastEvents(ctx, d.pool, "WorkloadBinding", row.NS, row.Name)
 	if err != nil {
 		return obj, err
 	}

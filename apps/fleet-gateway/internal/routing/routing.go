@@ -1,28 +1,17 @@
-// Package routing loads and validates the pilot MCP routes and builds the
+// Package routing validates the MCP routes and builds the
 // route table the gateway serves.
 package routing
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"github.com/navikt/copilot/fleet-gateway/internal/config"
 	"github.com/navikt/copilot/fleet-gateway/internal/policy"
-	"io"
 	"net"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
-
-// routesFile is the versioned pilot route list loaded at startup.
-type routesFile struct {
-	Version int     `yaml:"version" json:"version"`
-	Routes  []Route `yaml:"routes" json:"routes"`
-}
 
 // Route defines one allowed MCP route and its upstream target.
 type Route struct {
@@ -45,60 +34,16 @@ type Route struct {
 	// AllowedTools is set when the route enforces a tool allowlist; nil passes all.
 	AllowedTools map[string]bool `yaml:"-" json:"-"`
 	// ToolRisk is tool name to risk from the fleet-control snapshot (#2964).
-	// The Git file has none, so its tools count as write.
+	// Routes without it count every tool as write.
 	ToolRisk  map[string]string `yaml:"-" json:"-"`
 	DataClass string            `yaml:"-" json:"-"`
-	// Extensions is the snapshot's opt-in to skills and MCP Apps; the Git file has none.
+	// Extensions is the snapshot's opt-in to skills and MCP Apps.
 	Extensions policy.Extensions `yaml:"-" json:"-"`
 }
 
 // Disabled reports whether the route is switched off with enabled: false.
 func (r Route) Disabled() bool {
 	return r.Enabled != nil && !*r.Enabled
-}
-
-// Load reads and validates the route file at filePath.
-func Load(filePath string) ([]Route, error) {
-	trimmed := strings.TrimSpace(filePath)
-	if trimmed == "" {
-		return nil, errors.New("PILOT_ROUTES_FILE is required")
-	}
-	raw, err := os.ReadFile(trimmed) //nolint:gosec // configured at startup via PILOT_ROUTES_FILE
-	if err != nil {
-		return nil, fmt.Errorf("read pilot routes file %q: %w", trimmed, err)
-	}
-	return parse(raw)
-}
-
-// parse decodes and validates a route file.
-func parse(raw []byte) ([]Route, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, errors.New("pilot routes config is empty")
-	}
-
-	var doc routesFile
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("parse pilot routes: %w", err)
-	}
-	// Reject multi-document YAML streams so trailing documents cannot be ignored silently.
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return nil, errors.New("pilot routes config must contain a single YAML/JSON document")
-	}
-	if doc.Version == 1 {
-		return nil, errors.New("pilot routes version 1 is no longer supported: it passed every tool call; set version: 2 and list tools per route (or passAllTools: true, operator only)")
-	}
-	if doc.Version != 2 {
-		return nil, fmt.Errorf("unsupported pilot routes version %d", doc.Version)
-	}
-	for i := range doc.Routes {
-		if err := ApplyToolPolicy(&doc.Routes[i]); err != nil {
-			return nil, err
-		}
-	}
-	return Validate(doc.Routes)
 }
 
 // mcpToolName is the MCP tool-name charset (spec 2025-11-25, "Tool names").
@@ -332,7 +277,7 @@ func isSingleDNSLabel(label string) bool {
 // Table is the set of MCP routes the gateway serves. A route change replaces
 // the whole table rather than editing it (#2641).
 type Table struct {
-	Routes           []Route // file order; Routes[0] is the primary resource
+	Routes           []Route
 	RoutesByPath     map[string]Route
 	AllowedResources map[string]bool
 	PrimaryResource  string

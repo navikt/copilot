@@ -679,7 +679,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		if client == nil {
 			client = g.Cfg.HTTPClient
 		}
-		resp, err := client.Do(upReq) //nolint:gosec // upstream URL validated from versioned pilot-routes config
+		resp, err := client.Do(upReq) //nolint:gosec // upstream URL validated by routing.Validate
 		if err != nil {
 			outcome = "upstream_error"
 			httpx.WriteJSON(w, http.StatusBadGateway, map[string]string{

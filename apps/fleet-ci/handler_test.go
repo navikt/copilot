@@ -830,3 +830,25 @@ func TestUnknownKidAfterFailedFetchIs503(t *testing.T) {
 		t.Fatalf("known kid from cache: %d", w.Code)
 	}
 }
+
+// The workflow prints X-Request-Id; every answer carries the id the core got, never the core's own.
+func TestRequestIDOnEveryResponse(t *testing.T) {
+	f := newFixture(t)
+	f.coreReply = func(w http.ResponseWriter) {
+		w.Header().Set("X-Request-Id", "from-core")
+		w.WriteHeader(http.StatusCreated)
+	}
+	w := f.post(f.ok())
+	if got := w.Header().Get("X-Request-Id"); len(got) != 32 || got != f.coreReq.Header.Get("X-Request-Id") {
+		t.Errorf("forwarded: X-Request-Id = %q, core got %q", got, f.coreReq.Header.Get("X-Request-Id"))
+	}
+	if w := f.post("not-a-token"); w.Code != http.StatusUnauthorized || len(w.Header().Get("X-Request-Id")) != 32 {
+		t.Errorf("rejection: %d X-Request-Id = %q", w.Code, w.Header().Get("X-Request-Id"))
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	f.s.ServeHTTP(rec, r)
+	if len(rec.Header().Get("X-Request-Id")) != 32 {
+		t.Errorf("404: X-Request-Id = %q", rec.Header().Get("X-Request-Id"))
+	}
+}

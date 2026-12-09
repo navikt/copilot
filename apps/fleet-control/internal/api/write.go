@@ -131,17 +131,20 @@ func refuse(code int, reason, format string, args ...any) error {
 // writes that each fit cannot together exceed the limit.
 // The lock is only correct under READ COMMITTED: each statement after it must
 // see rows that writers holding the lock before us have committed.
-func lockRoutes(ctx context.Context, tx pgx.Tx) ([]model.Server, error) {
+func lockRoutes(ctx context.Context, tx pgx.Tx, cluster string) ([]model.Server, error) {
+	if cluster == "" {
+		return nil, errors.New("NAIS_CLUSTER_NAME is not set; route targets need a cluster")
+	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", store.SnapshotLockKey("routes")); err != nil {
 		return nil, err
 	}
-	return store.QueryServers(ctx, tx)
+	return store.QueryServers(ctx, tx, cluster)
 }
 
 // checkRoutesFit runs routesFit on what tx would publish, against before
 // from lockRoutes.
-func checkRoutesFit(ctx context.Context, tx pgx.Tx, ns string, before []model.Server) error {
-	servers, err := store.QueryServers(ctx, tx)
+func checkRoutesFit(ctx context.Context, tx pgx.Tx, cluster, ns string, before []model.Server) error {
+	servers, err := store.QueryServers(ctx, tx, cluster)
 	if err != nil {
 		return err
 	}

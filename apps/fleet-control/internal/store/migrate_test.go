@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -503,5 +504,40 @@ func TestRealPostgresNoTxMigrationRebuildsInvalidIndex(t *testing.T) {
 	}
 	if !valid() {
 		t.Fatal("INVALID index not rebuilt")
+	}
+}
+
+// Guard: when the unlock fails, the session holding the break-glass lock is
+// closed instead of going back to the pool, so no later start waits on it.
+func TestEnsureBreakGlassClosesConnWhenUnlockFails(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	prev := breakGlassUnlockSQL
+	breakGlassUnlockSQL = "SELECT 1/0, $1::bigint"
+	t.Cleanup(func() { breakGlassUnlockSQL = prev })
+	if err := d.EnsureBreakGlass(ctx); err != nil && !errors.Is(err, ErrBreakGlassRoleMissing) {
+		t.Fatal(err)
+	}
+	other, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close(ctx) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		var got bool
+		if err := other.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", breakGlassLockKey).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the break-glass lock is still held by a pooled session")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
