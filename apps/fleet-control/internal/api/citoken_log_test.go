@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strconv"
 	"bytes"
 	"encoding/json"
 	"log/slog"
@@ -63,7 +64,7 @@ func TestCIDenyLogged(t *testing.T) {
 		}
 		l := got[0]
 		if l["level"] != "WARN" || l["request_id"] != "req-"+name || l["check"] != tc.check || l["reason"] != tc.reason ||
-			l["status"] != tc.code || float64(rec.Code) != tc.code {
+			l["status"] != strconv.Itoa(int(tc.code)) || float64(rec.Code) != tc.code {
 			t.Errorf("%s: log %v, response %d", name, l, rec.Code)
 		}
 		if l["repository_id"] != "123" || l["ref"] != "refs/heads/main" {
