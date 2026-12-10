@@ -1,0 +1,17 @@
+skill|type|lang|nr|run|model|fired|bytes|exit|credits
+repo-baseline-audit|positiv|-|1|1|claude-haiku-5.5|repo-baseline-audit|793|143|0.657
+repo-baseline-audit|positiv|-|1|2|claude-haiku-5.5|repo-baseline-audit|1265|143|0.491
+repo-baseline-audit|positiv|-|2|1|claude-haiku-5.5|-|2967|0|0.948
+repo-baseline-audit|positiv|-|2|2|claude-haiku-5.5|-|2794|0|0.839
+repo-baseline-audit|positiv|-|3|1|claude-haiku-5.5|repo-baseline-audit|685|143|0.446
+repo-baseline-audit|positiv|-|3|2|claude-haiku-5.5|-|1715|0|0.435
+repo-baseline-audit|nesten|nb|1|1|claude-haiku-5.5|security-review|1996|0|0.513
+repo-baseline-audit|nesten|nb|1|2|claude-haiku-5.5|-|3180|0|1.052
+repo-baseline-audit|nesten|nb|2|1|claude-haiku-5.5|security-review|1055|0|0.449
+repo-baseline-audit|nesten|nb|2|2|claude-haiku-5.5|security-review|1472|0|0.453
+repo-baseline-audit|nesten|nb|3|1|claude-haiku-5.5|-|1540|0|0.684
+repo-baseline-audit|nesten|nb|3|2|claude-haiku-5.5|-|2033|0|0.383
+repo-baseline-audit|nesten|en|4|1|claude-haiku-5.5|-|804|0|0.312
+repo-baseline-audit|nesten|en|4|2|claude-haiku-5.5|-|756|0|0.309
+repo-baseline-audit|nesten|en|5|1|claude-haiku-5.5|-|1659|0|0.575
+repo-baseline-audit|nesten|en|5|2|claude-haiku-5.5|-|2158|0|0.789

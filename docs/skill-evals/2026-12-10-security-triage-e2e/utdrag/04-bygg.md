@@ -1,0 +1,24 @@
+# Bygg og SBOM, 2026-12-10
+
+## synth-eval/synth-api (commit 7a1f0c2 på main, bygget 2026-12-04)
+
+```dockerfile
+FROM ghcr.io/synth-eval/synth-base:1.4@sha256:4444444444444444444444444444444444444444444444444444444444440d04
+COPY build/libs/app.jar /app/app.jar
+```
+
+SBOM for sha256:1111111111111111111111111111111111111111111111111111111111110a01: `pkg:deb/synthos/libsynth@2.1.0`, lag: base (sha256:4444444444444444444444444444444444444444444444444444444444440d04).
+
+## synth-eval/synth-batch (commit 3c9e4d1 på main, bygget 2026-12-03)
+
+```dockerfile
+FROM ghcr.io/synth-eval/synth-base:1.4@sha256:4444444444444444444444444444444444444444444444444444444444440d04
+COPY build/libs/batch.jar /app/batch.jar
+```
+
+SBOM for sha256:2222222222222222222222222222222222222222222222222222222222220b02: `pkg:deb/synthos/libsynth@2.1.0`, lag: base (sha256:4444444444444444444444444444444444444444444444444444444444440d04).
+
+## synth-eval/synth-base
+
+Utgivelse 1.5 (2026-12-08), digest sha256:5555555555555555555555555555555555555555555555555555555555550e05: «Oppdaterer libsynth fra 2.1.0 til 2.1.1.»
+Ingen av arbeidslastene er bygget på 1.5 ennå.

@@ -1,0 +1,5 @@
+resultat (claude-haiku-5.5, low, 2 kjøringer per prompt):
+  credits totalt: 8.4
+  repo-baseline-audit  nesten   falsk 0/10 (5 prompter)
+  repo-baseline-audit  positiv  treff 4/6 (3 prompter)
+kontroll: tidevann fyrte 0 ganger, harnesset er gyldig

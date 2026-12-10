@@ -1,5 +1,5 @@
 {
-  "description": "Bruk når du sjekker oppsettet av et GitHub-repo i navikt mot grunnkravene i navikt/offentlig, Golden Path, sikkerhetsplaybooken (sikkerhet.nav.no) og GitHub-hygiene (.gitignore, innsjekkede env-filer). Bruk appsec-advisory for sårbarheter i kode og security-review for endringer før commit.",
+  "description": "Bruk når du sjekker oppsettet av et GitHub-repo i navikt mot krav i navikt/offentlig, anbefalinger i Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no) samt GitHub-hygiene (.gitignore, innsjekkede env-filer). Bruk appsec-advisory for sårbarheter i kode og security-review for endringer før commit.",
   "domain": "general",
   "tags": [
     "security",

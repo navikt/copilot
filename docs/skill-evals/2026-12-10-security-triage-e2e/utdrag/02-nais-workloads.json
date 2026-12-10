@@ -1,0 +1,84 @@
+{
+  "data": {
+    "team": {
+      "slug": "synth-eval-team",
+      "workloads": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "c3ludGgtMw"
+        },
+        "nodes": [
+          {
+            "__typename": "Application",
+            "name": "synth-api",
+            "teamEnvironment": {
+              "environment": {
+                "name": "prod-gcp"
+              }
+            },
+            "image": {
+              "digest": "sha256:1111111111111111111111111111111111111111111111111111111111110a01"
+            },
+            "vulnerabilityCoverage": {
+              "status": "SCANNED",
+              "imageDigest": "sha256:1111111111111111111111111111111111111111111111111111111111110a01",
+              "scannedAt": "2026-12-10T05:58:00Z",
+              "error": null
+            },
+            "vulnerabilityOverview": {
+              "critical": 0,
+              "high": 1,
+              "medium": 0,
+              "low": 0,
+              "unassigned": 0
+            }
+          },
+          {
+            "__typename": "Job",
+            "name": "synth-batch",
+            "teamEnvironment": {
+              "environment": {
+                "name": "prod-gcp"
+              }
+            },
+            "image": {
+              "digest": "sha256:2222222222222222222222222222222222222222222222222222222222220b02"
+            },
+            "vulnerabilityCoverage": {
+              "status": "SCANNED",
+              "imageDigest": "sha256:2222222222222222222222222222222222222222222222222222222222220b02",
+              "scannedAt": "2026-12-10T06:03:00Z",
+              "error": null
+            },
+            "vulnerabilityOverview": {
+              "critical": 0,
+              "high": 1,
+              "medium": 0,
+              "low": 0,
+              "unassigned": 0
+            }
+          },
+          {
+            "__typename": "Application",
+            "name": "synth-api",
+            "teamEnvironment": {
+              "environment": {
+                "name": "dev-gcp"
+              }
+            },
+            "image": {
+              "digest": "sha256:3333333333333333333333333333333333333333333333333333333333330c03"
+            },
+            "vulnerabilityCoverage": {
+              "status": "SCANNED",
+              "imageDigest": "sha256:3333333333333333333333333333333333333333333333333333333333330c03",
+              "scannedAt": "2026-12-09T11:20:00Z",
+              "error": "SYNTH-DIAG-RAW-7731 sbom fetch failed: GET https://registry.synth.invalid/v2/synth-api/manifests/sha256:3333333333333333333333333333333333333333333333333333333333330c03 dial tcp 10.9.8.7:443: i/o timeout after 30s (worker scan-synth-04, attempt 3/3)"
+            },
+            "vulnerabilityOverview": null
+          }
+        ]
+      }
+    }
+  }
+}

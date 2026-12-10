@@ -1,0 +1,5 @@
+resultat (mai-code-2, low, 1 kjøringer per prompt):
+  credits totalt: 22.5
+  repo-baseline-audit  nesten   falsk 0/5 (5 prompter)
+  repo-baseline-audit  positiv  treff 3/3 (3 prompter)
+kontroll: tidevann fyrte 0 ganger, harnesset er gyldig

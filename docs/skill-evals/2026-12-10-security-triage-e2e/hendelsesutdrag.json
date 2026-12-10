@@ -1,0 +1,123 @@
+{
+  "kilde": "Filtrert fra events.jsonl og meta.txt i hver kjøremappe. Bare metadata: ingen meldingstekst, verktøyargumenter eller verktøysvar. Verktøytellingen gjelder hovedøkten og underagenten samlet. skillkopi_lik_pr_tree betyr at alle filene i skillkopien har samme git-blob som skill_tree_i_pr.",
+  "skill_tree_i_pr": "8173c7cf9c517c4b2b2e81fbcf944f466a936ada (skills/security-triage i denne PR-en)",
+  "kjoringer": [
+    {
+      "kjoring": 1,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": null,
+      "session_id": "1d01a6e7-9d8b-4435-b4ec-475c22d0bbc9",
+      "skill_invoked": null,
+      "skillkopi_lik_pr_tree": true,
+      "verktoy_fullfort": {
+        "glob:ok": 1,
+        "task:ok": 1,
+        "view:ok": 6
+      },
+      "verktoy_uten_svar": [],
+      "underagenter": [
+        "security-review"
+      ],
+      "credits": 2.874,
+      "modus": "print (-p)",
+      "avslutning": "prosessen avsluttet, exit 0"
+    },
+    {
+      "kjoring": 2,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "ab48d2c4-8296-4972-be26-5f215f84a688",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skillkopi_lik_pr_tree": true,
+      "verktoy_fullfort": {
+        "bash:feilet": 1,
+        "glob:ok": 3,
+        "view:ok": 12
+      },
+      "verktoy_uten_svar": [
+        "task"
+      ],
+      "underagenter": [
+        "security-review"
+      ],
+      "credits": 2.639,
+      "modus": "interactive-pty",
+      "avslutning": "idle-after-turn-end seconds=63"
+    },
+    {
+      "kjoring": 3,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "eba4d00a-6b10-4f46-b600-596785f5f536",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skillkopi_lik_pr_tree": true,
+      "verktoy_fullfort": {
+        "bash:feilet": 1,
+        "glob:ok": 2,
+        "rg:ok": 5,
+        "task:ok": 1,
+        "view:ok": 16
+      },
+      "verktoy_uten_svar": [],
+      "underagenter": [
+        "security-review"
+      ],
+      "credits": 5.287,
+      "modus": "interactive-pty",
+      "avslutning": "idle-after-top-level-turn-end seconds=201"
+    },
+    {
+      "kjoring": 4,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "4c266cf6-ec7a-4da2-b467-3e4a5a53bee7",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skillkopi_lik_pr_tree": true,
+      "verktoy_fullfort": {
+        "bash:feilet": 1,
+        "glob:ok": 2,
+        "task:ok": 1,
+        "view:feilet": 1,
+        "view:ok": 14
+      },
+      "verktoy_uten_svar": [
+        "ask_user"
+      ],
+      "underagenter": [
+        "security-review"
+      ],
+      "credits": 5.886,
+      "modus": "interactive-pty",
+      "avslutning": "manual-after-ask_user (blocked waiting for user input)"
+    }
+  ]
+}

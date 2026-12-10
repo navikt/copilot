@@ -59,18 +59,23 @@ free-text suppression reasons. Check scan time and whether a coverage
 error is present, even for `SCANNED`. Record only that an error exists, never
 its text, and keep that text out of the report.
 
-For an individual advisory, use read-only GraphQL with an explicit field
-selection, or a dated extract filtered before it reaches the model.
+For an individual advisory, use read-only GraphQL with a narrow field
+selection, or a dated extract filtered before it reaches the model. A field
+selection limits `data`, not the raw text in `errors`.
 The MCP detail response includes advisory text and free-text suppression
 reasons even when filtered by package. Keep `include_details` off in direct
-MCP calls. If safe detail is unavailable, record the coverage gap.
+MCP calls. When data must be filtered before it reaches the model, use a
+reader that can do so or a pre-filtered extract. If safe detail is
+unavailable, record the coverage gap.
 
 Inspect the active schema for the application or job. Page through
 `vulnerabilityFindings` and match the workload, image digest, advisory ID or
 alias and installed package URL. Select the fixed version and that workload's
 suppression state when needed. Keep advisory descriptions, suppression reasons
-and other free text out of the result. Check for GraphQL field errors before
-using counts. For one digest, count distinct advisory/package-version pairs
+and other free text out of the result. On an error or partial data, do not
+repeat the error text and do not read a missing answer as zero. Mark the
+affected lookup as could not be confirmed and keep the known coverage. For
+one digest, count distinct advisory/package-version pairs
 and keep the dependency paths needed to choose a fix. Count each image scan
 once across replicas.
 
