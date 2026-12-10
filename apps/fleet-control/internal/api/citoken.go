@@ -5,9 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
@@ -37,18 +40,58 @@ func CIClaimsOf(ctx context.Context) *auth.GitHubClaims {
 // writeCIStatus answers fleet-ci in metav1.Status without saying which check failed: 401 and 403 have an empty
 // message and no details.
 func writeCIStatus(w http.ResponseWriter, r *http.Request, err error) {
+	se := ciStatus(err)
+	if se == nil {
+		writeStatus(w, r, "", err)
+		return
+	}
+	if se.code == http.StatusUnauthorized || se.code == http.StatusForbidden {
+		logCIDeny(r, se, err)
+	}
+	writeStatus(w, r, "", se)
+}
+
+func ciStatus(err error) *statusError {
 	switch {
 	case errors.Is(err, auth.ErrUnauthorized):
-		writeStatus(w, r, "", stErr(http.StatusUnauthorized, ReasonUnauthorized, ""))
+		return stErr(http.StatusUnauthorized, ReasonUnauthorized, "")
 	case errors.Is(err, auth.ErrGitHubForbidden):
-		writeStatus(w, r, "", stErr(http.StatusForbidden, ReasonForbidden, ""))
+		return stErr(http.StatusForbidden, ReasonForbidden, "")
 	case errors.Is(err, auth.ErrWorkflowNotAllowed):
 		// Says only what the team's own workflow file must say, so nothing leaks.
-		writeStatus(w, r, "", stErr(http.StatusForbidden, ReasonWorkflowNotAllowed,
-			"bruk navikt/copilot/.github/workflows/fleet-deploy.yaml@v1"))
-	default:
-		writeStatus(w, r, "", err)
+		return stErr(http.StatusForbidden, ReasonWorkflowNotAllowed, "bruk navikt/copilot/.github/workflows/fleet-deploy.yaml@v1")
 	}
+	se, _ := errors.AsType[*statusError](err)
+	return se
+}
+
+// logCIDeny logs one line per refused CI request: the response says nothing, so this is how a refusal is diagnosed.
+// Claim values come from the token: never the token itself, and every string through logClean.
+func logCIDeny(r *http.Request, se *statusError, err error) {
+	check, repo, ref, event, wfRef, wfSHA := "other", "", "", "", "", ""
+	if d, ok := errors.AsType[*auth.DenyError](err); ok {
+		check, repo, ref, event, wfRef, wfSHA = d.Check, d.RepositoryID, d.Ref, d.EventName, d.JobWorkflowRef, d.JobWorkflowSHA
+	}
+	if c := CIClaimsOf(r.Context()); c != nil {
+		repo, ref, event, wfRef, wfSHA = strconv.FormatInt(c.RepositoryID, 10), c.Ref, c.EventName, c.JobWorkflowRef, c.JobWorkflowSHA
+	}
+	slog.Warn("fleet-ci request refused", "request_id", requestID(r), "status", se.code, "reason", se.reason, "check", logClean(check),
+		"repository_id", logClean(repo), "ref", logClean(ref), "event_name", logClean(event),
+		"job_workflow_ref", logClean(wfRef), "job_workflow_sha", logClean(wfSHA))
+}
+
+// logClean drops control characters and caps s at 200 bytes (CodeQL go/log-injection).
+func logClean(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+	if len(s) > 200 {
+		s = strings.ToValidUTF8(s[:200], "")
+	}
+	return s
 }
 
 // ciGuard keeps fleet-ci on POST applysets, and only while that route is mounted: elsewhere the GitHub token
@@ -63,7 +106,7 @@ func ciGuard(a *auth.Authz, mounted bool, next http.Handler) http.Handler {
 		}
 		_, hdr := r.Header[ciTokenHeader]
 		if hdr || a.IsFleetCI(unverifiedAzp(r)) {
-			writeCIStatus(w, r, auth.ErrGitHubForbidden)
+			writeCIStatus(w, r, auth.Deny("ci_guard", auth.ErrGitHubForbidden))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -75,12 +118,12 @@ func ciGuard(a *auth.Authz, mounted bool, next http.Handler) http.Handler {
 func (s *server) ciRoute(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r.Context()); c == nil || c.typ != callerFleetCI || s.ci == nil {
-			writeCIStatus(w, r, auth.ErrGitHubForbidden)
+			writeCIStatus(w, r, auth.Deny("caller", auth.ErrGitHubForbidden))
 			return
 		}
 		vals := r.Header.Values(ciTokenHeader)
 		if len(vals) != 1 || vals[0] == "" {
-			writeCIStatus(w, r, auth.ErrUnauthorized)
+			writeCIStatus(w, r, auth.Deny("token_missing", auth.ErrUnauthorized))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -104,7 +147,7 @@ func (s *server) ciRoute(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if !fresh {
-			writeCIStatus(w, r, auth.ErrUnauthorized)
+			writeCIStatus(w, r, auth.Deny("jti_replay", auth.ErrUnauthorized))
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), ciClaimsKey{}, claims)))

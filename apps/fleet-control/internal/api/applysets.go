@@ -42,7 +42,7 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 	tc := callerOf(r.Context())
 	db := s.db()
 	if claims == nil || tc == nil {
-		writeCIStatus(w, r, auth.ErrGitHubForbidden)
+		writeCIStatus(w, r, auth.Deny("caller", auth.ErrGitHubForbidden))
 		return
 	}
 	if db == nil {
@@ -83,8 +83,8 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 	// Unlocked pre-check so only an apply from the protected default branch spends the apply quota (M1);
 	// lockBindingForApply repeats it on the locked row.
 	if !preview && (claims.Ref != "refs/heads/"+b.Spec.DefaultBranch || !claims.RefProtected) {
-		writeCIStatus(w, r, stErr(http.StatusForbidden, ReasonBranchNotProtected,
-			"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch))
+		writeCIStatus(w, r, auth.Deny("ref_protected", stErr(http.StatusForbidden, ReasonBranchNotProtected,
+			"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch)))
 		return
 	}
 	if left, rerr := db.ciRate(r.Context(), b.Metadata.UID, preview); rerr != nil {
@@ -173,10 +173,10 @@ func (d *DB) resolveBinding(ctx context.Context, gh *auth.GitHubClaims, decl *de
 	case len(all) == 0:
 		return bindingRow{}, stErr(http.StatusNotFound, ReasonNotFound, "no repository binding for this repository")
 	case live == 0:
-		return bindingRow{}, stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is revoked")
+		return bindingRow{}, auth.Deny("revoked", stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is revoked"))
 	case decl == nil:
-		return bindingRow{}, stErr(http.StatusForbidden, ReasonDeclarationMissing,
-			"the repository has no .nais/fleet/repositorybinding.yaml on this commit")
+		return bindingRow{}, auth.Deny("declaration_missing", stErr(http.StatusForbidden, ReasonDeclarationMissing,
+			"the repository has no .nais/fleet/repositorybinding.yaml on this commit"))
 	case decl.APIVersion != apiGroupVersion || decl.Kind != bindingKind || decl.Metadata.Namespace == "" || decl.Metadata.Name == "":
 		return bindingRow{}, invalid("spec.declaration", "must be apiVersion %s, kind %s, with metadata.namespace and metadata.name",
 			apiGroupVersion, bindingKind)
@@ -186,8 +186,8 @@ func (d *DB) resolveBinding(ctx context.Context, gh *auth.GitHubClaims, decl *de
 			return b, nil
 		}
 	}
-	return bindingRow{}, stErr(http.StatusForbidden, ReasonDeclarationMismatch,
-		"the declaration does not name an approved repository binding for this repository")
+	return bindingRow{}, auth.Deny("declaration_mismatch", stErr(http.StatusForbidden, ReasonDeclarationMismatch,
+		"the declaration does not name an approved repository binding for this repository"))
 }
 
 func bindingLive(b bindingRow) bool {
@@ -211,15 +211,15 @@ func lockBindingForApply(ctx context.Context, tx pgx.Tx, gh *auth.GitHubClaims, 
 	}
 	if errors.Is(err, errV1NotFound) || err == nil && (b.Spec.RepositoryID != gh.RepositoryID ||
 		b.Spec.RepositoryOwnerID != gh.RepositoryOwnerID || !bindingLive(b)) {
-		return b, stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved")
+		return b, auth.Deny("repository_binding", stErr(http.StatusForbidden, ReasonForbidden, "the repository binding is no longer approved"))
 	}
 	if err != nil {
 		return b, err
 	}
 	// Checked on the locked row: a branch read before the lock may be stale.
 	if gh.Ref != "refs/heads/"+b.Spec.DefaultBranch || !gh.RefProtected {
-		return b, stErr(http.StatusForbidden, ReasonBranchNotProtected,
-			"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch)
+		return b, auth.Deny("ref_protected", stErr(http.StatusForbidden, ReasonBranchNotProtected,
+			"apply runs only from the binding's default branch %q, and that branch must be protected", b.Spec.DefaultBranch))
 	}
 	return b, nil
 }

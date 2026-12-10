@@ -126,7 +126,7 @@ func NewGitHubVerifier(jwksURL, audience, workflow, workflowSHA string, orgID in
 func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims, error) {
 	parts := strings.Split(raw, ".")
 	if len(raw) > 16*1024 || len(parts) != 3 {
-		return nil, ErrUnauthorized
+		return nil, Deny("token_format", ErrUnauthorized)
 	}
 	var hdr struct {
 		Alg  string          `json:"alg"`
@@ -134,19 +134,19 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 		Crit json.RawMessage `json:"crit"`
 	}
 	if !b64JSON(parts[0], &hdr) || hdr.Alg != "RS256" || hdr.Kid == "" || hdr.Crit != nil {
-		return nil, ErrUnauthorized
+		return nil, Deny("token_header", ErrUnauthorized)
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return nil, ErrUnauthorized
+		return nil, Deny("signature", ErrUnauthorized)
 	}
 	key, err := v.key(ctx, hdr.Kid)
 	if err != nil {
-		return nil, err
+		return nil, Deny("kid", err)
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], sig) != nil {
-		return nil, ErrUnauthorized
+		return nil, Deny("signature", ErrUnauthorized)
 	}
 	var c struct {
 		Iss            string `json:"iss"`
@@ -171,40 +171,72 @@ func (v *GitHubVerifier) Verify(ctx context.Context, raw string) (*GitHubClaims,
 		ActorID        string `json:"actor_id"`
 	}
 	if !b64JSON(parts[1], &c) {
-		return nil, ErrUnauthorized
+		return nil, Deny("claims_format", ErrUnauthorized)
 	}
 	now := v.now().Unix()
 	skew := int64(GitHubSkew / time.Second)
 	repoID, err1 := strconv.ParseInt(c.RepositoryID, 10, 64)
 	ownerID, err2 := strconv.ParseInt(c.OwnerID, 10, 64)
 	actorID, err3 := strconv.ParseInt(c.ActorID, 10, 64)
+	deny := func(check string, err error) error {
+		return &DenyError{Check: check, Err: err, RepositoryID: c.RepositoryID, Ref: c.Ref, EventName: c.EventName,
+			JobWorkflowRef: c.JobWorkflowRef, JobWorkflowSHA: c.JobWorkflowSHA}
+	}
 	switch {
-	case c.Iss != GitHubIssuer, c.Aud != v.audience,
-		c.Exp <= 0 || c.Iat <= 0 || c.Nbf <= 0,
+	case c.Iss != GitHubIssuer:
+		return nil, deny("issuer", ErrUnauthorized)
+	case c.Aud != v.audience:
+		return nil, deny("audience", ErrUnauthorized)
+	case c.Exp <= 0 || c.Iat <= 0 || c.Nbf <= 0,
 		now > c.Exp+skew, now < c.Nbf-skew, now < c.Iat-skew,
-		c.Exp <= c.Iat || c.Exp-c.Iat > int64(githubMaxLife/time.Second),
-		err2 != nil || ownerID != v.orgID,
-		err1 != nil || repoID <= 0,
-		err3 != nil || actorID <= 0,
+		c.Exp <= c.Iat || c.Exp-c.Iat > int64(githubMaxLife/time.Second):
+		return nil, deny("token_time", ErrUnauthorized)
+	case err2 != nil || ownerID != v.orgID:
+		return nil, deny("repository_owner", ErrUnauthorized)
+	case err1 != nil || repoID <= 0, err3 != nil || actorID <= 0,
 		c.RefProtected != "true" && c.RefProtected != "false",
 		c.JTI == "" || len(c.JTI) > 256,
 		!sha40.MatchString(c.SHA):
-		return nil, ErrUnauthorized
+		return nil, deny("claims_invalid", ErrUnauthorized)
 	}
 	// Contract §2.7 event gate, then the one platform workflow (F140).
 	push := (c.EventName == "push" || c.EventName == "workflow_dispatch") && c.RefType == "branch" && strings.HasPrefix(c.Ref, "refs/heads/")
 	pr := c.EventName == "pull_request" && pullMergeRef.MatchString(c.Ref)
 	// A same-org reusable workflow can run on the caller's self-hosted runners; only GitHub's own may mint here.
-	if !push && !pr || c.RunnerEnv != "github-hosted" {
-		return nil, ErrGitHubForbidden
+	if !push && !pr {
+		return nil, deny("event", ErrGitHubForbidden)
 	}
-	if c.JobWorkflowRef != v.workflowRef || !v.workflowAllowed(c.JobWorkflowSHA) {
-		return nil, ErrWorkflowNotAllowed
+	if c.RunnerEnv != "github-hosted" {
+		return nil, deny("runner_environment", ErrGitHubForbidden)
+	}
+	if c.JobWorkflowRef != v.workflowRef {
+		return nil, deny("workflow_ref", ErrWorkflowNotAllowed)
+	}
+	if !v.workflowAllowed(c.JobWorkflowSHA) {
+		return nil, deny("workflow_sha", ErrWorkflowNotAllowed)
 	}
 	return &GitHubClaims{JTI: c.JTI, RepositoryID: repoID, RepositoryOwnerID: ownerID, Repository: c.Repository, Ref: c.Ref,
 		RefType: c.RefType, SHA: c.SHA, EventName: c.EventName, JobWorkflowRef: c.JobWorkflowRef, JobWorkflowSHA: c.JobWorkflowSHA,
 		RunID: c.RunID, RunAttempt: c.RunAttempt, RefProtected: c.RefProtected == "true", ActorID: actorID, IssuedAt: time.Unix(c.Iat, 0), Expiry: time.Unix(c.Exp, 0)}, nil
 }
+
+// DenyError names the guard that refused a CI request, for the log only; errors.Is still matches Err, so the
+// response is the sentinel's. The claim fields are raw token values: sanitise before logging.
+type DenyError struct {
+	Check          string
+	Err            error
+	RepositoryID   string
+	Ref            string
+	EventName      string
+	JobWorkflowRef string
+	JobWorkflowSHA string
+}
+
+func (e *DenyError) Error() string { return e.Check + ": " + e.Err.Error() }
+func (e *DenyError) Unwrap() error { return e.Err }
+
+// Deny wraps err with the name of the guard that refused.
+func Deny(check string, err error) error { return &DenyError{Check: check, Err: err} }
 
 func b64JSON(s string, v any) bool {
 	b, err := base64.RawURLEncoding.DecodeString(s)
