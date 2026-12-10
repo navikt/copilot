@@ -236,13 +236,14 @@ nav-pilot alpha local purge   # viser hva som slettes, --yes sletter`}
             Modeller med eget kjøremiljø
           </LinkableHeading>
           <BodyLong>
-            Noen modeller trenger en nyere versjon av mlx-lm enn den nav-pilot ellers bruker. Den første er Qwen4 35B
-            A3B (<code className={code}>qwen4-35b-a3b-4bit</code>), etterfølgeren til standardmodellen. Den krever en
-            Mac med 64 GB minne, og den blir aldri standard, så du må velge den selv:
+            Noen modeller trenger en nyere versjon av mlx-lm, programmet som kjører modellen, enn den nav-pilot ellers
+            bruker. De får derfor sitt eget kjøremiljø. Den første er Qwen4 35B A3B (
+            <code className={code}>qwen4-35b-a3b-4bit</code>), etterfølgeren til standardmodellen. Den krever en Mac med
+            64 GB minne. Den blir aldri standard, så du må velge den selv:
           </BodyLong>
           <CodeBlock compact>
             {`nav-pilot alpha local use qwen4-35b-a3b-4bit
-nav-pilot alpha local init      # installerer kjøremiljøet, laster ned vektene og starter`}
+nav-pilot alpha local init      # installerer kjøremiljøet, laster ned vektene og starter serveren`}
           </CodeBlock>
           <BodyLong>
             <code className={code}>init</code> installerer det ekstra kjøremiljøet bare når du har valgt en slik modell.
