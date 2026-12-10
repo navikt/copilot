@@ -232,6 +232,39 @@ nav-pilot alpha local purge   # viser hva som slettes, --yes sletter`}
 
       <section>
         <VStack gap="space-16">
+          <LinkableHeading id="eget-kjoremiljo" size="medium" level="2">
+            Modeller med eget kjøremiljø
+          </LinkableHeading>
+          <BodyLong>
+            Noen modeller trenger en nyere versjon av mlx-lm enn den nav-pilot ellers bruker. Den første er Qwen4 35B
+            A3B (<code className={code}>qwen4-35b-a3b-4bit</code>), etterfølgeren til standardmodellen. Den krever en
+            Mac med 64 GB minne, og den blir aldri standard, så du må velge den selv:
+          </BodyLong>
+          <CodeBlock compact>
+            {`nav-pilot alpha local use qwen4-35b-a3b-4bit
+nav-pilot alpha local init      # installerer kjøremiljøet, laster ned vektene og starter`}
+          </CodeBlock>
+          <BodyLong>
+            <code className={code}>init</code> installerer det ekstra kjøremiljøet bare når du har valgt en slik modell.
+            Det ligger i <code className={code}>~/.nav-pilot/local/runtimes/</code>, og{" "}
+            <code className={code}>nav-pilot alpha local purge</code> fjerner det sammen med resten.
+          </BodyLong>
+          <BodyLong>
+            Du trenger nav-pilot <code className={code}>2026.12.10-113753-c85f961</code> eller nyere. Eldre versjoner
+            viser ikke modellen. Hva den klarer, står i{" "}
+            <a
+              href="https://github.com/navikt/mlx-workspace/blob/main/reports/2026-12-07-qwen4/report.md"
+              className={linkClass}
+            >
+              rapporten om Qwen4
+            </a>
+            .
+          </BodyLong>
+        </VStack>
+      </section>
+
+      <section>
+        <VStack gap="space-16">
           <LinkableHeading id="gode-til" size="medium" level="2">
             Hva lokale modeller er gode til
           </LinkableHeading>
