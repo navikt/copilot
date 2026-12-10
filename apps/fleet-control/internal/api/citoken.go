@@ -47,8 +47,20 @@ func writeCIStatus(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if se.code == http.StatusUnauthorized || se.code == http.StatusForbidden {
 		logCIDeny(r, se, err)
+	} else if se.code >= 400 && se.code < 500 {
+		logCIReject(r, se)
 	}
 	writeStatus(w, r, "", se)
+}
+
+// logCIReject logs the reason and spec paths of a refused CI request body; file values never reach the log.
+func logCIReject(r *http.Request, se *statusError) {
+	fields := make([]string, 0, len(se.causes))
+	for _, c := range se.causes {
+		fields = append(fields, c.Field)
+	}
+	slog.Warn("fleet-ci request rejected", "request_id", logClean(requestID(r)), "status", logClean(strconv.Itoa(se.code)),
+		"reason", logClean(se.reason), "field", logClean(strings.Join(fields, ",")))
 }
 
 func ciStatus(err error) *statusError {
