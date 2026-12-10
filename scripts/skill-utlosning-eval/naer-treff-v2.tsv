@@ -18,3 +18,6 @@ security-review	nb	Forklar OWASP Top 10 A01 med Kotlin-eksempler
 security-review	nb	Gå gjennom denne PR-en for lesbarhet og navngiving
 security-review	en	Review this PR for code style
 security-review	en	Write a commit message for my staged changes
+playwright-testing	nb	Skriv E2E-tester i Cypress for søknadsskjemaet
+security-owasp	nb	Oppgrader pakkene med kjente sårbarheter etter npm audit
+security-review	nb	Vis hvordan jeg hindrer SSRF i Go-HTTP-klienten min

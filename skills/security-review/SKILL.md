@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Bruk før commit, push eller pull request for å sjekke at koden er trygg å merge
+description: Bruk når endringene dine (diff, commit, push, PR) skal sikkerhetssjekkes før merge (pre-merge security check). Ikke for OWASP-mønstre i eksisterende kode (security-owasp) eller kodestil.
 license: MIT
 metadata:
   domain: auth

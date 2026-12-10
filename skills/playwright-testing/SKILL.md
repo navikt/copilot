@@ -1,6 +1,6 @@
 ---
 name: playwright-testing
-description: Generer og kjør Playwright E2E-tester for webapplikasjoner med page objects, auth fixtures og tilgjengelighetstester
+description: Bruk når du skriver eller kjører Playwright E2E-tester for webapper, med page objects, auth fixtures og tilgjengelighetstester. Ikke for Cypress, Jest, React Testing Library eller lasttester.
 license: MIT
 compatibility: Node.js with Playwright
 metadata:
