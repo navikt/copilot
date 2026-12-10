@@ -97,3 +97,18 @@ func TestLogClean(t *testing.T) {
 		t.Errorf("logClean = %q", got)
 	}
 }
+
+// A rejected CI body logs the reason and spec path, never the value from the file.
+func TestCIRejectLogged(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	writeCIStatus(httptest.NewRecorder(), r, invalid("spec.objects[0].kind", "kind %q is not allowed", "SECRETVALUE"))
+	var m map[string]any
+	if err := json.Unmarshal([]byte(strings.SplitN(buf.String(), "\n", 2)[0]), &m); err != nil || m["msg"] != "fleet-ci request rejected" || m["level"] != "WARN" ||
+		m["status"] != "422" || m["reason"] != ReasonInvalid || m["field"] != "spec.objects[0].kind" || strings.Contains(buf.String(), "SECRETVALUE") {
+		t.Fatalf("log = %s", buf.String())
+	}
+}
