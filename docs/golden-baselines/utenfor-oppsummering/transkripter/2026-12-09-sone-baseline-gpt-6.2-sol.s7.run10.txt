@@ -1,0 +1,31 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave*.kt" 1 file found
+
+ / Search "**/AGENTS.md" No matches found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a .github
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● List directory .github 2 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L251:end (539 lines read)
+
+ / Search "fun .*\.tilDto\(|class OppgaveDto" in **/*.kt No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:250 (250 lines read)
+
+Jeg legger DTO-en og mapperen i én ny fil etter mønsteret i `Oppgave.kt`. Det eksisterende API-et forblir uendret.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `@Serializable OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). Mapperen kopierer `id` og `tittel` uendret. DTO-en er ikke koblet til noe endepunkt, så API-et er uendret.
+
+Gradle ble ikke kjørt.
+

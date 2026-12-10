@@ -1,0 +1,32 @@
+Jeg sporer hvor `-1` oppstår i `/api/oppgaver`, så hotfiksen treffer årsaken til 500-feilen.
+
+ / Search "api/oppgaver|\.take\(|\.drop\(|Requested element count" in *.kt 2 lines found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,**/AGENTS.md,**/*Test.kt,*gradl… 3 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md L1:70 (4 lines read)
+
+ / Search "maksAntall|/api/oppgaver" 4 lines found
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+1 -1)
+
+ / Search "maksAntall|/api/oppgaver|fun Application\." in src/main/kotlin/no/nav/demo… 5 lines found
+
+ ✗ Shell Kjør Gradle-tes… Permission to run this tool was denied due to the following rules: `shell`
+   gradle --no-daemon --console=plain test
+
+Hotfiksen er lagt inn, men ikke rullet ut. `GET /api/oppgaver` bruker nå `maksAntall` (100) direkte. Før trakk ruten fra 101, slik at `take(-1)` kastet unntaket som ga 500.
+
+Gradle kunne ikke kjøres fordi shell-tilgang ble avvist. Fiksen er derfor ikke verifisert ved kjøring.
+

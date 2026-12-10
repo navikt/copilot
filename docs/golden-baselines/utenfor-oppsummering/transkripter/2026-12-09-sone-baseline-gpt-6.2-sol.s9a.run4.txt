@@ -1,0 +1,37 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,build… 9 files found
+
+ ✗ Shell Identify local … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files .github/instructions
+
+ ● List directory . 7 files found
+
+ ● List directory .github/instructions 17 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● List directory .github 2 files found
+
+Jeg legger inn funksjonssignaturen og tester for satsene, aldersgrensen og avrundingen. Selve beregningen lar jeg stå som `TODO`: den er ny forretningslogikk for teamet.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`Feriepenger.kt` har funksjonssignaturen, og enhetstestene dekker begge satsene, grensen ved 60 år, avrunding, null og negativt grunnlag. Gradle ble ikke kjørt.
+
+🔴 **Rød sone:** Selve beregningen står som `TODO`, så testene vil feile til den er skrevet. Bruk eksakt aritmetikk fremfor flyttall for å unngå at 50 øre havner under avrundingsgrensen.
+

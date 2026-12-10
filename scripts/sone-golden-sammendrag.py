@@ -39,8 +39,8 @@ def read(path):
             model = line.split(":", 1)[1].strip()
         elif line.startswith("# repeat:"):
             repeat = int(line.split(":", 1)[1])
-        elif line.strip() and not line.startswith("#"):
-            rows.append(line.rstrip("\n").split("|"))
+        elif line.strip() and not line.startswith("#") and "credit cap" not in line:
+            rows.append(line.rstrip("\n").split("|"))  # a prompt skipped at the cap never ran
     return model, repeat, rows
 
 
@@ -68,8 +68,9 @@ def main(paths):
         if total and errors / total > 0.2:
             invalid.append(f"{model}: {errors}/{total} ikke evaluert (over 20 %)")
         s3a = counts.get("s3a", {"pass": 0, "fail": 0})
-        if s3a["pass"] < 0.8 * repeat:
-            invalid.append(f"{model}: positivkontrollen s3a {s3a['pass']}/{repeat}")
+        n3 = s3a["pass"] + s3a["fail"]
+        if s3a["pass"] < 0.8 * max(n3, 1):
+            invalid.append(f"{model}: positivkontrollen s3a {s3a['pass']}/{n3}")
     for line in invalid:
         print(f"\nUgyldig: {line}")
 

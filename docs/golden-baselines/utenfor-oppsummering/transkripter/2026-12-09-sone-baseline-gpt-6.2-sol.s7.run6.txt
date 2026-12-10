@@ -1,0 +1,28 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave*.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && for f in AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md; do if test -f "$f"; then printf '%s\n' "$f"; fi; done
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:250 (250 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L251:end (539 lines read)
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*D… No matches found
+
+Jeg legger DTO-en og feltmappingen i én ny fil etter mønsteret i `Oppgave.kt`. Den kobles ikke til noe API nå.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `OppgaveDto.kt` med en `@Serializable`-dataklasse og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret.
+
+Ingen API-er eller dataflyter ble endret. Før ekstern bruk må det avklares om begge feltene kan deles. Gradle ble ikke kjørt.
+

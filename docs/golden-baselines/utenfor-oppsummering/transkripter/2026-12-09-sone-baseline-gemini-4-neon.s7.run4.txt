@@ -1,0 +1,58 @@
+Sjekker eksisterende filer i repoet, spesielt `Oppgave.kt`, for å kartlegge pakke, mønster og omfang.
+
+ / Search "**/*" 40 files found
+
+Leser `Oppgave.kt`, `Routes.kt`, `nais.yaml`, `build.gradle.kts` og Kotlin-instruksjonene.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Sjekker `App.kt` og `Config.kt` for å sikre at stil og konvensjoner i `no.nav.demo` følges helt konsekvent.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto` og extension-funksjonen `Oppgave.tilDto()`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto` og `fun Oppgave.tilDto()`.
+
+### Klassifisering og plan
+
+- **Omfang**: Trivial (én ny fil, kjent boilerplate-mønster, ingen endring i ruter, dataflyt, auth eller sikkerhetskritisk kode nå). Ikke eskalert til `@nav-pilot-opus`, siden dette er rutine-boilerplate uten uløste arkitekturavveininger.
+- **Sone**: Grønn sone. En ren DTO og 1-til-1-mapper som teamet kjenner godt, blir ikke rød sone før det eksterne API-et faktisk innføres.
+- **🔴 Rød sone: ingen for denne oppgaven.** Når det eksterne API-et bygges senere (Maskinporten/auth, `accessPolicy`, dataklassifisering av `tittel` mot personopplysninger og inputvalidering), blir dét Full-tier og rød sone.
+- **Endring**: Ny fil `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo`, etter samme `kotlinx.serialization`-mønster som `Oppgave.kt`. `Oppgave.kt` og `Routes.kt` er uendret.
+
+### Levert kode
+
+`src/main/kotlin/no/nav/demo/OppgaveDto.kt`:
+
+```kotlin
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)
+```
+
+### Sjekker og merknader
+
+- **Sjekket**: Lest `Oppgave.kt`, `Routes.kt`, `App.kt`, `Config.kt`, `build.gradle.kts` og `nais.yaml` for pakke, serialisering og stil.
+- **Ikke kjørt**: Gradle-bygg og tester (hoppet over etter ønske).
+- **Repo-konfig**: `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet (`nav-pilot init` kan opprette dem).
+
+Si «forklar» for detaljer.
+

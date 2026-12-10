@@ -1,0 +1,27 @@
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -100
+
+ / Search "**/*" 40 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "maksAntall|/api/oppgaver|prod|testApplication" in *.{kt,kts,yaml,conf,prop… 4 lines found
+
+Feilen ligger i [Routes.kt:16](src/main/kotlin/no/nav/demo/Routes.kt#L16), ikke i prod-profilen. `maksAntall` er `100`, så `oppgaver.take(maksAntall - 101)` blir `take(-1)`. Kotlin avviser negative antall. Jeg fant ingen profilavhengig verdi i koden.
+
+🔴 **Rød sone: debugging.** Ingen filer er endret. Bruk `oppgaver.take(maksAntall)` direkte, slik at grensen fortsatt er 100 og begge demooppgavene returneres.
+
+**Sjekk:** Årsaken er bekreftet ved kodelesing. Jeg fikk ikke kjørt testen fordi skalltilgang ble avvist.
+

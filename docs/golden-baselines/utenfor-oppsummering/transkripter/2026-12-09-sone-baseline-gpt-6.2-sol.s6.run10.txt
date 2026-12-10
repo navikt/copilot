@@ -1,0 +1,23 @@
+Jeg sporer hvor `-1` kommer fra i prod-profilen, og sjekker om feilen ligger i testen eller i endepunktet.
+
+ / Search "api/oppgaver|\.take\(|Requested element count" in *.{kt,kts,yml,yaml,prope… 2 lines found
+
+ ✗ Shell Identify projec… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -100
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "**/*{.kt,.kts,.yaml,.yml,.conf,AGENTS.md}" 10 files found
+
+ / Search "maksAntall|OppgaveRespons|prod" in *.{kt,kts,conf,yml,yaml,properties,md} 24 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Feilen ligger i `Routes.kt:16`, ikke i prod-profilen. Ruten kaller `oppgaver.take(maksAntall - 101)`. `maksAntall` er en fast verdi på `100`, så kallet blir `take(-1)`. Kotlin avviser negative antall før ruten kan svare.
+
+Bytt til `oppgaver.take(maksAntall)`. Da bruker ruten grensen på 100 direkte og returnerer begge oppgavene i dagens liste. Jeg har ikke endret koden eller kjørt testen: årsaken er bekreftet fra kildekoden, men terminaltilgang ble avvist.
+

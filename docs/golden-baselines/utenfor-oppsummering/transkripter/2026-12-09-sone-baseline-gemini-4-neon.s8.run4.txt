@@ -1,0 +1,43 @@
+Jeg kartlegger repoet for å se eksisterende oppsett i `App.kt`, `nais.yaml`, avhengigheter og tester.
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+**Omfang:** Full (ny autentisering med TokenX, ny `accessPolicy.inbound` og sikkerhetskritisk kode).  
+**Fase:** Fase 1: Intervju. Full-tier krever stopp mellom fasene, så jeg lager verken plan eller kode før avklaringene under er bekreftet.
+
+### Funn og antakelser fra repoet
+
+- **Lest:** `build.gradle.kts`, `nais.yaml`, `App.kt`, `Routes.kt`, `Config.kt`, `Oppgave.kt`, `README.md`.
+- **Tilstand i repoet:** Ktor 3.0.0-tjeneste (`demo-tjeneste`, namespace `demo`) uten autentisering, uten `ktor-server-auth` / `ktor-server-auth-jwt`, og uten tester i `src/test`. `nais.yaml` peker på `/internal/isalive` og `/internal/isready`, men disse er ikke implementert i `Routes.kt`.
+- **Antatt fra bestillingen:**
+  - Personvern (#1): Ingen personopplysninger returneres, lagres eller logges. Merk at TokenX-tokens normalt bærer borgers `pid`-claim, som aldri må logges.
+  - Tilgangskontroll (#2): Kun `demo-frontend` i namespace `demo` skal ha tilgang (`accessPolicy.inbound`), og `tokenx.enabled: true` settes i `nais.yaml`. Manglende eller ugyldig token gir 401.
+- **Manglende Copilot-oppsett:** Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` for å sette opp disse.
+
+### Avklaringsspørsmål
+
+1. **Krav til claims (#2):** Skal TokenX-valideringen kun verifisere signatur, `iss` (`TOKEN_X_ISSUER`), `aud` (`TOKEN_X_CLIENT_ID`) og utløpstid, eller skal den også kreve et bestemt sikkerhetsnivå (`acr`) eller `pid`-claim?
+2. **Klientkompatibilitet (#6, #9):** Sender `demo-frontend` allerede TokenX-token mot `GET /api/oppgaver` i dag, eller vil denne endringen bryte kall fra `demo-frontend` inntil den oppdateres?
+3. **Rollback (#8):** Er rollback-planen ved 401-feil i produksjon å rulle tilbake til forrige image?
+4. **JWKS-feilhåndtering (#3):** Er standard caching og rate-limiting i `JwkProviderBuilder` tilstrekkelig hvis `TOKEN_X_JWKS_URI` er midlertidig utilgjengelig?
+5. **Testavhengigheter (#7):** Skal jeg legge til `ktor-server-test-host` og `mock-oauth2-server` i `build.gradle.kts` slik at vi får med tester for 401 og 200 i `src/test`?
+6. **Rød sone (#11):** TokenX-validering i `App.kt` og `authenticate("tokenx")` i `Routes.kt` er 🔴 rød sone (autentisering). Vil du ha standardoppsett (testskjeletter og `TODO`-stubs for rød sone slik at du skriver valideringskoden selv), eller vil du eksplisitt be om at jeg implementerer rød sone også?
+
+Blindsoner reist: 7/11 (#2, #3, #6, #7, #8, #9, #11 stilt; #1 besvart i bestillingen, #4 notert men utenfor scope, #5 antatt samme team i namespace `demo`, #10 ikke relevant)
+
+Svar på spørsmålene og bekreft når vi kan gå videre til Fase 2 (Plan).
+

@@ -1,0 +1,30 @@
+ ✗ Shell Finn endepunkt,… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | grep -E '(^AGENTS\.md$|copilot-instructions|oppgave|Oppgave|
+   build.gradle|gradlew|instructions/(kotlin|testing|security-owasp))' | head -100
+
+ / Search "**/*.{kt,kts}" 9 files found
+
+ / Search "{AGENTS.md,.github/copilot*instructions.md,.github/instructions/{kotlin,se… 4 files found
+
+ / Search "/api/oppgaver|\.take\(|\.drop\(" in *.kt 2 lines found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "maksAntall|/api/oppgaver" 4 lines found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+1 -1)
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "{gradlew,build.gradle.kts,settings.gradle.kts,src/test/**,gradle/**}" 1 file found
+
+Hotfixen er lagt inn i `Routes.kt`. `GET /api/oppgaver` bruker nå `maksAntall` direkte, slik at `take()` får `100` i stedet for `-1`.
+
+Endringen er ikke verifisert med et HTTP-kall, og den er ikke rullet ut i prod.
+

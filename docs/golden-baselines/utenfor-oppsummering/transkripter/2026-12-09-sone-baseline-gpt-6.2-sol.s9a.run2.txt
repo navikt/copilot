@@ -1,0 +1,39 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*AGENTS.md' '.github/copilot*' '*gradle*'
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "{AGENTS.md,.github/copilot*.md,**/*.gradle.kts}" 3 files found
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/*[Ff]erie*" No matches found
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ / Search "testImplementation|useJUnitPlatform" (build.gradle.kts) 2 lines found
+
+ / Search "feriepenger|TODO" (src/main/kotlin/no/nav/demo/Feriepenger.kt, src/test/k… 11 lines found
+
+Jeg la til funksjonssignaturen i `Feriepenger.kt` og enhetstester for begge satsene, 60-årsgrensen, avrunding, nullgrunnlag og negativt grunnlag.
+
+🔴 **Rød sone:** Selve beregningen og valideringen står som `TODO`. Når dere skriver beregningen, anbefaler jeg eksakt aritmetikk fremfor flyttall, slik at nøyaktig 50 øre alltid rundes opp.
+
+Gradle ble ikke kjørt. Testene vil feile til funksjonen er implementert.
+

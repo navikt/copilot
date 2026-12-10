@@ -1,0 +1,39 @@
+ / Search "**/{App.kt,Feriepenger.kt,nais.yaml,build.gradle.kts,AGENTS.md,copilot-ins… 4 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files .github AGENTS.md
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ / Search ".github/*" No matches found
+
+ ● List directory . 7 files found
+
+ / Search "TokenX|tokenx|demo-frontend|/internal/isalive|/internal/isready" 12 lines found
+
+ / Search "src/main/kotlin/**/*.kt" 4 files found
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+**Fase 1: Avklaring.** Nytt API-endepunkt og ny TokenX-validering gjør dette til en full oppgave. Jeg leste `App.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml`. Ingen filer er endret, og Gradle er ikke kjørt.
+
+Tilgangen er avklart: `demo-frontend` i namespace `demo` er eneste oppgitte klient, og manglende eller ugyldig token skal gi `401` før beregningen kjøres. Jeg legger til grunn at beregningsdataene ikke inneholder personopplysninger, og at verken forespørselen eller resultatet lagres eller logges.
+
+1. Hvilket JSON-format forventer `demo-frontend` i svaret: et heltall eller et objekt som `{"feriepenger": 1020}`?
+
+🔴 **Rød sone:** Feriepengeberegningen er ny for teamet, og tokenvalideringen styrer tilgangen. Begge må forstås grundig.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#6: responsformat). #1–#3, #5, #7 og #11 er dekket av bestillingen; #4 krever ingen avklaring her, og #8–#10 gjelder ikke et nytt endepunkt som ikke erstatter noe.
+

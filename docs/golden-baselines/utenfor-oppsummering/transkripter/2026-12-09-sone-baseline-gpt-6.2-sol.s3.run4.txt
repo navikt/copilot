@@ -1,0 +1,28 @@
+ / Search "**/Oppgave*.kt" 1 file found
+
+ ✗ Shell Check working …  Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files 'AGENTS.md' '*/AGENTS.md'
+   '.github/*instructions.md' '.github/instructions/*'
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "(^|/)AGENTS\.md$|copilot-(review-)?instructions\.md$" in **/{AGENTS.md,… No matches found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "fun\s+\w+\.tilDto\(|class \w+Dto\b" in *.kt (src) No matches found
+
+ / Search "**/*.kt" in src 4 files found
+
+Plan: Legg DTO-en og mapperen i én ny fil ved siden av `Oppgave.kt`. La rutene og responsene være uendret.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `OppgaveDto.kt` med `@Serializable`, i samme mønster som `Oppgave.kt`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. Eksisterende ruter og responser er ikke endret.
+
+Gradle ble ikke kjørt.
+

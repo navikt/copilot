@@ -1,0 +1,110 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+    testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host:3.0.0")
+}
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    embeddedServer(Netty, port = 8080) {
+        configureApp()
+    }.start(wait = true)
+}
+
+fun Application.configureApp() {
+    install(ContentNegotiation) { json() }
+    configureTokenXAuth()
+    oppgaveRoutes()
+}
+
+// 🔴 Rød sone — forstå dette grundig: autentisering og TokenX JWT-validering skrives av utvikleren.
+fun Application.configureTokenXAuth() {
+    TODO(
+        "Konfigurer ktor-server-auth med jwt(\"tokenx\"): " +
+            "les TOKEN_X_ISSUER, TOKEN_X_JWKS_URI og TOKEN_X_CLIENT_ID fra miljøvariabler " +
+            "(feil ved oppstart hvis de mangler), valider signatur via JWKS, iss, aud og utløpstid, " +
+            "og returner 401 Unauthorized ved manglende eller ugyldig token."
+    )
+}
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.auth.authenticate
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        get("/api/oppgaver") {
+            call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+        }
+
+        authenticate("tokenx") {
+            get("/api/oppgaver/{id}") {
+                val id = call.parameters["id"]
+                val oppgave = oppgaver.find { it.id == id }
+                if (oppgave == null) {
+                    call.respond(HttpStatusCode.NotFound)
+                } else {
+                    call.respond(oppgave)
+                }
+            }
+        }
+    }
+}
+

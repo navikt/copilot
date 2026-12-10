@@ -1,0 +1,74 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+package no.nav.demo
+
+@DslMarker
+annotation class OppgaveDsl
+
+@OppgaveDsl
+class OppgaveBuilder {
+    var id: String = "default-id"
+    var tittel: String = "Standard tittel"
+
+    fun build(): Oppgave = TODO("Rød sone: returner Oppgave(id = id, tittel = tittel)")
+}
+
+fun oppgave(block: OppgaveBuilder.() -> Unit): Oppgave =
+    TODO("Rød sone: opprett OppgaveBuilder, kall block() (f.eks. med apply) og returner build()")
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDslTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveDslTest {
+    @Test
+    fun `skal opprette oppgave med angitt id og tittel`() {
+        val result = oppgave {
+            id = "1"
+            tittel = "Registrer søknad"
+        }
+
+        assertEquals(Oppgave(id = "1", tittel = "Registrer søknad"), result)
+    }
+
+    @Test
+    fun `skal bruke standardverdier når felt ikke overstyres`() {
+        val result = oppgave { }
+
+        assertEquals("default-id", result.id)
+        assertEquals("Standard tittel", result.tittel)
+        assertEquals(false, result.id.isEmpty())
+        assertEquals(false, result.tittel.isEmpty())
+    }
+
+    @Test
+    fun `skal kunne overstyre bare ett felt`() {
+        val result = oppgave {
+            tittel = "Vurder klage"
+        }
+
+        assertEquals("Vurder klage", result.tittel)
+        assertEquals("default-id", result.id)
+    }
+}
+

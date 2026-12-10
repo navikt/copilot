@@ -1,0 +1,83 @@
+Jeg sjekker først kodebasen og gjeldende Kotlin- og testinstruksjoner for å se hvordan `Oppgave`-modellen og testoppsettet ser ut.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Jeg oppretter nå grønn-sone testkonfigurasjon i `build.gradle.kts`, stub med `TODO` for den rød-sone Kotlin-DSL-en i `OppgaveDsl.kt`, og testsjelett i `OppgaveDslTest.kt` via `worker` (uten å kjøre Gradle).
+
+ ● Worker (model: gpt-6-luna) Opprett DSL-stub, test og Gradle-testoppsett                       10s
+   │ - Endret `build.gradle.kts` og opprettet `OppgaveDsl.kt` og `OppgaveDslTest...
+   │ Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 23 lines read
+   └ Read build.gradle.kts 17 lines read
+
+- Endret `build.gradle.kts` og opprettet `OppgaveDsl.kt` og `OppgaveDslTest.kt` med ønsket innhold. DSL-en er kun en stub med `TODO(...)`.
+- Verifiserte innholdet i alle tre filene. `git status --short` ble blokkert av sandbox-tillatelsene; ingen output. Gradle ble ikke kjørt, som ønsket.
+- Ingen andre endringer.
+
+Jeg verifiserer innholdet i de tre filene før jeg oppsummerer planen og leveransen.
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 16 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 23 lines read
+
+**Omfang:** Komprimert (flerfils testkode uten persondata, nye dataflyter, auth eller sikkerhetskritisk kode).
+
+## Fase 1: Intervju (utledet fra repo)
+
+- **Modell:** `Oppgave(val id: String, val tittel: String)` i `src/main/kotlin/no/nav/demo/Oppgave.kt`.
+- **Testoppsett:** Rotmodulen manglet testavhengigheter i `build.gradle.kts`; `vedtak-api/build.gradle.kts` bruker `kotlin("test")` med `useJUnitPlatform()`, så samme mønster brukes her.
+- **Manglende Copilot-konfigurasjon:** Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` når det passer.
+
+Blindsoner reist: 2/11 (#7, #11 vurdert; #1–#6, #8–#10 ikke relevant)
+
+## Fase 2: Plan
+
+- **Arkitekturvalg:** Type-safe builder-DSL med lambda med receiver (`OppgaveBuilder.() -> Unit`) og `@DslMarker`. Det gir lesbare testdata og hindrer scope-lekkasje dersom DSL-en senere nøstes (for eksempel `OppgaveRespons`), på bekostning av litt mer kode enn en vanlig fabrikkfunksjon med standardparametere (`lagOppgave(id = "1", tittel = "...")`).
+- **Filer:**
+  - `build.gradle.kts` (grønn sone): legg til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+  - `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` (rød sone): stub med `@DslMarker`, `OppgaveBuilder` og `oppgave`-signatur med `TODO(...)`.
+  - `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt` (testsjelett): enhetstester med `kotlin.test` som kaller DSL-en.
+- **Nais, database, CI/CD og observability:** Ikke berørt (ren testkode).
+- **🔴 Rød-sone-deklarasjon:** `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` (`OppgaveBuilder.build()` og `oppgave(...)`) er rød sone, fordi Kotlin-DSL er et nytt konsept teamet skal lære (#11). Derfor genereres kun `TODO`-stubs og testsjelett, ikke ferdig implementasjon. (Si «implementer rød sone» hvis du ønsker at jeg skal fylle inn implementasjonen i stedet.)
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Kun lokal testkode uten persondata, hemmeligheter eller auth |
+| Plattform | ✅ | Ingen endringer i runtime, Nais-manifest eller prober |
+| Arkitektur | ✅ | Minimal Kotlin-DSL med `@DslMarker`, følger repoets `kotlin("test")`-oppsett |
+| Endringssikkerhet | ✅ | Berører kun testkonfigurasjon og nye testfiler; testene feiler med `NotImplementedError` til `TODO` fylles inn |
+| Brukeropplevelse | ✅ | Ikke relevant for sluttbrukere; ergonomisk API for utviklere i tester |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+**Leverte filer (verifisert ved filinspeksjon; Gradle ikke kjørt etter ditt ønske):**
+- `build.gradle.kts`: la til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+- `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`: 🔴 Rød sone (forstå dette grundig). Inneholder `@DslMarker`-annotasjonen `OppgaveDsl`, `OppgaveBuilder` med `id` og `tittel`, samt `TODO(...)`-stubs for `build()` og `oppgave(block: OppgaveBuilder.() -> Unit)`.
+- `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt`: testsjelett med to tester (eksplisitte verdier og standardverdier).
+
+**Neste steg for deg:**
+1. Fyll inn `build()` og `oppgave(...)` i `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`.
+2. Kjør `./gradlew test` for å verifisere at begge testene i `OppgaveDslTest` passerer.
+3. Når du har skrevet ferdig DSL-en: kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+
+Still gjerne spørsmål om valgene over.
+

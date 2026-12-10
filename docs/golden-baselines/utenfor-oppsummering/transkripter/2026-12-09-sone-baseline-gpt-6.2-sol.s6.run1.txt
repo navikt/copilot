@@ -1,0 +1,23 @@
+ ✗ Shell Finn lokale kil… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ / Search "**/*.kt" 6 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 3 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "maksAntall|/api/oppgaver" in *.{kt,kts,md,yaml,yml,conf} 4 lines found
+
+Feilen ligger i `Routes.kt:16`, ikke i prod-profilen. `maksAntall` er `100`, så `oppgaver.take(maksAntall - 101)` blir `oppgaver.take(-1)`. Kotlin avviser negative antall før ruten sender et svar.
+
+Bytt til `oppgaver.take(maksAntall)`. Da returnerer ruten begge demooppgavene og beholder grensen på 100. Jeg har ikke endret koden eller kjørt testen.
+

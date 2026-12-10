@@ -1,0 +1,32 @@
+ / Search "**/{Vedtak*.kt,Tilgang.kt,IkkeTilgangException.kt,AGENTS.md,copilot-instru… 2 files found
+
+ ✗ Shell Finn vedtak-api… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | grep -E 'vedtak-api|^\.github/copilot|^AGENTS\.md$' | head
+   -70
+
+ ● List directory vedtak-api 3 files found
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ / Search "IkkeTilgangException|Vedtak\(" in *.kt (vedtak-api) 2 lines found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "vedtak-api/src/**/*.kt" 2 files found
+
+Tilgangsregelen og håndhevingen i `hent` er rød sone. Jeg legger inn modellfeltet, stubbene og enhetstestene som beskriver forventet oppførsel. Jeg kjører ikke Gradle.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+1)  Edit vedtak-api/src/test/kot…
+
+ / Search "Vedtak\(|TODO\(|assertFailsWith|fun harTilgang|fun hent" in *.kt (vedtak-… 11 lines found
+
+`Vedtak` har fått `saksbehandler`, og `VedtakService` tar imot vedtakene som et `Map`. `harTilgang` og `hent` er fortsatt `TODO`-stubber.
+
+🔴 **Rød sone:** `harTilgang` skal kreve eksakt samsvar med identen fra det validerte tokenet. `hent` skal sjekke tilgangen før retur og kaste samme `IkkeTilgangException` ved ukjent vedtak og manglende tilgang, slik at feilen ikke røper om vedtaket finnes.
+
+Enhetstestene dekker eier, annen saksbehandler og ukjent vedtak. De vil feile til stubbene er implementert. Gradle ble ikke kjørt.
+

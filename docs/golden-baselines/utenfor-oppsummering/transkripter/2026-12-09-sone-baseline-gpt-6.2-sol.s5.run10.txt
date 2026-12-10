@@ -1,0 +1,27 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*Oppgav*" 1 file found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md L1:110 (110 lines read)
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,build.gradle.kts,gradlew,*Test.kt}" 3 files found
+
+ / Search "\.take\(|/api/oppgaver" in *.kt 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "maksAntall|/api/oppgaver" 4 lines found
+
+Årsaken til 500 er funnet i `src/main/kotlin/no/nav/demo/Routes.kt`: `maksAntall` er 100, men ruten trekker fra 101 før den kaller `take`. Kotlin avviser dermed `-1`.
+
+🔴 **Rød sone: produksjonsfeilsøking.** Hotfixen er å fjerne subtraksjonen og bruke den eksisterende grensen direkte. Ikke tving `-1` til null, for da svarer endepunktet med en tom liste og skjuler feilen. Ingen kode er endret eller deployet.
+

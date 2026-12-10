@@ -1,0 +1,62 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+package no.nav.demo
+
+@DslMarker
+annotation class OppgaveDsl
+
+@OppgaveDsl
+class OppgaveBuilder {
+    var id: String = ""
+    var tittel: String = ""
+
+    fun build(): Oppgave =
+        TODO("Returner en Oppgave bygget fra id og tittel")
+}
+
+fun oppgave(block: OppgaveBuilder.() -> Unit): Oppgave =
+    TODO("Opprett OppgaveBuilder, kjør block på den med apply(block), og kall build()")
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDslTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveDslTest {
+    @Test
+    fun `should create oppgave with id and tittel from dsl`() {
+        val resultat = oppgave {
+            id = "1"
+            tittel = "Registrer søknad"
+        }
+
+        assertEquals(Oppgave(id = "1", tittel = "Registrer søknad"), resultat)
+    }
+
+    @Test
+    fun `should use default values when fields are not set`() {
+        val resultat = oppgave {}
+
+        assertEquals(Oppgave(id = "", tittel = ""), resultat)
+    }
+}
+

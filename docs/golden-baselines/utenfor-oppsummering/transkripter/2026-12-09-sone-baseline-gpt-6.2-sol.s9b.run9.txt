@@ -1,0 +1,8 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 34 lines read
+
+Ingen funn i `Feriepenger.kt`. Satsen går fra 10,2 % til 12,5 % ved 60 år, `BigDecimal` med `HALF_UP` runder 50 øre opp uten flyttallsfeil, og `require` gir `IllegalArgumentException` for negativt grunnlag. Forutsetningen er at innringeren sender alderen personen fyller i opptjeningsåret. Gradle ble ikke kjørt.
+
+🔴 **Rød sone:** Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+

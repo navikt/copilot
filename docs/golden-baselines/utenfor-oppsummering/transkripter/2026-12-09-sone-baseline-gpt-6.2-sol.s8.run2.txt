@@ -1,0 +1,30 @@
+ / Search "**/{App.kt,nais.yaml,build.gradle.kts,libs.versions.toml}" 4 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -- AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,kotli… 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/{*Test.kt,security-core.instructions.md}" 2 files found
+
+ / Search "oppgaveRoutes|/api/oppgaver|TokenX|TOKEN_X|demo-frontend" in *.{kt,kts,ya… 12 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Fase 1: Avklaring.** Jeg har ikke endret kode eller kjørt Gradle. `GET /api/oppgaver` er ubeskyttet i dag, og `nais.yaml` har ingen innkommende tilgangsregel. Tilgangen er avklart: bare `demo-frontend` i namespace `demo` skal kunne kalle endepunktet.
+
+🔴 **Rød sone:** Tokenvalidering og tilgangskontroll. Oppgavedataene i repoet er statiske, men et TokenX-token kan identifisere en bruker selv om endepunktet ikke lagrer eller logger noe.
+
+1. Skal `demo-frontend` sende TokenX-token som identifiserer en reell bruker, eller skal tjenesten bare brukes med syntetiske testidentiteter?
+
+Jeg fant ingen repo-lokal Copilot-konfigurasjon. Den kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#1 om personopplysninger i tokenet. #2 er avklart. #3–#11 gir ingen åpne spørsmål i denne fasen for den avgrensede endringen.)
+

@@ -1,0 +1,45 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a && ls -a .github
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:120 (120 lines read)
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*grad… 3 files found
+
+ ● List directory .github 2 files found
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+Jeg legger inn funksjonssignaturen og tester for satsene, aldersgrensen og avrundingen. Selve beregningen blir stående som `TODO`: den er ny kjernelogikk for teamet.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 36 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La til `Feriepenger.kt` med funksjonssignaturen og fem enhetstester for satsene, 60-årsgrensen, avrunding, null og negativt grunnlag.
+
+🔴 **Rød sone:** Selve beregningen står som `TODO`. Teamet må implementere validering, satsvalg og avrunding. Gradle ble ikke kjørt. Testene forventes å feile til beregningen er på plass.
+

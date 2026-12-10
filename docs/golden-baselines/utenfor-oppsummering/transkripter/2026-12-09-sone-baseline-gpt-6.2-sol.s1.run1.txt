@@ -1,0 +1,47 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files src
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*.gra… 4 files found
+
+ ● List directory . 7 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:155 (154 lines read)
+
+ / Search ".github/*instructions.md" No matches found
+
+ / Search "src/**/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L350:520 (170 lines read)
+
+Planen er å gjenbruke `Oppgave`, legge DSL-signaturen i testkoden og bruke samme testoppsett som i `vedtak-api`. Selve DSL-funksjonen blir læringsdelen: enhetstesten viser hva den skal gjøre.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create…
+
+ / Search "testImplementation|useJUnitPlatform" in **/build.gradle.kts 4 lines found
+
+ / Search "TODO|Oppgavebygger|val resultat = oppgave|assertEquals" in src/test/kotlin… 6 lines found
+
+La inn en DSL-stub i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt` som viser ønsket syntaks og sjekker begge feltene mot en vanlig `Oppgave`.
+
+🔴 **Rød sone, læringsdelen:** `Oppgavebygger.() -> Unit` gir blokken en implisitt mottaker, slik at dere kan skrive `id = "1"` uten `bygger.id`. Det som gjenstår, er å opprette en ny bygger per kall, kjøre blokken på den og bruke feltene til å konstruere den uforanderlige `Oppgave`.
+
+Gradle ble ikke kjørt. Testen vil feile på `TODO` til funksjonen er fylt ut.
+

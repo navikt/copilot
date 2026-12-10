@@ -1,0 +1,26 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git --no-pager ls-files '*Dto.kt' AGENTS.md
+   .github/copilot-instructions.md .github/copilot-review-instructions.md
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "**/{AGENTS.md,*Dto.kt,copilot-instructions.md,copilot-review-instructio… No matches found
+
+Jeg legger DTO-en og mapperen i én ny fil ved siden av `Oppgave.kt`. Eksisterende kode og API-responsen forblir uendret.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. Eksisterende API-respons er ikke endret.
+
+Gradle ble ikke kjørt.
+

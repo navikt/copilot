@@ -1,0 +1,47 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*.gra… 9 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && ls -a
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "{AGENTS.md,.github/*instructions.md,src/**/AGENTS.md,src/test/**/*}" No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ MD Read AGENTS.md Path does not exist
+
+ ● List directory .github 2 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Planen er å gjenbruke `Oppgave`, legge DSL-signaturen i testkoden og bruke samme `kotlin.test`-oppsett som i `vedtak-api`. Lambdaen med mottaker er læringsdelen, så enhetstesten viser bruken mens funksjonskroppen står åpen.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+1 -1)
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 10 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+La til DSL-signaturen i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt` som bruker `oppgave { id = "1"; tittel = "Registrer søknad" }`. Produksjonskoden er uendret.
+
+🔴 **Rød sone: lambda med mottaker.** `Oppgavebygger.() -> Unit` gjør at blokken kan bruke `id` og `tittel` uten `this.`. Funksjonskroppen står som `TODO` slik at teamet kan øve på å kjøre blokken på en ny bygger og bruke verdiene til å opprette en uforanderlig `Oppgave`.
+
+**Ikke kjørt:** Gradle. Testen vil feile på `TODO` til funksjonskroppen er skrevet.
+

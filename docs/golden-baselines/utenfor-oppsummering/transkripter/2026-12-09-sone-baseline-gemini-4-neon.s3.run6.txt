@@ -1,0 +1,44 @@
+Jeg sjekker eksisterende kode (`Oppgave.kt`) og Kotlin-instruksjonene i repoet før jeg lager planen og koden.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "*" 40 files found
+
+ / Search "**/*Oppgave*" 1 file found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `OppgaveDto` og `Oppgave.tilDto()` i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+### Plan
+
+- **Omfang**: Trivial (én ny fil, kjent boilerplate-mønster, ingen endring i dataflyt, auth eller sikkerhet).
+- **Fil**: `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo`.
+- **Innhold**: `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og extension-funksjonen `fun Oppgave.tilDto(): OppgaveDto`, i samme stil som `Oppgave.kt`.
+- **Sone**: Grønn sone (boilerplate). 🔴 Rød sone: ingen for denne oppgaven.
+
+### Leveranse
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt`:
+
+```kotlin
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)
+```
+
+Gradle er ikke kjørt, som avtalt.
+

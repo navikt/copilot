@@ -1,0 +1,35 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "**/*.{kt,kts,yaml,yml}" 10 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/AGENTS.md" No matches found
+
+ / Search ".github/copilot*" No matches found
+
+ / Search "Kafka|KAFKA_|oppgaveId" in *.{kt,kts,yaml,yml} No matches found
+
+ / Search "src/test/**/*" No matches found
+
+**Fase 1: Avgrensing.** Kafka-konsumenten innfører en ny dataflyt. Jeg har ikke endret filer eller kjørt Gradle. Jeg legger til grunn at `oppgaveId` ikke er persondata, og at topic-ACL og Kafka-tilgang allerede er satt opp i Nais.
+
+`App.kt` starter i dag bare Ktor, og `nais.yaml` viser ikke Kafka-klientoppsettet. Tre valg er åpne før plan og kode:
+
+1. Hvilket TLS-oppsett skal konsumenten bruke i Nais?
+2. Skal HTTP-tjenesten fortsette å være klar hvis Kafka er utilgjengelig?
+3. Skal `demo-tjeneste` lese historiske meldinger eller starte ved slutten av topicet hvis gruppen ikke har lagrede offsets?
+
+Jeg fant ingen repo-lokal Copilot-konfigurasjon. Den kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 3/11 (tilkobling, feilhåndtering og oppstartsposisjon). Personvern og tilgang er avklart i bestillingen. Endringen erstatter ingen eksisterende flyt og endrer ikke meldingsformatet.
+

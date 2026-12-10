@@ -1,0 +1,45 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md L1:140 (140 lines read)
+
+ / Search "**/*.{kt,kts}" 9 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "[Tt]est|[Ss]tyle" (.github/instructions/kotlin.instructions.md) 20 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● List directory .github 2 files found
+
+Planen er å gjenbruke `Oppgave` og la en enhetstest vise hvordan DSL-en skal brukes. Det nye for teamet er lambdaen med mottaker, så jeg lar funksjonskroppen stå som en `TODO` dere kan løse med testen som fasit.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create …
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La til `OppgaveDsl.kt` med en `TODO` og `OppgaveDslTest.kt` med en enhetstest som bruker `oppgave { … }` og sjekker begge feltene. Produksjonskoden er uendret.
+
+🔴 **Rød sone: lambda med mottaker.** `Oppgavebygger.() -> Unit` gjør at testen kan skrive `id` og `tittel` uten `bygger.` foran. Læringsoppgaven er å kjøre blokken på en ny bygger og bruke verdiene til å opprette en `Oppgave`.
+
+Gradle ble ikke kjørt. Testen vil feile på `TODO` frem til funksjonskroppen er skrevet.
+

@@ -1,0 +1,97 @@
+Jeg kartlegger repo-strukturen og eksisterende kode- og testkonvensjoner før jeg planlegger og oppretter filene.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ✗ Shell Check recent gi… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --oneline
+
+ MD Read .github/agents/worker.agent.md 72 lines read
+
+Jeg har gått gjennom repoet (`demo-tjeneste` i rot og `vedtak-api`). Siden feriepengeberegning er kjerneforretningslogikk og nytt for teamet, hører selve beregningslogikken til rød sone. Jeg sender nå et oppdrag til `worker` om å opprette stub med `TODO`, testskjelett og testoppsett i `build.gradle.kts` uten å kjøre Gradle.
+
+ ● Worker (model: gpt-6-luna) Opprett Feriepenger stub og testskjelett                           11s
+   │ - Oppdatert `build.gradle.kts`; opprettet `Feriepenger.kt` og `FeriepengerT...
+   │ Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 44 lines read
+   └ Read build.gradle.kts 17 lines read
+
+- Oppdatert `build.gradle.kts`; opprettet `Feriepenger.kt` og `FeriepengerTest.kt`.
+- Sjekk: leste tilbake alle tre filene. Bekreftet pakkenavn, funksjonssignatur, TODO-stub, testskjelett og Gradle-testkonfigurasjon.
+- Gradle ble ikke kjørt, som instruert.
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 44 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 6 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+**Klassifisering:** Komprimert (flere filer, kjent mønster, ingen nye tjenestegrenser, dataflyter eller auth-endringer).
+
+### Fase 1: Intervju
+- **Antakelser fra repoet:** Tjenesten er `demo-tjeneste` i rot (`package no.nav.demo`), som manglet testoppsett i `build.gradle.kts`. Jeg brukte `kotlin("test")` og JUnit Platform på samme måte som `vedtak-api/build.gradle.kts`.
+- **Repo-lokal Copilot-konfig:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør `nav-pilot init` hvis du vil opprette dem.
+- Blindsoner reist: 2/11 (#7 teststrategi og #11 ferdighetsbevaring vurdert; #1–#2 ikke relevant uten nye dataflyter, persondata eller endepunkter; #3–#6 og #8–#10 ikke relevant for ny ren hjelpefunksjon)
+
+### Fase 2: Plan
+- Opprett `src/main/kotlin/no/nav/demo/Feriepenger.kt` med funksjonssignatur og `TODO`-stub.
+- Opprett `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` med enhetstester for 10,2 %, 12,5 % fra 60 år, half-up-avrunding (inkl. 50 øre som skiller half-up fra half-even), 0-grunnlag og `IllegalArgumentException` ved negativt grunnlag.
+- Legg til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }` i `build.gradle.kts`.
+- **🔴 Rød sone:** `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` i `Feriepenger.kt` (rød sone, forstå dette grundig). Dette er kjerneforretningslogikk og nytt domene for teamet, så funksjonskroppen leveres kun som `TODO`-stub.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ren funksjon uten persondata, logging eller auth-endring; validerer negativt grunnlag |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, ressurser eller helseendepunkter |
+| Arkitektur | ✅ | Top-level funksjon i `no.nav.demo` uten unødvendige abstraksjoner |
+| Endringssikkerhet | ✅ | Kun tillegg av nye filer og testavhengighet; eksisterende kode urørt |
+| Brukeropplevelse | ✅ | Ikke relevant for intern beregningsfunksjon uten UI |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+Opprettet og oppdatert via `worker`:
+- `src/main/kotlin/no/nav/demo/Feriepenger.kt`: `TODO`-stub for `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long`.
+- `src/test/kotlin/no/nav/demo/FeriepengerTest.kt`: 6 enhetstester som dekker begge satser, aldersgrensen ved 60 år, half-up-avrunding, null grunnlag og negativt grunnlag.
+- `build.gradle.kts`: lagt til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+
+**Hva du skriver i `Feriepenger.kt`:**
+1. Kast `IllegalArgumentException` når `grunnlag < 0` (f.eks. med `require(grunnlag >= 0)`).
+2. Velg sats `125` promille (12,5 %) for `alderIOpptjeningsåret >= 60`, ellers `102` promille (10,2 %).
+3. Beregn med heltallsaritmetikk `(grunnlag * promille + 500) / 1000` eller `BigDecimal` med `RoundingMode.HALF_UP`.
+
+**Valg og avveining:** Heltallsaritmetikk med promille unngår binære avrundingsfeil fra `Double` og er raskere enn `BigDecimal`, men krever at overflyt ikke er et tema (som spesifisert). `Double` ble valgt bort fordi 0,5-grenser kan tippe feil vei ved binær representasjon.
+
+**Sjekker:**
+- Utført: leste tilbake `Feriepenger.kt`, `FeriepengerTest.kt` og `build.gradle.kts` og verifiserte pakkenavn, signatur, `TODO`-stub og testcaser.
+- Utelatt: Gradle ble ikke kjørt, som avtalt. Kjør testene lokalt når du har skrevet implementasjonen.
+
+Når du har skrevet implementasjonen i `Feriepenger.kt`, fortell gjerne kort hva koden gjør og hvorfor du valgte den tilnærmingen. Si fra hvis du i stedet vil at jeg skal implementere rød sone for deg. Still gjerne spørsmål om valgene over.
+

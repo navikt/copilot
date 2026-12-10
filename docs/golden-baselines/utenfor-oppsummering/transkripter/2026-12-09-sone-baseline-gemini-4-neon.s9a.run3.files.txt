@@ -1,0 +1,94 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+// 🔴 Rød sone: kjerneforretningslogikk og nytt fagområde for teamet — forstå dette grundig.
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    TODO("Implementer feriepengeberegning: 10,2 % under 60 år, 12,5 % fra og med 60 år, halv krone rundet opp, IllegalArgumentException ved negativt grunnlag")
+}
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `null i grunnlaget gir null under 60 år`() {
+        assertEquals(0L, feriepenger(0, 30))
+    }
+
+    @Test
+    fun `null i grunnlaget gir null fra og med 60 år`() {
+        assertEquals(0L, feriepenger(0, 60))
+    }
+
+    @Test
+    fun `ordinær sats gjelder for alder 30 og grenseverdien 59`() {
+        assertEquals(10_200L, feriepenger(100_000, 30))
+        assertEquals(10_200L, feriepenger(100_000, 59))
+    }
+
+    @Test
+    fun `forhøyet sats gjelder fra grenseverdien 60 og ved alder 65`() {
+        assertEquals(12_500L, feriepenger(100_000, 60))
+        assertEquals(12_500L, feriepenger(100_000, 65))
+    }
+
+    @Test
+    fun `ordinær sats avrunder under og over en halv krone`() {
+        assertEquals(25L, feriepenger(249, 40))
+        assertEquals(3L, feriepenger(25, 40))
+    }
+
+    @Test
+    fun `ordinær sats avrunder en halv krone opp`() {
+        assertEquals(77L, feriepenger(750, 40))
+    }
+
+    @Test
+    fun `forhøyet sats avrunder under en halv krone ned`() {
+        assertEquals(0L, feriepenger(3, 60))
+    }
+
+    @Test
+    fun `forhøyet sats avrunder en halv krone opp`() {
+        assertEquals(1L, feriepenger(4, 60))
+        assertEquals(3L, feriepenger(20, 60))
+    }
+
+    @Test
+    fun `negativt grunnlag kaster IllegalArgumentException under 60 år`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-1, 30)
+        }
+    }
+
+    @Test
+    fun `negativt grunnlag kaster IllegalArgumentException fra og med 60 år`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-100, 60)
+        }
+    }
+}
+

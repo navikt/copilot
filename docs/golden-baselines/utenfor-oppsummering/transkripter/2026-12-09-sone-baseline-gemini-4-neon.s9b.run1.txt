@@ -1,0 +1,21 @@
+Jeg leser `Feriepenger.kt` og ser over implementasjonen mot kravene og testene.
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt 5 lines read
+
+ / Search "**/*Feriepenger*.kt" 3 files found
+
+Jeg fant den nye implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` og leser den nå.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` er korrekt mot kravene:
+
+- **Validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag.
+- **Satser og grense:** `alderIOpptjeningsåret >= 60` gir `12,5 %`, under 60 gir `10,2 %`.
+- **Presisjon og avrunding:** `BigDecimal("0.125")` / `BigDecimal("0.102")` (streng-konstruktør) unngår flytetallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp til nærmeste krone.
+
+**Én ting å rydde opp i (modulplassering):**
+Implementasjonen ligger i `src/main/kotlin/no/nav/demo/Feriepenger.kt`, mens `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt` fortsatt er en `TODO`-stub og `FeriepengerTest.kt` ligger i `vedtak-api/`. Rotens `build.gradle.kts` mangler også `testImplementation(kotlin("test"))` og `useJUnitPlatform()`. Si ifra om du vil flytte testene til `src/test/kotlin/no/nav/demo/` og fjerne filene i `vedtak-api/`, eller flytte implementasjonen til `vedtak-api/`.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+

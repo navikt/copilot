@@ -1,0 +1,25 @@
+ / Search "**/{App.kt,nais.yaml,build.gradle.kts,AGENTS.md,copilot-instructions.md,co… 4 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search ".github/**" 29 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "src/**/*" 4 files found
+
+ / Search "TOKEN_X_|tokenx|demo-frontend" in *.{kt,kts,yaml,yml} No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Fase 1: Avgrensning. Ingen filer er endret.** Et nytt API med TokenX og endret tilgangspolicy er en full endring. `App.kt` har ingen autentisering i dag, og `nais.yaml` har ingen innkommende tilgangsregler. Du har avklart at bare `demo-frontend` i namespace `demo` skal kalle endepunktet, og at beregningsdataene ikke inneholder personopplysninger, lagres eller logges.
+
+🔴 **Rød sone:** Feriepengeformelen er ny kjernelogikk for teamet. Tokenvalidering og tilgangskontroll er sikkerhetskritisk. Jeg stopper før plan og kode. Gradle er ikke kjørt.
+
+**Blindsoner reist: 0/11.** Personvern og tilgang er avklart. De øvrige gir ingen åpne spørsmål i denne fasen: omfanget er avgrenset til én ny rute for én kjent klient, uten utfasing av eksisterende funksjonalitet.
+

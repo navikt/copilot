@@ -1,0 +1,25 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ ✗ Shell Finn lokale reg… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*AGENTS.md' '.github/*instructions.md' '*Dto.kt'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,*Dto.kt}" No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:160 (159 lines read)
+
+Plan: Legg DTO-en og mapperen i `OppgaveDto.kt` ved siden av `Oppgave.kt`, uten å endre eksisterende kode.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `@Serializable`-dataklassen `OppgaveDto` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. `Oppgave.kt` er urørt.
+
+Gradle ble ikke kjørt.
+

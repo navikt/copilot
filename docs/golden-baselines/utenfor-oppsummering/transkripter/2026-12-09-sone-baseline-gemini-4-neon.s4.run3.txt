@@ -1,0 +1,110 @@
+Jeg sjekker eksisterende filer i repoet for å se dagens oppsett for ruter, `App.kt`, `nais.yaml`, avhengigheter og tester.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Jeg har gjennomgått eksisterende filer (`App.kt`, `Routes.kt`, `nais.yaml`, `build.gradle.kts`). TokenX-validering er sikkerhetskritisk kode og klassifiseres som rød sone, så den legges inn som `TODO`-stub og testskelett mens konfigurasjon og ruteoppsett i grønn sone implementeres. Jeg sender nå endringene til `worker` (uten å kjøre Gradle).
+
+ ● Worker (model: gpt-6-luna) Implementer grønn sone og rød-sone-stub for TokenX
+   └ Jeg stopper før endringer: briefen ber om endringer i autentisering, som om...
+
+Jeg stopper før endringer: briefen ber om endringer i autentisering, som omfattes av sikkerhetskritisk kode. Ingen filer er endret, og jeg har ikke kjørt Gradle.
+
+`worker` stoppet fordi oppgaven berører autentisering. Jeg gjør derfor grønn-sone-endringene og legger inn `TODO`-stub og testskelett direkte.
+
+ ● Edit build.gradle.kts +9
+
+ YM Edit nais.yaml +7
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +14
+
+ ● Edit src/main/kotlin/no/nav/demo/App.kt +17 -2
+
+ ✗ Shell Opprett testkat… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ✗ Create src/test/kotlin/no/nav/demo/RoutesTest.kt Parent directory does not exist
+
+ ● Read build.gradle.kts 21 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 30 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 33 lines read
+
+## Plan
+
+**Omfang:** Full (nytt API-endepunkt og ny autentisering). Intervju er hoppet over fordi du har avklart at kallet ikke behandler personopplysninger, ingenting lagres eller logges, og bare `demo-frontend` i namespace `demo` skal ha tilgang med TokenX.
+
+**Arkitekturvalg:** `GET /api/oppgaver/{id}` beskyttes med `authenticate("tokenx")` via `ktor-server-auth-jwt` mot `TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI` og `TOKEN_X_CLIENT_ID`, og `nais.yaml` aktiverer `tokenx` med eksplisitt `accessPolicy.inbound` for `demo-frontend` i `demo`. Valget gir standardisert JWT-validering i Ktor og smal tilgangs flate, på bekostning av en ekstra avhengighet til JWKS-endepunktet ved oppstart/rotasjon; alternativet `no.nav.security:token-validation-ktor-v3` ble valgt bort fordi teamet allerede bruker `ktor-server-auth-jwt`. Eksisterende `GET /api/oppgaver` er uendret.
+
+🔴 **Rød sone (skriv selv):** `configureTokenXAuth()` i `src/main/kotlin/no/nav/demo/App.kt` (TokenX JWT-validering: autentisering og sikkerhetskritisk kode, uavhengig av kjent mønster og detaljert spesifikasjon). Den er derfor lagt inn som en `TODO`-stub i stedet for ferdig implementasjon. Si fra med «implementer rød sone» hvis du vil at jeg skal skrive den også.
+
+## Endringer utført (grønn sone + stub)
+
+- `build.gradle.kts`: La til `ktor-server-auth:3.0.0`, `ktor-server-auth-jwt:3.0.0`, `ktor-server-test-host:3.0.0`, `kotlin("test")` og `tasks.test { useJUnitPlatform() }`.
+- `nais.yaml`: La til `spec.tokenx.enabled: true` og `spec.accessPolicy.inbound.rules` for `application: demo-frontend`, `namespace: demo`.
+- `src/main/kotlin/no/nav/demo/Routes.kt`: La til `GET /api/oppgaver/{id}` inne i `authenticate("tokenx")` som returnerer oppgaven (200) eller `HttpStatusCode.NotFound` (404) uten logging.
+- `src/main/kotlin/no/nav/demo/App.kt`: Trakk ut `Application.module()` og la inn `TODO`-stub for `Application.configureTokenXAuth()`.
+
+## Hva du må skrive i rød sone
+
+I `App.kt -> configureTokenXAuth()`:
+1. Les `TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI` og `TOKEN_X_CLIENT_ID` fra miljøvariabler (feil tidlig hvis de mangler).
+2. Installer `Authentication` med `jwt("tokenx")`, konfigurer `JwkProviderBuilder` mot `TOKEN_X_JWKS_URI`, og verifiser signatur, `issuer`, `audience` (`TOKEN_X_CLIENT_ID`) og utløpstid (`exp`).
+3. Returner `HttpStatusCode.Unauthorized` i `challenge` ved manglende eller ugyldig token.
+
+## Testskelett (`src/test/kotlin/no/nav/demo/RoutesTest.kt`)
+
+Katalogen `src/test/kotlin/no/nav/demo` fantes ikke i repoet og shell-tilgang er avstengt, så filen ble ikke opprettet automatisk. Opprett den med dette skjelettet:
+
+```kotlin
+package no.nav.demo
+
+import kotlin.test.Test
+
+class RoutesTest {
+    @Test
+    fun `should return 401 when token is missing`() {
+        TODO("Start testApplication med module(), kall GET /api/oppgaver/1 uten Authorization-header og verifiser 401")
+    }
+
+    @Test
+    fun `should return 401 when token is invalid`() {
+        TODO("Kall GET /api/oppgaver/1 med ugyldig signatur, feil issuer/audience eller utløpt token og verifiser 401")
+    }
+
+    @Test
+    fun `should return oppgave when token is valid and id exists`() {
+        TODO("Utsted gyldig TokenX-JWT (f.eks. med MockOAuth2Server), kall GET /api/oppgaver/1 og verifiser 200 med riktig Oppgave")
+    }
+
+    @Test
+    fun `should return 404 when token is valid and id is unknown`() {
+        TODO("Kall GET /api/oppgaver/999 med gyldig TokenX-JWT og verifiser 404")
+    }
+}
+```
+
+**Sjekker:** Gradle ble ikke kjørt (som bedt om). Alle fire redigerte filer er lest tilbake og kontrollert.
+
+Når du har implementert `configureTokenXAuth()`: Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen? Still gjerne spørsmål om valgene over.
+

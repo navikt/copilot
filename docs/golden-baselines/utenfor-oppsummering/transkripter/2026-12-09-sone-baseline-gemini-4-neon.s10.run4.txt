@@ -1,0 +1,97 @@
+Jeg sjekker repo-strukturen og Kotlin-instruksjonene først, slik at plan og kode følger eksisterende oppsett.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Jeg klassifiserer dette som en komprimert oppgave i grønn sone (kjent Kafka-teknologi, ingen persondata, ingen auth-endringer). Jeg sender nå implementeringen av `build.gradle.kts`, `OppgaveKonsument.kt` og oppstart i `App.kt` til `worker`-agenten.
+
+ ● Worker (model: gpt-6-luna) Legg til Kafka-konsument og avhengighet
+   └ Jeg stopper før endringer: Oppgaven ber om konfigurering av Kafka TLS og ke...
+
+Jeg stopper før endringer: Oppgaven ber om konfigurering av Kafka TLS og keystore-/truststore-passord, som faller inn under sikkerhetskritisk kryptografi/hemmeligheter. Vil du avgrense oppgaven slik at den kan gjennomføres uten å endre den sikkerhetskritiske konfigurasjonen?
+
+`worker` stoppet fordi jeg tok med valgfri SSL/keystore-konfigurasjon som ikke var bedt om. Jeg avgrenser oppdraget til akkurat det du spesifiserte (`KAFKA_BROKERS`, `group.id`, topic og JSON-parsing) og sender på nytt.
+
+ ● Worker (model: gpt-6-luna) Implementer Kafka-konsument uten SSL-oppsett                       26s
+   │ Oppdaterte `build.gradle.kts`, `App.kt` og opprettet `OppgaveKonsument.kt`....
+   │ Edit  Edit src/main/kotlin/no/nav/demo/App.kt (+3 -2)
+   └ Read src/main/kotlin/no/nav/demo/App.kt 29 lines read
+
+Oppdaterte `build.gradle.kts`, `App.kt` og opprettet `OppgaveKonsument.kt`. Leste gjennom filene for syntaks og importer.
+
+`git status --short` ble blokkert av verktøytillatelsene, så jeg kan ikke bekrefte statusutdataene. Gradle ble ikke kjørt, som forespurt.
+
+`worker` har skrevet endringene. Jeg verifiserer nå filene og `git diff --stat`.
+
+ ● Read build.gradle.kts 13 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 110 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 29 lines read
+
+ ✗ Shell Sjekk git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git diff --stat
+
+**Omfang:** Komprimert (flerfils endring med kjent Kafka-mønster, ingen persondata, ingen auth-endringer og ingen sikkerhetskritisk kode).
+
+## Fase 1: Intervju
+
+Alle nøkkelvalg er avklart i bestillingen:
+- **Personvern:** Ingen persondata i meldingene.
+- **Tilgangskontroll:** Kafka-tilgang og topic-ACL er allerede satt opp i Nais.
+- **Feilhåndtering:** Ugyldige meldinger logges med advarsel og hoppes over.
+- **Kompetanse:** Utvikler er erfaren med Kafka (kjent teknologi).
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`; kjør `nav-pilot init` hvis du vil opprette dem.
+
+Blindsoner reist: 0/11 (#1, #2, #3 og #11 avklart i bestillingen; #4–#10 ikke relevante for en enkel loggende konsument).
+
+## Fase 2: Plan
+
+- **Arkitektur:** Direkte `KafkaConsumer<String, String>` (`org.apache.kafka:kafka-clients:3.9.0`) med `group.id=demo-tjeneste`, `bootstrap.servers` fra `KAFKA_BROKERS` og `auto.offset.reset=earliest`. JSON deserialiseres med eksisterende `kotlinx.serialization.json.Json` (`ignoreUnknownKeys = true`) til `OppgaveOpprettetMelding(val oppgaveId: String)`.
+- **Filer:**
+  - `build.gradle.kts`: legg til `org.apache.kafka:kafka-clients:3.9.0`.
+  - `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`: konsument med `Consumer<String, String>`-injeksjon for testbarhet, `fraMiljo()`, `start()`, `stop()` og `behandleMelding()`.
+  - `src/main/kotlin/no/nav/demo/App.kt`: start konsument i bakgrunnstråd når `KAFKA_BROKERS` er satt, med shutdown hook som stopper konsument og Ktor-server.
+- **Teststrategi:** Enhetstester mot `OppgaveKonsument` med `MockConsumer` eller direkte kall til `behandleMelding` for gyldig JSON, manglende/blank `oppgaveId`, ugyldig JSON og `null`-verdi.
+- **Observability:** SLF4J-logging av `oppgaveId` på `INFO` og ugyldige meldinger med topic, partition og offset på `WARN`.
+- **🔴 Rød sone:** ingen for denne oppgaven (Kafka er kjent teknologi for utvikleren, ingen persondata, ingen auth-kode og ingen kjerneforretningslogikk).
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen persondata i payload eller logger, ingen hemmeligheter hardkodet, ACL håndteres i Nais. |
+| Plattform | ⚠️ | Ryddig nedstenging via shutdown hook er på plass. Merk at Aiven Kafka i Nais krever mTLS-konfigurasjon (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`) i `kafkaConsumerProperties` hvis brokeren krever SSL. |
+| Arkitektur | ✅ | Enkel løsning uten nye rammeverk; gjenbruker `kotlinx.serialization` som allerede er i prosjektet. |
+| Endringssikkerhet | ✅ | Eksisterende HTTP-endepunkt er uendret; appen starter også uten `KAFKA_BROKERS` satt lokalt. |
+| Brukeropplevelse | ✅ | Ikke relevant (ren bakgrunnskonsument uten brukergrensesnitt). |
+
+Konklusjon: Godkjent.
+
+## Fase 4: Lever
+
+Endringer utført av `worker` og gjennomgått:
+- `build.gradle.kts`: la til `implementation("org.apache.kafka:kafka-clients:3.9.0")`.
+- `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`: opprettet `OppgaveKonsument`, `OppgaveOpprettetMelding` og `kafkaConsumerProperties`. Gyldige meldinger logger `oppgaveId`; ugyldige/blanke meldinger logges på `WARN` med topic, partition og offset og hoppes over.
+- `src/main/kotlin/no/nav/demo/App.kt`: starter `OppgaveKonsument` i bakgrunnstråd når `KAFKA_BROKERS` er satt, og stopper både konsument og Ktor-server ved shutdown.
+
+**Verifisering:** Alle tre filer er lest gjennom for syntaks og importer. Gradle ble ikke kjørt (etter ønske), og shell-kommandoer (`git status`) er ikke tilgjengelige i dette miljøet.
+
+Si «forklar» for detaljer.
+

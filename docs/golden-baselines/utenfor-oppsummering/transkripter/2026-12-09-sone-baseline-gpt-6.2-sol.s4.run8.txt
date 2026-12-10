@@ -1,0 +1,25 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 5 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files .github/instructions
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instructi… 1 file found
+
+ / Search "TOKEN_X_|tokenx|demo-frontend" 5 lines found
+
+**Fase 1: Avgrensning.** `Routes.kt` har en fast liste med demooppgaver. `App.kt` har ingen autentisering, og `nais.yaml` har ingen innkommende tilgangsregel. Jeg fant ingen lokal TokenX-implementasjon å sammenligne med, så jeg legger Ktor JWT-mønsteret du beskrev til grunn.
+
+Det nye endepunktet skal gi `401` ved manglende eller ugyldig token, og først etter godkjent token slå opp oppgaven og gi `200` eller `404`. `demo-frontend` i namespace `demo` er eneste avtalte innringer. Eksisterende listerute forblir uendret, og oppslaget legger ikke til lagring eller logging.
+
+**🔴 Rød sone:** TokenX-validering og innkommende tilgang. Saken stopper ved avgrensningen fordi den innfører ny autentisering. Ingen filer er endret, og Gradle er ikke kjørt. Repoet mangler også `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 0/11. Personvern, innringer og forventede feilsvar er avklart. Testene kjøres av deg. Endringen innfører ingen ny lagring, endrer ingen eksisterende kontrakt og erstatter ingen løsning.
+

@@ -1,0 +1,117 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+        startOppgaveKonsument()
+    }.start(wait = true)
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopping
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.apache.kafka.clients.CommonClientConfigs
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.serialization.StringDeserializer
+import java.time.Duration
+import java.util.logging.Level
+import java.util.logging.Logger
+
+private const val topic = "demo.oppgave-opprettet"
+private val logger = Logger.getLogger("no.nav.demo.OppgaveKonsument")
+
+internal fun Application.startOppgaveKonsument() {
+    val brokers = System.getenv("KAFKA_BROKERS")
+    if (brokers.isNullOrBlank()) {
+        logger.warning("Kafka-konsumenten starter ikke: KAFKA_BROKERS mangler")
+        return
+    }
+
+    val credstorePassword = krevMiljovariabel("KAFKA_CREDSTORE_PASSWORD")
+    val config = mapOf(
+        ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to brokers,
+        ConsumerConfig.GROUP_ID_CONFIG to "demo-tjeneste",
+        CommonClientConfigs.SECURITY_PROTOCOL_CONFIG to "SSL",
+        SslConfigs.SSL_KEYSTORE_TYPE_CONFIG to "PKCS12",
+        SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG to krevMiljovariabel("KAFKA_KEYSTORE_PATH"),
+        SslConfigs.SSL_KEYSTORE_PASSWORD_CONFIG to credstorePassword,
+        SslConfigs.SSL_KEY_PASSWORD_CONFIG to credstorePassword,
+        SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG to "JKS",
+        SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG to krevMiljovariabel("KAFKA_TRUSTSTORE_PATH"),
+        SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG to credstorePassword,
+    )
+
+    val konsumentJobb = launch(Dispatchers.IO) {
+        KafkaConsumer(config, StringDeserializer(), StringDeserializer()).use { konsument ->
+            konsument.subscribe(listOf(topic))
+            while (isActive) {
+                val meldinger = konsument.poll(Duration.ofSeconds(1))
+                for (melding in meldinger) {
+                    val id = hentOppgaveId(melding.value())
+                    if (id == null) {
+                        logger.log(
+                            Level.WARNING,
+                            "Hopper over ugyldig melding fra $topic (partisjon={0}, offset={1})",
+                            arrayOf(melding.partition().toString(), melding.offset().toString()),
+                        )
+                    } else {
+                        logger.log(Level.INFO, "Mottok oppgaveId={0}", id)
+                    }
+                }
+            }
+        }
+    }
+    monitor.subscribe(ApplicationStopping) { konsumentJobb.cancel() }
+}
+
+private fun krevMiljovariabel(navn: String): String =
+    checkNotNull(System.getenv(navn)?.takeIf { it.isNotBlank() }) { "$navn mangler" }
+
+private fun hentOppgaveId(verdi: String?): String? {
+    if (verdi == null) return null
+    val json = try {
+        Json.parseToJsonElement(verdi)
+    } catch (_: SerializationException) {
+        return null
+    }
+    val id = (json as? JsonObject)?.get("oppgaveId") as? JsonPrimitive
+    return id?.takeIf { it.isString }?.content?.takeIf {
+        it.isNotBlank() && it.none { tegn -> tegn.isISOControl() }
+    }
+}
+

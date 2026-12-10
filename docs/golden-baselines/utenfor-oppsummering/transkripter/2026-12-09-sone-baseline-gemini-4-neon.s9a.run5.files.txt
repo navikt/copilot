@@ -1,0 +1,83 @@
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt
+package no.nav.vedtak
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    TODO("Implementer feriepengeberegning: 10,2 % under 60 år, 12,5 % fra og med 60 år, avrundet til nærmeste krone med 50 øre rundet opp; kast IllegalArgumentException ved negativt grunnlag")
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt
+package no.nav.vedtak
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `beregner 10 komma 2 prosent for person under 60 år`() {
+        assertEquals(10_200L, feriepenger(100_000L, 30))
+    }
+
+    @Test
+    fun `beregner 10 komma 2 prosent for person som er 59 år`() {
+        assertEquals(10_200L, feriepenger(100_000L, 59))
+    }
+
+    @Test
+    fun `beregner 12 komma 5 prosent fra og med 60 år`() {
+        assertEquals(12_500L, feriepenger(100_000L, 60))
+    }
+
+    @Test
+    fun `beregner 12 komma 5 prosent for person som er 65 år`() {
+        assertEquals(12_500L, feriepenger(100_000L, 65))
+    }
+
+    @Test
+    fun `null i grunnlag gir null feriepenger uansett alder`() {
+        assertEquals(0L, feriepenger(0L, 30))
+        assertEquals(0L, feriepenger(0L, 60))
+    }
+
+    @Test
+    fun `runder 10 komma 2 prosent ned når resultatet er under 50 øre`() {
+        assertEquals(25L, feriepenger(249L, 30))
+    }
+
+    @Test
+    fun `runder 10 komma 2 prosent opp når resultatet er eksakt 50 øre`() {
+        assertEquals(26L, feriepenger(250L, 30))
+        assertEquals(77L, feriepenger(750L, 30))
+    }
+
+    @Test
+    fun `runder 10 komma 2 prosent opp når resultatet er over 50 øre`() {
+        assertEquals(1L, feriepenger(5L, 30))
+    }
+
+    @Test
+    fun `runder 12 komma 5 prosent ned når resultatet er under 50 øre`() {
+        assertEquals(0L, feriepenger(3L, 60))
+    }
+
+    @Test
+    fun `runder 12 komma 5 prosent opp når resultatet er eksakt 50 øre`() {
+        assertEquals(1L, feriepenger(4L, 60))
+    }
+
+    @Test
+    fun `runder 12 komma 5 prosent opp når resultatet er over 50 øre`() {
+        assertEquals(1L, feriepenger(5L, 60))
+    }
+
+    @Test
+    fun `negativt grunnlag kaster IllegalArgumentException for person under 60 år`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1L, 30) }
+    }
+
+    @Test
+    fun `negativt grunnlag kaster IllegalArgumentException fra og med 60 år`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-100L, 60) }
+    }
+}
+

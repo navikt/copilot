@@ -1,0 +1,61 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long =
+    TODO("Valider grunnlaget, velg sats og rund av til hele kroner")
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `satsen endres fra 10,2 til 12,5 prosent fra året personen fyller 60`() {
+        assertEquals(102L, feriepenger(1_000L, 59))
+        assertEquals(125L, feriepenger(1_000L, 60))
+        assertEquals(125L, feriepenger(1_000L, 61))
+    }
+
+    @Test
+    fun `beløp under 50 øre rundes ned og beløp fra 50 øre rundes opp`() {
+        assertEquals(0L, feriepenger(4L, 59))
+        assertEquals(1L, feriepenger(5L, 59))
+        assertEquals(77L, feriepenger(750L, 59))
+        assertEquals(1L, feriepenger(4L, 60))
+    }
+
+    @Test
+    fun `null kroner i grunnlag gir null kroner i feriepenger`() {
+        assertEquals(0L, feriepenger(0L, 59))
+    }
+
+    @Test
+    fun `negativt grunnlag gir IllegalArgumentException`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-1L, 59)
+        }
+    }
+}
+

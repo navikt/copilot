@@ -1,0 +1,33 @@
+ ✗ Shell Finn tjenesteko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && rg --files --hidden -g '!.git' -g 'AGENTS.md' -g '*copilot*instructions.md'
+   -g '*.kt' -g '*.gradle.kts' -g '*nais*.yaml' -g '*nais*.yml' -g 'README.md'
+
+ / Search "**/{AGENTS.md,*copilot*instructions.md,*.kt,*.gradle.kts,*nais*.yaml,*nai… 11 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search ".github/**/*" 29 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search "TokenX|TOKEN_X_|demo-frontend|api/oppgaver" in *.{kt,kts,yaml,yml,md} 10 lines found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+**Fase 1: Avklaring. Ingen filer endret.** Nytt endepunkt og ny autentisering må avklares før plan og kode. Jeg fant Ktor 3.0.0, et eksisterende `GET /api/oppgaver` uten autentisering i Ktor og et `nais.yaml` uten `accessPolicy`. Jeg legger til grunn at bare `demo/demo-frontend` skal kalle feriepengeendepunktet, og at beregningsdata verken lagres eller logges.
+
+1. **Personvern (#1):** Er alder og grunnlag hypotetiske verdier, eller gjelder de personen TokenX-tokenet representerer? I det siste tilfellet kan verdiene være personopplysninger selv om JSON-kroppen ikke inneholder navn eller fødselsnummer.
+2. **Endringspåvirkning (#6):** Skal dagens tilgang til `GET /api/oppgaver` bevares når `accessPolicy.inbound` endres for hele tjenesten?
+
+🔴 **Rød sone:** Feriepengeformelen er ny for teamet, og TokenX-valideringen styrer tilgangen. Gradle ble ikke kjørt. Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`; de kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#1, #6). Kaller, krav til 401 og enhetstester er oppgitt. Ingen ny teamavhengighet, migrering eller utfasing er beskrevet. Overvåking tas i planen; læringsbehovet er avklart.
+

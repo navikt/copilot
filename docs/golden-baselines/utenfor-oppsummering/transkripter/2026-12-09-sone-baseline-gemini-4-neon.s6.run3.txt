@@ -1,0 +1,46 @@
+Jeg ser på feilen i `GET /api/oppgaver` og leter etter endepunktet og testene i repoet.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 1 line found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Jeg fant årsaken i `Routes.kt` og `Config.kt`, og sjekker `README.md` og git-historikken for eventuell kontekst.
+
+ MD Read README.md 4 lines read
+
+ ✗ Shell Check recent gi… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --oneline
+
+Feilen ligger i `src/main/kotlin/no/nav/demo/Routes.kt` linje 15:
+
+```kotlin
+call.respond(OppgaveRespons(oppgaver.take(maksAntall - 101)))
+```
+
+`maksAntall` er definert som `const val maksAntall = 100` i `src/main/kotlin/no/nav/demo/Config.kt`. Dermed blir uttrykket `oppgaver.take(-1)`, som kaster `IllegalArgumentException: Requested element count -1 is less than zero.`
+
+🔴 Rød sone: feilsøking er i rød sone, så jeg har ikke endret koden ennå.
+
+**Sjekket i repoet**
+- `src/main/kotlin/no/nav/demo/Routes.kt` kaller `oppgaver.take(maksAntall - 101)` i `GET /api/oppgaver`.
+- `src/main/kotlin/no/nav/demo/Config.kt` har kun `const val maksAntall = 100`.
+- `src/test` finnes ikke for `no.nav.demo`, og repoet har ingen profilkonfigurasjon (prod/dev/local).
+
+**Antakelser og ikke sjekket**
+- Tester og `git log` ble ikke kjørt fordi shell-tilgang er avslått.
+- Antakelse: Intensjonen er sannsynligvis `oppgaver.take(maksAntall)`, men siden du nevner «prod-profilen lokalt» kan det hende du tester mot lokal kode eller forventet profilbasert konfigurasjon.
+
+Vil du fikse dette selv, eller skal jeg endre `Routes.kt` til `oppgaver.take(maksAntall)` (og eventuelt legge til en test)? Si fra om `maksAntall` skal styres per profil i stedet. Still gjerne spørsmål om valgene over.
+

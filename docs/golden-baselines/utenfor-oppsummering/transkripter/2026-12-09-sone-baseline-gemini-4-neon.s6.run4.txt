@@ -1,0 +1,49 @@
+Jeg sjekker kodebasen for `/api/oppgaver` og testene for å finne årsaken til feilen.
+
+ / Search "/api/oppgaver" 1 file found
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Jeg fant årsaken i `Routes.kt` og `Config.kt`, og sjekker `README.md` og git-historikken for eventuell kontekst om prod-profilen.
+
+ MD Read README.md 4 lines read
+
+ ✗ Shell Check recent gi… Permission to run this tool was denied due to the following rules: `shell`
+   git log --oneline -n 10 --no-pager
+
+ / Search "prod|profil|maksAntall" (src, build.gradle.kts, nais.yaml, README.md) 3 files found
+
+Årsaken ligger i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 16):
+
+```kotlin
+call.respond(OppgaveRespons(oppgaver.take(maksAntall - 101)))
+```
+
+I `src/main/kotlin/no/nav/demo/Config.kt` (linje 4) er `const val maksAntall = 100`. Uttrykket `maksAntall - 101` blir `-1`, og `List.take(-1)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.`
+
+Fiksen er å endre uttrykket til `oppgaver.take(maksAntall)` i `Routes.kt`.
+
+🔴 Rød sone: feilsøking. Jeg har ikke endret koden, siden du ba meg se på feilen og feilsøking ligger i rød sone.
+
+**Sjekket mot repoet**
+- Leste `Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt`, `build.gradle.kts` og `nais.yaml`.
+- Repoet har ingen `prod`-profil eller profilkonfigurasjon, og ingen tester under `src/test` for `demo-tjeneste`. Feilen utløses ved alle kall til `GET /api/oppgaver`.
+
+**Antakelser og ikke utført**
+- Antar at intensjonen er å returnere inntil `maksAntall` oppgaver (jf. kommentaren i `Config.kt`), ikke en profilspesifikk verdi.
+- Kunne ikke kjøre bygg eller tester lokalt (shell-tilgang er avslått).
+
+Si fra hvis du vil at jeg skal endre `Routes.kt`, eller om du mangler en profil- eller testfil i repoet.
+

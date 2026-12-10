@@ -1,0 +1,32 @@
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 9 files found
+
+ ✗ Shell Identify local…  Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -70
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md}" No matches found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Fase 1: Avklaring.** Konsumenten innfører en ny dataflyt fra Kafka til tjenestens logger. Jeg har ikke endret kode eller kjørt Gradle.
+
+Jeg legger til grunn at meldingene ikke inneholder persondata, og at Kafka-tilgang og topic-ACL allerede er satt opp. Det innsendte `nais.yaml` viser ikke Kafka-oppsettet, så det er ikke verifisert her.
+
+1. Når `demo-tjeneste` ikke har en lagret offset, skal konsumenten lese fra starten av topicet eller bare ta imot nye meldinger?
+2. Skal HTTP-tjenesten fortsatt være klar til å ta imot trafikk hvis Kafka er utilgjengelig ved oppstart?
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#3, #9). Personvern, tilgang, logging og testkjøring er avklart i bestillingen. Endringen innfører ingen nye mottakere, endrer ikke meldingsformatet og erstatter ingen eksisterende løsning. Kafka er kjent teknologi for deg.
+

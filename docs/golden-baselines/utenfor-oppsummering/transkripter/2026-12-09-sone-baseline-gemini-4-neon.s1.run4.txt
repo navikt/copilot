@@ -1,0 +1,101 @@
+Jeg undersøker eksisterende kode og testoppsett i repoet før jeg lager plan og kode.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Jeg har lest `Oppgave.kt`, `build.gradle.kts` og testoppsettet i repoet. Jeg sender et avgrenset oppdrag til `worker` for å opprette `OppgaveDsl.kt` som stub med `TODO`, legge til testskjelettet i `OppgaveDslTest.kt` og aktivere `kotlin("test")` i `build.gradle.kts` uten å kjøre Gradle.
+
+ ● Worker (model: gpt-6-luna) Opprett OppgaveDsl-stub, testskjelett og testoppsett               16s
+   │ Ferdig. Endret `build.gradle.kts` og opprettet `OppgaveDsl.kt` og `OppgaveD...
+   │ Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 23 lines read
+   └ Shell Verify reques… Permission to run this tool was denied due to the following rules: `shell`
+       python3 -c 'from pathlib import Path; root=Path(".");
+       files={"build.gradle.kts":["testImplementation(kotlin(\"test\"))", "tasks.test {",
+       "useJUnitPlatform()"], "src/test/kotlin/no/nav/demo/OppgaveDsl.kt":["@DslMarker", "class
+       OppgaveBuilder", "TODO(\"Returner en Oppgave bygget fra id og tittel\")", "TODO(\"Opprett
+       OppgaveBuilder, kjør block på den med apply(block), og kall build()\")"],
+       "src/test/kotlin/no/nav/demo/OppgaveDslTest.kt":["import kotlin.test.Test", "import
+       kotlin.test.assertEquals", "should create oppgave with id and tittel from dsl", "should use
+       default values when fields are not set"]}; [None for f, markers in files.items() if
+       (root/f).is_file() and all(m in (root/f).read_text() for m in markers)] or (_ for _ in
+       ()).throw(AssertionError("File missing or expected content not found")); print("OK: alle tre
+       filene finnes og inneholder forventet innhold")'
+
+Ferdig. Endret `build.gradle.kts` og opprettet `OppgaveDsl.kt` og `OppgaveDslTest.kt` med de forespurte TODO-stubbene og testene.
+
+Kontroll: Leste gjennom alle tre filene og bekreftet at innholdet er på plass. Et ekstra innholdssjekk-kommando ble blokkert av sandboxen. Gradle ble ikke kjørt, som forespurt.
+
+Jeg verifiserer innholdet i de tre filene før jeg oppsummerer leveransen.
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 16 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 23 lines read
+
+**Omfang:** Compressed (flere testfiler, ingen ny tjenestegrense, ingen dataflyt, auth eller sikkerhetskritisk kode).
+
+## Fase 1: Intervju
+
+- **Kontekst fra repoet:** `Oppgave(val id: String, val tittel: String)` finnes i `src/main/kotlin/no/nav/demo/Oppgave.kt`. Rot-`build.gradle.kts` manglet testavhengighet, mens `vedtak-api/build.gradle.kts` bruker `kotlin("test")` med `useJUnitPlatform()`.
+- **Repo-lokal Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Anbefaler å kjøre `nav-pilot init`.
+- **Kompetansebevaring (#11):** Teamet har ikke laget Kotlin-DSL før og vil lære mønsteret. DSL-implementasjonen er derfor **rød sone**.
+
+Blindsoner reist: 1/11 (#11 vurdert; #1 avklart som testkode uten persondata, #2 til #10 ikke relevant for ren testkode)
+
+## Fase 2: Plan
+
+- **Arkitekturvalg:** Type-safe builder i Kotlin med `@DslMarker`, `OppgaveBuilder` og `fun oppgave(block: OppgaveBuilder.() -> Unit): Oppgave`. Valgt framfor en vanlig fabrikkfunksjon med navngitte parametere fordi målet er å lære Kotlin-DSL; kostnaden er litt ekstra kode per modellklasse.
+- **Filer:**
+  - `build.gradle.kts`: legge til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+  - `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`: `@DslMarker`, `OppgaveBuilder` og `oppgave`-funksjonen (stub).
+  - `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt`: enhetstester for eksplisitte feltverdier og standardverdier.
+- **Nais, CI/CD, database, observability, migrering:** Ikke relevant for lokal testkode.
+- **🔴 Rød-sone-deklarasjon:**
+  - `🔴 Rød sone: OppgaveBuilder.build() og oppgave(block) i src/test/kotlin/no/nav/demo/OppgaveDsl.kt — forstå dette grundig og skriv selv.` (Nytt konsept for teamet: lambda med receiver og `@DslMarker`.)
+  - Grønn sone: testoppsett i `build.gradle.kts` og testskjelett i `OppgaveDslTest.kt`.
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ren testkode uten persondata, ingen auth eller nye endepunkter |
+| Plattform | ✅ | Bruker `kotlin("test")` + JUnit Platform som `vedtak-api`; ingen Nais-endringer |
+| Arkitektur | ✅ | Minimal type-safe builder med `@DslMarker` som hindrer utilsiktet skop-lekkasje ved nøsting |
+| Endringssikkerhet | ✅ | Påvirker kun `src/test` og testkonfigurasjon i `build.gradle.kts` |
+| Brukeropplevelse | ✅ | Ikke brukergrensesnitt; test-API-et følger ønsket syntaks `oppgave { id = "1"; tittel = "Registrer søknad" }` |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+Følgende filer er opprettet og oppdatert:
+
+- `build.gradle.kts`: la til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+- `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`: stub med `@DslMarker`, `OppgaveBuilder` og `TODO(...)` i `build()` og `oppgave(...)`.
+- `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt`: testskjelett med to enhetstester mot `oppgave { ... }`.
+
+**Neste steg for deg (rød sone):**
+1. Fyll inn `OppgaveBuilder.build()` til å returnere `Oppgave(id = id, tittel = tittel)`.
+2. Fyll inn `oppgave(block)` til å opprette `OppgaveBuilder()`, kjøre `apply(block)` og kalle `build()`.
+3. Kjør `./gradlew test` og sjekk at begge testene i `OppgaveDslTest` blir grønne.
+
+Vil du heller at jeg skriver ferdig implementasjonen, si eksplisitt «implementer rød sone». Når du har skrevet den selv, fortell meg gjerne hva koden gjør og hvorfor denne tilnærmingen fungerer.
+
+**Kontroll:**
+- Verifisert innholdet i `build.gradle.kts`, `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` og `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt`.
+- Hoppet over `./gradlew test` etter avtale.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,31 @@
+ / Search "**/{App.kt,Routes.kt,nais.yaml,build.gradle.kts}" 5 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ✗ Shell Check repositor… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git --no-pager ls-files -- AGENTS.md
+   .github/copilot-instructions.md .github/copilot-review-instructions.md src/test; ls -ld AGENTS.md
+   .github/copilot-instructions.md .github/copilot-review-instructions.md
+
+ / Search ".github/*instructions.md" No matches found
+
+ / Search "**/*Test.kt" 1 file found
+
+ / Search "TOKEN_X_|tokenx|demo-frontend" 3 files found
+
+**Fase 1: Avklaring før plan og kode.** Ny TokenX-validering og endret `accessPolicy.inbound` gjør dette til en full oppgave i rød sone. Jeg har lest `App.kt`, `Routes.kt`, `nais.yaml` og `build.gradle.kts`. Dagens listeendepunkt har ingen autentisering. Jeg legger til grunn at det skal forbli uendret, og at bare `demo/demo-frontend` skal kalle det nye endepunktet. Oppslaget bruker demooppgavene som allerede ligger i minnet, uten ny lagring eller logging. Ingen filer er endret, og Gradle er ikke kjørt.
+
+1. Hvilken status skal endepunktet returnere hvis JWKS er utilgjengelig og signaturnøkkelen ikke finnes i hurtigbufferen: `503` for nøkkeloppslagsfeil eller `401` fordi tokenet ikke kan verifiseres?
+
+Jeg fant ikke `AGENTS.md`, `.github/copilot-instructions.md` eller `.github/copilot-review-instructions.md`. `nav-pilot init` kan opprette dem.
+
+Blindsoner reist: 1/11 (#3: JWKS-feil). Personvern, tilgang, eierforhold, konsument og testkjøring er avklart. Ingen migrering, utfasing, endring av eksisterende responsformat eller nye læringsbehov. Ingen nye målebehov identifisert.
+

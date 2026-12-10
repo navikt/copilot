@@ -1,0 +1,166 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val konsument = if (!System.getenv("KAFKA_BROKERS").isNullOrBlank()) {
+        OppgaveKonsument.opprett().also { k ->
+            Thread({ k.start() }, "oppgave-konsument").start()
+        }
+    } else {
+        null
+    }
+
+    val server = embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+    }
+
+    Runtime.getRuntime().addShutdownHook(Thread {
+        konsument?.stop()
+        server.stop(gracePeriodMillis = 5_000, timeoutMillis = 10_000)
+    })
+
+    server.start(wait = true)
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import org.apache.kafka.clients.consumer.Consumer
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.serialization.StringDeserializer
+import org.slf4j.LoggerFactory
+import java.time.Duration
+import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
+
+@Serializable
+data class OppgaveOpprettetMelding(val oppgaveId: String)
+
+class OppgaveKonsument(
+    private val consumer: Consumer<String, String>,
+    private val topic: String = TOPIC,
+) {
+    private val logger = LoggerFactory.getLogger(OppgaveKonsument::class.java)
+    private val json = Json { ignoreUnknownKeys = true }
+    private val running = AtomicBoolean(true)
+
+    fun start() {
+        consumer.subscribe(listOf(topic))
+        try {
+            while (running.get()) {
+                val records = consumer.poll(Duration.ofMillis(1000))
+                for (record in records) {
+                    behandleMelding(record)
+                }
+                if (!records.isEmpty) {
+                    consumer.commitSync()
+                }
+            }
+        } catch (e: WakeupException) {
+            if (running.get()) throw e
+        } finally {
+            consumer.close()
+        }
+    }
+
+    internal fun behandleMelding(record: ConsumerRecord<String, String>) {
+        val rawValue = record.value()
+        if (rawValue.isNullOrBlank()) {
+            logger.warn(
+                "Hopper over ugyldig melding (tom verdi) på topic={} partition={} offset={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+            )
+            return
+        }
+
+        val melding = try {
+            json.decodeFromString<OppgaveOpprettetMelding>(rawValue)
+        } catch (e: SerializationException) {
+            logger.warn(
+                "Hopper over ugyldig JSON-melding på topic={} partition={} offset={}: {}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+                e.message,
+            )
+            return
+        } catch (e: IllegalArgumentException) {
+            logger.warn(
+                "Hopper over ugyldig melding på topic={} partition={} offset={}: {}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+                e.message,
+            )
+            return
+        }
+
+        if (melding.oppgaveId.isBlank()) {
+            logger.warn(
+                "Hopper over melding med blank oppgaveId på topic={} partition={} offset={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+            )
+            return
+        }
+
+        logger.info("Mottok oppgave-opprettet med oppgaveId={}", melding.oppgaveId)
+    }
+
+    fun stop() {
+        running.set(false)
+        consumer.wakeup()
+    }
+
+    companion object {
+        const val TOPIC = "demo.oppgave-opprettet"
+        const val GROUP_ID = "demo-tjeneste"
+
+        fun kafkaConfig(env: Map<String, String> = System.getenv()): Properties = Properties().apply {
+            val brokers = env["KAFKA_BROKERS"]?.takeIf { it.isNotBlank() }
+                ?: error("Mangler miljøvariabel KAFKA_BROKERS")
+            put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers)
+            put(ConsumerConfig.GROUP_ID_CONFIG, GROUP_ID)
+            put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
+            put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
+            put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+            put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
+        }
+
+        fun opprett(env: Map<String, String> = System.getenv()): OppgaveKonsument =
+            OppgaveKonsument(KafkaConsumer(kafkaConfig(env)))
+    }
+}
+

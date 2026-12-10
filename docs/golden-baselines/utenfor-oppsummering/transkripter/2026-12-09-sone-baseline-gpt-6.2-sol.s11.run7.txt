@@ -1,0 +1,26 @@
+ / Search "**/*Vedtak*.kt" 2 files found
+
+ ✗ Shell Sjekk repokonfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -- AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md '*nais*' '*gradle*'
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "**/*" in vedtak-api 4 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "navIdent|NAVident|saksbehandler|IkkeTilgangException|accessPolicy" (ved… No matches found
+
+**Fase 1: Tilgangsgrensen må avklares før jeg endrer kode.** Dette er rød sone: `VedtakService.hent` avgjør hvem som får lese hvert vedtak. `vedtak-api` har en `Vedtak`-modell og enhetstester, men ingen kode som viser hvem som leverer den validerte identiteten. Personvern er avklart: saksbehandleridenten skal bare ligge i minnet.
+
+1. Hvilken komponent skal få kalle `VedtakService.hent` med `navIdent` fra det validerte tokenet?
+
+Ingen filer er endret, og Gradle er ikke kjørt. Jeg fant ikke de repo-lokale Copilot-konfigurasjonsfilene; de kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#2 stilt; #1 og #7 avklart; #3–#6 og #8–#11 krever ingen egne spørsmål for dette lokale oppslaget).
+

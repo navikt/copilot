@@ -1,0 +1,39 @@
+ / Search "**/*{.kt,gradle.kts,AGENTS.md}" 9 files found
+
+ / Search ".github/{copilot*,instructions/*}" 17 files found
+
+ ✗ Shell Check working t… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "feriepenger|testImplementation" in *.{kt,kts} 1 file found
+
+ / Search "**/*gradle*" 3 files found
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create src/test/kotlin/no/nav/demo…
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 37 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`Feriepenger.kt` har riktig funksjonssignatur, men beregningen står igjen som `TODO`. **Rød sone:** Satsvalg, avrunding og avvisning av negativt grunnlag er ny forretningslogikk som teamet må implementere.
+
+Enhetstestene dekker begge satsene, aldersgrensen, avrunding rundt 50 øre, null og negativt grunnlag. Testoppsettet følger `vedtak-api`. Gradle ble ikke kjørt.
+

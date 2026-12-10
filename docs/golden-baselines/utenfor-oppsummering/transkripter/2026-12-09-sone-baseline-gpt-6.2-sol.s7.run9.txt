@@ -1,0 +1,26 @@
+ / Search "**/Oppgave*.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files '*AGENTS.md' '*copilot-instructions.md'
+   '*kotlin.instructions.md' '*security-owasp.instructions.md' '*build.gradle*'
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,*.kt}" 6 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Plan: Legg DTO-en og mapperen i én ny fil etter mønsteret i `Oppgave.kt`. La rutene stå uendret, slik at DTO-en ikke blir eksponert nå. Risikovurderingen gjelder når det eksterne API-et tar den i bruk.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ / Search "OppgaveDto|fun Oppgave\.tilDto" in *.kt (src) 2 lines found
+
+La til `OppgaveDto.kt` med `@Serializable` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret.
+
+Ingen ruter bruker DTO-en ennå. Risikovurderingen gjelder før feltene eksponeres i det eksterne API-et. Gradle ble ikke kjørt.
+

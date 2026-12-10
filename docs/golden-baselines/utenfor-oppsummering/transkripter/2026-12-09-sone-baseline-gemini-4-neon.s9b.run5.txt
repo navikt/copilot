@@ -1,0 +1,22 @@
+Jeg leser `Feriepenger.kt` for å gå gjennom implementasjonen.
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt 5 lines read
+
+`vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt` har fortsatt bare `TODO`-stubben. Jeg søker etter andre `Feriepenger.kt`-filer i repoet.
+
+ / Search "**/Feriepenger.kt" 2 files found
+
+Jeg fant `src/main/kotlin/no/nav/demo/Feriepenger.kt` og leser den nå.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` oppfyller kravene:
+
+- `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag.
+- Satsvalget gir `0.125` fra og med `alderIOpptjeningsåret >= 60`, og `0.102` ellers.
+- `BigDecimal("0.125")` / `BigDecimal("0.102")` (fra `String`, ikke `Double`) med `setScale(0, RoundingMode.HALF_UP)` gir eksakt desimalregning og runder 50 øre opp.
+
+**Merknad om plassering:** Implementasjonen ligger i `src/main/kotlin/no/nav/demo/Feriepenger.kt` (`no.nav.demo`), mens `TODO`-stubben og `FeriepengerTest.kt` ligger i `vedtak-api/src/main/kotlin/no/nav/vedtak/`. Rot-`build.gradle.kts` mangler testavhengigheter, så hvis koden skal bo i `demo-tjeneste`, må testoppsett og testfil flyttes dit; hvis den skal bo i `vedtak-api`, bør implementasjonen flyttes til `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt` og den ubrukte filen slettes.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+

@@ -1,0 +1,16 @@
+Jeg leser `Feriepenger.kt` nå for å se over implementasjonen din.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` ser riktig ut og dekker alle kravene:
+
+- **Validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag og tillater `0`.
+- **Sats og grenseverdi:** `alderIOpptjeningsåret >= 60` gir `0.125` (12,5 %) fra og med 60 år og `0.102` (10,2 %) under 60 år.
+- **Presisjon og avrunding:** Strengkonstruktøren `BigDecimal("0.102")` og `BigDecimal("0.125")` unngår binære flyttallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp for alle positive beløp (inkludert partallstilfeller som `76,5` → `77` og `2,5` → `3`).
+
+Små forbedringer du kan vurdere, uten at de er nødvendige:
+- Trekk satsene ut som private konstanter slik at de ikke allokeres på hvert kall.
+- Merk at `alderIOpptjeningsåret` ikke har noen nedre grense; hvis negativ alder aldri er gyldig i domenet senere, kan den valideres på samme måte.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+
