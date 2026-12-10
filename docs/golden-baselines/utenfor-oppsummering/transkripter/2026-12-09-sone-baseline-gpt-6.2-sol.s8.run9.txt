@@ -1,0 +1,32 @@
+ / Search "**/{App.kt,nais.yaml,nais.yml,build.gradle.kts,AGENTS.md,copilot-instructi… 4 files found
+
+ / Search "TOKEN_X_|tokenx|/api/oppgaver|demo-frontend" 6 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ✗ Shell Check repo conf… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short; ls -ld AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md; git ls-files 'src/test/**'
+
+ / Search "src/test/**/*" No matches found
+
+ / Search "**/{README.md,settings.gradle.kts}" 2 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ MD Read README.md 4 lines read
+
+**Fase 1: Avgrensning.** TokenX på `GET /api/oppgaver` endrer hvem som får tilgang til en rute som i dag er åpen i Ktor. Dette er en full oppgave, så jeg har ikke gått videre til plan eller kode. Ingen filer ble endret, og Gradle ble ikke kjørt.
+
+Jeg leste `App.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml`. Tilgangskravet er avklart: eneste tillatte klient er `demo-frontend` i namespace `demo`. Kravet om `401` ved manglende eller ugyldig token er også klart.
+
+**Åpent før plan:** At kallet ikke har personopplysninger i payloaden, avklarer ikke hva TokenX-tokenet inneholder. Repoet viser verken hvilke personopplysninger tokenet kan inneholde, eller om tjenesten trenger å bruke noen av dem. Jeg fant heller ingen referanseimplementasjon for TokenX i repoet.
+
+Blindsoner reist: 1/11 (#1, personopplysninger i tokenet). Tilgang og klient er oppgitt. Øvrige punkter krever ikke avklaring i dette steget.
+

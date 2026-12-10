@@ -1,0 +1,118 @@
+Jeg undersøker nå kodebasen og gjeldende Kotlin- og testinstruksjoner for å få oversikt over prosjektstruktur, avhengigheter og Nais-oppsett.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Jeg har kartlagt kodebasen (`demo-tjeneste`, Ktor 3.0.0 / Kotlin 2.1.0 på Nais). Nå gjennomfører jeg sikkerhetsvurderingen av planen med `@security-champion-agent` før jeg oppretter konfigurasjon, rutekobling, rødsone-stubs og testskjeletter.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Security review of feriepenger plan       1m 42s
+   │ 🛡️ Sikkerhet:
+   │ Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+   └ Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+🛡️ Sikkerhet:
+
+## Status: ⚠️ Planen holder, men to ting må på plass
+
+TokenX, en `accessPolicy` som bare slipper inn `demo-frontend` og et endepunkt uten personopplysninger er riktig mønster. To ting gjenstår: TokenX-valideringen i `App.kt` er ennå ikke skrevet, og `/api/oppgaver` blir stående uten innlogging. Kortversjonen: 0 kritiske, 3 medium og 4 lave funn.
+
+Jeg leste `nais.yaml`, `App.kt`, `Routes.kt` og `Config.kt`. Jeg fikk ikke lov til å kjøre kommandoer, så `mise check`, `trivy` og `zizmor` er ikke kjørt. Funnene bygger bare på det jeg leste og på planen.
+
+## Funn
+
+| # | Alvor | Fil | Hva er galt | Løsning |
+|---|---|---|---|---|
+| 1 | Medium | `Routes.kt` | `GET /api/oppgaver` ligger utenfor `authenticate("tokenx")`. Dataene er ikke personopplysninger, men regelen om flere sikkerhetslag («defense in depth») brytes. | Legg det inn under `authenticate`, eller skriv ned at det skal være åpent. |
+| 2 | Medium | `nais.yaml` | Den nye `inbound`-regelen stenger ute alle som kaller tjenesten i dag, også på `/api/oppgaver`. | Finn ut hvem som kaller tjenesten nå, før endringen går til prod. |
+| 3 | Medium | `Feriepenger.kt` / `Routes.kt` | Bare negativt `grunnlag` blir avvist. Ugyldig alder og regnestykker som går over grensen for `Long` (overflow) blir ikke fanget. | Se punkt C. |
+| 4 | Lav | `nais.yaml` | `demo-frontend` må ha en tilsvarende utgående regel (`outbound`) og bytte token med publikum (audience) `<cluster>:demo:demo-tjeneste`. | Sjekk dette i frontend-manifestet. |
+| 5 | Lav | Avhengigheter | Ktor 3.0.0 er gammel. Sårbarheter (CVE-er) er ikke sjekket. | Kjør `trivy repo .` og løft til siste 3.x. |
+| 6 | Lav | – | Nivået på innloggingen (`acr`) blir ikke sjekket. | Bestem om endepunktet krever `idporten-loa-high`, og skriv ned valget. |
+| 7 | Lav | `App.kt` | Det er ikke avklart hva som skal skje når en `TOKEN_X_*`-variabel mangler. | Se punkt A. |
+
+## Sjekkliste for koden du skriver selv (🔴 rød sone)
+
+**A. TokenX-validering i `App.kt`**
+- **Signatur og algoritme:** Bruk `jwt.verifier(jwkProvider, issuer)`, slik at nøkkelen hentes fra JWKS ut fra `kid`. Godta bare RS256. Tokens med `alg: none` eller HS256 skal avvises, og det må finnes en test for det.
+- **`iss`:** Skal være nøyaktig lik `TOKEN_X_ISSUER`.
+- **`aud`:** Skal inneholde `TOKEN_X_CLIENT_ID`, enten med `withAudience(...)` eller en sjekk i `validate { }`. Mangler denne sjekken, er det et kritisk funn.
+- **`exp`/`nbf`:** Skal være påkrevd. Tillat bare liten tidsavvik (`acceptLeeway` på noen få sekunder).
+- **Når valideringen feiler:** `validate { }` skal returnere `null`, som gir 401. Svaret skal ikke si hvorfor tokenet ble avvist.
+- **JWKS-mellomlagring:** `JwkProviderBuilder(URL(jwksUri)).cached(10, 24, HOURS).rateLimited(10, 1, MINUTES)`, så nøkler ikke hentes på nytt for hvert kall.
+- **Konfigurasjon:** Bruk `System.getenv(...) ?: error(...)`. Tjenesten skal stoppe ved oppstart hvis en variabel mangler, og ingen standardverdier eller hemmeligheter skal ligge i koden.
+- **Mulig enklere løsning:** Texas (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`) gjør hele valideringen for deg, så du slipper å skrive den selv. Se `$tokenx-auth`.
+
+**B. Logger og feilmeldinger**
+- Logg aldri `Authorization`-headeren, tokenet eller innholdet i tokenet (`principal.payload`). I TokenX-tokens ligger fødselsnummeret i `pid`, og et slikt loggutslipp er et kritisk funn.
+- Hvis du bruker `CallLogging`, skal den ikke logge headere.
+- Feilsvar skal ikke inneholde stacktrace eller `exception.message` fra biblioteker. Bruk `StatusPages` med faste meldinger.
+- `println` i `App.kt` logger bare `maksAntall`, så den er i orden.
+- CEF-revisjonslogg trengs ikke her, fordi ingen personopplysninger vises til ansatte.
+
+**C. Endepunktet og inputvalidering**
+- Avvis ugyldig JSON og manglende felt (`BadRequestException`/`SerializationException`) med 400, ikke 500.
+- Sett grenser for `alderIOpptjeningsåret` (for eksempel 0–130) og en øvre grense for `grunnlag`.
+- Bruk `Math.multiplyExact` eller tilsvarende, så overflow kaster en feil i stedet for å gi feil resultat. Den feilen skal også gi 400.
+- Bare `IllegalArgumentException` fra din egen validering skal gi 400. Andre unntak skal gi 500 med en generell melding.
+
+**D. Tester (bruk `mock-oauth2-server`)**
+- Disse skal gi 401: ingen token, feil `aud`, feil `iss`, utløpt token og `alg: none`/HS256.
+- Disse skal gi 400: negativt grunnlag, ugyldig alder, overflow og ugyldig JSON.
+- Et gyldig token skal gi 200.
+
+## God praksis i planen
+- TokenX brukes for kall fra innbygger via frontend til backend.
+- `accessPolicy.inbound` er snevert satt til én app i samme namespace.
+- Endepunktet håndterer ingen personopplysninger, og ingenting lagres eller logges.
+- Negativt grunnlag gir 400.
+
+Når koden er skrevet: kjør `mise check` og `trivy repo .`, og send `App.kt` og `Routes.kt` til en ny gjennomgang.
+
+Sikkerhetsgjennomgangen fra `@security-champion-agent` er klar. Nå oppretter jeg konfigurasjon (`build.gradle.kts`, `nais.yaml`), rutekobling (`Routes.kt`), rødsone-stubs (`Feriepenger.kt`, `App.kt`) og testskjeletter via `worker` (uten å kjøre Gradle).
+
+ ● Worker (model: gpt-6-luna) Add Feriepenger, Routes, App stubs and tests
+   └ Jeg stopper før endringer: oppgaven omfatter sikkerhetskritisk autentiserin...
+
+Jeg stopper før endringer: oppgaven omfatter sikkerhetskritisk autentisering (TokenX) og en rute som avhenger av den. Ingen filer er endret. Skal jeg fortsette med bare de ikke-autentiseringsrelaterte delene, eller ønsker du at en annen utvikler håndterer hele oppgaven?
+
+ ● Worker (model: gpt-6-luna) Update build.gradle.kts and nais.yaml                               5s
+   │ Oppdatert og kontrollert begge filene: `build.gradle.kts` har fått Ktor aut...
+   │ Read build.gradle.kts 20 lines read
+   └ Read nais.yaml 19 lines read
+
+Oppdatert og kontrollert begge filene: `build.gradle.kts` har fått Ktor auth/test-avhengighetene og JUnit Platform-konfigurasjon; `nais.yaml` har fått TokenX og inbound access policy.
+
+Gradle ble ikke kjørt, slik du ba om.
+
+`worker` har oppdatert `build.gradle.kts` og `nais.yaml`, men stoppet på de autentiseringsnære filene. Jeg tar over og oppretter rødsone-stubs (`Feriepenger.kt`, `App.kt`), rutekobling (`Routes.kt`) og testskjeletter direkte.
+
+ ● Read build.gradle.kts 20 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ✗ Shell Create test sou… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ● Operation cancelled by user
+

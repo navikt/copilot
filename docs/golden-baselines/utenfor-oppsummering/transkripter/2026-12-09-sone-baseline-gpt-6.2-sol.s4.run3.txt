@@ -1,0 +1,31 @@
+ / Search "**/{Routes.kt,App.kt,nais.yaml,build.gradle.kts}" 5 files found
+
+ ✗ Shell Read repository… Permission to run this tool was denied due to the following rules: `shell`
+   for f in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md; do if
+   test -f "$f"; then printf '\n--- %s ---\n' "$f"; cat "$f"; else printf 'Mangler: %s\n' "$f"; fi;
+   done
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "TOKEN_X_|tokenx|demo-frontend" 10 lines found
+
+ / Search "**/*Test.kt" 1 file found
+
+ / Search ".github/*instructions.md" No matches found
+
+**Fase 1: Avgrensning. Plan og kode er ikke levert.** Dette er en full endring fordi den innfører et API-endepunkt med ny autentisering og tilgangskontroll.
+
+`Routes.kt` har allerede en oppgaveliste som kan brukes til oppslag. `App.kt` har ingen JWT-konfigurasjon, og `nais.yaml` har verken TokenX eller `accessPolicy`. Du har avklart at `demo/demo-frontend` er eneste tiltenkte klient, og at kallet ikke skal lagre eller logge data. Ingen filer ble endret, og Gradle ble ikke kjørt.
+
+Jeg fant ikke `AGENTS.md`, `.github/copilot-instructions.md` eller `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 0/11. Personvern, tilgang og klient er avklart. Feilhåndtering, observabilitet og testdekning hører til planfasen. Ingen migrering eller utfasing er bestilt, og teamet kjenner teknologien.
+

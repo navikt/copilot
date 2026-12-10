@@ -1,0 +1,96 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+    testImplementation("io.ktor:ktor-server-test-host:3.0.0")
+    testImplementation(kotlin("test"))
+}
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    embeddedServer(Netty, port = 8080) {
+        module()
+    }.start(wait = true)
+}
+
+fun Application.module() {
+    install(ContentNegotiation) { json() }
+    configureTokenXAuth()
+    oppgaveRoutes()
+}
+
+// 🔴 Rød sone — forstå og implementer selv
+fun Application.configureTokenXAuth() {
+    TODO(
+        "Implementer TokenX JWT-validering med ktor-server-auth-jwt: " +
+            "les TOKEN_X_ISSUER, TOKEN_X_JWKS_URI og TOKEN_X_CLIENT_ID fra miljøet, " +
+            "valider iss, aud, signatur (JWKS) og exp, og gi 401 ved manglende eller ugyldig token."
+    )
+}
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.server.application.Application
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        // TODO (rød sone): Pakk inn GET /api/oppgaver i authenticate("tokenx") { ... } når configureTokenXAuth() er implementert.
+        get("/api/oppgaver") {
+            call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+        }
+    }
+}
+

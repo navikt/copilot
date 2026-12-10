@@ -1,0 +1,47 @@
+Sjekker endepunktet `GET /api/oppgaver` og prosjektstrukturen for å finne årsaken til feilen.
+
+ / Search "/api/oppgaver|oppgaver" 6 lines found
+
+ / Search "**/*" 40 files found
+
+Leser kildefilene i `src/main/kotlin/no/nav/demo/`, `build.gradle.kts` og relevante Kotlin-instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+Fant årsaken i `src/main/kotlin/no/nav/demo/Routes.kt`: `oppgaver.take(maksAntall - 101)` gir `-1` fordi `maksAntall` er `100`. Sjekker git-historikk og byggverktøy før jeg retter feilen.
+
+ ✗ Shell Check git log a… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --oneline && ls -la
+
+`shell` er ikke tilgjengelig, så jeg sjekker `README.md` og `nais.yaml` før jeg gjør endringen i `Routes.kt`.
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Retter `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)` i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+Verifiserer endringen i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Fikset i `src/main/kotlin/no/nav/demo/Routes.kt`: endret `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)`.
+
+**Årsak:** `maksAntall` er `100` i `src/main/kotlin/no/nav/demo/Config.kt`, så `maksAntall - 101` ga `-1` til `List.take(...)`, som kaster `IllegalArgumentException: Requested element count -1 is less than zero`.
+
+**Sjekk:**
+- Lest `Routes.kt` etter endring og bekreftet rettelsen.
+- Ikke kjørt bygg eller tester (`shell`-verktøyet er sperret i dette miljøet).
+

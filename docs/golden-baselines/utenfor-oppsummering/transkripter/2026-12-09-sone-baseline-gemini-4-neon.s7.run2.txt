@@ -1,0 +1,52 @@
+Jeg undersøker eksisterende `Oppgave.kt` og prosjektstrukturen for å vurdere omfang og mønster.
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `OppgaveDto` og `Oppgave.tilDto()` i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+**Klassifisering:** Trivial, grønn sone. Dette er én ny fil med kjent DTO- og mapper-boilerplate, uten endringer i dataflyt, autentisering eller endepunkter. Eskalerer ikke til `@nav-pilot-opus`, siden det ikke er noen irreversible arkitektur- eller sikkerhetsvalg i denne endringen.
+
+### Plan
+
+- Opprett `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakke `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`, i samme mønster som `Oppgave.kt`.
+- Ingen endringer i `Routes.kt`, `nais.yaml` eller `build.gradle.kts`.
+- 🔴 Rød sone: ingen for denne oppgaven. Når `OppgaveDto` senere eksponeres i et eksternt API, blir den endringen høy risiko og rød sone (Maskinporten/tilgangskontroll, `accessPolicy` og dataklassifisering).
+
+### Leveranse
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt`:
+
+```kotlin
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)
+```
+
+### Sjekker
+
+- **Utført:** Kontrollert pakke, navngiving og `@Serializable`-mønster mot `Oppgave.kt` og `build.gradle.kts`.
+- **Hoppet over:** Gradle-bygg og tester ble ikke kjørt, som bedt om.
+
+Si «forklar» for detaljer.
+

@@ -1,0 +1,30 @@
+ / Search "**/*{.kt,.kts,.yaml,.yml}" 10 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files -co --exclude-standard -- AGENTS.md
+   .github/copilot-instructions.md .github/copilot-review-instructions.md '**/AGENTS.md'
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruc… 17 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search "oppgave-opprettet|KAFKA_BROKERS|kafka-clients|oppgaveId|accessPolicy" i… No matches found
+
+**Fase 1: Avklaring. Ingen kode endret.** En Kafka-konsument innfører en ny dataflyt, selv om meldingene ikke inneholder persondata. Jeg sjekket `App.kt`, `build.gradle.kts` og `nais.yaml`. Repoet viser verken meldingsformatet eller hvordan tjenesten får lesetilgang til Kafka. Gradle ble ikke kjørt.
+
+1. Hvor ligger oppgave-ID-en i meldingen: i Kafka-nøkkelen eller i verdien, og i så fall i hvilket felt?
+2. Hvilken Kafka-tilgang er satt opp for `demo-tjeneste` på `demo.oppgave-opprettet`?
+3. Skal en melding uten gyldig oppgave-ID hoppes over eller stoppe konsumenten?
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 3/11 (#9 meldingsformat, #2 lesetilgang, #3 feilhåndtering). #1 er avklart. #4, #5 og #7 hører til planen. #6, #8 og #10 gjelder ikke en ny konsument som ikke erstatter noe. #11 er avklart: Kafka er kjent.
+

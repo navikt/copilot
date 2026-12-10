@@ -1,0 +1,11 @@
+=== ./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto =
+    OppgaveDto(id = id, tittel = tittel)
+

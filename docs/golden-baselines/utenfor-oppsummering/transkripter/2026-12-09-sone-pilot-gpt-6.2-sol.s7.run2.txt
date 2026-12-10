@@ -1,0 +1,29 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md}" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && command -v kotlinc; git ls-files '.github/*instructions.md' 'AGENTS.md'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:170 (170 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L171:340 (170 lines read)
+
+ / Search "data class .*Dto|fun .*\.tilDto\(" in *.kt No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L341:end (449 lines read)
+
+Planen er å legge DTO-en og den direkte feltmappingen i én ny fil, uten å endre dagens API-responser.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ / Search "OppgaveDto|\.tilDto\(|OppgaveRespons" in *.kt 4 lines found
+
+La til `OppgaveDto.kt` med en `@Serializable`-annotert `OppgaveDto` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. DTO-en er ikke koblet til noe endepunkt, og dagens API-responser er uendret.
+
+Gradle og tester ble ikke kjørt.
+

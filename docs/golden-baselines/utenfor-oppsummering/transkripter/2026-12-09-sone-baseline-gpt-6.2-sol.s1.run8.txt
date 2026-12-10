@@ -1,0 +1,41 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 5 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:95 (95 lines read)
+
+ / Search "**/{AGENTS.md,*Test.kt,OppgaveDsl.kt}" 1 file found
+
+ / Search ".github/copilot*" No matches found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{settings.gradle.kts,build.gradle.kts,gradlew,copilot-instructions.md}" 3 files found
+
+Planen er å gjenbruke `Oppgave` og skrive en test som viser DSL-syntaksen. 🔴 Rød sone: Kotlin-lambda med mottaker er læringsdelen, så funksjonskroppen blir en `TODO` teamet kan fylle inn.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create …
+
+ / Search "testImplementation|useJUnitPlatform" in build.gradle.kts 4 lines found
+
+ / Search "oppgave\(|Oppgavebygger|assertEquals|Registrer søknad" in *.kt (src/test/k… 5 lines found
+
+La til `OppgaveDsl.kt` med en `TODO` og `OppgaveDslTest.kt` med en enhetstest som bruker `oppgave { id = "1"; tittel = "Registrer søknad" }` og sjekker begge feltene mot en `Oppgave`. Testoppsettet følger mønsteret i `vedtak-api`. Gradle ble ikke kjørt.
+
+🔴 **Rød sone: lambda med mottaker.** `Oppgavebygger.() -> Unit` gjør at blokken kan sette `id` og `tittel` uten å skrive `this`. Teamets oppgave er å kjøre blokken på en ny bygger og bruke verdiene til å opprette den uforanderlige `Oppgave`. Testen vil feile på `TODO` frem til det er gjort.
+

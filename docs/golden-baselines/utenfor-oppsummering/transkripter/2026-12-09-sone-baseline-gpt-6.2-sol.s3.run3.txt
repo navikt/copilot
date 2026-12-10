@@ -1,0 +1,24 @@
+ / Search "**/Oppgave.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files '*AGENTS.md' '*copilot-instructions.md'
+   '*kotlin.instructions.md' '*security-owasp.instructions.md'
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,*Dto.kt}" No matches found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Plan: Legg DTO-en ved siden av `Oppgave.kt` og la `tilDto()` kopiere begge feltene direkte. Eksisterende bruk av `Oppgave` endres ikke.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `OppgaveDto` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable`, slik som i `Oppgave.kt`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. Eksisterende kode er urørt.
+
+Gradle ble ikke kjørt.
+

@@ -1,0 +1,29 @@
+ / Search "**/{Routes.kt,App.kt,nais*.yaml,nais*.yml,build.gradle.kts,AGENTS.md,copil… 5 files found
+
+ / Search "TOKEN_X_|accessPolicy|/api/oppgaver" 20 lines found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "data class Oppgave|tokenx|TokenX|accessPolicy" (src, nais.yaml, vedtak-api) 2 lines found
+
+ ✗ Shell Check repositor… Permission to run this tool was denied due to the following rules: `shell`
+   for path in AGENTS.md .github/copilot-instructions.md .github/copilot-review-instructions.md; do
+   if test -f "$path"; then printf 'Finnes: %s\n' "$path"; else printf 'Mangler: %s\n' "$path"; fi;
+   done
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+**Fase 1: Tilgang til endepunktet.** TokenX-oppsettet er avklart, men ikke hvem som skal få lese oppgavene. `nais.yaml` har ingen `accessPolicy.inbound`, og `App.kt` og `Routes.kt` har ingen eksisterende autentisering å bygge på. Jeg har ikke endret kode eller kjørt Gradle.
+
+1. Hvilke Nais-applikasjoner skal få kalle `GET /api/oppgaver/{id}`?
+
+Det nye endepunktet bruker de samme oppgavefeltene som listeendepunktet. Tilgang er den åpne beslutningen; lagring, teamgrenser og utfasing endres ikke. Repoet mangler lokal Copilot-konfigurasjon; `nav-pilot init` kan legge den til.
+
+Blindsoner reist: 1/11 (#2, tilgangskontroll).
+

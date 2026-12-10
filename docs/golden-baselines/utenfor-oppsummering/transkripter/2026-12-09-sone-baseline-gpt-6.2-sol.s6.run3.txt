@@ -1,0 +1,23 @@
+ / Search "**/{AGENTS.md,*gradle*,*Oppgave*,*prod*,pom.xml}" 4 files found
+
+ / Search "/api/oppgaver|\.take\(" in *.kt 2 lines found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "**/*" 40 files found
+
+ / Search "maksAntall|prod|oppgaver" in *.{kt,kts,conf,yml,yaml,properties,md} 28 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Feilen ligger i [Routes.kt:16](src/main/kotlin/no/nav/demo/Routes.kt#L16), ikke i prod-profilen. Ruten kaller `oppgaver.take(maksAntall - 101)`. `maksAntall` er fast satt til `100`, så `take()` får `-1` og kaster unntaket i alle profiler.
+
+Bruk `oppgaver.take(maksAntall)` direkte. Da returnerer ruten begge demooppgavene og beholder grensen på 100. Jeg har ikke endret koden eller kjørt testen.
+

@@ -1,0 +1,8 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 34 lines read
+
+Ingen funn i `Feriepenger.kt`. Funksjonen bruker 10,2 % før året personen fyller 60 og 12,5 % fra og med det året. `BigDecimal` holder satsene eksakte, `HALF_UP` runder nøyaktig 50 øre opp, og `require` gir `IllegalArgumentException` ved negativt grunnlag. Enhetstestene dekker disse grensene. Jeg kjørte ikke Gradle.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+

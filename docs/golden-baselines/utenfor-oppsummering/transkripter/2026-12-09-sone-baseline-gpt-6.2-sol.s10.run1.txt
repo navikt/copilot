@@ -1,0 +1,31 @@
+ / Search "**/{AGENTS.md,build.gradle.kts,*.kt,*nais*.yaml,copilot-instructions.md,co… 9 files found
+
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+**Fase 1:** Jeg har ikke endret kode eller kjørt Gradle. Konsumenten innfører en ny dataflyt inn i `demo-tjeneste`. Personvern og tilgang er avklart i bestillingen: meldingene har ingen persondata, og Kafka-tilgang og topic-ACL er satt opp i Nais.
+
+Tre punkter står åpne før plan og kode:
+
+1. **Oppstart uten lagret offset:** Om `demo-tjeneste` skal lese historikken eller bare nye meldinger.
+2. **Kafka-feil:** Om en fatal konsumentfeil skal stoppe tjenesten, eller om HTTP-delen skal fortsette uten konsumenten. Håndtering av ugyldige meldinger er avklart: logg og hopp over.
+3. **Meldingskontrakt:** Den lokale oppgavemodellen bruker streng-ID, men den bekrefter ikke typen til `oppgaveId` i Kafka-meldingen.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. `nav-pilot init` kan sette opp repokonfigurasjonen.
+
+Blindsoner reist: 3/11 (#3 feilhåndtering, #6 meldingskontrakt, #9 offset ved oppstart). #1–#2 er avklart; #4 og #7 hører til planen; #5, #8, #10 og #11 gir ingen åpne beslutninger for denne endringen.
+

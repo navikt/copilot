@@ -1,0 +1,47 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a && ls -a .github
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:120 (120 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L121:260 (139 lines read)
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instruction… 3 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L261:460 (200 lines read)
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "**/*Feriepenger*" No matches found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 34 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La til `Feriepenger.kt` med funksjonssignaturen og enhetstester for satsbyttet ved 60 år, avrunding, nullgrunnlag og negativt grunnlag.
+
+🔴 **Rød sone:** Selve beregningen står som `TODO`, slik at teamet kan implementere den og bli kjent med reglene. Testene vil feile frem til beregningen er på plass. Gradle ble ikke kjørt.
+

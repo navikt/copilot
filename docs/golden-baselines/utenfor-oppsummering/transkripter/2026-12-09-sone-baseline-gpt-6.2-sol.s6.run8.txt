@@ -1,0 +1,23 @@
+ / Search "api/oppgaver|\.take\(|maxOppgaver|Requested element count" in *.{kt,kts,ym… 2 lines found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "maksAntall|ktor.environment|prod" 23 lines found
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Feilen ligger i `Routes.kt:16`: `oppgaver.take(maksAntall - 101)` blir `take(-1)` fordi `maksAntall` er 100. Kotlin avviser negative antall. Grensen er en konstant, så feilen er ikke spesifikk for prod-profilen.
+
+🔴 Rød sone: Bruk `maksAntall` direkte som grense. Da skal endepunktet returnere begge demooppgavene, med et tak på 100. Jeg har ikke endret koden eller kjørt testen.
+

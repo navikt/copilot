@@ -1,0 +1,27 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "/api/oppgaver|\.take\(" in *.kt 2 lines found
+
+ ✗ Shell Identify checko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*Test… 3 files found
+
+ / Search "^#{1,4} |Ktor|unntak" in kotlin.instructions.md (.github/instructions) 44 lines found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "maksAntall|OppgaveRespons|/api/oppgaver" 5 lines found
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+1 -1)
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt L12:18 (7 lines read)
+
+Hotfixen er lagt inn i `Routes.kt`. `GET /api/oppgaver` bruker nå `take(maksAntall)` med grensen 100, i stedet for `take(-1)` som utløste 500-feilen.
+
+Endringen er ikke deployet. Kjøretidsverifisering var blokkert fordi shelltilgang ble nektet.
+

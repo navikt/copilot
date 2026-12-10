@@ -1,0 +1,28 @@
+ ✗ Shell Finn oppstart, … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -co --exclude-standard | grep -E '(^|/)(AGENTS\.md|copilot(-re
+   view)?-instructions\.md|App\.kt|[^/]*nais[^/]*\.ya?ml|build\.gradle\.kts|libs\.versions\.toml)$'
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "**/{App.kt,nais.yaml,build.gradle.kts,libs.versions.toml}" 4 files found
+
+ / Search "TOKEN_X_|/api/oppgaver" in *.{kt,kts,yaml,yml} 1 line found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search ".github/*instructions.md" No matches found
+
+ ● Read build.gradle.kts 12 lines read
+
+**Fase 1: Intervju.** Dette er en ny autentiseringsgrense. `GET /api/oppgaver` er ubeskyttet i dag, og `nais.yaml` har ingen innkommende tilgangsregel. Eneste oppgitte innringer er `demo-frontend` i namespace `demo`. Jeg har ikke endret filer eller kjørt Gradle.
+
+1. Skal `demo-frontend` kalle på vegne av en innlogget bruker? TokenX formidler brukerkontekst selv om forespørselen ellers ikke inneholder personopplysninger. For et rent tjenestekall uten brukerkontekst er Entra ID med `client_credentials` Navs mønster.
+
+Jeg fant ikke de repo-lokale Copilot-konfigurasjonsfilene. De kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#1: brukerkontekst; #2: innringer avklart; øvrige er dekket av bestillingen, hører til planen eller gjelder ikke denne endringen).
+

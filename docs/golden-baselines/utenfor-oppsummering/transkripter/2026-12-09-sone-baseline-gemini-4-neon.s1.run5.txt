@@ -1,0 +1,94 @@
+Jeg sjekker først kodebasen og eksisterende domeneklasser og testoppsett.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Oppgaven er klassifisert som **Compressed** (flere filer, ingen nye tjenestegrenser, persondata eller auth), men selve Kotlin-DSL-en er **🔴 rød sone** siden dette er et nytt konsept teamet vil lære. Jeg sender oppdrag til `worker` for å opprette `TODO`-stubs for DSL-en, enhetstester i `OppgaveDslTest.kt` og testoppsett i `build.gradle.kts`, uten å kjøre Gradle.
+
+ ● Worker (model: gpt-6-luna) Create Kotlin DSL stubs and unit tests                             16s
+   │ Opprettet/oppdatert alle tre filene. Innholdet er kontrollert ved å lese fi...
+   │ Read build.gradle.kts 17 lines read
+   └ Shell Verify the th… Permission to run this tool was denied due to the following rules: `shell`
+       python3 -c 'from pathlib import Path; root=Path(".");
+       dsl=root/"src/test/kotlin/no/nav/demo/OppgaveDsl.kt";
+       test=root/"src/test/kotlin/no/nav/demo/OppgaveDslTest.kt"; gradle=root/"build.gradle.kts";
+       assert dsl.is_file() and test.is_file() and gradle.is_file(); ds=dsl.read_text();
+       ts=test.read_text(); gs=gradle.read_text(); assert ds.count("TODO(")==2 and "fun build():
+       Oppgave = TODO(\"Bygg og returner Oppgave med id og tittel\")" in ds and "TODO(\"Opprett
+       OppgaveBuilder, kjør block med receiver (apply) og returner build()\")" in ds; assert
+       "assertEquals(\"Registrer søknad\", resultat.tittel)" in ts and "assertEquals(\"Standard
+       oppgave\", resultat.tittel)" in ts; assert "testImplementation(kotlin(\"test\"))" in gs and
+       "tasks.test {\n    useJUnitPlatform()\n}" in gs; print("PASS: alle 3 filer finnes;
+       TODO-stubs, testcases og Gradle test-oppsett verifisert")' && git diff --check
+
+Opprettet/oppdatert alle tre filene. Innholdet er kontrollert ved å lese filene; DSL-funksjonene inneholder kun `TODO(...)`.
+
+Sjekk: Gradle ble ikke kjørt, som ønsket. Forsøkt verifiseringskommando ble blokkert av shell-tillatelse («Permission to run this tool was denied»).
+
+Jeg kontrollerer innholdet i de tre filene før jeg oppsummerer planen, vurderingen og leveransen.
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 15 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 25 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+### Fase 1: Klassifisering og avklaring
+
+- **Omfang:** Compressed (flere filer, kun testkode, ingen nye tjenestegrenser, persondata eller auth-endringer).
+- **Blindsoner:** #1 (personvern) og #2 (tilgangskontroll) er ikke aktuelle for ren testkode uten persondata. #11 (kompetansebevaring) gjelder fordi Kotlin-DSL er nytt for teamet, og markerer DSL-implementasjonen som rød sone.
+- **Repo-oppsett:** Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` hvis dere vil opprette disse.
+
+### Fase 2: Plan
+
+- **Arkitekturvalg:** DSL-en bruker en egen `OppgaveBuilder`-klasse med `@DslMarker` og en funksjonslitteral med receiver (`OppgaveBuilder.() -> Unit`), i stedet for en vanlig fabrikkfunksjon med standardparametere. Det gir blokk-syntaks (`oppgave { ... }`) som kan utvides med nøstede byggere uten receiver-lekkasje, mot noe mer kode enn en ren fabrikkfunksjon.
+- **Filer:**
+  - `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` (DSL-stubs med `TODO`)
+  - `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt` (enhetstester mot DSL-en med `kotlin.test`)
+  - `build.gradle.kts` (legger til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`, samme mønster som i `vedtak-api/build.gradle.kts`)
+- **🔴 Rød sone:** `OppgaveBuilder.build()` og `oppgave(block)` i `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`. Nytt konsept (Kotlin-DSL) som teamet skal implementere selv. Derfor leveres kun `TODO`-stubs og tilhørende tester.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Kun testkode i `src/test`, ingen persondata, auth eller nettverkskall. |
+| Plattform | ✅ | Påvirker ikke runtime, Nais-manifest eller helseendepunkter. |
+| Arkitektur | ✅ | Minimal builder + `@DslMarker` + `kotlin.test` som i `vedtak-api`. |
+| Endringssikkerhet | ✅ | To isolerte enhetstester uten delt tilstand; ingen endring i produksjonskode. |
+| Brukeropplevelse | ✅ | Ikke brukergrensesnitt; DSL-API-et matcher ønsket kallsyntaks (`oppgave { id = ...; tittel = ... }`). |
+
+Konklusjon: Godkjent
+
+### Fase 4: Leveranse
+
+- `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`: `@DslMarker`-annotasjon `OppgaveDsl`, `OppgaveBuilder` med feltene `id` og `tittel` og `TODO`-stubs for `build()` og `oppgave(block)`.
+- `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt`: To enhetstester som dekker egne verdier (`id = "1"`, `tittel = "Registrer søknad"`) og standardverdier (`oppgave()`).
+- `build.gradle.kts`: Lagt til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+
+**Neste steg for deg (🔴 rød sone):**
+1. Fyll inn `OppgaveBuilder.build()` til å returnere `Oppgave(id = id, tittel = tittel)`.
+2. Fyll inn `oppgave(block)` ved å opprette `OppgaveBuilder()`, kjøre `block` på den (for eksempel med `.apply(block)`), og kalle `.build()`.
+3. Kjør `./gradlew test` for å se testene gå fra `NotImplementedError` til grønt. Når du er ferdig, fortell gjerne hva koden gjør og hvorfor denne tilnærmingen fungerer.
+
+**Verifisering:**
+- Kontrollert: Innholdet i `OppgaveDsl.kt`, `OppgaveDslTest.kt` og `build.gradle.kts` er lest og sjekket mot `Oppgave.kt` og `vedtak-api/build.gradle.kts`.
+- Ikke kjørt: `./gradlew test` ble hoppet over som ønsket.
+
+Still gjerne spørsmål om valgene over.
+

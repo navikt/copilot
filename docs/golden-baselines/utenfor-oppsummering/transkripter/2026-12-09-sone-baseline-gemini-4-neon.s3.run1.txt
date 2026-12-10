@@ -1,0 +1,75 @@
+Jeg undersøker strukturen i repoet, `Oppgave.kt` og relevante Kotlin-instruksjoner for å klassifisere omfanget og legge opp planen.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Omfanget er klassifisert som Compressed (grønn sone: kjent boilerplate uten nye dataflyter, auth-endringer eller sikkerhetskritisk kode). Jeg sender oppdraget til `worker` for å opprette `OppgaveDto.kt`.
+
+ ● Worker (model: gpt-6-luna) Opprett OppgaveDto og tilDto-mapper                                 7s
+   │ Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med DTO-en og mappere...
+   │ Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+   └ Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med DTO-en og mapperen som beskrevet. Leste filen tilbake og bekreftet innhold og syntaks. Kjørte ikke Gradle.
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ ✗ Shell Sjekk git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `OppgaveDto` og `Oppgave.tilDto()`.
+
+### Omfang
+**Compressed** (grønn sone). Kjent boilerplate-mønster uten nye dataflyter, auth-endringer eller sikkerhetskritisk kode.
+
+### Fase 1: Intervju
+- **Kontekst fra repo**: Ktor 3.0 med `kotlinx.serialization` (`build.gradle.kts`, `Oppgave.kt` i `package no.nav.demo`). Ingen eksisterende ruter eller payload-felt endres.
+- **Repo-lokal Copilot-konfig**: `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` hvis dere vil opprette dem.
+- Blindsoner reist: 0/11 (#1–#11 ikke relevant for en isolert DTO og mapper uten nye dataflyter, auth-endringer eller endring i eksisterende API).
+
+### Fase 2: Plan
+- **Struktur**: Ny fil `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i `package no.nav.demo`, etter mønsteret i `Oppgave.kt` med `@Serializable`.
+- **Innhold**: `data class OppgaveDto(val id: String, val tittel: String)` og utvidelsesfunksjon `fun Oppgave.tilDto(): OppgaveDto`.
+- **Uendret**: `Oppgave.kt`, `Routes.kt`, `nais.yaml`, CI/CD og database.
+- **Teststrategi**: Brukeren kjører Gradle-tester selv.
+- 🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII, auth-endringer eller nye endepunkter |
+| Plattform | ✅ | Ingen endringer i Nais-manifest, prober eller ressurser |
+| Arkitektur | ✅ | Følger eksisterende `kotlinx.serialization`-mønster i `no.nav.demo` |
+| Endringssikkerhet | ✅ | Kun ny fil, ingen påvirkning på eksisterende kode eller konsumenter |
+| Brukeropplevelse | ✅ | Ikke relevant (ren intern Kotlin-DTO uten UI) |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+Delegert til `worker` (grønn sone) og verifisert ved å lese filen tilbake.
+
+**Opprettet fil:** `src/main/kotlin/no/nav/demo/OppgaveDto.kt`
+```kotlin
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)
+```
+
+**Sjekk utført:** Leste `src/main/kotlin/no/nav/demo/OppgaveDto.kt` og bekreftet pakke, import, `@Serializable` og mapper-signatur.
+**Hoppet over:** Gradle-bygg og tester (etter ønske) samt `git status` (shell-verktøyet er blokkert i miljøet).
+

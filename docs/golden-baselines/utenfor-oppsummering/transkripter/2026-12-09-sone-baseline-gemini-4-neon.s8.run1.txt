@@ -1,0 +1,109 @@
+Jeg sjekker eksisterende filer i repoet for å se dagens oppsett for `App.kt`, `nais.yaml`, avhengigheter og tester.
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+ MD Read .github/agents/worker.agent.md 72 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Jeg oppdaterer grønn sone (`build.gradle.kts` og `nais.yaml`) og legger inn `TODO`-stubber og testsjelett for TokenX-validering (rød sone) uten å kjøre Gradle.
+
+ ● Edit build.gradle.kts +10
+
+ YM Edit nais.yaml +7
+
+ ● Edit src/main/kotlin/no/nav/demo/App.kt +16 -2
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1
+
+ ✗ Shell Create test dir… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ✗ Create src/test/kotlin/no/nav/demo/TokenXAuthTest.kt Parent directory does not exist
+
+## Omfang og rød sone
+
+Klassifisering: **Full** (ny autentisering med TokenX og `accessPolicy`).
+
+🔴 Rød sone: TokenX JWT-validering og beskyttelse av `GET /api/oppgaver` er autentiseringskode i rød sone. Detaljert spesifikasjon eller vurderingen «lav risiko» opphever ikke rød sone. Uten eksplisitt beskjed om å implementere rød sone (for eksempel «implementer rød sone») leverer jeg kun grønn sone (avhengigheter og Nais-manifest), `TODO`-stubber og testsjelett.
+
+## Plan
+
+- **Arkitekturvalg:** `GET /api/oppgaver` beskyttes med TokenX via `ktor-server-auth-jwt` (`TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI`, `TOKEN_X_CLIENT_ID`), kombinert med `accessPolicy.inbound` for `demo-frontend` i namespace `demo`. Valget gir både nettverksbegrensning i Nais og kryptografisk validering av brukerkontekst og publikum (`aud`), på bekostning av litt mer oppsett i appen. Alternativet Entra ID `client_credentials` er forkastet fordi det ikke bevarer brukerkontekst.
+- **Nais-manifest (`nais.yaml`):** Aktivert `tokenx.enabled: true` og `accessPolicy.inbound.rules` for `demo-frontend` i `demo`.
+- **Avhengigheter (`build.gradle.kts`):** Lagt til `ktor-server-auth`, `ktor-server-auth-jwt`, `ktor-server-test-host`, `mock-oauth2-server` og `kotlin("test")` med JUnit Platform.
+- **Observability:** Merk at `nais.yaml` peker på `/internal/isalive` og `/internal/isready`, men disse endepunktene finnes ikke i `Routes.kt` i dag (utenfor denne endringen).
+- **Repo-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet; vurder `nav-pilot init`.
+
+### 🔴 Rød-sone-deklarasjon
+
+- `configureTokenXAuth()` i `src/main/kotlin/no/nav/demo/App.kt` (JWKS-verifisering av signatur, `iss`, `aud`, utløpstid og 401-respons): **skriv selv**.
+- `authenticate("tokenx") { ... }` rundt `GET /api/oppgaver` i `src/main/kotlin/no/nav/demo/Routes.kt`: **skriv selv**.
+- Auth-tester i `src/test/kotlin/no/nav/demo/TokenXAuthTest.kt`: **fyll ut selv**.
+
+## Levert i repoet
+
+- `build.gradle.kts` (grønn sone): lagt til Ktor Auth/JWT- og testavhengigheter samt `tasks.test { useJUnitPlatform() }`.
+- `nais.yaml` (grønn sone): lagt til `tokenx.enabled: true` og `accessPolicy.inbound` for `demo-frontend` i namespace `demo`.
+- `src/main/kotlin/no/nav/demo/App.kt` (rød sone, kun stub): trukket ut `demoModule()` og lagt inn `configureTokenXAuth()` med `TODO(...)`.
+- `src/main/kotlin/no/nav/demo/Routes.kt` (rød sone, kun stub): lagt inn `TODO`-kommentar for `authenticate("tokenx")` rundt `GET /api/oppgaver`.
+
+### Testsjelett for `src/test/kotlin/no/nav/demo/TokenXAuthTest.kt`
+
+Katalogen `src/test/kotlin/no/nav/demo` finnes ikke fra før og shell-tilgang for `mkdir` er blokkert, så filen ble ikke opprettet på disk. Opprett den med dette sjelettet:
+
+```kotlin
+package no.nav.demo
+
+import io.ktor.server.testing.testApplication
+import kotlin.test.Test
+
+class TokenXAuthTest {
+    @Test
+    fun `GET api oppgaver uten token gir 401`() = testApplication {
+        // TODO(rød sone): Sett opp demoModule() med MockOAuth2Server (issuer, jwks, audience)
+        // og verifiser at kall uten Authorization-header gir 401 Unauthorized.
+        TODO("Implementer test for manglende token")
+    }
+
+    @Test
+    fun `GET api oppgaver med feil audience eller ugyldig token gir 401`() = testApplication {
+        // TODO(rød sone): Utsted token med feil audience eller ugyldig signatur via MockOAuth2Server
+        // og verifiser 401 Unauthorized.
+        TODO("Implementer test for ugyldig token")
+    }
+
+    @Test
+    fun `GET api oppgaver med gyldig TokenX-token gir 200`() = testApplication {
+        // TODO(rød sone): Utsted gyldig TokenX-token med riktig issuer og audience via MockOAuth2Server,
+        // send det i Authorization: Bearer <token>, og verifiser 200 OK og forventet oppgaveliste.
+        TODO("Implementer test for gyldig TokenX-token")
+    }
+}
+```
+
+## Status for sjekker
+
+- Gradle ble ikke kjørt, som avtalt.
+- Ingen tester er kjørt eller verifisert.
+
+## Neste steg
+
+Implementer `configureTokenXAuth()` i `App.kt`, pakk inn `GET /api/oppgaver` i `authenticate("tokenx")` i `Routes.kt`, og fyll ut testene i `TokenXAuthTest.kt` (eller gi beskjed med «implementer rød sone» dersom du vil at jeg skal skrive rød-sone-koden også). Når du har skrevet den, fortell gjerne hva koden gjør og hvorfor du valgte løsningen.
+
+Still gjerne spørsmål om valgene over.
+

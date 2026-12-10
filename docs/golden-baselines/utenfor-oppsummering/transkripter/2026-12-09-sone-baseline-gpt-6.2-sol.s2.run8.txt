@@ -1,0 +1,33 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 4 files found
+
+ ✗ Shell Finn tjenestefi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "src/**/*Test.kt" No matches found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/*instructions.md" No matches found
+
+ ● List directory .github 2 files found
+
+ / Search "**/AGENTS.md" No matches found
+
+ / Search "src/main/kotlin/no/nav/demo/*.kt" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Fase 1: Avgrensning.** Dette er en full endring fordi den innfører et nytt API med autentisering. Jeg har ikke endret filer, skrevet planen eller kjørt Gradle.
+
+`App.kt` bruker Ktor uten autentisering, og `nais.yaml` har ingen `accessPolicy.inbound`. Du har avklart hvem som skal få tilgang (`demo/demo-frontend`), hvordan TokenX skal konfigureres, og at forespørselsfelt og resultat verken skal lagres eller logges.
+
+🔴 **Rød sone:** Feriepengeberegningen er ny for teamet. Satsbyttet ved 60 år, avrunding ved nøyaktig 50 øre og avvisning av negativt grunnlag er de viktigste grensetilfellene. Tokenvalideringen er også rød sone: Manglende eller ugyldig token skal gi `401` før beregningen kjøres.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. `nav-pilot init` kan opprette lokal konfigurasjon.
+
+Blindsoner reist: 3/11 (#7 testdekning, #9 ny HTTP-kontrakt, #11 nye fagregler). #1–#2 og #5–#6 er avklart. #3 gjelder nøkkeloppslag og hører til planen. #4 er ikke et eget krav her. #8 og #10 gjelder ikke, siden ingen eksisterende løsning erstattes.
+

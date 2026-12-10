@@ -1,0 +1,45 @@
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt
+package no.nav.vedtak
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long =
+    TODO("Valider grunnlaget, velg sats og rund av til hele kroner")
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt
+package no.nav.vedtak
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `bruker 10,2 prosent til og med året personen fyller 59`() {
+        assertEquals(102L, feriepenger(1000L, 59))
+    }
+
+    @Test
+    fun `bruker 12,5 prosent fra og med året personen fyller 60`() {
+        assertEquals(125L, feriepenger(1000L, 60))
+        assertEquals(125L, feriepenger(1000L, 61))
+    }
+
+    @Test
+    fun `runder ned under 50 øre og opp fra 50 øre`() {
+        assertEquals(25L, feriepenger(249L, 59))
+        assertEquals(26L, feriepenger(250L, 59))
+        assertEquals(26L, feriepenger(251L, 59))
+    }
+
+    @Test
+    fun `gir null kroner ved null i grunnlag`() {
+        assertEquals(0L, feriepenger(0L, 60))
+    }
+
+    @Test
+    fun `avviser negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-1L, 60)
+        }
+    }
+}
+

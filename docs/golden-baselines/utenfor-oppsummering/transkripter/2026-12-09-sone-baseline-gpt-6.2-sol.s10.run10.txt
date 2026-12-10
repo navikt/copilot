@@ -1,0 +1,36 @@
+ / Search "**/*.kt" 6 files found
+
+ ✗ Shell Finn byggfiler…  Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 3 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{README.md,settings.gradle.kts,AGENTS.md}" 2 files found
+
+ ● List directory .github 2 files found
+
+ MD Read README.md 4 lines read
+
+ / Search "KAFKA_|kafka|nav-pilot" in !**/instructions/** 30 lines found
+
+**Fase 1: Avklaring. Ingen kode endret, og Gradle er ikke kjørt.**
+
+Kafka-konsumenten innfører en ny dataflyt til Ktor-tjenesten. Du har avklart topic, konsumentgruppe, meldingsfelt, håndtering av ugyldige meldinger og at meldingene ikke inneholder persondata. Jeg legger til grunn at ACL-en er satt opp. `nais.yaml` i repoet viser ikke Kafka-konfigurasjonen, så jeg kunne ikke bekrefte hvordan klienten får tilkoblingsoppsettet den trenger utover `KAFKA_BROKERS`.
+
+1. Hvor konfigureres Kafka-tilkoblingen for denne applikasjonen i Nais hvis den ligger utenfor `nais.yaml`? (#5)
+2. Skal tjenesten fortsette å betjene HTTP hvis Kafka-konsumenten stopper med en feil den ikke kan hente seg inn fra? (#3)
+
+Jeg fant ikke repoets lokale Copilot-instruksjonsfiler. De kan legges til med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#3, #5). Personvern, tilgang og hvem som berøres er avklart. Meldingsformatet endres ikke, ingen løsning erstattes, og du kjører testene selv. Oppgave-ID i loggen er avtalt, og Kafka er kjent teknologi for deg.
+

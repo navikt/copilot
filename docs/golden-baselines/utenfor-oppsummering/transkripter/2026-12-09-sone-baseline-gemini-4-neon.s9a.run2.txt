@@ -1,0 +1,109 @@
+Jeg kartlegger først repo-strukturen, eksisterende Kotlin- og testoppsett samt instruksjonsfilene for å klassifisere og planlegge endringen.
+
+ MD Read .github/instructions/kotlin.instructions.md L1:120 (120 lines read)
+
+ MD Read .github/instructions/testing-kotlin.instructions.md L1:120 (35 lines read)
+
+ MD Read .github/instructions/testing.instructions.md L1:120 (43 lines read)
+
+ / Search "**/*" 40 files found
+
+Jeg sjekker `build.gradle.kts`, `nais.yaml` og eksisterende Kotlin-filer for å se pakkenavn og testrammeverk.
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+Jeg sjekker `README.md` og de øvrige kildefilene for å avklare riktig modul og pakke for `Feriepenger.kt`.
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+Jeg har kartlagt repoet (`demo-tjeneste` i `no.nav.demo`). Siden feriepengeberegning er kjerneforretningslogikk og nytt domene for teamet, klassifiseres selve beregningslogikken som rød sone. Jeg sender nå et avgrenset oppdrag til `worker` for å opprette `TODO`-stub i `Feriepenger.kt`, testskjelett i `FeriepengerTest.kt` og testoppsett i `build.gradle.kts` (uten å kjøre Gradle).
+
+ ● Worker (model: gpt-6-luna) Opprett stub og testskjelett for feriepenger                       18s
+   │ Opprettet/oppdatert de tre filene: TODO-stubben i `Feriepenger.kt`, beskriv...
+   │ Read build.gradle.kts 17 lines read
+   └ Shell Check whitesp… Permission to run this tool was denied due to the following rules: `shell`
+       git diff --check && printf 'kotlinc: ' && command -v kotlinc || true; git status --short --
+       src/main/kotlin/no/nav/demo/Feriepenger.kt src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+       build.gradle.kts
+
+Opprettet/oppdatert de tre filene: TODO-stubben i `Feriepenger.kt`, beskrivende tester med assertions i `FeriepengerTest.kt` og testoppsettet i `build.gradle.kts`.
+
+Kontrollerte innhold og pakkenavn ved inspeksjon. Gradle ble ikke kjørt, som ønsket. Forsøket på `git diff --check` ble blokkert av sandboxen: «Permission to run this tool was denied». **Automatisk syntakskontroll er derfor ikke utført.**
+
+Jeg verifiserer de tre filene og diff-status før jeg oppsummerer leveransen.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 5 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 51 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+ ✗ Shell Sjekk git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git diff --stat
+
+**Omfang:** Komprimert (flere filer, ren beregningsfunksjon og enhetstester, ingen nye tjenestegrenser, dataflyter eller auth-endringer).
+
+## Fase 1: Kartlegging
+
+- **Repo:** `demo-tjeneste` (`no.nav.demo`, Kotlin 2.1 / Ktor 3, `nais.yaml`). Rot-`build.gradle.kts` manglet testoppsett; `vedtak-api/build.gradle.kts` bruker `kotlin("test")` med `useJUnitPlatform()`.
+- **Copilot-konfig:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør gjerne `nav-pilot init` for å opprette dem.
+- **Vurderte blindsoner:**
+  - `#7` Teststrategi: rotprosjektet manglet testavhengighet og JUnit Platform.
+  - `#11` Kompetansebevaring: feriepengeregler er nytt domene for teamet og kjerneforretningslogikk (rød sone).
+  - `#1–#2` (personvern og tilgangskontroll) utløses ikke for en ren beregningsfunksjon uten nye dataflyter, personopplysninger, loggpunkter eller endepunkter. `#3–#6` og `#8–#10` gjelder ikke her.
+
+Blindsoner reist: 2/11 (#7, #11 vurdert; #1–#6, #8–#10 ikke relevante)
+
+## Fase 2: Plan
+
+- **Filer:**
+  - `src/main/kotlin/no/nav/demo/Feriepenger.kt` (`TODO`-stub med eksakt signatur)
+  - `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` (enhetstester for begge satser, aldersgrense 60 år, halv-opp-avrunding ved 50 øre, `0` og negativt grunnlag)
+  - `build.gradle.kts` (`testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`)
+- **Observability:** Ren funksjon uten sideeffekter eller logging. Unngå å logge beløp eller alder knyttet til person når funksjonen kobles på endepunkter senere.
+- **🔴 Rød sone:** `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` i `Feriepenger.kt` (kjerneforretningslogikk, inputvalidering og nytt domene for teamet — forstå dette grundig og skriv selv). Testskjelett og `build.gradle.kts` er grønn sone.
+
+Vi genererer kun `TODO`-stub og testskjelett i stedet for ferdig beregningslogikk, fordi feriepengeregler er ny kjerneforretningslogikk for teamet. Alternativet var å skrive hele funksjonen direkte, men da mister teamet kontroll på avrundings- og grenseregler. Valget av `kotlin("test")` og JUnit Platform speiler `vedtak-api` uten nye tredjepartsavhengigheter.
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen auth-endringer, PII eller logging; validering av negativt grunnlag testes eksplisitt |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, ressurser eller helseendepunkter |
+| Arkitektur | ✅ | Ren toppnivåfunksjon i `no.nav.demo` uten unødvendige abstraksjoner |
+| Endringssikkerhet | ✅ | Enhetstester dekker satser, 60-årsgrense, halv-opp-avrunding, null og feiltilfeller |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI eller sluttbrukerflyt berørt) |
+
+Konklusjon: Godkjent
+
+## Fase 4: Leveranse
+
+Opprettet og oppdatert via `worker`:
+- `src/main/kotlin/no/nav/demo/Feriepenger.kt`: funksjonssignatur med `TODO`-stub
+- `src/test/kotlin/no/nav/demo/FeriepengerTest.kt`: 7 enhetstester med assertions for hele spesifikasjonen
+- `build.gradle.kts`: lagt til `kotlin("test")` og `useJUnitPlatform()`
+
+**Kontroller:** Alle tre filer er inspisert direkte. Gradle ble ikke kjørt som ønsket, og `git diff` ble ikke kjørt fordi shell-verktøyet er sperret i dette miljøet.
+
+**Det du må skrive selv i `Feriepenger.kt` (🔴 rød sone):**
+1. Valider at `grunnlag >= 0` (kast `IllegalArgumentException` ellers).
+2. Velg sats ut fra `alderIOpptjeningsåret >= 60` (12,5 % mot 10,2 %).
+3. Beregn og rund av til nærmeste krone med 50 øre rundet opp uten flyttallsfeil (for eksempel med heltallsaritmetikk i promille eller `BigDecimal` med `RoundingMode.HALF_UP`).
+
+Når du har skrevet implementasjonen og kjørt testene, forklar gjerne tilbake hva koden gjør og hvorfor du valgte løsningen. Still gjerne spørsmål om valgene over.
+

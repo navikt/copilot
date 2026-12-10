@@ -1,0 +1,27 @@
+ / Search "**/{build.gradle.kts,*.kt,nais*.yaml,nais*.yml,AGENTS.md}" 9 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files .github
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/**" 29 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search "KAFKA_|oppgave-opprettet|kafka-clients" No matches found
+
+Ingen filer er endret, og Gradle er ikke kjørt. Konsumenten innfører en ny dataflyt, så denne runden stopper ved avklaringen før plan og kode.
+
+Jeg legger til grunn at `demo.oppgave-opprettet` ikke inneholder persondata, og at Kafka-tilgang og topic-ACL allerede er satt opp utenfor repoet. `nais.yaml` bekrefter ikke Kafka-oppsettet. To driftsvalg står åpne: hvor gruppen `demo-tjeneste` skal starte hvis den ikke har lagrede offsets, og hvordan tjenesten skal reagere hvis Kafka er utilgjengelig. Ugyldige meldinger er avklart: logg og hopp over uten å logge råmeldingen.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#3 feilhåndtering og #8 oppstart for ny gruppe). Personvern og tilgang er avklart; øvrige punkter krever ingen avklaring i denne fasen.
+

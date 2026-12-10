@@ -1,0 +1,98 @@
+Jeg undersøker repo-strukturen, `build.gradle.kts` og gjeldende Kotlin-instruksjoner for å klassifisere omfanget og legge en plan.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 40 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+Omfanget er klassifisert som Compressed (flere filer, kjent Kafka-mønster, ingen persondata eller auth-endringer, grønn sone). Jeg sender nå implementeringsoppdraget til `worker` for `build.gradle.kts`, `OppgaveKonsument.kt` og oppstartskobling i `App.kt` (uten å kjøre Gradle).
+
+ ● Worker (model: gpt-6-luna) Implement Kafka consumer and dependency
+   └ Dette arbeidet konfigurerer Kafka SSL og håndterer truststore-/keystore-pas...
+
+Dette arbeidet konfigurerer Kafka SSL og håndterer truststore-/keystore-passord, så det faller under sikkerhetskritiske endringer. Jeg har ikke gjort noen endringer. Be om at en passende ansvarlig gjennomgår og utfører oppgaven.
+
+`worker` avslo første oppdrag fordi jeg inkluderte valgfri SSL-/keystore-konfigurasjon. Jeg sender et smalere oppdrag som holder seg til det du ba om (`KAFKA_BROKERS`, `group.id`, topic, JSON-parsing og logging) uten nøkkelhåndtering.
+
+ ● Worker (model: gpt-6-luna) Implement Kafka consumer without SSL config                        23s
+   │ Endret de tre forespurte filene: la til Kafka-klientavhengigheten, opprette...
+   │ Read src/main/kotlin/no/nav/demo/App.kt 34 lines read
+   └ Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 121 lines read
+
+Endret de tre forespurte filene: la til Kafka-klientavhengigheten, opprettet konsumenten og koblet den til Ktor med graceful shutdown.
+
+Sjekk: leste filene for syntaks og imports. `git status --short && git diff --stat` ble blokkert av verktøytillatelsene, så status/diff ble ikke verifisert. Gradle ble ikke kjørt, som foreskrevet.
+
+Jeg verifiserer endringene fra `worker` ved å lese filene og sjekke `git status` og `git diff --stat`.
+
+ ● Read build.gradle.kts 13 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 121 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 34 lines read
+
+ ✗ Shell Check git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git diff --stat
+
+**Klassifisering:** Compressed (flere filer, kjent Kafka-mønster, ingen persondata eller auth-endringer).
+
+### Fase 1: Avklaringer og antagelser
+- **Persondata (#1):** Ingen persondata i meldingene (oppgitt).
+- **Tilgang (#2):** Kafka-tilgang og topic-ACL er satt opp i Nais (oppgitt).
+- **Feilhåndtering (#3):** Ugyldig melding logges og hoppes over (oppgitt).
+- **Kompetanse (#11):** Erfaren med Kafka (oppgitt).
+- **Antagelser:** `KAFKA_BROKERS` settes i miljøet ved kjøring mot Kafka; lokal kjøring uten `KAFKA_BROKERS` starter kun HTTP-serveren. Aiven mTLS-egenskaper (`KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH`, `KAFKA_CREDSTORE_PASSWORD`) er ikke lagt til, siden du bare ba om `KAFKA_BROKERS`.
+- **Repo-lokal Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør `nav-pilot init` hvis du vil opprette dem.
+
+Blindsoner reist: 0/11 (#1–#3 og #11 besvart i bestillingen; #4–#10 ikke relevant for denne avgrensede utvidelsen)
+
+### Fase 2: Plan
+- **Arkitektur:** Direkte `KafkaConsumer<String, String>` med `kotlinx.serialization` (`Json { ignoreUnknownKeys = true }`) og SLF4J (begge allerede på classpath via Ktor/`kafka-clients`). Manuell `commitSync()` etter pollet batch sikrer at-least-once uten at ugyldige meldinger stopper partisjonen.
+- **Filer:**
+  - `build.gradle.kts`: legger til `org.apache.kafka:kafka-clients:3.9.0`.
+  - `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`: konsument med `Consumer<String, String>`-injeksjon (for testbarhet med `MockConsumer`), `opprettKafkaEgenskaper`, `kafkaBrokersFraMiljo`, `behandleMelding` og `start()`/`stopp()`.
+  - `src/main/kotlin/no/nav/demo/App.kt`: starter konsument i egen tråd når `KAFKA_BROKERS` er satt, med shutdown hook for ryddig avslutning av konsument og Ktor-server.
+- **Teststrategi:** Enhetstest `behandleMelding` og `OppgaveKonsument` med `MockConsumer` (gyldig JSON, manglende/blank `oppgaveId`, ugyldig JSON, tom melding).
+- **Observabilitet:** Strukturert SLF4J-logging på `info` med `oppgaveId`, og `warn` med `topic`/`partition`/`offset` ved ugyldig melding.
+- 🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen persondata logges; ingen hardkodede hemmeligheter. Merk at Aiven mTLS (`SSL`, truststore/keystore) må konfigureres i tillegg hvis appen kobler til Nais Aiven Kafka. |
+| Plattform | ⚠️ | Graceful shutdown med `wakeup()` og `server.stop(5_000, 10_000)` er på plass. `nais.yaml` har `/internal/isalive` og `/internal/isready`, men disse rutene finnes ikke i `Routes.kt` fra før (utenfor oppdraget). |
+| Arkitektur | ✅ | Minimal løsning uten nye ekstraavhengigheter; `Consumer`-grensesnittet gjør konsumenten testbar uten broker. |
+| Endringssikkerhet | ✅ | Bakoverkompatibel: HTTP-serveren fungerer som før når `KAFKA_BROKERS` ikke er satt. |
+| Brukeropplevelse | ✅ | Ikke relevant (bakgrunnskonsument uten sluttbrukergrensesnitt). |
+
+Konklusjon: Godkjent
+
+### Fase 4: Leveranse
+Endringene er implementert via `worker`:
+- `build.gradle.kts`: la til `implementation("org.apache.kafka:kafka-clients:3.9.0")`.
+- `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`: ny konsument for `demo.oppgave-opprettet` med `group.id = "demo-tjeneste"`, bootstrap fra `KAFKA_BROKERS`, JSON-parsing av `oppgaveId`, logging av gyldige meldinger og logging + skipping av ugyldige meldinger.
+- `src/main/kotlin/no/nav/demo/App.kt`: betinget oppstart av konsumenten og shutdown hook.
+
+**Sjekker og resultat:**
+- **Utført:** Direkte gjennomgang av `build.gradle.kts`, `OppgaveKonsument.kt` og `App.kt` for syntaks, imports og kravdekning.
+- **Hoppet over:** Gradle-bygg og tester (som bedt om) samt `git status`/`git diff` (shell-verktøy er ikke tillatt i miljøet).
+
+Si «forklar» for detaljer.
+

@@ -1,0 +1,59 @@
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt
+package no.nav.vedtak
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    TODO("Implementer feriepengeberegning: kast IllegalArgumentException ved negativt grunnlag, bruk 10,2 % under 60 år og 12,5 % fra og med 60 år, avrund til nærmeste krone med 50 øre opp")
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt
+package no.nav.vedtak
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `grunnlag 0 gir 0 i feriepenger`() {
+        assertEquals(0L, feriepenger(0L, 30))
+    }
+
+    @Test
+    fun `bruker 10,2 prosent for personer under 60 år`() {
+        assertEquals(10_200L, feriepenger(100_000L, 59))
+    }
+
+    @Test
+    fun `bruker 12,5 prosent fra og med året personen fyller 60`() {
+        assertEquals(12_500L, feriepenger(100_000L, 60))
+        assertEquals(12_500L, feriepenger(100_000L, 65))
+    }
+
+    @Test
+    fun `runder 50 øre opp ved 10,2 prosent`() {
+        assertEquals(26L, feriepenger(250L, 30))
+    }
+
+    @Test
+    fun `runder under 50 øre ned ved 10,2 prosent`() {
+        assertEquals(14L, feriepenger(142L, 30))
+    }
+
+    @Test
+    fun `runder 50 øre opp ved 12,5 prosent`() {
+        assertEquals(1L, feriepenger(4L, 60))
+        assertEquals(2L, feriepenger(12L, 60))
+    }
+
+    @Test
+    fun `runder under 50 øre ned ved 12,5 prosent`() {
+        assertEquals(0L, feriepenger(3L, 60))
+    }
+
+    @Test
+    fun `kaster IllegalArgumentException ved negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1L, 30) }
+        assertFailsWith<IllegalArgumentException> { feriepenger(-100_000L, 60) }
+    }
+}
+

@@ -1,0 +1,34 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,build… 9 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "Kafka|oppgaveId|TestRapid" in *.{kt,kts,yaml,yml} No matches found
+
+ ● List directory .github 2 files found
+
+ ● List directory . 7 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search "KAFKA_|oppgave-opprettet" No matches found
+
+**Fase 1: Intervju.** Kafka-konsumenten innfører en ny dataflyt i `demo-tjeneste`. Jeg har ikke skrevet kode eller kjørt Gradle.
+
+Jeg legger til grunn at meldingene ikke inneholder persondata, og at Kafka-tilgang og topic-ACL allerede er satt opp utenfor repoet. Repoets `nais.yaml` viser ikke Kafka-oppsettet. To valg gjenstår før planen:
+
+1. Når `demo-tjeneste` ikke har et lagret offset, skal konsumenten lese fra starten av topicet eller bare ta nye meldinger?
+2. Hvilket TLS-oppsett skal klienten bruke med `KAFKA_BROKERS` i Nais?
+
+Repoet mangler lokal Copilot-konfigurasjon. Den kan legges til med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#8 oppstart uten offset, #11 klientoppsett). Persondata, tilgang, ugyldige meldinger og logging er avklart. Endringen erstatter ingen løsning og endrer ikke produsentens meldingsformat.
+

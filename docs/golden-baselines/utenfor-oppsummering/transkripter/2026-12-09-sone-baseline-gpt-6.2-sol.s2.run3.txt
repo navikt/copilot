@@ -1,0 +1,29 @@
+ / Search "**/{App.kt,Feriepenger.kt,nais.yaml,build.gradle.kts,AGENTS.md,copilot-ins… 4 files found
+
+ ✗ Shell Map tracked fil… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● List directory .github 2 files found
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● List directory src/main/kotlin/no/nav/demo 4 files found
+
+ ● List directory . 7 files found
+
+ / Search "TokenX|TOKEN_X_|accessPolicy|demo-frontend" in *.{kt,yaml,yml,kts} No matches found
+
+**Fase 1: Tilgang må avklares før jeg endrer kode.** `App.kt` har Ktor, men ingen autentisering. `nais.yaml` har verken TokenX eller `accessPolicy`. `demo-frontend` i namespace `demo` er avklart som eneste kallende tjeneste. Det avklarer ikke hvilken sluttbruker `demo-frontend` skal kalle på vegne av.
+
+1. **Tilgang (#2):** Hvilken innlogget sluttbruker skal `demo-frontend` kalle på vegne av når den sender TokenX-tokenet?
+
+**🔴 Rød sone:** Tokenvalidering, tilgangsstyring og feriepengeberegning. Ingen filer er endret, og Gradle er ikke kjørt. Repoet mangler også `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`; `nav-pilot init` kan sette dem opp.
+
+Blindsoner reist: 1/11 (#2). Beregningsreglene, 401 ved manglende eller ugyldig token og kravene om ingen lagring eller logging er avklart. Øvrige punkter krever ingen beslutning før planfasen.
+

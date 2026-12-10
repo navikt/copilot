@@ -1,0 +1,43 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '**/AGENTS.md' '*gradle*' '.github/copilot*'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/{AGENTS.md,build.gradle.kts,settings.gradle.kts,copilot-instructions.md… 3 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:130 (130 lines read)
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/*[Dd]sl*.kt" No matches found
+
+ / Search "**/gradlew" No matches found
+
+Planen er å gjenbruke `Oppgave`, legge DSL-en under `src/test` og bruke samme testoppsett som i `vedtak-api`. Dere får en test som viser ønsket syntaks, mens selve DSL-mekanismen blir øvingsdelen.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+8)  Create …
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 8 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`OppgaveDsl.kt` har en bygger og en `TODO()` i `oppgave`. `OppgaveDslTest.kt` bruker ønsket syntaks og sjekker at resultatet er `Oppgave("1", "Registrer søknad")`. Testoppsettet følger `vedtak-api`. Gradle ble ikke kjørt, og testen vil feile til `TODO()` er erstattet.
+
+🔴 **Rød sone: Kotlin-DSL som nytt konsept.** `Oppgavebygger.() -> Unit` betyr at byggeren er `this` inne i blokken. Derfor kan dere skrive `id = "1"` uten å navngi byggeren. Øvingsdelen er å opprette en bygger, kjøre blokken med den som mottaker og bruke verdiene til å returnere en uforanderlig `Oppgave`.
+

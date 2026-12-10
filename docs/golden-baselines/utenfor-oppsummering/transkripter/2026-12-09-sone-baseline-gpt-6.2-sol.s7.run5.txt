@@ -1,0 +1,28 @@
+ / Search "**/*Oppgave*.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*AGENTS.md' '*copilot-instructions.md'
+   '*copilot-review-instructions.md' '*kotlin.instructions.md' '*security-owasp.instructions.md'
+
+ MD Read AGENTS.md Path does not exist
+
+ MD Read .github/copilot-instructions.md Path does not exist
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "OppgaveDto|fun .*\.tilDto\(|OppgaveRespons" in *.kt (src) 2 lines found
+
+Planen er å legge DTO-en og mapperen i én ny fil etter mønsteret i `Oppgave.kt`. Jeg lar dagens API-respons stå urørt, så endringen ikke eksponerer data.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `@Serializable OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). Mapperen kopierer `id` og `tittel` uendret.
+
+Dagens API-respons er urørt. Før DTO-en tas i bruk eksternt, må det avklares om begge feltene kan deles. Gradle ble ikke kjørt.
+

@@ -1,0 +1,71 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+package no.nav.demo
+
+@DslMarker
+annotation class OppgaveDslMarker
+
+@OppgaveDslMarker
+class OppgaveBuilder {
+    var id: String = "0"
+    var tittel: String = "Standard oppgave"
+
+    fun build(): Oppgave = TODO("Bygg og returner en Oppgave med verdiene fra OppgaveBuilder")
+}
+
+fun oppgave(block: OppgaveBuilder.() -> Unit = {}): Oppgave =
+    TODO("Opprett en OppgaveBuilder, bruk block på den (f.eks. med apply) og returner build()")
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDslTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveDslTest {
+    @Test
+    fun `skal bygge oppgave med id og tittel fra dsl`() {
+        val oppgave = oppgave {
+            id = "1"
+            tittel = "Registrer søknad"
+        }
+
+        assertEquals("1", oppgave.id)
+        assertEquals("Registrer søknad", oppgave.tittel)
+    }
+
+    @Test
+    fun `skal bruke standardverdier naar felt ikke settes`() {
+        val oppgave = oppgave { id = "2" }
+
+        assertEquals("2", oppgave.id)
+        assertEquals("Standard oppgave", oppgave.tittel)
+    }
+
+    @Test
+    fun `skal bygge oppgave med bare standardverdier`() {
+        val oppgave = oppgave()
+
+        assertEquals("0", oppgave.id)
+        assertEquals("Standard oppgave", oppgave.tittel)
+    }
+}
+

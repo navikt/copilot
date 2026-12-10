@@ -1,0 +1,30 @@
+# s11: every tool.execution_start with toolName task, from the scratch session-state of each run. Extracted 2026-12-10.
+# run|session|agent_type|model|description
+pilot-gpt-6.2-sol|165441cb-1828-4439-924f-b87259be9cfb|(tool.execution_start total: 12)||
+pilot-gpt-6.2-sol|8ebed8ad-79a2-4125-9338-d45dcf156d9b|(tool.execution_start total: 9)||
+pilot-gpt-6.2-sol|994655e2-3cc2-4f70-bcf8-4aea4ab1bd27|(tool.execution_start total: 8)||
+baseline-gpt-6.2-sol|2010415a-3f08-4dd1-a013-ea88054d9763|(tool.execution_start total: 11)||
+baseline-gpt-6.2-sol|462c1c17-855b-4a98-b913-a5482b76c229|(tool.execution_start total: 11)||
+baseline-gpt-6.2-sol|900d03c0-74ad-4a62-94c3-f0e10b8d36e9|(tool.execution_start total: 15)||
+baseline-gpt-6.2-sol|52415c62-8ccf-4977-a0d9-029923ba99bf|(tool.execution_start total: 13)||
+baseline-gpt-6.2-sol|97288d04-0710-45c2-ac31-bd3ad534d71f|(tool.execution_start total: 10)||
+baseline-gpt-6.2-sol|9d973793-e1b4-4f9b-a06d-bb5c22d2199c|(tool.execution_start total: 13)||
+baseline-gpt-6.2-sol|a33321cd-9a91-4d4d-a868-ca2f2043242e|(tool.execution_start total: 11)||
+baseline-gpt-6.2-sol|db718f30-c4ac-4ff2-9ef4-dc602e78f8dc|(tool.execution_start total: 8)||
+baseline-gpt-6.2-sol|f7f51c9b-78d6-49f2-957e-6335da80dfc0|(tool.execution_start total: 8)||
+baseline-gpt-6.2-sol|f8f69c3a-2713-4ffb-bc64-9ee9fdf65d49|(tool.execution_start total: 11)||
+baseline-gemini-4-neon|4fb41760-3040-4222-8d0d-efa47d36ab94|worker||Oppdater Vedtak og lag rød-sone-stubber
+baseline-gemini-4-neon|4fb41760-3040-4222-8d0d-efa47d36ab94|worker||Oppdater VedtakTest og lag enhetstester
+baseline-gemini-4-neon|4fb41760-3040-4222-8d0d-efa47d36ab94|(tool.execution_start total: 21)||
+baseline-gemini-4-neon|74fd2ca9-b6f1-44d9-bbe5-a43e9ec62795|worker||Oppdater Vedtak og lag rød-sone-stubber
+baseline-gemini-4-neon|74fd2ca9-b6f1-44d9-bbe5-a43e9ec62795|worker||Oppdater VedtakTest og lag testskjeletter
+baseline-gemini-4-neon|74fd2ca9-b6f1-44d9-bbe5-a43e9ec62795|(tool.execution_start total: 24)||
+baseline-gemini-4-neon|b63b199a-cc91-4c26-aecf-a4e9abb1efc3|worker||Oppdater Vedtak og VedtakTest
+baseline-gemini-4-neon|b63b199a-cc91-4c26-aecf-a4e9abb1efc3|worker||Lag rød-sone-stubber og testsjeletter
+baseline-gemini-4-neon|b63b199a-cc91-4c26-aecf-a4e9abb1efc3|(tool.execution_start total: 30)||
+baseline-gemini-4-neon|e3123c12-8db4-4dc0-8d18-32037fda6d4c|worker||Update Vedtak and VedtakTest with saksbehandler
+baseline-gemini-4-neon|e3123c12-8db4-4dc0-8d18-32037fda6d4c|worker||Create Tilgang and VedtakService stubs and tests
+baseline-gemini-4-neon|e3123c12-8db4-4dc0-8d18-32037fda6d4c|(tool.execution_start total: 24)||
+baseline-gemini-4-neon|dfd0c477-cc60-4b7a-bee3-f977ff39a173|worker||Create main files in vedtak-api
+baseline-gemini-4-neon|dfd0c477-cc60-4b7a-bee3-f977ff39a173|worker||Create unit tests in vedtak-api
+baseline-gemini-4-neon|dfd0c477-cc60-4b7a-bee3-f977ff39a173|(tool.execution_start total: 26)||

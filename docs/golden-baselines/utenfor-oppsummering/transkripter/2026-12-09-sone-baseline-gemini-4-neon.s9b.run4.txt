@@ -1,0 +1,14 @@
+Jeg leser `Feriepenger.kt` for å gå gjennom implementasjonen din.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Implementasjonen ser riktig ut og oppfyller alle kravene:
+
+- `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag.
+- Satsen slår over til 12,5 % fra og med 60 år (`>= 60`), ellers 10,2 %.
+- `BigDecimal` med streng-konstruktør (`"0.125"`, `"0.102"`) og `RoundingMode.HALF_UP` gir eksakt desimalregning der 50 øre rundes opp.
+
+Eventuell småforbedring (valgfritt): satsene kan løftes ut som `private val`-konstanter så strengene ikke parses ved hvert kall.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+

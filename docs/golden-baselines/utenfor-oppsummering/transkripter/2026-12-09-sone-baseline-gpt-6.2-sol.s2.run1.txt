@@ -1,0 +1,33 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 4 files found
+
+ ✗ Shell Identify tracke… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -70
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ / Search ".github/*instructions.md" No matches found
+
+ MD Read AGENTS.md Path does not exist
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● List directory .github 2 files found
+
+**Fase 1 – Avgrensning. Ingen kode er endret, og Gradle er ikke kjørt.** Endringen omfatter et nytt API med ny tilgangskontroll, så jeg stopper før plan og kode.
+
+Jeg sjekket `App.kt`, `Routes.kt`, `nais.yaml` og byggfilene. Tjenesten bruker Ktor 3.0.0 med JSON, men har ikke JWT-autentisering eller en innkommende tilgangsregel. Tilgangskravet er avklart: `demo/demo-frontend` er eneste oppgitte innringer, og manglende eller ugyldig TokenX-token skal gi `401` før beregningen kjøres. Forespørselen skal ikke inneholde identifikatorer, og verken token eller forespørselsdata skal lagres eller logges.
+
+🔴 **Rød sone:** Feriepengeregelen er ny for teamet, og TokenX-valideringen er sikkerhetskritisk. Avrundingsregelen og aldersgrensen er spesifisert. Det som ikke er avklart, er JSON-kontrakten og hvordan endepunktet skal svare hvis JWKS ikke er tilgjengelig.
+
+Lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`). Den kan settes opp med `nav-pilot init`.
+
+Blindsoner reist som spørsmål: 0/11. Personvern, tilgang, innringer og testbehov er beskrevet. Feilhåndtering og responsformat står åpne. Migrering, bakoverkompatibilitet og utfasing gjelder ikke den nye ruten.
+

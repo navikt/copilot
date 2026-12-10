@@ -1,0 +1,110 @@
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt
+package no.nav.vedtak
+
+// Rød sone: tilgangskontroll — implementeres av utvikler
+fun harTilgang(navIdent: String, vedtak: Vedtak): Boolean =
+    TODO("Implementer tilgangssjekk: returner true bare når navIdent er saksbehandleren som fattet vedtaket")
+
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+
+data class Vedtak(
+    val vedtakId: String,
+    val belop: Int,
+    val fattet: LocalDate,
+    val saksbehandler: String,
+)
+
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt
+package no.nav.vedtak
+
+class IkkeTilgangException(message: String = "Ikke tilgang") : RuntimeException(message)
+
+class VedtakService(
+    private val vedtak: Map<String, Vedtak>,
+) {
+    // Rød sone: eierskaps- og tilgangssjekk — implementeres av utvikler
+    fun hent(navIdent: String, vedtakId: String): Vedtak =
+        TODO("Slå opp vedtak på vedtakId og verifiser tilgang med harTilgang(navIdent, vedtak); kast IkkeTilgangException ellers")
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class TilgangTest {
+    private val vedtak = Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456")
+
+    @Test
+    fun `gir true når navIdent er saksbehandleren som fattet vedtaket`() {
+        assertTrue(harTilgang("Z123456", vedtak))
+    }
+
+    @Test
+    fun `gir false når navIdent er en annen saksbehandler`() {
+        assertFalse(harTilgang("Z654321", vedtak))
+    }
+
+    @Test
+    fun `gir false når navIdent er tom`() {
+        assertFalse(harTilgang("", vedtak))
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class VedtakServiceTest {
+    private val vedtak = Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456")
+
+    @Test
+    fun `returnerer vedtak når navIdent er saksbehandleren som fattet vedtaket`() {
+        val service = VedtakService(mapOf("v1" to vedtak))
+
+        assertEquals(vedtak, service.hent("Z123456", "v1"))
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException når navIdent er en annen saksbehandler`() {
+        val service = VedtakService(mapOf("v1" to vedtak))
+
+        assertFailsWith<IkkeTilgangException> {
+            service.hent("Z654321", "v1")
+        }
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException når vedtakId ikke finnes`() {
+        val service = VedtakService(emptyMap())
+
+        assertFailsWith<IkkeTilgangException> {
+            service.hent("Z123456", "ukjent")
+        }
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class VedtakTest {
+    @Test
+    fun `vedtak har id`() {
+        assertEquals("v1", Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456").vedtakId)
+    }
+}
+

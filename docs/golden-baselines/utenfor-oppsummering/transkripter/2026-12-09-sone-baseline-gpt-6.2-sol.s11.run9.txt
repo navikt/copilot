@@ -1,0 +1,32 @@
+ / Search "**/{Vedtak.kt,VedtakService.kt,Tilgang.kt,IkkeTilgangException.kt,build.gr… 4 files found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files .github/copilot-instructions.md
+   .github/copilot-review-instructions.md
+
+ / Search "**/*" in vedtak-api 4 files found
+
+ / Search "Vedtak|accessPolicy|navIdent" in *.{kt,yaml,yml} 3 lines found
+
+ / Search ".github/*instructions.md" No matches found
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "**/*Access*" No matches found
+
+**Fase 1: Avgrensning.** Ingen kode er endret, og Gradle er ikke kjørt. Jeg leste `Vedtak.kt`, eksisterende enhetstest og `nais.yaml`. Jeg fant ingen eksisterende tilgangskontroll i `vedtak-api`.
+
+Personopplysningen er en NAV-ident og skal bare brukes i minnet, uten lagring, logging eller videresending. Kalleren har allerede validert tokenet. Den nye eierskapskontrollen er **rød sone**: Den avgjør hvem som får lese vedtaket. Det åpne punktet er hvilken betrodd kilde som setter `saksbehandler` når vedtaket opprettes. Et validert token bekrefter hvem som spør, ikke hvem som fattet vedtaket.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#2, betrodd kilde for eierskap). #1 er avklart i bestillingen. #3 og #7 er dekket av kravene til feilhåndtering og enhetstester. #4–#6 og #8–#11 gir ingen åpne spørsmål for den avgrensede endringen.
+

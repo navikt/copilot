@@ -1,0 +1,101 @@
+Jeg undersøker først prosjektstrukturen, eksisterende Kotlin-filer og testoppsettet i repoet.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+Jeg leser `build.gradle.kts`, `nais.yaml`, `README.md` og de eksisterende Kotlin-filene for å se hvilken tjeneste og testoppsett som brukes.
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+Jeg ser kort på de øvrige filene i `src/main/kotlin/no/nav/demo/` for å avklare riktig plassering.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+Jeg sjekker git-historikken for å se hvordan `src/` og `vedtak-api/` henger sammen.
+
+ ✗ Shell Check recent gi… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --stat
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Jeg klassifiserer dette som komprimert spor med rød sone på selve feriepengeberegningen og valideringen. Jeg sender nå et avgrenset oppdrag til `worker` for å opprette stub i `Feriepenger.kt` og enhetstester i `FeriepengerTest.kt` under `vedtak-api/`.
+
+ ● Worker (model: gpt-6-luna) Opprett Feriepenger-stub og enhetstester                           10s
+   │ Opprettet og verifisert begge filene med ønsket TODO-stub og testtilfeller....
+   │ Read vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt 5 lines read
+   └ Read vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt 50 lines read
+
+Opprettet og verifisert begge filene med ønsket TODO-stub og testtilfeller. Gradle ble ikke kjørt, som forespurt.
+
+Jeg verifiserer innholdet i de to opprettede filene før jeg oppsummerer.
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt 5 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt 50 lines read
+
+Opprettet `TODO`-stub i `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt` og enhetstester i `vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt`.
+
+**Spor:** Komprimert (to nye filer, ren domenefunksjon, ingen nye dataflyter, auth-endringer eller sikkerhetskritisk kode).
+
+### Fase 1: Kartlegging
+
+- **Plassering (antakelse):** Lagt i `vedtak-api/` (`package no.nav.vedtak`), siden denne modulen har `kotlin("test")`, `useJUnitPlatform()` og eksisterende domenetype (`Vedtak.kt`). Rotprosjektet `demo-tjeneste` har ikke testoppsett i `build.gradle.kts`.
+- **Repo-lokal Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` ved behov.
+- **Blindsoner:** #11 (kompetansebevaring) gjelder fordi teamet ikke har jobbet med feriepengeregler før. #1 (personvern) og #2 (tilgangskontroll) utløses ikke for en ren beregningsfunksjon uten nye felt, loggpunkter eller endepunkter; #3–#10 er ikke relevante for isolert domenelogikk.
+
+Blindsoner reist: 1/11 (#11 vurdert; #1–#10 ikke relevant for ren beregningsfunksjon)
+
+### Fase 2: Plan
+
+- **Struktur:** Toppnivåfunksjon `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` i `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt` og enhetstester i `vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt`.
+- **Arkitekturvalg:** Valgte toppnivåfunksjon i `no.nav.vedtak` framfor egen service-klasse for å holde ren beregningslogikk uten tilstand eller oppsett. Tradeoff er at eventuell fremtidig konfigurasjon av satser krever ny parameter eller omskriving til klasse.
+- **Teststrategi:** Enhetstester med `kotlin.test` (`assertEquals`, `assertFailsWith`) for 0-grunnlag, aldersgrense 59/60/65, avrunding under og eksakt på 50 øre for begge satser, samt negativt grunnlag.
+- **🔴 Rød sone:** `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` i `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt` (kjernedomene/forretningslogikk, inputvalidering og nytt regelverk for teamet) skrives av deg selv. Leveres derfor kun som `TODO`-stub med ferdige enhetstester.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII, ingen logging, ingen endepunkter; negativ input valideres. |
+| Plattform | ✅ | Ingen endring i Nais-manifest, ressurser eller avhengigheter. |
+| Arkitektur | ✅ | Enkel, tilstandsløs funksjon plassert i modulen med testoppsett. |
+| Endringssikkerhet | ✅ | Kun nye filer; ingen påvirkning på eksisterende kode. |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI eller sluttbrukerflyt). |
+
+Konklusjon: Godkjent
+
+### Fase 4: Leveranse
+
+- `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt`: `TODO`-stub for `feriepenger(...)`.
+- `vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt`: 8 enhetstester som dekker satsgrense (59 vs 60+), halv-opp-avrunding for 10,2 % og 12,5 %, `grunnlag = 0` og `IllegalArgumentException` ved negativt grunnlag.
+
+**Det du skal implementere i `Feriepenger.kt`:**
+1. Kast `IllegalArgumentException` hvis `grunnlag < 0` (f.eks. med `require`).
+2. Velg sats `125` promille (12,5 %) når `alderIOpptjeningsåret >= 60`, ellers `102` promille (10,2 %).
+3. Beregn og avrund til nærmeste krone med 50 øre rundet opp (f.eks. `(grunnlag * promille + 500) / 1000` siden `grunnlag >= 0` og overflyt ikke er et krav).
+
+**Sjekker:** Begge filer lest og verifisert etter opprettelse. Gradle ikke kjørt etter avtale.
+
+Still gjerne spørsmål om valgene over. Når du har implementert funksjonen, fortell gjerne hva koden gjør og hvorfor du valgte tilnærmingen.
+

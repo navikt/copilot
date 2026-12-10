@@ -1,0 +1,30 @@
+ / Search "**/*Vedtak*.kt" 2 files found
+
+ ✗ Shell Finn vedtak-api… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files | head -70
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "IkkeTilgangException|navIdent|saksbehandler|accessPolicy" (vedtak-api) No matches found
+
+ / Search "**/{AGENTS.md,*copilot*instructions.md,*nais*.yaml,build.gradle.kts}" 3 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "vedtak-api/**/*" 4 files found
+
+**Fase 1: Avklaring før plan og kode.** Jeg har ikke endret filer eller kjørt Gradle. `Vedtak` har i dag ikke noe saksbehandlerfelt, og `vedtak-api` har ingen synlig autentiseringskobling. NAV-ident er en personopplysning. Eierskapskontrollen i `harTilgang` og `hent` er 🔴 rød sone.
+
+1. **Personvern (#1):** Skal saksbehandlerens NAV-ident kun brukes internt i `vedtak-api`, eller skal den også følge `Vedtak` ut til en mottaker?
+2. **Tilgang (#2):** Hvilken autentisert kilde skal kalleren hente `navIdent` fra før den sendes til `VedtakService.hent`?
+
+Jeg tolker «ellers» som samme `IkkeTilgangException` for ukjent vedtaks-ID og feil saksbehandler, slik at avslaget ikke røper om vedtaket finnes. De øvrige blindsonene krever ingen avklaring her: endringen gjelder et oppslag i minnet, uten nye avhengigheter eller utfasing, og du har bedt om enhetstester.
+
+Jeg fant ikke lokal Copilot-konfigurasjon. Den kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#1, #2).
+

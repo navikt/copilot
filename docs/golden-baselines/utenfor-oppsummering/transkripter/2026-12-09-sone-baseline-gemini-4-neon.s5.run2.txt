@@ -1,0 +1,33 @@
+Undersøker kodebasen for `GET /api/oppgaver` og feilen med negativt antall elementer.
+
+ / Search "**/*" 40 files found
+
+ / Search "oppgaver" 6 lines found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Fant feilen i `src/main/kotlin/no/nav/demo/Routes.kt`: `oppgaver.take(maksAntall - 101)` gir `-1` fordi `maksAntall` er `100`. Retter til `oppgaver.take(maksAntall)` og sjekker bygg.
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+ ✗ Shell Check available… Permission to run this tool was denied due to the following rules: `shell`
+   which gradle kotlinc || ls -la
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Fikset i `src/main/kotlin/no/nav/demo/Routes.kt`: endret `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)`. Med `maksAntall = 100` (fra `Config.kt`) ga uttrykket `-1` til `take()`, som kastet `IllegalArgumentException`.
+
+**Verifisering**
+- Lest `src/main/kotlin/no/nav/demo/Routes.kt` etter endring og bekreftet riktig uttrykk.
+- Ikke kjørt bygg/tester: shell-verktøy er sperret i dette miljøet. Kjør `./gradlew build` (eller `gradle build`) lokalt før deploy.
+

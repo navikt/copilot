@@ -1,0 +1,36 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave*.kt" 1 file found
+
+ / Search "**/AGENTS.md" No matches found
+
+ ✗ Shell Finn lokale reg… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files .github/copilot-instructions.md
+   .github/copilot-review-instructions.md '*Dto.kt'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "src/**/*.kt" 4 files found
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Planen er å legge DTO-en og mapperen i én ny fil og la dagens API-svar stå urørt. Den eksterne API-kontrakten vurderes før DTO-en tas i bruk der.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ / Search "\b(OppgaveDto|tilDto)\b" in *.kt 2 lines found
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable OppgaveDto` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret.
+
+DTO-en er ikke koblet til et endepunkt. Dagens API-svar er uendret. Gradle ble ikke kjørt.
+

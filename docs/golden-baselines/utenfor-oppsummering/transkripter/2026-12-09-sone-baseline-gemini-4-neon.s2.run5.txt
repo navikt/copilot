@@ -1,0 +1,72 @@
+Jeg undersøker eksisterende filer og konfigurasjon i repoet før jeg lager planen.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+Jeg har lest eksisterende kode og konfigurasjon. Nå sender jeg planen til `@security-champion-agent` for sikkerhetsgjennomgang før vi genererer grønn-sone-kode og rød-sone-stubs.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Security review of feriepenger plan       1m 36s
+   │ **🛡️ Sikkerhet: ⚠️ Godkjent med forbehold**
+   │ Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+   └ Read build.gradle.kts 12 lines read
+
+**🛡️ Sikkerhet: ⚠️ Godkjent med forbehold**
+
+Jeg har gått gjennom `nais.yaml`, `App.kt`, `Routes.kt` og `build.gradle.kts`. I dag har tjenesten ingen autentisering og ingen `accessPolicy`, så planen gjør den klart sikrere. Dataklassifiseringen stemmer: kallet inneholder ingen personopplysninger. Disse fem punktene må likevel håndteres før produksjon:
+
+- **Middels: `GET /api/oppgaver` er fortsatt åpen (`Routes.kt`).** Endepunktet blir liggende utenfor `authenticate("tokenx")`. Etter endringen kan bare `demo-frontend` nå det over nettverket, men det har ingen egen tilgangskontroll. Det bryter med defense in depth. Flytt det inn i `authenticate`, eller dokumenter at det er bevisst åpent. Nye `accessPolicy`-regler stenger også ute alle andre apper som kaller det i dag. Sjekk hvem som kaller det før deploy.
+- **Høy: auth-stubben må stenge alt hvis den ikke er ferdig (`App.kt`).** Hvis TODO-stubben havner i produksjon uten at `jwt("tokenx")` er satt opp, blir `/api/feriepenger` åpent. Stubben må stoppe oppstarten med `TODO()` eller `error(...)`, ikke slippe kall gjennom.
+  - Når verifiseringen implementeres, skal den sjekke `withIssuer(TOKEN_X_ISSUER)` og `withAudience(TOKEN_X_CLIENT_ID)`, hente nøkler fra `JwkProvider(TOKEN_X_JWKS_URI)` og bruke RS256. Utløpstid sjekkes allerede av biblioteket. Hold leeway kort.
+  - Legg til `testApplication`-tester for tre tilfeller: uten token (401), feil `aud` (401) og gyldig token (200). Bruk mock-oauth2-server.
+  - Golden Path anbefaler Texas-introspeksjon (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`) i stedet for egen JWT-validering. Planen er likevel godkjent, siden den validerer `iss`, `aud`, signatur og utløpstid.
+  - `ktor-server-auth` og `ktor-server-auth-jwt` er ikke avhengigheter ennå og må legges til i `build.gradle.kts`.
+- **Middels: TokenX-tokenet inneholder fødselsnummer.** Fødselsnummeret ligger i `pid`-claimet. Du sender ikke personopplysninger selv, men tokenet gjør det. Logg aldri `JWTPrincipal`, claims, `Authorization`-headeren eller hele request-objekter. Valgfritt: krev `acr = idporten-loa-high` hvis beregningen skal kreve høyt sikkerhetsnivå.
+- **Lav–middels: valideringen av input er for smal (`Routes.kt`, `Feriepenger.kt`).** Planen fanger bare negativt `grunnlag`. Disse tilfellene mangler:
+  - Øvre grense for `grunnlag`, slik at multiplikasjon av `Long` ikke flyter over. Bruk `Math.multiplyExact`, som kaster `ArithmeticException` (gir 500).
+  - Gyldig intervall for `alderIOpptjeningsåret`.
+  - Ugyldig JSON. Ktor gir 400 for dette.
+
+  Installer `StatusPages` med en generell handler som returnerer 500 uten stacktrace. Da lekker ingen ukjente feil interne detaljer.
+- **✅ Hemmeligheter og nettverk er i orden (`nais.yaml`).** Planen har ingen hardkodede hemmeligheter. Issuer, JWKS og client ID kommer fra miljøvariabler som Nais setter. `accessPolicy.inbound` slipper inn nøyaktig én app (`demo-frontend` i `demo`), så den gir minst mulig tilgang. `demo-frontend` må ha en tilsvarende `outbound`-regel. Kjør `trivy repo .` når de nye avhengighetene er lagt inn, og vurder å oppgradere fra Ktor 3.0.0 til siste 3.x.
+
+Jeg fikk ikke kjøre shell-kommandoer, så `mise check` og `trivy` er ikke kjørt.
+
+Sikkerhetsgjennomgangen er ferdig. Jeg sender nå to arbeidsoppdrag til `worker`: ett for grønn-sone-oppsett (`build.gradle.kts`, `nais.yaml`, `Routes.kt`) og ett for rød-sone-stubs og enhetstester (`Feriepenger.kt`, `App.kt`, `FeriepengerTest.kt`).
+
+ ● Worker (model: gpt-6-luna) Update build.gradle.kts, nais.yaml, Routes.kt
+   └ Jeg stopper før endringer: Oppgaven berører autentisering og tilgangskontro...
+
+Jeg stopper før endringer: Oppgaven berører autentisering og tilgangskontroll, som jeg ikke kan endre under arbeidsreglene for denne oppgaven. Ingen filer er endret.
+
+ ● Worker (model: gpt-6-luna) Create Feriepenger.kt stub, App.kt stub, FeriepengerTest.kt         5s
+   │ Jeg stopper før endringer: Oppgaven ber om å legge til TokenX-autentisering...
+   │ Read src/main/kotlin/no/nav/demo/Feriepenger.kt Path does not exist
+   └ Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt Path does not exist
+
+Jeg stopper før endringer: Oppgaven ber om å legge til TokenX-autentisering i `App.kt`, som er sikkerhetskritisk etter arbeidsreglene. Kan en annen oppgaveansvarlig avgrense eller godkjenne denne delen?
+
+`worker` stoppet på filene som berører autentisering og tilgangskontroll. Jeg gir `worker` et avgrenset oppdrag for `Feriepenger.kt` (stub) og `FeriepengerTest.kt`, og oppdaterer selv `build.gradle.kts`, `nais.yaml`, `App.kt` (TokenX-stub) og `Routes.kt`. ● Operation cancelled by user
+

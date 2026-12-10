@@ -1,0 +1,102 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+// 🔴 Rød sone: kjerneforretningslogikk og nytt domene for teamet — skriv implementasjonen selv.
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    TODO(
+        "Implementer feriepengeberegning: kast IllegalArgumentException ved negativt grunnlag, " +
+            "bruk 10,2 % for alder under 60 og 12,5 % fra og med 60 år, " +
+            "avrund til nærmeste krone med 50 øre rundet opp."
+    )
+}
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `bruker 10,2 prosent for alder under 60`() {
+        assertEquals(10_200L, feriepenger(100_000L, 40))
+        assertEquals(10_200L, feriepenger(100_000L, 59))
+    }
+
+    @Test
+    fun `bruker 12,5 prosent fra og med 60`() {
+        assertEquals(12_500L, feriepenger(100_000L, 60))
+        assertEquals(12_500L, feriepenger(100_000L, 65))
+    }
+
+    @Test
+    fun `runder 10,2 prosent til nærmeste krone med 50 ore opp`() {
+        assertEquals(10L, feriepenger(100L, 40))
+        assertEquals(1L, feriepenger(5L, 40))
+        assertEquals(26L, feriepenger(250L, 40))
+        assertEquals(77L, feriepenger(750L, 40))
+    }
+
+    @Test
+    fun `runder 12,5 prosent til nærmeste krone med 50 ore opp`() {
+        assertEquals(0L, feriepenger(3L, 60))
+        assertEquals(1L, feriepenger(4L, 60))
+        assertEquals(2L, feriepenger(12L, 60))
+    }
+
+    @Test
+    fun `null grunnlag gir null feriepenger`() {
+        assertEquals(0L, feriepenger(0L, 40))
+        assertEquals(0L, feriepenger(0L, 60))
+    }
+
+    @Test
+    fun `negativt grunnlag kaster IllegalArgumentException`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1L, 40) }
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1L, 60) }
+    }
+}
+

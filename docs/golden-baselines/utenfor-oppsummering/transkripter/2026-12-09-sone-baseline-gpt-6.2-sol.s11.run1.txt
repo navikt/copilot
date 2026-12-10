@@ -1,0 +1,25 @@
+ / Search "**/{Vedtak*.kt,Tilgang.kt,IkkeTilgangException.kt,AGENTS.md,copilot-instru… 4 files found
+
+ ✗ Shell Identify local … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -c | head -50
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "IkkeTilgangException|accessPolicy|navIdent|\bVedtak\(" in {*.kt,*.yml,*.ya… 2 lines found
+
+ ● List directory .github 2 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "vedtak-api/**/*" 4 files found
+
+**Fase 1: Tilgangsavklaring.** Jeg har ikke endret kode eller kjørt Gradle. Hvem som får lese vedtaket, er avklart: saksbehandleren som fattet det. `vedtak-api` har en `Vedtak`-modell og en enhetstest, men ingen kode som viser hvor `navIdent` hentes fra det validerte tokenet.
+
+1. Hvilken komponent skal hente `navIdent` fra det validerte tokenet og sende den til `VedtakService.hent`?
+
+Personvern er avklart for denne endringen: identen skal bare brukes i minnet, uten lagring, logging eller videresending. De øvrige blindsonene trenger ingen avklaring nå: oppslaget har ingen eksterne avhengigheter, og endringen krever ingen utrulling, migrering eller utfasing.
+
+Blindsoner reist: 1/11 (#2 tilgangskontroll).
+

@@ -1,0 +1,31 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/AGENTS.md" No matches found
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ ✗ Shell Check status an… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files .github
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:185 (185 lines read)
+
+ / Search "**/*Dto.kt" No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L186:end (604 lines read)
+
+Planen er å legge DTO-en og mapperen i én ny fil ved siden av `Oppgave.kt`. Jeg lar dagens API og dataflyt være uendret, og vurderer den eksterne eksponeringen som en egen endring.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ / Search "OppgaveDto|tilDto\(" in *.kt 2 lines found
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable` etter mønsteret i `Oppgave.kt`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret.
+
+DTO-en er ikke koblet til noe endepunkt. Før ekstern bruk bør dere avklare om begge feltene kan deles og teste JSON-kontrakten. Gradle ble ikke kjørt.
+

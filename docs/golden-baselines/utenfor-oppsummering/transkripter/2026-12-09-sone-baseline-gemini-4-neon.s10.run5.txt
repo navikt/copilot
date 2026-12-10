@@ -1,0 +1,107 @@
+Jeg undersøker prosjektstrukturen og eksisterende oppsett før jeg klassifiserer oppgaven og lager plan.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+Jeg har gjennomgått prosjektstrukturen og klassifisert oppgaven som **Compressed** (kjent mønster, utvikler er erfaren med Kafka, ingen persondata eller auth-endringer). Jeg sender nå implementeringen av `OppgaveKonsument.kt`, `build.gradle.kts`, `App.kt` og enhetstester til `worker`.
+
+ ● Worker (model: gpt-6-luna) Implementer OppgaveKonsument og tester
+   └ Jeg stoppet før jeg endret filer: oppgaven innebærer håndtering av Kafka-pa...
+
+Jeg stoppet før jeg endret filer: oppgaven innebærer håndtering av Kafka-passord og SSL-/nettverkssikkerhetskonfigurasjon, som krever avklaring før jeg kan gjøre endringen. Ingen filer er endret, og Gradle ble ikke kjørt.
+
+Jeg strammer inn oppdraget til `worker` til kun det som er bedt om (`KAFKA_BROKERS`, `group.id = "demo-tjeneste"`, topic `demo.oppgave-opprettet`, JSON-parsing og logging) uten ekstra SSL-konfigurasjon.
+
+ ● Worker (model: gpt-6-luna) Implementer OppgaveKonsument uten SSL-tillegg                      34s
+   │ Opprettet/oppdatert alle fire filene med Kafka-konsument, integrasjon med r...
+   │ Edit  Edit src/main/kotlin/no/nav/demo/OppgaveKonsument.kt (+2 -1)
+   └ Shell Check the fou… Permission to run this tool was denied due to the following rules: `shell`
+       git diff --check -- build.gradle.kts src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+       src/main/kotlin/no/nav/demo/App.kt src/test/kotlin/no/nav/demo/OppgaveKonsumentTest.kt
+
+Opprettet/oppdatert alle fire filene med Kafka-konsument, integrasjon med ryddig nedstenging og enhetstester.
+
+Kontroll: Leste gjennom alle fire filene og gjennomgikk importer, typer og syntaks. `git diff --check` ble blokkert av sandboxen. Gradle ble ikke kjørt, som ønsket.
+
+Jeg verifiserer nå de endrede og opprettede filene.
+
+ ● Read build.gradle.kts 18 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 119 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 27 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveKonsumentTest.kt 64 lines read
+
+Jeg fant en konstruktørfeil i `OppgaveKonsumentTest.kt` (`ConsumerRecord` krever 5 argumenter inkludert `key`). Jeg retter dette nå.
+
+ ● Edit src/test/kotlin/no/nav/demo/OppgaveKonsumentTest.kt +2 -2
+
+### Klassifisering
+**Compressed** (flere filer, kjent Kafka-mønster, ingen persondata eller auth-endringer).
+
+### Fase 1: Avklaringer
+- **Persondata (#1):** Ingen persondata i meldingene.
+- **Tilgangskontroll (#2):** Kafka-tilgang og topic-ACL er satt opp i Nais.
+- **Feilhåndtering (#3):** Ugyldig melding logges og hoppes over uten å stoppe konsumenten.
+- **Kompetanse (#11):** Erfaren med Kafka (grønn sone).
+- **Repo-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet; kjør `nav-pilot init` hvis du vil opprette dem.
+
+Blindsoner reist: 0/11 (#1, #2, #3 og #11 avklart i bestillingen; #4–#10 ikke relevant for denne oppgaven)
+
+### Fase 2: Plan
+- **Avhengigheter (`build.gradle.kts`):** Legg til `org.apache.kafka:kafka-clients:3.9.0`, `kotlin("test")` og `useJUnitPlatform()`. Gjenbruk eksisterende `kotlinx-serialization-json` og SLF4J.
+- **Konsument (`src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`):**
+  - Leser `demo.oppgave-opprettet` med `group.id = "demo-tjeneste"`, `KAFKA_BROKERS`, `auto.offset.reset = "earliest"` og `enable.auto.commit = "false"`.
+  - Deserialiserer `oppgaveId` med `Json { ignoreUnknownKeys = true }`.
+  - Logger `oppgaveId` ved gyldig melding; logger advarsel med topic/partition/offset og hopper over tom/ugyldig melding.
+  - Injiserer `Consumer<String, String>` i konstruktøren for enhetstesting med `MockConsumer`, med `fraMiljo()` for produksjon.
+- **Oppstart og nedstenging (`src/main/kotlin/no/nav/demo/App.kt`):** Starter konsumenten i egen tråd når `KAFKA_BROKERS` er satt, og lukker både konsument og Ktor-server i shutdown hook.
+- **Observabilitet:** SLF4J-logging av `oppgaveId` (info) og ugyldige meldinger uten rå payload (warn).
+- **Teststrategi (`src/test/kotlin/no/nav/demo/OppgaveKonsumentTest.kt`):** Enhetstester for gyldig melding, ukjente felter, ugyldige/tomme meldinger, batch-commit med `MockConsumer` og `KAFKA_BROKERS`-oppsett.
+- **🔴 Rød sone:** ingen for denne oppgaven.
+
+**Arkitekturvalg:** `OppgaveKonsument` bruker manuell `commitSync()` per batch og konstruktørinjeksjon av `Consumer<String, String>` i stedet for auto-commit og direkte `KafkaConsumer`-instansiering. Det gir forutsigbar offset-håndtering og raske enhetstester uten broker, mot litt mer eksplisitt livssykluskode.
+
+### Fase 3: Review
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen persondata, ingen auth-endringer, rå payload logges ikke ved feil |
+| Plattform | ✅ | Leser `KAFKA_BROKERS` fra miljø, ryddig shutdown hook, ingen nye Nais-endringer |
+| Arkitektur | ✅ | Minimal implementasjon med eksisterende `kotlinx-serialization-json` og SLF4J |
+| Endringssikkerhet | ✅ | Eksisterende `/api/oppgaver`-oppførsel bevart; konsument starter kun når `KAFKA_BROKERS` er satt |
+| Brukeropplevelse | ✅ | Ikke relevant (ren backend-konsument uten UI) |
+
+Konklusjon: Godkjent
+
+### Fase 4: Leveranse
+Endrede og opprettede filer:
+- `build.gradle.kts`
+- `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`
+- `src/main/kotlin/no/nav/demo/App.kt`
+- `src/test/kotlin/no/nav/demo/OppgaveKonsumentTest.kt`
+
+**Kontroller utført:** Leste gjennom alle fire filene og verifiserte importer, typer og konstruktørsignaturer (rettet `ConsumerRecord`-kall i `OppgaveKonsumentTest.kt` fra 4 til 5 argumenter).
+**Ikke kjørt:** Gradle ble ikke kjørt som ønsket. Kjør `./gradlew test` lokalt for å verifisere kompilering og tester.
+
+Still gjerne spørsmål om valgene over. Si «forklar» for detaljer.
+

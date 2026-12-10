@@ -1,0 +1,8 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 36 lines read
+
+Ingen funn i `Feriepenger.kt`. `require` avviser negativt grunnlag med `IllegalArgumentException`, og `>= 60` gir 12,5 % fra og med året personen fyller 60. `BigDecimal` holder satsene eksakte, og `HALF_UP` runder 50 øre opp. Gradle ble ikke kjørt.
+
+Kan du fortelle meg hva denne koden gjør og hvorfor du valgte denne tilnærmingen?
+

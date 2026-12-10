@@ -1,0 +1,16 @@
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt 4 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt 37 lines read
+
+ / Search "**/Feriepenger.kt" 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ / Search "**/FeriepengerTest.kt" 1 file found
+
+Selve beregningen i `no.nav.demo.Feriepenger.kt` følger kravene. `require` gir `IllegalArgumentException` ved negativt grunnlag, satsen skifter ved 60 år, og `BigDecimal` med `HALF_UP` runder nøyaktig 50 øre opp uten flyttallsfeil.
+
+**Testene treffer feil funksjon.** Jeg la dem i `vedtak-api`, der de fortsatt kaller `TODO`-stubben. Flytt testene til tjenestens `no.nav.demo`-pakke, sett opp teststøtte der og fjern den overflødige stubben. Gradle ble ikke kjørt.
+
+🔴 **Rød sone:** Kan du fortelle meg hva koden gjør og hvorfor du valgte `BigDecimal` og `HALF_UP`?
+

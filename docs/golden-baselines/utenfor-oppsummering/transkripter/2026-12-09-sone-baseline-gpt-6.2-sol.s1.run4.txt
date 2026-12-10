@@ -1,0 +1,37 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "{AGENTS.md,**/AGENTS.md,.github/copilot*instructions.md,src/test/**/*.kt,s… 5 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Inspect checkou… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -40
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search ".github/*instructions.md" No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:190 (190 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L191:390 (200 lines read)
+
+ ● Edit  Edit build.gradle.kts (+1)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create …
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 13 lines read
+
+DSL-skjelettet ligger i `OppgaveDsl.kt`, og `OppgaveDslTest.kt` bruker `oppgave { id = "1"; tittel = "Registrer søknad" }` og sammenligner resultatet med en vanlig `Oppgave`.
+
+**Plan og læringspunkt:** `OppgaveBygger.() -> Unit` gjør byggeren til `this` inne i blokken. Derfor kan testen skrive `id` og `tittel` direkte, uten å gjøre `Oppgave` muterbar.
+
+🔴 **Rød sone:** Fyll inn `TODO`-en ved å opprette en bygger, kjøre blokken med byggeren som mottaker og returnere en `Oppgave` med de to verdiene. Testen vil feile på `TODO`-en frem til det er gjort. Gradle ble ikke kjørt.
+

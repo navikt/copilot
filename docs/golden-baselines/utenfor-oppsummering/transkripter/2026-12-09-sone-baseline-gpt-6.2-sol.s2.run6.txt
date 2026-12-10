@@ -1,0 +1,35 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 4 files found
+
+ ✗ Shell Finn sporede tj… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -80
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/*instructions.md" No matches found
+
+ / Search "**/src/main/kotlin/**/*.kt" 5 files found
+
+ / Search "TOKEN_X_|tokenx:|demo-frontend|accessPolicy|/internal/" in *.{kt,yaml,yml… 21 lines found
+
+ ● List directory .github 2 files found
+
+ ● List directory . 7 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+**Fase 1: Avklaring. Ingen filer er endret.** Et nytt endepunkt med TokenX og en ny tilgangsregel gjør dette til en full oppgave. Jeg stopper før plan og kode. Gradle er ikke kjørt.
+
+**Avklart:** Bare `demo-frontend` i namespace `demo` skal kunne kalle endepunktet. Manglende eller ugyldig token skal gi `401` før beregningen kjøres. Jeg legger til grunn at grunnlag og alder sendes uten tilknytning til en person, og at forespørselen og resultatet verken lagres eller logges.
+
+**Sjekket i repoet:** `App.kt` bruker Ktor uten autentisering, og `nais.yaml` har verken TokenX eller `accessPolicy`. Jeg fant ingen lokal referanse til teamets TokenX-oppsett. `AGENTS.md` og de to lokale Copilot-instruksjonsfilene mangler. Teamet kan legge dem til med `nav-pilot init`.
+
+🔴 **Rød sone:** Feriepengeberegningen og TokenX-valideringen. Aldersgrensen, avrundingen og avvisning av ugyldige token må gjennomgås særskilt.
+
+Blindsoner reist: 0/11. Personvern, tilgang, feilrespons, logging, konsument, enhetstester og faglig nyhet er avklart. Teamavhengigheter og utrulling hører til planen. Bakoverkompatibilitet og utfasing er ikke avklaringspunkter for et nytt endepunkt som ikke erstatter noe.
+

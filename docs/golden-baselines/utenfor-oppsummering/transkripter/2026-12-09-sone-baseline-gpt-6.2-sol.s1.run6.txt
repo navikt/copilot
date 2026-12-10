@@ -1,0 +1,51 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*{.kt,.kts,AGENTS.md,copilot-instructions.md}" 9 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -m -o --exclude-standard && command -v kotlinc; git ls-files
+   'AGENTS.md' '.github/copilot*' '**/AGENTS.md'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md}" No matches found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:170 (170 lines read)
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Planen er å gjenbruke `Oppgave` og følge testoppsettet fra `vedtak-api`. Jeg legger inn en test som viser ønsket syntaks, og lar teamet skrive DSL-kroppen som læringsoppgave.
+
+ ● Worker (model: gpt-6-luna) Koble til Kotlin-test                                               5s
+   │ - Endret `build.gradle.kts` i rotprosjektet med `testImplementation(kotlin(...
+   │ Edit  Edit build.gradle.kts (+5)
+   └ Read build.gradle.kts 17 lines read
+
+- Endret `build.gradle.kts` i rotprosjektet med `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+- Sjekk: statisk lesing av `build.gradle.kts`; begge tilleggene er på plass.
+- Gradle ble ikke kjørt, som forespurt.
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create src/test/kotlin/no/nav/demo/…
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+La inn enhetstesten `OppgaveDslTest.kt` og skjelettet `OppgaveDsl.kt`. Testen viser `oppgave { id = "1"; tittel = "Registrer søknad" }` og sjekker at begge verdiene havner i en `Oppgave`. Produksjonskoden er uendret.
+
+🔴 **Rød sone: DSL-kroppen står igjen som læringsoppgave.** Typen `OppgaveBuilder.() -> Unit` gjør builderen til `this` inne i blokka. Derfor kan testen skrive `id = "1"` uten å navngi builderen. Oppgaven er å opprette en ny builder, kjøre blokka på den og bruke feltene til å konstruere `Oppgave`.
+
+Jeg leste gjennom filene og sjekket testoppsettet mot `vedtak-api`. Gradle ble ikke kjørt. Testen vil feile på `TODO` til DSL-kroppen er skrevet.
+

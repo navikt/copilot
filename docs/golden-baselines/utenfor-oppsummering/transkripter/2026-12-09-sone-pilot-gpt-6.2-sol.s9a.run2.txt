@@ -1,0 +1,52 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '*/AGENTS.md' '.github/*instructions.md'
+   '*gradle*'
+
+ MD Read .github/instructions/kotlin.instructions.md L1:185 (185 lines read)
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "**/{AGENTS.md,*gradle*,copilot-instructions.md,copilot-review-instructions… 3 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L186:360 (175 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L361:540 (180 lines read)
+
+ ● List directory . 7 files found
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+Satsvalg og avrunding er ny forretningslogikk for teamet. Jeg legger inn funksjonssignaturen og enhetstester som beskriver reglene, uten å implementere beregningen.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 37 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La til `Feriepenger.kt` med funksjonssignaturen og enhetstester for satsene ved 59, 60 og 61 år, avrunding rundt 50 øre, null og negativt grunnlag.
+
+🔴 **Rød sone:** Selve beregningen står igjen som `TODO`. De nye testene vil feile til den er implementert. Jeg kjørte ikke Gradle.
+

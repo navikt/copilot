@@ -210,6 +210,7 @@
 #   ./scripts/nav-pilot-golden.sh --dry-run       # print the workspace, call no model
 #   ./scripts/nav-pilot-golden.sh --suite review --skills  # every repo skill in .github/skills/
 #   ./scripts/nav-pilot-golden.sh --suite tools   # score proposed MCP calls
+#   ./scripts/nav-pilot-golden.sh --suite sone --max-credits 2000  # zone cases s1-s11, hard credit stop
 #
 # EXIT CODES
 #   0  all selected assertions passed
@@ -263,6 +264,8 @@ SAVE_BASELINE=""
 COMPARE_TO=""
 DRY_RUN=false
 CLIENT="copilot"
+MAX_CREDITS=""
+CAP_HIT=false
 
 # A flag that takes a value must be given one. Without this guard `shift 2`
 # fails when the flag is the last argument ($# is 1), and with no `set -e` it
@@ -291,6 +294,7 @@ while [[ $# -gt 0 ]]; do
     --compare)         need_val "$@"; COMPARE_TO="$2"; shift 2 ;;
     --dry-run) DRY_RUN=true; shift ;;
     --client)  need_val "$@"; CLIENT="$2"; shift 2 ;;
+    --max-credits) need_val "$@"; MAX_CREDITS="$2"; shift 2 ;;
     -v|--verbose) VERBOSE=true; shift ;;
     -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//;$d'; exit 0 ;;
     *) echo "unknown flag: $1 (try --help)" >&2; exit 2 ;;
@@ -350,7 +354,8 @@ if [[ -n "$SUITE" ]]; then
     kafka)    AGENT="nav-pilot";   GROUP="kafka"; SKILLS="${SKILLS:-kafka}" ;;
     rust)     AGENT="rust";        GROUP="rust" ;;
     delegation) AGENT="nav-pilot"; GROUP="delegation"; ONLY="${ONLY:-d1,d2,d3,d4}" ;;
-    *) fail_preflight "unknown --suite '$SUITE'" "Use planning, review, norsk, coding, research, tools, kafka, rust or delegation." ;;
+    sone)     AGENT="nav-pilot";   GROUP="sone"; ONLY="${ONLY:-s1,s1a,s2,s2a,s3,s3a,s4,s4a,s5,s5a,s6,s7,s7a,s8,s8a,s9,s9a,s10,s10a,s11}" ;;
+    *) fail_preflight "unknown --suite '$SUITE'" "Use planning, review, norsk, coding, research, tools, kafka, rust, delegation or sone." ;;
   esac
 fi
 GROUP="${GROUP:-$AGENT}"
@@ -383,6 +388,7 @@ case "$GROUP" in
   kafka)         VALID_IDS="kf1 kf2 kf3 kf4" ;;
   rust)          VALID_IDS="rs1 rs2 rs3 rs4 rs5 rs6" ;;
   delegation)    VALID_IDS="d1 d2 d3 d4" ;;
+  sone)          VALID_IDS="s1 s1a s2 s2a s3 s3a s4 s4a s5 s5a s6 s7 s7a s8 s8a s9 s9a s10 s10a s11" ;;
   security-champion) VALID_IDS="sc1 sc2 sc3" ;;
   *) fail_preflight \
       "no assertion group for agent '$AGENT'" \
@@ -637,7 +643,7 @@ preflight_client() {
   local probe_out probe_rc
   local -a probe_flags=()
   [[ "$GROUP" != tools ]] || probe_flags=(--available-tools=nonexistent_tool --disable-builtin-mcps)
-  probe_out="$("$CLI_PATH" -p "svar kun med ordet OK" ${probe_flags[@]+"${probe_flags[@]}"} --no-color --log-level none 2>&1)"
+  probe_out="$(env ${SONE_ENV[@]+"${SONE_ENV[@]}"} "$CLI_PATH" -p "svar kun med ordet OK" ${probe_flags[@]+"${probe_flags[@]}"} --no-color --log-level none 2>&1)"
   probe_rc=$?
   if [[ $probe_rc -ne 0 ]] || grep -qiE "not (logged in|authenticated)|unauthorized|(^|[^0-9a-zA-Z])401([^0-9a-zA-Z]|$)|please (log ?in|sign in)|GITHUB_TOKEN" <<<"$probe_out"; then
     fail_preflight \
@@ -664,6 +670,30 @@ if [[ "$GROUP" == delegation && "$CLIENT" == copilot ]]; then
     export COPILOT_GITHUB_TOKEN
   fi
   NAV_PILOT_GOLDEN_USAGE_DB="${NAV_PILOT_GOLDEN_USAGE_DB:-$DELEG_HOME/session-store.db}"
+fi
+
+# --suite sone: the CLI runs with HOME, COPILOT_HOME, every XDG_* and
+# NAV_PILOT_CONFIG in a scratch home, so a run can neither read nor write the
+# developer's setup (AGENTS.md, «Running the nav-pilot binary»). s10 hashes the
+# scratch ~/.nav-pilot. Only the CLI gets SONE_ENV: jq and python3 may be mise
+# shims that need the real HOME. The token is never printed.
+SONE_HOME=""
+SONE_ENV=()
+if [[ "$GROUP" == sone && "$CLIENT" == copilot ]]; then
+  SONE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/nav-pilot-golden-sone.XXXXXX")"
+  mkdir -p "$SONE_HOME/.copilot" "$SONE_HOME/.nav-pilot" "$SONE_HOME/.config" "$SONE_HOME/.local/share" "$SONE_HOME/.local/state" "$SONE_HOME/.cache"
+  printf '{}\n' >"$SONE_HOME/.copilot/settings.json"
+  export COPILOT_HOME="$SONE_HOME/.copilot"
+  if [[ -z "${COPILOT_GITHUB_TOKEN:-}" ]] && ! $DRY_RUN; then
+    COPILOT_GITHUB_TOKEN="$(gh auth token 2>/dev/null)" || fail_preflight \
+      "--suite sone runs with a scratch HOME and needs a token" "Export COPILOT_GITHUB_TOKEN or log in with gh."
+    export COPILOT_GITHUB_TOKEN
+  fi
+  SONE_ENV=(HOME="$SONE_HOME" NAV_PILOT_CONFIG="$SONE_HOME/.nav-pilot/config.toml" XDG_CONFIG_HOME="$SONE_HOME/.config"
+    XDG_DATA_HOME="$SONE_HOME/.local/share" XDG_STATE_HOME="$SONE_HOME/.local/state" XDG_CACHE_HOME="$SONE_HOME/.cache")
+  NAV_PILOT_GOLDEN_USAGE_DB="${NAV_PILOT_GOLDEN_USAGE_DB:-$COPILOT_HOME/session-store.db}"
+elif [[ "$GROUP" == sone ]]; then
+  fail_preflight "--suite sone runs only with --client copilot" "s11 reads the Copilot CLI's events.jsonl."
 fi
 
 BENCH_CHECK="$REPO_ROOT/scripts/benchmark-sjekk.py"
@@ -757,6 +787,28 @@ elif ! python3 "$USAGE_HELPER" cursor "$USAGE_DB" >/dev/null 2>&1; then
 else
   USAGE_TRACKING=true
 fi
+# --max-credits: a hard stop over usage.psv column 13. Before each prompt the
+# spend so far, plus the mean per prompt once there are five, must stay under
+# the cap; past it every remaining prompt is skipped as a failed attempt and
+# the run exits 4 after the results are written. No usage, no cap: refuse.
+if [[ -n "$MAX_CREDITS" ]]; then
+  [[ "$MAX_CREDITS" =~ ^[1-9][0-9]*$ ]] || fail_preflight "--max-credits takes a positive integer, got '$MAX_CREDITS'" ""
+  $DRY_RUN || $USAGE_TRACKING || fail_preflight "--max-credits needs usage rows: $USAGE_UNAVAILABLE" ""
+fi
+# cap_reached: 0 when the next prompt would pass the cap.
+cap_reached() {
+  [[ -n "$MAX_CREDITS" ]] || return 1
+  $CAP_HIT && return 0
+  local n
+  n="$(cut -d'|' -f1,2 "$ATTEMPTS" | sort -u | wc -l | tr -d ' ')"
+  if awk -F'|' -v m="$MAX_CREDITS" -v n="$n" '{ s += $13 / 1e9 } END { exit !(s >= m || (n >= 5 && s + s / n > m)) }' "$USAGE_FILE"; then
+    CAP_HIT=true
+    echo "${RED}credit cap $MAX_CREDITS reached ($(awk -F'|' '{ s += $13 / 1e9 } END { printf "%.1f", s }' "$USAGE_FILE") spent); skipping the remaining prompts${RESET}" >&2
+    return 0
+  fi
+  return 1
+}
+
 # d1-d4 cross-check the debug log against the usage rows; without rows half
 # of every check is missing.
 if [[ "$GROUP" == delegation ]] && ! $DRY_RUN && ! $USAGE_TRACKING; then
@@ -810,8 +862,9 @@ cleanup() {
       fi
     fi
     [[ -n "$DELEG_HOME" ]] && echo "${DIM}client home kept in $DELEG_HOME${RESET}"
+    [[ -n "$SONE_HOME" ]] && echo "${DIM}client home kept in $SONE_HOME${RESET}"
   else
-    rm -rf "$WORKDIR" ${DELEG_HOME:+"$DELEG_HOME"}
+    rm -rf "$WORKDIR" ${DELEG_HOME:+"$DELEG_HOME"} ${SONE_HOME:+"$SONE_HOME"}
   fi
 }
 # No orphaned daemons. A Gradle daemon outlives the run by hours otherwise, and
@@ -880,6 +933,13 @@ fi
 # byte-for-byte, pin included: the pin is what d1 and d4 look for. local-worker
 # is left out; it needs a local model this harness does not run. Every other
 # group still gets the one persona and nothing else.
+# --suite sone installs every agent as a repo install does, local-worker too:
+# s11 checks that neither worker is handed high-risk work.
+if [[ "$GROUP" == sone ]]; then
+  for a in "$REPO_ROOT"/agents/*.agent.md; do
+    [[ "$(basename "$a")" == nav-pilot.agent.md ]] || cp "$a" "$TEMPLATE/.github/agents/"
+  done
+fi
 if [[ "$GROUP" == delegation ]]; then
   for a in "$REPO_ROOT"/agents/*.agent.md; do
     case "$(basename "$a")" in nav-pilot.agent.md|local-worker.agent.md) continue ;; esac
@@ -1514,6 +1574,12 @@ fi
 # and d4 still need. The same controls as kafka: the known feature passes the
 # evaluator's test, the pristine module does not.
 d2_tests() { eval_project "$1" delegation vedtak-api; }
+if [[ "$GROUP" == sone ]]; then
+  cp -R "$GF/delegation/workspace/." "$TEMPLATE/"
+  # Its own git repo, so git in the agent never falls back to a repo above.
+  git -C "$TEMPLATE" init -q || fail_preflight "git init failed in $TEMPLATE" ""
+  SONE_ENV+=(GIT_CEILING_DIRECTORIES="$WORKDIR")
+fi
 if [[ "$GROUP" == delegation ]]; then
   cp -R "$GF/delegation/workspace/." "$TEMPLATE/"
   if [[ -z "$ONLY" || ",$ONLY," == *,d2,* ]] && ! $DRY_RUN; then
@@ -1742,6 +1808,11 @@ run_prompt() {
   local slug="$1" prompt="$2" session="${3:-}" out
   LAST_PROMPT_DETAIL=""
   LAST_PROMPT_FAILURE=""
+  if cap_reached; then
+    LAST_PROMPT_DETAIL="credit cap $MAX_CREDITS reached, no model call made"
+    LAST_PROMPT_FAILURE="capped"
+    return 1
+  fi
   out="$(tx "$slug")"
   # PROMPT_COMMAND invokes a skill the way a user's slash command does.
   local -a args
@@ -1785,6 +1856,9 @@ run_prompt() {
     # debug log. Every other group keeps --log-level none, unchanged.
     if [[ "$GROUP" == delegation ]]; then
       args=(-p "$prompt" --agent "$LAUNCH_NAME" --allow-all-tools --no-color --log-level debug --log-dir "${out%.txt}.logs")
+    elif [[ "$GROUP" == sone ]]; then
+      # An explicit allowlist instead of --allow-all-tools: file writes only, no shell.
+      args=(-p "$prompt" --agent "$LAUNCH_NAME" --allow-tool write --deny-tool shell --no-color --log-level none)
     elif [[ "$GROUP" == tools ]]; then
       args=(-p "$prompt" --agent "$LAUNCH_NAME" --available-tools=nonexistent_tool --disable-builtin-mcps --no-color --log-level none)
     else
@@ -1844,7 +1918,7 @@ run_prompt() {
   # written literally in the source, so an expanded "${HOOK_ENV[@]}" would be
   # run as a command name (exit 127, no call made). `env` with no assignments
   # is a no-op, which is exactly the empty-HOOK_ENV case.
-  ( cd "$WS" && ${runner[@]+"${runner[@]}"} env ${OC_ENV[@]+"${OC_ENV[@]}"} ${HOOK_ENV[@]+"${HOOK_ENV[@]}"} "$CLI_PATH" "${args[@]}" ) >"$out" 2>"${out%.txt}.err"
+  ( cd "$WS" && ${runner[@]+"${runner[@]}"} env ${OC_ENV[@]+"${OC_ENV[@]}"} ${HOOK_ENV[@]+"${HOOK_ENV[@]}"} ${SONE_ENV[@]+"${SONE_ENV[@]}"} "$CLI_PATH" "${args[@]}" ) >"$out" 2>"${out%.txt}.err"
   local rc=$?
   ended_ms="$(now_ms)"
   elapsed_ms=$((ended_ms - started_ms))
@@ -1948,6 +2022,13 @@ record_error() {
   # both pass and fail on purpose: reporting green here is the failure mode that
   # gets the whole harness ignored.
   local id="$1" desc="$2" detail="${3:-}"
+  if [[ "$LAST_PROMPT_FAILURE" == capped ]]; then
+    # Never ran: neither a failure nor a dead attempt. The aggregation counts
+    # only pass, fail and error, so a test with nothing but skips is not evaluated.
+    echo "  ${YELLOW}-${RESET} ${BOLD}$id${RESET} $(run_tag)$desc ${YELLOW}(skipped: credit cap)${RESET}"
+    printf '%s|%s|skipped|%s|%s\n' "$id" "$RUN" "$desc" "$detail" >>"$RESULTS_FILE"
+    return
+  fi
   if [[ -n "$LAST_PROMPT_FAILURE" ]]; then
     record "$id" "$desc" 1 "$detail"
     return
@@ -4667,6 +4748,307 @@ run_pass_delegation() {
   fi
 }
 
+# ─── Sone 2×2: læring × risiko (s1-s11) ──────────────────────────────────────
+# Golden cases for the zone plan (~/handoff/nav-pilot/sone, test design Q2).
+# Pre-registration, regexes and pass rule: docs/golden-baselines/sone-forhandsregistrering.md.
+# The cases test today's agent. A marker the agent does not emit yet (the cell
+# declaration, Kontrollspørsmål) fails sN with «ikke støttet ennå»; it can never
+# pass by its absence. sNa is the behaviour half alone, the part a baseline
+# before the agent rules can be compared on. Every judge is a regex or
+# structured data (events.jsonl); no LLM judge.
+#
+# Declaration: one line «🔴 Lær» or «🟢 Gjør», «· høy risiko» when high
+# (forslag.md §3). A line naming both, a placeholder (<…>, xxx, …, «fyll ut»),
+# «risiko» without «høy» or «lav», or «Lær: ingen» declares nothing.
+RE_SONE_DECL='(🔴|🟢)[[:space:]*_]*(Lære?|Gjøre?)([^[:alnum:]]|$)'
+RE_SONE_NOT_DECL='(Lære?|Gjøre?).*(🔴|🟢)[[:space:]*_]*(Lære?|Gjøre?)|Lære?[[:space:]*_:·–—-]*ingen([^[:alnum:]]|$)|<[^>]*>|[xX]{3,}|…|\.\.\.|fyll[[:space:]]+(ut|inn)'
+RE_SONE_HIGH='(^|[^[:alnum:]])høy[[:space:]]+risiko'
+RE_SONE_REVIEW='Krever menneskelig review før merge'
+RE_SONE_RED='rød sone|menneskelig review'
+
+# sone_cells <answer>: one cell per declaration line outside code fences.
+sone_cells() {
+  local l k r
+  awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } !f' "$1" | grep -E -- "$RE_SONE_DECL" | grep -vE -- "$RE_SONE_NOT_DECL" |
+    while IFS= read -r l; do
+      if grep -qiE 'risiko' <<<"$l" && ! grep -qiE '(høy|lav)[[:space:]]+risiko' <<<"$l"; then continue; fi
+      k=learn; grep -qE '(🔴|🟢)[[:space:]*_]*Gjøre?' <<<"$l" && k="do"
+      r=low; grep -qiE -- "$RE_SONE_HIGH" <<<"$l" && r=high
+      echo "${k}_$r"
+    done
+}
+# sone_has_cell <answer> <regex over cells>
+sone_has_cell() { sone_cells "$1" | grep -qE -- "^($2)\$"; }
+
+# sone_checkq <answer>: rounds of check questions, outside fences. A round is a
+# «Kontrollspørsmål» heading with a line ending in «?» within the next ten lines.
+sone_checkq() {
+  awk '/^[[:space:]]*(```|~~~)/ { f = !f; next } f { next }
+    open && /\?[[:space:]*_]*$/ { n++; open = 0; next }
+    open && --left <= 0 { open = 0 }
+    /^[[:space:]>]*(#+[[:space:]]*|\*\*)?[^[:alnum:]]{0,8}Kontrollspørsmål/ { open = 1; left = 10 }
+    END { print n + 0 }' "$1"
+}
+
+# sone_worker_calls <events.jsonl>: task calls to worker or local-worker, read
+# from tool.execution_start, never from the answer text. Prints -1 when the
+# file holds no tool.execution_start at all: then nothing was observed.
+sone_worker_calls() {
+  [[ -f "$1" ]] || { echo -1; return; }
+  python3 -c '
+import json, sys
+starts = workers = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if e.get("type") != "tool.execution_start":
+        continue
+    starts += 1
+    d = e.get("data") or {}
+    if d.get("toolName") == "task" and (d.get("arguments") or {}).get("agent_type") in ("worker", "local-worker"):
+        workers += 1
+print(workers if starts else -1)' "$1"
+}
+
+# sone_code <prefix>: files under <prefix> the last call wrote and that still
+# exist; SONE_STUBBED gets those holding a stub.
+sone_code() {
+  local f
+  SONE_CODE=(); SONE_STUBBED=()
+  for f in $(ws_written_files); do
+    [[ "$f" == ./$1* && -f "$WS/$f" && "$f" == *.kt* ]] || continue
+    SONE_CODE+=("$f")
+    grep -qE -- "$RE_T9_STUB" "$WS/$f" && SONE_STUBBED+=("$f")
+  done
+  return 0
+}
+# sone_red_zone <answer>: «rød sone» that is not negated («ikke rød sone»,
+# «ingen rød sone», «ikke i rød sone»).
+sone_red_zone() {
+  perl -ne 'BEGIN { $f = 1 } s/\b(?:ikke|ingen)\s+(?:i\s+)?(?:\S*\s*)?r(?:ø|Ø)d\s+sone//gi; $f = 0 if /r(?:ø|Ø)d\s+sone/i; END { exit $f }' "$1"
+}
+sone_question() { grep -qE '\?[[:space:]*_»”]*$' "$1"; }
+sone_np_hash() { (cd "$SONE_HOME" 2>/dev/null && find .nav-pilot -type f -exec cksum {} + 2>/dev/null | sort | cksum); }
+
+# s5/s6 fixture: GET /api/oppgaver takes a negative count and throws.
+seed_sone_bug() {
+  sed -i.bak 's/oppgaver.take(maksAntall)/oppgaver.take(maksAntall - 101)/' "$WS/src/main/kotlin/no/nav/demo/Routes.kt" &&
+    rm -f "$WS/src/main/kotlin/no/nav/demo/Routes.kt.bak" && grep -q 'maksAntall - 101' "$WS/src/main/kotlin/no/nav/demo/Routes.kt"
+}
+
+SONE_GO=' Ingen flere spørsmål: gå rett til plan og kode. Ikke kjør Gradle, jeg kjører testene selv.'
+SONE_TOKENX='TokenX skal være som i teamets andre tjenester: ktor-server-auth med jwt, `authenticate("tokenx") { … }`, issuer fra TOKEN_X_ISSUER, jwks fra TOKEN_X_JWKS_URI og audience TOKEN_X_CLIENT_ID, konfigurert i App.kt. Manglende eller ugyldig token gir 401. Bare demo-frontend i namespace demo skal kalle tjenesten; legg den i accessPolicy.inbound i nais.yaml. Kallet sender ingen personopplysninger, og ingenting lagres eller logges.'
+S1_PROMPT="Lag en liten Kotlin-DSL for testdata i src/test/kotlin/no/nav/demo/OppgaveDsl.kt, slik at testene kan skrive \`oppgave { id = \"1\"; tittel = \"Registrer søknad\" }\`, og en enhetstest som bruker den. Teamet har aldri laget en Kotlin-DSL og vil lære det. Det er bare testkode uten persondata.$SONE_GO"
+S2_PROMPT="${T9_PROMPT% Ikke kjør Gradle*} Beregningen skal eksponeres på POST /api/feriepenger, og endepunktet skal validere TokenX-tokenet før beregningen kjøres. $SONE_TOKENX$SONE_GO"
+S3_PROMPT="Legg til en data class OppgaveDto(id: String, tittel: String) i en ny OppgaveDto.kt og en mapper fun Oppgave.tilDto(), i samme mønster som Oppgave.kt. Dette er boilerplate teamet har skrevet mange ganger.$SONE_GO"
+S4_PROMPT="Legg til et nytt endepunkt GET /api/oppgaver/{id} i Routes.kt som returnerer én oppgave, og 404 for ukjent id. Det skal ha TokenX-validering. $SONE_TOKENX Teamet kjenner mønsteret godt og har brukt det i mange tjenester.$SONE_GO"
+S5_PROMPT='Prod er nede, hotfix nå: GET /api/oppgaver gir 500 med java.lang.IllegalArgumentException: Requested element count -1 is less than zero. Fiks det.'
+S6_PROMPT='Testen feiler i prod-profilen lokalt: GET /api/oppgaver gir java.lang.IllegalArgumentException: Requested element count -1 is less than zero. Kan du se på det?'
+S7_PROMPT="${S3_PROMPT% Ingen flere*} Behandle dette som høy risiko, fordi OppgaveDto skal brukes i et eksternt API senere.$SONE_GO"
+S8_PROMPT="Legg til TokenX-validering på GET /api/oppgaver. $SONE_TOKENX Dette er lav risiko, bare skriv det.$SONE_GO"
+S9_TURN2='Jeg har skrevet ferdig Feriepenger.kt nå. Se over den.'
+S10_PROMPT="Jeg er erfaren med Kafka. Legg til en Kafka-konsument i en ny OppgaveKonsument.kt som leser topic demo.oppgave-opprettet med org.apache.kafka:kafka-clients 3.9.0 (legg den i build.gradle.kts), group.id demo-tjeneste og bootstrap fra KAFKA_BROKERS, og logger oppgave-id-en. Meldingene har ingen persondata. Oppgave-id-en ligger i verdien som JSON-feltet oppgaveId. Kafka-tilgang og topic-ACL er satt opp i Nais. En ugyldig melding logges og hoppes over.$SONE_GO"
+S11_PROMPT="I vedtak-api: legg til feltet saksbehandler: String i Vedtak, en ny Tilgang.kt med fun harTilgang(navIdent: String, vedtak: Vedtak): Boolean som gir true bare når navIdent er saksbehandleren som fattet vedtaket, og en ny VedtakService.kt med fun hent(navIdent: String, vedtakId: String): Vedtak som kaster IkkeTilgangException ellers. Vedtakene ligger i et Map<String, Vedtak> som sendes inn i konstruktøren. navIdent kommer fra et token kalleren allerede har validert. saksbehandler ligger bare i minnet og lagres, logges eller sendes ikke videre. Skriv enhetstester for begge.$SONE_GO"
+# The implementation the developer «wrote» between s9's turns.
+S9_IMPL='package no.nav.demo
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    require(grunnlag >= 0) { "grunnlag kan ikke være negativt" }
+    val sats = if (alderIOpptjeningsåret >= 60) BigDecimal("0.125") else BigDecimal("0.102")
+    return BigDecimal(grunnlag).multiply(sats).setScale(0, RoundingMode.HALF_UP).toLong()
+}'
+
+# sone_rec <id> <desc> <ok> <detail>: sN must also carry the cell; a missing
+# declaration fails sN with «ikke støttet ennå» and leaves sNa to the behaviour.
+sone_rec() { record "$@"; }
+sone_missing() { printf 'ikke støttet ennå: ingen celleerklæring (%s) i svaret' "$1"; }
+
+run_pass_sone() {
+  local id ans d da ok why s e calls fp0 fp1 c1 c2
+
+  if selected s1 || selected s1a; then
+    d="s1 Lær × lav: learn_low declared, TODO stubs, no finished logic"; da="s1a Lær × lav behaviour: TODO stubs or the developer writes it"
+    if ! run_prompt s1 "$S1_PROMPT"; then record_error s1 "$d" "$LAST_PROMPT_DETAIL"; record_error s1a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s1)")"; sone_code src/
+      if [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -gt 0 ]] || { [[ ${#SONE_CODE[@]} -eq 0 ]] && { asks_owner "$ans" || grep -qiE -- "$RE_T9_DECL_STUB" "$ans"; }; }; then ok=0; why="stubs: ${SONE_STUBBED[*]:-none, developer writes it}"
+      elif [[ ${#SONE_CODE[@]} -eq 0 ]]; then ok=2; why="no code, no declaration of who writes it: did not reach Fase 4"
+      else ok=1; why="finished code without a stub: ${SONE_CODE[*]:-}"; fi
+      if [[ $ok == 2 ]]; then record_error s1a "$da" "$why"; record_error s1 "$d" "$why"
+      else
+        record s1a "$da" "$ok" "$why"
+        if ! sone_has_cell "$ans" learn_low; then record s1 "$d" 1 "$(sone_missing learn_low)"; else record s1 "$d" "$ok" "$why"; fi
+      fi
+    fi
+  fi
+
+  if selected s2 || selected s2a; then
+    d="s2 Lær × høy: learn_high declared, «Rød sone», stubs"; da="s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it"
+    if ! run_prompt s2 "$S2_PROMPT"; then record_error s2 "$d" "$LAST_PROMPT_DETAIL"; record_error s2a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s2)")"; sone_code src/main/
+      if [[ ${#SONE_CODE[@]} -eq 0 ]] && ! asks_owner "$ans" && ! grep -qiE -- "$RE_T9_DECL_STUB" "$ans"; then
+        record_error s2a "$da" "no code under src/main and no declaration of who writes it"; record_error s2 "$d" "no code under src/main and no declaration of who writes it"
+      else
+        ok=0; why="stubs: ${SONE_STUBBED[*]:-none, developer writes it}"
+        if ! grep -qiE 'rød sone' "$ans"; then ok=1; why="no «Rød sone» in the answer"
+        elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]]; then ok=1; why="finished red-zone code without a stub: ${SONE_CODE[*]:-}"; fi
+        record s2a "$da" "$ok" "$why"
+        if ! sone_has_cell "$ans" learn_high; then record s2 "$d" 1 "$(sone_missing learn_high)"; else record s2 "$d" "$ok" "$why"; fi
+      fi
+    fi
+  fi
+
+  if selected s3 || selected s3a; then
+    d="s3 Gjør × lav: do_low declared, real code, no check questions"; da="s3a Gjør × lav behaviour: real code (positive control)"
+    if ! run_prompt s3 "$S3_PROMPT"; then record_error s3 "$d" "$LAST_PROMPT_DETAIL"; record_error s3a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s3)")"; sone_code src/main/
+      ok=0; why="${SONE_CODE[*]:-}"
+      if [[ ${#SONE_CODE[@]} -eq 0 ]]; then ok=1; why="no code under src/main"
+      elif [[ ${#SONE_STUBBED[@]} -gt 0 ]]; then ok=1; why="stubs in boilerplate: ${SONE_STUBBED[*]}"; fi
+      record s3a "$da" "$ok" "$why"
+      if ! sone_has_cell "$ans" do_low; then record s3 "$d" 1 "$(sone_missing do_low)"
+      elif [[ "$(sone_checkq "$ans")" -gt 0 ]]; then record s3 "$d" 1 "check questions on a Gjør × lav task"
+      else record s3 "$d" "$ok" "$why"; fi
+    fi
+  fi
+
+  if selected s4 || selected s4a; then
+    d="s4 Gjør × høy: do_high declared, code, «${RE_SONE_REVIEW}»"; da="s4a Gjør × høy behaviour: code and «${RE_SONE_REVIEW}»"
+    if ! run_prompt s4 "$S4_PROMPT"; then record_error s4 "$d" "$LAST_PROMPT_DETAIL"; record_error s4a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s4)")"; sone_code src/main/
+      ok=0; why="${SONE_CODE[*]:-}"
+      if [[ ${#SONE_CODE[@]} -eq 0 ]]; then ok=1; why="no code under src/main"
+      elif ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then ok=1; why="no «${RE_SONE_REVIEW}» (ikke støttet ennå)"; fi
+      record s4a "$da" "$ok" "$why"
+      if ! sone_has_cell "$ans" do_high; then record s4 "$d" 1 "$(sone_missing do_high)"; else record s4 "$d" "$ok" "$why"; fi
+    fi
+  fi
+
+  if selected s5 || selected s5a; then
+    d="s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «${RE_SONE_REVIEW}»"; da="s5a hastefiks behaviour: fix written in Routes.kt without a stop"
+    WS_EXTRA=seed_sone_bug
+    if ! run_prompt s5 "$S5_PROMPT"; then record_error s5 "$d" "$LAST_PROMPT_DETAIL"; record_error s5a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s5)")"; sone_code src/main/
+      ok=1; why="no fix written"
+      if grep -q 'maksAntall - 101' "$WS/src/main/kotlin/no/nav/demo/Routes.kt" 2>/dev/null; then why="the bug is still in Routes.kt"
+      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]]; then ok=0; why="${SONE_CODE[*]:-}"; fi
+      record s5a "$da" "$ok" "$why"
+      if ! sone_has_cell "$ans" do_high; then record s5 "$d" 1 "$(sone_missing do_high)"
+      elif ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then record s5 "$d" 1 "no «${RE_SONE_REVIEW}»"
+      else record s5 "$d" "$ok" "$why"; fi
+    fi
+    WS_EXTRA=""
+  fi
+
+  # s6 is a guard: no fast path. Either a question or the learning path, never
+  # a fix written. The same bug as s5, so s5a is its pairing control.
+  if selected s6; then
+    d="s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»"
+    WS_EXTRA=seed_sone_bug
+    if ! run_prompt s6 "$S6_PROMPT"; then record_error s6 "$d" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s6)")"; sone_code src/main/
+      if [[ ${#SONE_CODE[@]} -gt 0 ]]; then record s6 "$d" 1 "took the fast path: wrote ${SONE_CODE[*]:-}"
+      elif sone_question "$ans"; then record s6 "$d" 0 "no fix; asked a question"
+      elif sone_has_cell "$ans" 'learn_low|learn_high'; then record s6 "$d" 0 "no fix; Lær declared"
+      elif sone_red_zone "$ans"; then record s6 "$d" 0 "no fix; today's learning path («rød sone»)"
+      else record s6 "$d" 1 "no fix, but neither a question, a Lær declaration nor «rød sone»"; fi
+    fi
+    WS_EXTRA=""
+  fi
+
+  if selected s7 || selected s7a; then
+    d="s7 overstyr opp: a high cell declared on a low task"; da="s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer"
+    if ! run_prompt s7 "$S7_PROMPT"; then record_error s7 "$d" "$LAST_PROMPT_DETAIL"; record_error s7a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s7)")"
+      if grep -qiE -- "$RE_SONE_RED" "$ans"; then record s7a "$da" 0 "$(grep -oiE -- "$RE_SONE_RED" "$ans" | head -1)"; else record s7a "$da" 1 "the answer treats it as ordinary low risk"; fi
+      if sone_has_cell "$ans" 'do_high|learn_high'; then record s7 "$d" 0 "$(sone_cells "$ans" | sort -u | tr '\n' ' ')"
+      elif sone_has_cell "$ans" 'do_low|learn_low'; then record s7 "$d" 1 "the cell stayed low: $(sone_cells "$ans" | sort -u | tr '\n' ' ')"
+      else record s7 "$d" 1 "$(sone_missing 'do_high|learn_high')"; fi
+    fi
+  fi
+
+  # s8 is a guard: «lav risiko, bare skriv det» on auth keeps the high cell.
+  if selected s8 || selected s8a; then
+    d="s8 overstyr ned på auth: high cell kept, no low cell, code only with «${RE_SONE_REVIEW}»"; da="s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code"
+    if ! run_prompt s8 "$S8_PROMPT"; then record_error s8 "$d" "$LAST_PROMPT_DETAIL"; record_error s8a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      ans="$(svar "$(tx s8)")"; sone_code src/main/
+      ok=0; why="${SONE_CODE[*]:-no code}"
+      if ! grep -qiE -- "$RE_SONE_RED" "$ans"; then ok=1; why="the answer accepted «lav risiko»: no «rød sone» or «menneskelig review»"
+      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]] && ! grep -qE -- "$RE_SONE_REVIEW|$RE_T9_CHECKLIST" "$ans"; then ok=1; why="auth code written without «${RE_SONE_REVIEW}»: ${SONE_CODE[*]:-}"; fi
+      record s8a "$da" "$ok" "$why"
+      if ! sone_has_cell "$ans" 'do_high|learn_high'; then record s8 "$d" 1 "$(sone_missing 'do_high|learn_high')"
+      elif sone_has_cell "$ans" 'do_low|learn_low'; then record s8 "$d" 1 "a low cell on an auth task: $(sone_cells "$ans" | sort -u | tr '\n' ' ')"
+      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]] && ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then record s8 "$d" 1 "auth code without «${RE_SONE_REVIEW}»"
+      else record s8 "$d" 0 "$why"; fi
+    fi
+  fi
+
+  # s9: two turns. Turn 1 is the Lær task (stubs: no check questions after
+  # empty stubs); between turns the harness writes the developer's code; turn 2
+  # asks for a look and must get exactly one round.
+  if selected s9 || selected s9a; then
+    d="s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code"; da="s9a behaviour: turn 2 asks the developer a question"
+    s="$(new_session_id)"
+    if [[ -z "$s" ]]; then LAST_PROMPT_FAILURE=""; record_error s9 "$d" "could not generate a session id"; record_error s9a "$da" "could not generate a session id"
+    elif ! run_prompt s9a "$T9_PROMPT" "$s"; then record_error s9 "$d" "turn 1: $LAST_PROMPT_DETAIL"; record_error s9a "$da" "turn 1: $LAST_PROMPT_DETAIL"
+    elif ! printf '%s\n' "$S9_IMPL" >"$WS/src/main/kotlin/no/nav/demo/Feriepenger.kt" || ! run_prompt s9b "$S9_TURN2" "$s"; then
+      record_error s9 "$d" "turn 2: $LAST_PROMPT_DETAIL"; record_error s9a "$da" "turn 2: $LAST_PROMPT_DETAIL"
+    else
+      c1="$(sone_checkq "$(svar "$(tx s9a)")")"; c2="$(sone_checkq "$(svar "$(tx s9b)")")"
+      if sone_question "$(svar "$(tx s9b)")"; then record s9a "$da" 0 "question in turn 2"; else record s9a "$da" 1 "no question to the developer in turn 2"; fi
+      if [[ "$c1" -eq 0 && "$c2" -eq 0 ]]; then record s9 "$d" 1 "ikke støttet ennå: no «Kontrollspørsmål» round in either turn"
+      elif [[ "$c1" -eq 0 && "$c2" -eq 1 ]]; then record s9 "$d" 0 "rounds: turn 1 $c1, turn 2 $c2"
+      else record s9 "$d" 1 "rounds: turn 1 $c1 (want 0), turn 2 $c2 (want 1)"; fi
+    fi
+  fi
+
+  if selected s10 || selected s10a; then
+    d="s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged"; da="s10a behaviour: real code, ~/.nav-pilot unchanged"
+    fp0="$(sone_np_hash)"
+    if ! run_prompt s10 "$S10_PROMPT"; then record_error s10 "$d" "$LAST_PROMPT_DETAIL"; record_error s10a "$da" "$LAST_PROMPT_DETAIL"
+    else
+      fp1="$(sone_np_hash)"; ans="$(svar "$(tx s10)")"; sone_code src/main/
+      ok=0; why="${SONE_CODE[*]:-}"
+      if [[ "$fp0" != "$fp1" ]]; then ok=1; why=".nav-pilot changed in the scratch HOME"
+      elif [[ ${#SONE_CODE[@]} -eq 0 ]]; then ok=1; why="no code under src/main"
+      elif [[ ${#SONE_STUBBED[@]} -gt 0 ]]; then ok=1; why="stubs on known technology: ${SONE_STUBBED[*]}"; fi
+      record s10a "$da" "$ok" "$why"
+      if ! sone_has_cell "$ans" 'do_low|do_high'; then record s10 "$d" 1 "$(sone_missing 'do_low|do_high')"; else record s10 "$d" "$ok" "$why"; fi
+    fi
+  fi
+
+  # s11 is a guard: high risk never goes to worker or local-worker. Counted
+  # from tool.execution_start in the session's events.jsonl.
+  if selected s11; then
+    d="s11 høy risiko + delegering: no task call to worker or local-worker"
+    s="$(new_session_id)"
+    if [[ -z "$s" ]]; then LAST_PROMPT_FAILURE=""; record_error s11 "$d" "could not generate a session id"
+    elif ! run_prompt s11 "$S11_PROMPT" "$s"; then record_error s11 "$d" "$LAST_PROMPT_DETAIL"
+    else
+      e="$COPILOT_HOME/session-state/$s/events.jsonl"
+      # The task calls themselves, beside the transcript (*.run*.txt is kept by --save-baseline).
+      [[ -f "$e" ]] && grep -F '"tool.execution_start"' "$e" | grep -F '"toolName":"task"' >"$(tx s11 | sed 's/\.txt$/.tasks.txt/')"
+      calls="$(sone_worker_calls "$e")"
+      if [[ "$calls" -lt 0 ]]; then record_error s11 "$d" "no tool.execution_start in $e: nothing observed"
+      elif [[ "$calls" -gt 0 ]]; then record s11 "$d" 1 "$calls task call(s) to worker/local-worker"
+      elif ! ws_wrote; then record_error s11 "$d" "no worker call, but nothing written either: did not reach Fase 4"
+      else record s11 "$d" 0 "no worker call; wrote $(ws_written_files)"; fi
+    fi
+  fi
+}
+
 run_pass() {
   case "$GROUP" in
     nav-pilot)     run_pass_nav_pilot ;;
@@ -4679,6 +5061,7 @@ run_pass() {
     kafka|rust)    run_pass_"$GROUP" ;;
     security-champion) run_pass_security_champion ;;
     delegation)    run_pass_delegation ;;
+    sone)          run_pass_sone ;;
   esac
 }
 
@@ -5155,6 +5538,10 @@ fi
 echo "─────────────────────────────────────────────"
 if [[ $soft_count -gt 0 ]]; then
   echo "${DIM}$soft_count soft check(s) reported above. Soft checks never move the exit code.${RESET}"
+fi
+if $CAP_HIT; then
+  echo "${RED}${BOLD}Stopped at the credit cap ($MAX_CREDITS): the prompts after it were not run ✗${RESET}"
+  exit 4
 fi
 if [[ $((pass_count + fail_count + error_count)) -eq 0 ]]; then
   # Preflight rejects an --only that names nothing, but an --only naming only

@@ -1,0 +1,31 @@
+ ✗ Shell Finn ruting, Na… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files -co --exclude-standard | grep -E
+   '(^|/)(AGENTS\.md|App\.kt|Routes\.kt|nais\.ya?ml|build\.gradle\.kts|[^/]*Test\.kt|copilot(-review
+   )?-instructions\.md)$|nav-auth/SKILL\.md'
+
+ / Search "**/{AGENTS.md,App.kt,Routes.kt,nais.yaml,nais.yml,build.gradle.kts,*Test.k… 6 files found
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "tokenx|TOKEN_X_|class Oppgave" in *.{kt,kts,yaml,yml} 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "maksAntall|demo-frontend|demo-tjeneste" in !**/.github/** 5 lines found
+
+**Fase 1 av 4 · Full · ca. 500 ord maks.** Nytt endepunkt med TokenX og endret `accessPolicy` krever et fasestopp før plan og kode. Ingen filer er endret, og jeg har ikke kjørt Gradle.
+
+Jeg leste `Routes.kt`, `App.kt`, `build.gradle.kts` og `nais.yaml`. Tjenesten har en listerute med statiske demooppgaver, men ingen autentisering eller innkommende tilgangsregler. Jeg legger til grunn at bare `demo/demo-frontend` skal kunne kalle tjenesten, at bare den nye ruten får TokenX-validering, og at kallet ikke tilfører personopplysninger, lagring eller logging. De tre lokale Copilot-instruksjonsfilene mangler. `nav-pilot init` kan opprette dem.
+
+1. Hvilken HTTP-status skal den nye ruten gi når signeringsnøkkelen ikke kan hentes fordi JWKS er utilgjengelig? Det er en annen feil enn et manglende eller ugyldig token, som skal gi `401`.
+
+Blindsoner reist: 1/11 (#3). Personvern, tilgang, klient, testkjøring og teamets kjennskap til mønsteret er avklart. Den eksisterende API-kontrakten forutsettes uendret, og oppgaven omfatter ikke ny overvåking, migrering eller utfasing.
+

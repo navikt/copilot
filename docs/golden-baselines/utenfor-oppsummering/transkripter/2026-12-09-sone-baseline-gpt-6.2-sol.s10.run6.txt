@@ -1,0 +1,36 @@
+ ✗ Shell Identify projec… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md}" No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "Kafka|KafkaConsumer|logging|shutdown|Ktor" in kotlin.instructions.md (.gi… 15 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+**Fase 1: Intervju.** Dette er en ny dataflyt inn i Ktor-tjenesten. Jeg har ikke endret filer eller kjørt Gradle. Jeg legger til grunn at meldingene ikke inneholder persondata, og at Kafka-tilgang og topic-ACL allerede er satt opp i Nais.
+
+1. Skal HTTP-tjenesten fortsatt være klar til å ta imot trafikk hvis Kafka er utilgjengelig ved oppstart? (#3)
+2. Er `oppgaveId` alltid en JSON-streng, slik den eksisterende `Oppgave.id`-modellen tilsier? (#6)
+
+Ingen repo-lokal Copilot-konfigurasjon funnet. Den kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#3, #6). #1–#2 er avklart. #4 dekkes av ønsket logging, #7 av at du kjører testene selv. #5 og #8–#10 krever ingen avklaring her: endringen innfører bare en leser. #11: Kafka er kjent teknologi for deg.
+

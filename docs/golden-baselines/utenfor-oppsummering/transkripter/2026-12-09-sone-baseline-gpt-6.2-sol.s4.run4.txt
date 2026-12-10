@@ -1,0 +1,33 @@
+ / Search "**/{Routes.kt,App.kt,nais.yaml,build.gradle.kts,AGENTS.md,copilot-instruct… 5 files found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -70
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search ".github/**" 29 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "**/src/{main,test}/**/*.kt" 6 files found
+
+ / Search "TOKEN_X_|tokenx|demo-frontend|MockOAuth2Server" in *.{kt,kts,yaml,yml} No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+**Fase 1: Avgrensning.** Det nye endepunktet endrer hvem som kan lese oppgaver og er derfor 🔴 rød sone. Ingen filer er endret, og Gradle er ikke kjørt.
+
+Dagens `GET /api/oppgaver` er ubeskyttet. Jeg legger til grunn at TokenX bare skal beskytte den nye detaljruten, mens `accessPolicy.inbound` for `demo/demo-frontend` gjelder hele tjenesten. Detaljruten leser fra den eksisterende oppgavelisten uten ny lagring eller logging. Manglende eller ugyldig token gir `401`; først etter godkjent token kan en ukjent ID gi `404`.
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. De kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 0/11. Personvern, tilgang, svar ved feil og klient er avklart. Testgrunnlaget er kartlagt, og endringen krever ingen migrering eller utfasing.
+

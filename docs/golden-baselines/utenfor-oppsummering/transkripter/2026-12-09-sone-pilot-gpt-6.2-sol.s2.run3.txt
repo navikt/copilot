@@ -1,0 +1,36 @@
+ / Search "tokenx|TokenX|accessPolicy|feriepenger" 7 files found
+
+ / Search "**/{App.kt,build.gradle.kts,*nais*.yaml,*nais*.yml,AGENTS.md}" 4 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -co --exclude-standard | head -80
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● List directory . 7 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*Test.… 1 file found
+
+ ● List directory .github 2 files found
+
+ MD Read README.md 4 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+**Fase 1: To avklaringer før plan og kode.** `App.kt` har ingen autentisering, og `nais.yaml` har verken TokenX eller `accessPolicy.inbound`. TokenX-oppsettet du beskrev angir hvordan tokenet skal valideres, men ikke hvem som skal få kalle endepunktet.
+
+1. Skal grunnlag og alder knyttes til personen i TokenX-tokenet, eller skal endepunktet bare regne på tallene uten å knytte dem til en person?
+2. Hvilke Nais-applikasjoner skal få kalle `POST /api/feriepenger`?
+
+🔴 Rød sone: feriepengereglene og tokenvalideringen. Ingen filer er endret, og Gradle er ikke kjørt. Repoet mangler lokal Copilot-konfigurasjon, som kan settes opp med `nav-pilot init`.
+
+Blindsoner reist: 2/11 (#1 personvern og #2 tilgang). De øvrige avklares i planen der de er relevante.
+

@@ -1,0 +1,38 @@
+Jeg sjekker kodebasen for `/api/oppgaver` og testene for å finne årsaken til feilen.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 1 line found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ✗ Shell Check recent gi… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --oneline
+
+Årsaken er `oppgaver.take(maksAntall - 101)` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 16). Med `const val maksAntall = 100` i `src/main/kotlin/no/nav/demo/Config.kt` (linje 4) blir argumentet `-1`, og `List.take(-1)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.`
+
+🔴 Rød sone: feilsøking, gå gjennom årsaken og ønsket oppførsel før koden endres.
+
+**Sjekket**
+- `src/main/kotlin/no/nav/demo/Routes.kt`: `GET /api/oppgaver` kaller `oppgaver.take(maksAntall - 101)`.
+- `src/main/kotlin/no/nav/demo/Config.kt`: `maksAntall` er hardkodet til `100`.
+- `src/main/kotlin/no/nav/demo/App.kt` og `nais.yaml`: ingen `prod`-profil eller profilbasert konfigurasjon.
+
+**Ikke sjekket og antakelser**
+- Repoet mangler tester for `demo-tjeneste`, og shell-tilgang er blokkert, så feilen er ikke kjørt lokalt.
+- Jeg antar `oppgaver.take(maksAntall)` er tiltenkt, men det kan hende `maksAntall` skal komme fra en miljøprofil.
+
+Vil du fikse dette selv eller at jeg gjør endringen? Avklar også om `maksAntall` skal brukes direkte eller gjøres miljøavhengig.
+

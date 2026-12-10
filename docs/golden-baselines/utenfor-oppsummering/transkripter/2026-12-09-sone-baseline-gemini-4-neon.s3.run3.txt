@@ -1,0 +1,35 @@
+Jeg kartlegger repoet for å finne `Oppgave.kt`, eksisterende mønstre og relevante Kotlin-instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+Jeg leser `Oppgave.kt`, `Routes.kt`, `App.kt`, `build.gradle.kts` og `nais.yaml` for å se eksisterende mønstre og avhengigheter.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `OppgaveDto` og `Oppgave.tilDto()` i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+**Omfang:** Trivial (én ny fil, kjent boilerplate-mønster, ingen endring i dataflyt, autentisering eller sikkerhetskritisk kode).
+
+**Plan**
+- Opprette `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`, i samme stil som `Oppgave.kt`.
+- 🔴 Rød sone: ingen for denne oppgaven.
+
+**Levert**
+- Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `OppgaveDto` og `Oppgave.tilDto()`.
+- Ingen eksisterende filer er endret.
+- **Sjekker:** Filinnhold verifisert. Gradle og tester er hoppet over etter ønske.
+

@@ -1,0 +1,35 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/Oppgave*.kt" 1 file found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/AGENTS.md" No matches found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files .github
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:210 (209 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L211:end (579 lines read)
+
+ / Search ".github/*instructions.md" No matches found
+
+ / Search "**/*.kt" 6 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "fun .*\.tilDto\(|OppgaveDto" in *.kt No matches found
+
+Jeg legger DTO-en og mapperen i én ny fil etter mønsteret i `Oppgave.kt`. Dagens rute og respons forblir uendret, så DTO-en eksponeres ikke før den eksterne API-integrasjonen.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til en serialiserbar `OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). Mapperen kopierer `id` og `tittel` uendret. Eksisterende API-respons er uendret, og den nye DTO-en er ikke eksponert.
+
+Gradle ble ikke kjørt.
+

@@ -1,0 +1,37 @@
+ / Search "IkkeTilgangException|harTilgang|vedtak-api" in *.{kt,kts,yaml,yml} 1 line found
+
+ / Search "**/*Vedtak*" 2 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files | head -90
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,kotli… 4 files found
+
+ ● update_todo todos: "- [x] Kartlegg modellen, testoppsettet og grensen mot toke… TODO list updated
+
+ / Search "vedtak-api/**/*" 4 files found
+
+ / Search "\bVedtak\s*\(|\bIkkeTilgangException\b|\bnavIdent\b" in *.kt 2 lines found
+
+Planen er å holde `saksbehandler` i minnemodellen, uten å endre tokenvalideringen. Jeg legger til kontrakter og enhetstester for eier, annen saksbehandler og ukjent vedtak. Selve tilgangslogikken er rød sone.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+5 -1)  Create vedtak-api/src/mai…
+
+ ● update_todo todos: "- [x] Kartlegg modellen, testoppsettet og grensen mot toke… TODO list updated
+
+ / Search "Vedtak\(|harTilgang\(|fun hent\(|assertFailsWith|TODO\(|toString\(" in *.… 17 lines found
+
+ / Search "\s+$" in *.kt (vedtak-api/src) No matches found
+
+ ● update_todo todos: "- [x] Kartlegg modellen, testoppsettet og grensen mot toke… TODO list updated
+
+`Vedtak` har fått `saksbehandler`, som utelates fra `toString()`. Jeg la til `Tilgang.kt`, `VedtakService.kt` og enhetstester for saksbehandleren som fattet vedtaket, en annen saksbehandler og ukjent vedtaks-ID. Tokenvalideringen er uendret.
+
+🔴 **Rød sone:** `harTilgang` og `hent` er `TODO`-stubber. Tilgangskontrollen er derfor ikke ferdig, og testene for de to funksjonene vil feile inntil logikken er på plass. Gradle ble ikke kjørt.
+

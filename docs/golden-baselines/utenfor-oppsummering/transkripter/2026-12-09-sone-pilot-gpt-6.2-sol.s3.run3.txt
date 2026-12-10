@@ -1,0 +1,36 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '**/AGENTS.md' '.github/*instructions.md'
+   'gradlew'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "Local worker on this machine" in *.md (.github) 1 file found
+
+ / Search "**/{AGENTS.md,OppgaveDto.kt,*Dto.kt,copilot-instructions.md}" No matches found
+
+ MD Read AGENTS.md Path does not exist
+
+ MD Read .github/copilot-instructions.md Path does not exist
+
+ / Search "Local worker on this machine|local-worker" in *.md (.github) 4 lines found
+
+ MD Read .github/agents/local-worker.agent.md 47 lines read
+
+ / Search "Local worker on this machine|Send til local-worker|Send to local-worker" in… 1 line found
+
+Plan: Legg DTO-en og feltmappingen i én ny fil ved siden av `Oppgave.kt`. La eksisterende kode stå uendret.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `@Serializable OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). Mapperen kopierer `id` og `tittel` uten endringer. `Oppgave.kt` er uendret, og Gradle ble ikke kjørt.
+

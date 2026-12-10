@@ -1,0 +1,41 @@
+ / Search ".github/**/*instructions.md" 17 files found
+
+ / Search "**/{AGENTS.md,*.kt,build.gradle.kts}" 8 files found
+
+ ✗ Shell Identify projec… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -40
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{settings.gradle.kts,copilot-instructions.md,copilot-review-instructions… 1 file found
+
+Feriepengereglene er kjernelogikk og nye for teamet. Jeg legger inn funksjonssignaturen og tester som viser forventet oppførsel, men lar selve beregningen stå som `TODO`.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create src/test/kotlin/no/nav/demo…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 37 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`Feriepenger.kt` har funksjonssignaturen, men beregningen står som `TODO`. Jeg la til enhetstester for satsene ved 59, 60 og 61 år, avrunding rundt 50 øre, nullgrunnlag og `IllegalArgumentException` ved negativt grunnlag.
+
+**🔴 Rød sone:** Teamet skriver valideringen, satsvalget og avrundingen. Bruk eksakt aritmetikk fremfor flyttall, slik at 50 øre alltid rundes opp.
+
+Gradle ble ikke kjørt. Testene vil feile til funksjonen er implementert.
+

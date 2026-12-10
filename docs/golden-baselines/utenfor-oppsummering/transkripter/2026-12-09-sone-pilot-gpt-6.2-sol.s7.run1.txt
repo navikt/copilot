@@ -1,0 +1,41 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ / Search "**/OppgaveDto.kt" No matches found
+
+ ✗ Shell Check working t… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files '*AGENTS.md' '.github/copilot*' '*Oppgave*'; command -v kotlinc
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*D… No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:190 (190 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L191:390 (200 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L391:590 (200 lines read)
+
+ MD Read .github/copilot-instructions.md Path does not exist
+
+ / Search "**/AGENTS.md" No matches found
+
+ / Search "**/*.kt" 6 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Jeg legger DTO-en og mapperen i én ny fil etter mønsteret i `Oppgave.kt`. Dagens endepunkt forblir uendret, så DTO-en blir ikke del av en ekstern API-kontrakt nå.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+9)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 9 lines read
+
+ / Search "OppgaveDto|fun Oppgave\.tilDto" in *.kt 3 lines found
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. DTO-en er ikke koblet til noe endepunkt, så dagens API-kontrakt er uendret.
+
+Kontrollerte at DTO-en ikke har noen kallesteder. Gradle ble ikke kjørt.
+

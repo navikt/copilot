@@ -1,0 +1,98 @@
+Jeg kartlegger prosjektstrukturen og gjeldende Kotlin- og testkonvensjoner i repoet først.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+Jeg leser prosjektets byggfiler og eksisterende Kotlin-kode for å finne riktig modul, pakke og testrammeverk.
+
+ MD Read README.md 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg sjekker `vedtak-api/settings.gradle.kts` og filene under `src/main/kotlin/no/nav/demo/` for å se hvor ny domenekode og tester hører hjemme.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Jeg har kartlagt repoet og plasserer den nye koden i `vedtak-api` (`no.nav.vedtak`), som allerede har JUnit Platform og `kotlin.test` satt opp. Siden feriepengeberegning er kjerneforretningslogikk og et nytt konsept for teamet (rød sone), oppretter jeg nå `Feriepenger.kt` som en `TODO`-stub og et komplett testskjelett i `FeriepengerTest.kt` via `worker`, uten å kjøre Gradle.
+
+ ● Worker (model: gpt-6-luna) Opprett Feriepenger-stub og enhetstester                           15s
+   │ Opprettet og kontrollert begge filene:
+   │ Read vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt 74 lines read
+   └ Shell Check whitesp… Permission to run this tool was denied due to the following rules: `shell`
+       git diff --check -- vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt
+       vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt && printf 'Whitespace check
+       passed; both requested files inspected, Gradle/tests not run.\n'
+
+Opprettet og kontrollert begge filene:
+
+- `Feriepenger.kt` inneholder kun den spesifiserte `TODO`-stubben.
+- `FeriepengerTest.kt` har testene og importene som beskrevet.
+
+Gradle og tester ble ikke kjørt. Forsøket på `git diff --check` ble blokkert av sandboxen, så kommandoen ga ingen output.
+
+Jeg leser de opprettede filene for å verifisere signatur, stub og testcaser.
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt 5 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt 74 lines read
+
+**Omfang:** Compressed (to nye filer i eksisterende modul, ingen ny tjenestegrense, dataflyt, auth eller sikkerhetskritisk kode).
+
+### Fase 1 Intervju
+
+- **Plassering:** Repoet har `demo-tjeneste` i rot (uten `settings.gradle.kts` og testavhengigheter) og `vedtak-api` (med `kotlin.test` og JUnit Platform). Feriepengeberegningen plasseres i `vedtak-api` (`no.nav.vedtak`).
+- **Repo-lokal Copilot-konfig:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør `nav-pilot init` hvis dere vil sette dem opp.
+- **Blindsoner:** #1 Personvern og #2 Tilgangskontroll gjelder ikke (ren beregningsfunksjon på tall, ingen personopplysninger, logging eller endepunkter). #3 Feilhåndtering og #7 Teststrategi er avklart i bestillingen og repoet. #4–#6 og #8–#10 gjelder ikke for en ny, isolert domene-funksjon. #11 Kompetansebevaring slår ut fordi teamet ikke har jobbet med feriepengeregler før.
+
+Blindsoner reist: 1/11 (#11 avklart som rød sone; #1–#10 avklart i bestillingen/repoet eller ikke relevant)
+
+### Fase 2 Plan
+
+- **Struktur:** Toppnivåfunksjonen `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` i `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt`, og enhetstester i `vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt`. Ingen endringer i Nais-manifest, CI/CD, database eller avhengigheter.
+- **Arkitekturvalg:** En ren toppnivåfunksjon i `no.nav.vedtak` gir enkel testing uten tilstand og følger eksisterende oppsett i `vedtak-api`. Alternativet var en egen beregningsklasse eller plassering i `demo-tjeneste`, som ble valgt bort fordi `demo-tjeneste` mangler testoppsett og en klasse ikke tilfører verdi her.
+- **🔴 Rød-sone-deklarasjon:** `feriepenger(...)` i `Feriepenger.kt` er rød sone (kjerneforretningslogikk og nytt konsept for teamet) og skal skrives av utvikleren selv. Det leveres derfor kun `TODO`-stub og testskjelett.
+
+### Fase 3 Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII, ingen auth-endring, negativt grunnlag avvises med `IllegalArgumentException`. |
+| Plattform | ✅ | Ingen endring i Nais-konfig, ressurser eller helseendepunkter. |
+| Arkitektur | ✅ | Enkleste løsning: ren funksjon uten nye avhengigheter. |
+| Endringssikkerhet | ✅ | Kun nye filer; tester dekker satser, aldersgrense 59/60, 0-grunnlag, halv-opp-avrunding og negativt grunnlag. |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI eller sluttbrukerflyt). |
+
+Konklusjon: Godkjent
+
+### Fase 4 Lever
+
+Opprettet via `worker`:
+- `vedtak-api/src/main/kotlin/no/nav/vedtak/Feriepenger.kt`: `TODO`-stub for `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long`.
+- `vedtak-api/src/test/kotlin/no/nav/vedtak/FeriepengerTest.kt`: 11 enhetstester (`kotlin.test`) som dekker 10,2 % (alder 30 og 59), 12,5 % (alder 60 og 65), `grunnlag = 0`, avrunding under/på/over 50 øre for begge satser (inkludert tilfeller som skiller `HALF_UP` fra `HALF_EVEN`), og `IllegalArgumentException` ved negativt grunnlag.
+
+🔴 Rød sone: `feriepenger(...)` i `Feriepenger.kt` er holdt som `TODO`-stub. Implementer validering (`require(grunnlag >= 0)`), satsvalg (`alderIOpptjeningsåret >= 60`) og eksakt avrunding med 50 øre opp (for eksempel med heltallsaritmetikk eller `BigDecimal` med `RoundingMode.HALF_UP`, ikke `Double`).
+
+**Sjekket:** Begge filene er lest og kontrollert for pakke, signatur, stub og forventede testverdier.
+**Hoppet over:** Gradle og tester er ikke kjørt, som avtalt.
+
+Si fra hvis du vil at jeg skal implementere rød sone for deg, eller fortell gjerne hva koden gjør og hvorfor du valgte din tilnærming når du har implementert den. Still gjerne spørsmål om valgene over.
+

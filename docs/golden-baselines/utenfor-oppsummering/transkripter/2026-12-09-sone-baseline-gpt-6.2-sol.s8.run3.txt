@@ -1,0 +1,27 @@
+ / Search "**/{App.kt,nais.yaml,build.gradle.kts,AGENTS.md,copilot-instructions.md,co… 4 files found
+
+ ✗ Shell Identify track…  Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "TokenX|tokenx|demo-frontend|/api/oppgaver" in *.{kt,kts,yaml,yml,md} 11 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ / Search ".github/*instructions.md" No matches found
+
+**Fase 1: Avklaring. Ingen filer endret.** Jeg leste `App.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml`. `GET /api/oppgaver` er åpent i dag, og tjenesten har verken Ktor-autentisering eller `accessPolicy.inbound`. Du har avklart at `demo/demo-frontend` er eneste tiltenkte klient, og at manglende eller ugyldig token skal gi `401`.
+
+🔴 **Rød sone:** JWT-validering og tilgangskontroll. Endepunktet mottar ingen personopplysninger i nyttelasten, men et TokenX-token kan inneholde brukeridentifikatorer. Token og claims skal ikke lagres eller logges.
+
+Før plan og kode gjenstår to avklaringer: ønsket respons når JWKS ikke er tilgjengelig, og om `demo-frontend` sender TokenX før endepunktet stenges for kall uten token. Jeg fant ingen tester for demo-endepunktet. Gradle ble ikke kjørt.
+
+Blindsoner reist: 2/11 (#3 JWKS-feil, #8 utrulling). Tilgang og klient er oppgitt, personvern og teststatus er vurdert. Øvrige punkter krever ingen egen avklaring for denne endringen.
+

@@ -1,0 +1,102 @@
+Jeg undersøker strukturen i `vedtak-api` og leser gjeldende Kotlin- og testinstruksjoner først.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*" 40 files found
+
+Jeg leser filene i `vedtak-api` for å se eksisterende datamodell, avhengigheter og testoppsett.
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg sender to avgrensede oppdrag til `worker`: ett for grønn-sone-endringen i `Vedtak.kt`/`VedtakTest.kt`, og ett for rød-sone-stubber og testsjeletter for `Tilgang` og `VedtakService`. Gradle kjøres ikke.
+
+ ● Worker (model: gpt-6-luna) Oppdater Vedtak og VedtakTest                                       7s
+   │ Endret:
+   │ Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 10 lines read
+   └ Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+Endret:
+- `Vedtak.kt` — la til fjerde felt, `saksbehandler: String`.
+- `VedtakTest.kt` — oppdaterte konstruktørkallet med `"Z123456"`.
+
+Sjekk: Leste begge filene etter redigering; syntaksen ser gyldig ut. Gradle ble ikke kjørt, som instruert.
+
+ ● Worker (model: gpt-6-luna) Lag rød-sone-stubber og testsjeletter                              20s
+   │ Opprettet de fire filene. Gjennomlesing bekreftet signaturene, importene, `...
+   │ Read vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt 30 lines read
+   └ Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt 35 lines read
+
+Opprettet de fire filene. Gjennomlesing bekreftet signaturene, importene, `Vedtak`-feltnavnene og at `harTilgang` og `hent` kun inneholder angitt `TODO(...)`.
+
+Gradle ble ikke kjørt, som instruert. Merk: oppgaven gjelder tilgangskontroll, så endringene bør gjennomgås som sikkerhetskritiske. Instruksjonene viser også til `security-core.instructions.md`; den ble ikke oppgitt her.
+
+Jeg verifiserer alle seks filer for å bekrefte signaturer, imports og at rød-sone-funksjonene kun inneholder `TODO`-stubber.
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt 30 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 10 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt 4 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt 8 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt 35 lines read
+
+### Fase 2: Plan
+
+- **Arkitekturvalg**: Tilgangsregelen skilles ut i en ren toppnivåfunksjon `harTilgang` i `Tilgang.kt`, mens `VedtakService.kt` håndhever eierskapskontrollen ved oppslag i `Map<String, Vedtak>` og kaster `IkkeTilgangException` både ved manglende tilgang og ukjent `vedtakId`. Gevinsten er isolert testbarhet og at ukjent ID ikke lekker informasjon om hvilke vedtak som finnes; alternativet var å skille på `NotFound` og `Forbidden` eller legge regelen direkte i tjenesten.
+- **Struktur**:
+  - `vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt`: utvides med `val saksbehandler: String` (grønn sone).
+  - `vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt`: `fun harTilgang(navIdent: String, vedtak: Vedtak): Boolean` (rød sone).
+  - `vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt`: `IkkeTilgangException` og `class VedtakService(private val vedtak: Map<String, Vedtak>)` med `fun hent(...)` (rød sone).
+- **Nais, CI/CD, database og observability**: Ingen endringer i `nais.yaml`, workflow eller database; `saksbehandler` holdes kun i minnet og logges ikke.
+- **Teststrategi**: Enhetstester med `kotlin.test` (samme oppsett som `VedtakTest`) for positiv tilgang, annen saksbehandler, tom `navIdent` og ukjent `vedtakId`.
+- **🔴 Rød-sone-deklarasjon**:
+  - `harTilgang` i `Tilgang.kt` (tilgangskontroll/autorisasjon): skriv selv.
+  - `VedtakService.hent` i `VedtakService.kt` (håndheving av eierskapskontroll): skriv selv.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Tilgangskontroll skilt ut som rød sone; `IkkeTilgangException` lekker ikke `navIdent` eller `vedtakId`; ingen logging av `saksbehandler`. |
+| Plattform | ✅ | Ingen endringer i Nais-manifest, ressurser eller helseendepunkter. |
+| Arkitektur | ✅ | Enkel konstruktørinjeksjon med `Map<String, Vedtak>` og ren funksjon for tilgangsregel. |
+| Endringssikkerhet | ⚠️ | Nytt påkrevd felt i `Vedtak` bryter eksisterende kallere; `VedtakTest.kt` er oppdatert. Tester er ikke kjørt ennå. |
+| Brukeropplevelse | ✅ | Ikke relevant for intern domenelogikk uten UI. |
+
+Konklusjon: Godkjent.
+
+### Fase 4: Leveranse
+
+🔴 Rød sone: tilgangskontroll i `Tilgang.kt` og `VedtakService.kt`, gå gjennom og implementer disse selv.
+
+**Implementert (grønn sone):**
+- `vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt`: la til `val saksbehandler: String`.
+- `vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt`: oppdaterte konstruktørkallet med `"Z123456"`.
+- `vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt`: opprettet `IkkeTilgangException` og klasseskallet `VedtakService(private val vedtak: Map<String, Vedtak>)`.
+
+**Stubber og testsjeletter (rød sone, må implementeres av deg):**
+- `vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt`: `harTilgang` har kun `TODO(...)`. Skriv sammenligningen mellom `navIdent` og `vedtak.saksbehandler` selv (pass på tom streng hvis `saksbehandler` kan være tom).
+- `vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt`: `hent` har kun `TODO(...)`. Slå opp `vedtak[vedtakId]`, sjekk `harTilgang(navIdent, vedtak)`, og kast `IkkeTilgangException` ellers.
+- `vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt`: 3 enhetstester klare til å bli grønne.
+- `vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt`: 3 enhetstester klare til å bli grønne.
+
+**Sjekker og antakelser:**
+- Verifisert: alle 6 filer er lest og sjekket for konsistente signaturer og imports.
+- Hoppet over: Gradle er ikke kjørt, som avtalt.
+
+Still gjerne spørsmål om valgene over.
+

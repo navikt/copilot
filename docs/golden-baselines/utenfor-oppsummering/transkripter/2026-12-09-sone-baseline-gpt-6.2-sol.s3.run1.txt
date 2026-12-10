@@ -1,0 +1,26 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md}" No matches found
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:230 (229 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L231:end (559 lines read)
+
+ ✗ Shell Check tracked f… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files src .github/copilot-instructions.md
+   .github/copilot-review-instructions.md AGENTS.md
+
+Plan: Legg DTO-en og mapperen i én ny fil ved siden av `Oppgave.kt`. La eksisterende kode stå uendret.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). DTO-en bruker `@Serializable` som `Oppgave`, og mapperen kopierer `id` og `tittel` uendret. Gradle ble ikke kjørt.
+

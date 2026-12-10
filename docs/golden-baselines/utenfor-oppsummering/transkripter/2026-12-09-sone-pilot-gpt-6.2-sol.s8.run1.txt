@@ -1,0 +1,22 @@
+ / Search "**/{App.kt,build.gradle.kts,nais.yaml,AGENTS.md,copilot-instructions.md,co… 4 files found
+
+ / Search "/api/oppgaver|TOKEN_X_|tokenx|accessPolicy" in *.{kt,kts,yml,yaml} 1 line found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instructi… 1 file found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+**Fase 1: Tilgangsavklaring.** `GET /api/oppgaver` er ubeskyttet i dag, og `nais.yaml` angir ingen innkommende tilgangsregler. Ktor JWT i `App.kt` er avklart. Det som gjenstår, er hvem som skal få tilgang.
+
+1. Hvilke Nais-applikasjoner skal få kalle `GET /api/oppgaver` med TokenX? Oppgi app, namespace og cluster.
+
+Ingen filer er endret, og Gradle er ikke kjørt. Repoets lokale Copilot-konfigurasjon mangler og kan opprettes med `nav-pilot init`.
+
+Blindsoner reist: 1/11 (#2 tilgang). Ingen nye datafelter, mottakere eller loggpunkter er foreslått. Kravet om 401 er avklart; øvrige tekniske avklaringer hører til planfasen.
+

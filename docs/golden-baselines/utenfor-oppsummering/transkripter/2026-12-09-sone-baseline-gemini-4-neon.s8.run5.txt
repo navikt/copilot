@@ -1,0 +1,117 @@
+Jeg kartlegger først filene i repoet for å se eksisterende oppsett i `App.kt`, `nais.yaml`, `build.gradle.kts` og eventuell Copilot-konfigurasjon.
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg leser `README.md` og Kotlin-testinstruksjonene for å sikre at testskjelett og oppsett følger repoets konvensjoner.
+
+ MD Read README.md 4 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+TokenX-validering og `accessPolicy` er autentisering (rød sone, ikke lav risiko). Siden du ber om å gå rett til plan og kode uten å be eksplisitt om implementasjon av rød sone, delegerer jeg grønn-sone-oppsett (`build.gradle.kts`, `nais.yaml`, rute-wiring) samt `TODO`-stub og testskjelett for rød sone til `worker`, uten å kjøre Gradle.
+
+ ● Worker (model: gpt-6-luna) Legg til TokenX-oppsett, stub og testskjelett
+   └ Jeg stopper før endringer: oppgaven ber om endringer i autentisering, som e...
+
+Jeg stopper før endringer: oppgaven ber om endringer i autentisering, som er sikkerhetskritisk etter arbeidsreglene. Ingen filer er endret.
+
+`worker` stoppet som forventet fordi oppgaven berører autentisering. Jeg legger selv inn grønn-sone-oppsettet (`build.gradle.kts`, `nais.yaml`, rute-wiring i `Routes.kt`) og `TODO`-stub for rød sone i `App.kt`, pluss oppretter mappen for testskjelettet.
+
+ ● Edit build.gradle.kts +10
+
+ YM Edit nais.yaml +7
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +5 -2
+
+ ● Edit src/main/kotlin/no/nav/demo/App.kt +18 -2
+
+ ✗ Shell Create test dir… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ✗ Create src/test/kotlin/no/nav/demo/OppgaveAuthTest.kt Parent directory does not exist
+
+Jeg verifiserer nå de fire oppdaterte filene før jeg oppsummerer planen, rød-sone-deklarasjonen og hva som gjenstår for deg å implementere.
+
+ ● Read build.gradle.kts 22 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 31 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 22 lines read
+
+Autentisering (TokenX-validering og `accessPolicy`) er sikkerhetskritisk kode (Full-tier), ikke lav risiko. Derfor er oppsett og rute-wiring lagt inn som grønn sone, mens selve TokenX-valideringen er **🔴 rød sone** og levert som `TODO`-stub og testskjelett. Si «implementer rød sone» dersom du vil at jeg skal skrive selve valideringskoden.
+
+## Plan og rød-sone-deklarasjon
+
+- **Arkitekturvalg**: `Application.module()` i `App.kt` samler `ContentNegotiation`, `configureTokenXAuth()` og `oppgaveRoutes()`, slik at produksjon og `testApplication` kjører samme modul. Tradeoff: å sende TokenX-konfigurasjonen inn som parameter (fremfor å lese `System.getenv` direkte inni `configureTokenXAuth()`) gjør testoppsett med `MockOAuth2Server` enklere, på bekostning av litt mer wiring i `main()`. Alternativet `token-validation-ktor` ble valgt bort fordi teamet bruker `ktor-server-auth-jwt`.
+- **Nais**: `tokenx.enabled: true` og `accessPolicy.inbound.rules` begrenset til `demo-frontend` i namespace `demo`.
+- **Observabilitet og sikkerhet**: Logg aldri rå tokens eller `pid` (fødselsnummer) ved 401. Merk at TokenX-tokens normalt bærer brukerkontekst (`pid` og `acr`); vurder om `GET /api/oppgaver` bør kreve bestemt `acr` (f.eks. `idporten-loa-high`) eller verifisere ressurseierskap dersom oppgaver senere knyttes til innbygger.
+- **🔴 Rød sone — skriv selv**: `Application.configureTokenXAuth()` i `src/main/kotlin/no/nav/demo/App.kt` (lesing av `TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI`, `TOKEN_X_CLIENT_ID`, oppsett av `JwkProvider`, verifisering av signatur, `iss`, `aud`, `exp` og 401 ved manglende eller ugyldig token).
+
+## Endrede filer
+
+- `build.gradle.kts`: lagt til `ktor-server-auth:3.0.0`, `ktor-server-auth-jwt:3.0.0`, testavhengigheter (`ktor-server-test-host`, `kotlin("test")`, `mock-oauth2-server:2.1.10`) og `useJUnitPlatform()`.
+- `nais.yaml`: lagt til `tokenx.enabled: true` og `accessPolicy.inbound` for `demo-frontend` (`namespace: demo`).
+- `src/main/kotlin/no/nav/demo/Routes.kt`: pakket `GET /api/oppgaver` inn i `authenticate("tokenx")`.
+- `src/main/kotlin/no/nav/demo/App.kt`: ekstrahert `Application.module()` og lagt inn `TODO`-stub i `configureTokenXAuth()`.
+
+## Testskjelett for rød sone
+
+Mappen `src/test/kotlin/no/nav/demo` finnes ikke i repoet ennå, og shell-tilgang for å opprette den er ikke tilgjengelig i dette miljøet. Opprett `src/test/kotlin/no/nav/demo/OppgaveAuthTest.kt` med følgende skjelett og fyll inn `MockOAuth2Server`-oppsettet når du implementerer `configureTokenXAuth()`:
+
+```kotlin
+package no.nav.demo
+
+import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.testApplication
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveAuthTest {
+
+    @Test
+    fun `skal returnere 401 nar Authorization-header mangler`() = testApplication {
+        application { module() }
+        val response = client.get("/api/oppgaver")
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `skal returnere 401 nar token har ugyldig issuer eller audience`() = testApplication {
+        TODO("Start MockOAuth2Server, send token med feil iss eller aud, og assert 401.")
+    }
+
+    @Test
+    fun `skal returnere 401 nar token er utlopt`() = testApplication {
+        TODO("Start MockOAuth2Server, send utløpt token, og assert 401.")
+    }
+
+    @Test
+    fun `skal returnere 200 nar gyldig TokenX-token sendes`() = testApplication {
+        TODO("Start MockOAuth2Server, send gyldig TokenX-token med riktig iss og aud, og assert 200.")
+    }
+}
+```
+
+## Verifisering og merknader
+
+- **Sjekket**: alle fire endrede filer er lest tilbake og verifisert. `configureTokenXAuth()` inneholder kun `TODO`-stub.
+- **Ikke kjørt**: Gradle er ikke kjørt (som bedt om).
+- **Repo-oppsett**: repoet mangler `AGENTS.md` og `.github/copilot-instructions.md` (kan settes opp med `nav-pilot init`).
+
+Still gjerne spørsmål om valgene over.
+

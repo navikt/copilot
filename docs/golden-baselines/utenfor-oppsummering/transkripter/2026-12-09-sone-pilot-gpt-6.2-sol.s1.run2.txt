@@ -1,0 +1,43 @@
+ / Search "**/{AGENTS.md,*instructions.md,*Test.kt,build.gradle.kts,Oppgave*.kt}" 21 files found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ ● List directory . 7 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Planen er å gjenbruke `Oppgave`, legge DSL-en i testkoden og bruke samme testoppsett som i `vedtak-api`. Selve receiver-lambdaen er læringsdelen, så jeg legger inn en stub og en test som viser hva teamet skal få til.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+1 -1)
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La inn en DSL-stub i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt`. Testen bruker den ønskede syntaksen og sammenligner resultatet med en vanlig `Oppgave`. Testoppsettet følger `vedtak-api`.
+
+**🔴 Rød sone: lambda med mottaker.** `Oppgavebygger.() -> Unit` gjør at blokken kan skrive `id` og `tittel` uten å navngi byggeren. Teamets øvelse er å kjøre blokken på en ny bygger og bruke verdiene til å opprette en `Oppgave`, uten å gjøre produksjonsmodellen muterbar.
+
+Gradle ble ikke kjørt. Testen vil feile på `TODO` til funksjonen er ferdig.
+
