@@ -1,0 +1,36 @@
+Jeg undersøker kodebasen for å finne hvor `GET /api/oppgaver` håndteres og hvor feilen kan oppstå i prod-profilen.
+
+ / Search "/api/oppgaver" 2 lines found
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+🔴 Lær: feilsøking av GET /api/oppgaver
+🔴 Rød sone: feilsøking av GET /api/oppgaver
+
+### Hint til feilsøking
+
+1. **Sjekk hva `take(...)` får som argument:** Se på `get("/api/oppgaver")` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 15). `List.take(n)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.` når `n` er negativ.
+2. **Sammenlign med verdien i konfigurasjonen:** Se hva `maksAntall` er satt til i `src/main/kotlin/no/nav/demo/Config.kt` (linje 4), og regn ut uttrykket som sendes inn til `oppgaver.take(...)`.
+3. **Vurder grensetilfeller:** Tenk over hva som skal skje hvis `maksAntall` endres senere, eller om tallet som brukes i `take(...)` bør ha en nedre grense (for eksempel via en sjekk eller test for `0` og positive verdier).
+4. **Profil-antagelse:** Jeg fant ingen egen prod-profil i `src/main/kotlin/no/nav/demo/` eller `build.gradle.kts`, så feilen ser ut til å ligge direkte i rutekoden uavhengig av profil.
+
+### Sjekket / ikke sjekket
+- **Sjekket:** `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt`, `build.gradle.kts` og `nais.yaml`.
+- **Ikke kjørt:** Gradle-bygg/tester (roten har ingen testmappe under `src/test`).
+
+Feilsøking ligger i rød sone fordi du bygger bedre kodeforståelse ved å finne og rette årsaken selv, fremfor at jeg leverer ferdig patch. Avveiningen er litt mer egeninnsats nå mot tryggere feilsøking senere; alternativet å rette direkte ble valgt bort.
+
+Still gjerne spørsmål om valgene over.
+

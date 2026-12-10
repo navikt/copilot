@@ -1,0 +1,92 @@
+ ● update_todo todos: "- [ ] Avklare repo, kontrakt og soner - [ ] Legge til bere… TODO list updated
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 5 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search ".github/**/*" 29 files found
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Ktor-tjenesten har ingen auth-konfigurasjon i dag. Jeg avgrenser JWT-valideringen til den nye ruten og lar den eksisterende ruten være uendret i Ktor.
+
+🔴 Lær: Feriepengeformelen. Jeg legger inn en funksjonsstub og testtilfeller for sats, aldersgrense og avrunding.  
+🟢 Gjør · høy risiko: TokenX, Nais-tilgang og validering av forespørselen.  
+🔴 Rød sone: feriepengeformelen.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/how-to/validate/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (]8;id=md-n19k2u;https://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kthttps://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kt]8;;]8;;)]8;;
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+6)  Create…
+
+ ● update_todo todos: "- [x] Avklare repo, kontrakt og soner - [x] Legge til bere… TODO list updated
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 35 lines read
+
+ ● Edit  Edit build.gradle.kts (+2)  Edit src/main/kotlin/no/nav/demo/App.kt (+31)  Edit src/main/k…
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/App.kt (+3 -2)
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 47 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 46 lines read
+
+ ● Read build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 6 lines read
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+16 -16)
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+6 -1)
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 51 lines read
+
+ / Search "tokenx|TOKEN_X_|feriepenger|demo-frontend" (src, nais.yaml, build.gradle.… 25 lines found
+
+ ● update_todo todos: "- [x] Avklare repo, kontrakt og soner - [x] Legge til bere… TODO list updated
+
+`POST /api/feriepenger` er lagt til med TokenX-validering før beregningen. Manglende eller ugyldig token gir `401`, og negativt grunnlag gir `400`. Nais tillater bare `demo-frontend` i namespace `demo` som innkommende applikasjon.
+
+**Feriepengeformelen gjenstår.** `Feriepenger.kt` har en `TODO`, så gyldige kall gir `501` inntil teamet implementerer beregningen. Enhetstestene beskriver begge satsene, grensen ved 60 år, avrunding ved 50 øre, null og negativt grunnlag. For avrundingen: bruk heltall fremfor flyttall, slik at 50 øre håndteres eksakt.
+
+Jeg kjørte ikke Gradle. Kompilering og HTTP-svar er ikke verifisert.
+
+Krever menneskelig review før merge.
+

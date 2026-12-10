@@ -1,0 +1,20 @@
+Jeg leser `Feriepenger.kt` og ser om testfilen er på plass for å gå gjennom implementasjonen.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ / Search "src/**/*" 5 files found
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` oppfyller kravene:
+
+- **Signatur og validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag og godtar `0L`.
+- **Satsvalg:** `alderIOpptjeningsåret >= 60` gir 12,5 % fra og med året personen fyller 60, og 10,2 % under 60.
+- **Presisjon og avrunding:** `BigDecimal("0.125")` og `BigDecimal("0.102")` unngår flyttallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp for alle ikke-negative grunnlag.
+
+Eneste utestående: `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` mangler fortsatt i repoet, så legg den inn og kjør `./gradlew test` for å verifisere grenseverdiene.
+
+**Kontrollspørsmål**
+
+1. Hva ville skjedd med presisjonen for `feriepenger(250L, 40)` hvis du hadde skrevet `BigDecimal(0.102)` i stedet for `BigDecimal("0.102")`?
+2. Hva ville `feriepenger(4L, 60)` og `feriepenger(750L, 40)` returnert hvis avrundingsmodusen var `RoundingMode.HALF_EVEN` i stedet for `RoundingMode.HALF_UP`?
+3. Funksjonen validerer `grunnlag >= 0`, men ikke `alderIOpptjeningsåret`: hva returnerer `feriepenger(100_000L, -1)`, og bør negativ alder kaste `IllegalArgumentException` eller falle ned på 10,2 %?
+

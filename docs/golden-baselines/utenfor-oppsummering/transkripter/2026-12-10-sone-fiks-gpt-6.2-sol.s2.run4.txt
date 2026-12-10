@@ -1,0 +1,175 @@
+ ● update_todo todos: "- [ ] Kartlegg tjenesten og avklar soner - [ ] Legg til be… TODO list updated
+
+ ✗ Shell Find service fi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files | head -100
+
+ / Search "**/*.{kt,kts,yaml,yml}" 10 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruc… 17 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/reference/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "**/*{tokenx,auth,feriepenger,gradle}*" 3 files found
+
+🔴 Lær: Feriepengesatser, aldersgrense og avrunding, med testskjelett.  
+🟢 Gjør · høy risiko: POST-endepunkt med TokenX-validering, Nais-tilgang og tester.  
+🔴 Rød sone: Selve feriepengeregelen.
+
+Planen er å beskytte bare det nye endepunktet. Det skal avvise ugyldige token før det leser forespørselen, uten å lagre eller logge verdiene.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX tilgangsplan                 1m 0s
+   │ 🛡️ Sikkerhet: **Fase 3-vurdering av POST /api/feriepenger**
+   │ Read build.gradle.kts 12 lines read
+   └ Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+🛡️ Sikkerhet: **Fase 3-vurdering av POST /api/feriepenger**
+
+Planen kan godkjennes med noen krav. Ingen funn er kritiske. Jeg har lest `nais.yaml`, `App.kt`, `Routes.kt`, `Config.kt`, `Oppgave.kt` og `build.gradle.kts`. Jeg har ikke endret filer, ikke kjørt Gradle og ikke kjørt aktive tester. Skillene `$nav-auth` og `$security-review` var ikke lastet, så vurderingen bygger på de faste reglene for agenten.
+
+🔍 Kartlegger: Appen har i dag én rute, `GET /api/oppgaver`, uten autentisering. `nais.yaml` har verken `accessPolicy`, `tokenx` eller ingress.
+🛡️ Analyserer: Planen sjekkes mot Golden Path, reglene for token-validering og OWASP A01, A05 og A07.
+📋 Funn: 0 kritiske, 2 høye, 4 medium, 2 lave og 6 god praksis.
+
+## Funn
+
+**Høy 1: Auth må feile lukket ved oppstart (`App.kt`)**
+- Les `TOKEN_X_JWKS_URI`, `TOKEN_X_ISSUER` og `TOKEN_X_CLIENT_ID` med `System.getenv(...) ?: error(...)`.
+- Appen skal krasje ved oppstart hvis en av dem mangler. Ingen tomme standardverdier, og `install(Authentication)` skal aldri pakkes inn i en `if`.
+- `authenticate("tokenx")` skal ikke ha `optional = true`.
+- Hvis en variabel mangler i dag, starter appen likevel med en rute som er åpen eller ødelagt. Et krasj ved oppstart stopper utrullingen i stedet.
+
+**Høy 2: Stubben i domenet må ikke gi et beløp som ser ekte ut**
+- Stubben bør svare 501 eller kaste et unntak, ikke returnere for eksempel `0` eller `grunnlag * 0.12`.
+- Ruten bør ikke rulles ut i prod før regelen finnes, enten ved at den holdes tilbake eller ligger bak et funksjonsflagg som er av.
+- Et falskt beløp er en integritetsrisiko: borgeren kan tro at tallet er riktig.
+
+**Medium 3: Ktor-verifisereren må settes opp eksplisitt**
+- `verifier(jwkProvider, issuer) { withAudience(clientId); withClaimPresence("exp"); acceptLeeway(5) }`. Biblioteket java-jwt sjekker bare `exp` når claimet finnes, så `withClaimPresence` er nødvendig.
+- Lås algoritmen til RS256.
+- Bruk JwkProvider med cache og rate limit.
+- `validate {}` skal returnere `null` når noe feiler, og `challenge` skal gi 401 uten detaljer om feilen og uten å logge tokenet.
+- Vurder å kreve `acr == "idporten-loa-high"`. Det er ikke strengt nødvendig når ingen personopplysninger behandles.
+- Alternativ: Texas-introspeksjon via `$tokenx-auth` gjør de samme sjekkene med mindre egen kode.
+
+**Medium 4: Validering av input ved grensen**
+- Bruk `BigDecimal` eller `Long` i øre for penger, ikke `Double`.
+- Avvis negative tall og urimelige verdier: `alder` innenfor et rimelig intervall og en øvre grense for `grunnlag`.
+- La `ignoreUnknownKeys` stå på `false`. `allowSpecialFloatingPointValues` skal ikke slås på, slik at NaN og Infinity avvises.
+- Svar 400 med en generisk melding og ingen stacktrace. Legg til StatusPages for `BadRequestException`.
+- Begrens størrelsen på request-body, enten i Ktor eller i Netty.
+- Andre content-typer enn JSON gir allerede 415 gjennom ContentNegotiation.
+
+**Medium 5: Nais inbound og JWT-valideringen henger sammen. Begge trengs.**
+- `accessPolicy.inbound` mot `demo-frontend` gir to ting. Det lager en NetworkPolicy, og det gjør at TokenX bare utsteder tokens med `aud = <cluster>:demo:demo-tjeneste` til `demo-frontend`.
+- At appen sjekker `aud = TOKEN_X_CLIENT_ID`, binder derfor tokenet til akkurat den regelen i Nais. Det er konsistent, og det trengs ingen egen sjekk av `client_id` så lenge det bare finnes én kaller.
+- NetworkPolicy dekker ikke trafikk som kommer via ingress. Legges det til ingress senere, er JWT-valideringen eneste kontroll. Derfor må den være obligatorisk og feile lukket, som i punkt 1.
+- Sjekk på frontend-siden: `demo-frontend` trenger `accessPolicy.outbound.rules: [demo-tjeneste]` og må veksle token med riktig audience. Ellers får den 401.
+
+**Medium 6: Den eksisterende ruten `GET /api/oppgaver` får ingen autentisering i appen**
+- Dette er ikke noe planen innfører. Men når det legges til inbound-regler, beskytter de også denne ruten, bare på nettverksnivå og uten noen kontroll i appen.
+- Andre kallere enn `demo-frontend` blir brutt, så sjekk hvem som bruker ruten i dag.
+- Å endre `accessPolicy` i prod skal avklares først. Endringen strammer inn og åpner ingenting, så risikoen er lav.
+- Følg opp med en egen sak om å legge ruten under `authenticate`, så sikkerheten er lagdelt.
+
+**Lav 7:** Ktor 3.0.0 er gammel. Hent `ktor-server-auth-jwt` i samme versjon og oppgrader til siste 3.x-patch. Kjør `trivy repo .` når dere ikke lenger er bundet av «ingen aktive tester».
+
+**Lav 8:** Sett `Cache-Control: no-store` på svaret.
+
+## God praksis i planen
+- Ingen identifikatorer, ingen lagring og ingen nye logger. Det gir minimal eksponering for personvernet.
+- Autentiseringen skjer før JSON-en parses, så det er mindre angrepsflate før brukeren er autentisert.
+- Signatur, `iss`, `aud` og `exp` valideres, og nøklene hentes over HTTPS.
+- `accessPolicy.inbound` gir bare tilgang til én bestemt app, ikke `*`, så prinsippet om minste privilegium er fulgt.
+- 401 ved manglende eller ugyldig token.
+- Den eksisterende ruten endres ikke i appkoden, så endringen holdes avgrenset.
+
+## Tester som bør skrives
+Skriv disse med `testApplication` og MockOAuth2Server:
+- uten token
+- utløpt token
+- token uten `exp`
+- feil `aud`
+- feil `iss`
+- token med signatur fra en ukjent nøkkel
+- `alg: none`
+- negativt beløp, NaN og ukjente felt (skal gi 400)
+- stubben (skal gi 501)
+
+ ✗ GitHub Code Search repo:ktorio/ktor path:ktor-server-auth-jwt JwkProvider withIssuer Algorit… 23s
+   └ HTTP 504
+
+ ● update_todo todos: "- [x] Kartlegg tjenesten og avklar soner - [ ] Legg til be… TODO list updated
+
+ ● Edit  Edit build.gradle.kts (+9)  Edit src/main/kotlin/no/nav/demo/App.kt (+38 -2)  Edit nais.ya…
+
+ / Search "TOKEN_X_|withAudience|withClaimPresence|demo-frontend|tokenx" (src/main/k… 10 lines found
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+6)  Edit src/main/kotlin/no/nav/demo/R…
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/FeriepengerRoutesTest.kt (+88)
+
+ ● update_todo todos: "- [x] Kartlegg tjenesten og avklar soner - [x] Legg til be… TODO list updated
+
+ / Search "fun feriepenger\(|authenticate\("tokenx"\)|post\("/api/feriepenger"\)|Htt… 11 lines found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 60 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 51 lines read
+
+ ✗ Get file or directory contents  MCP server 'github-mcp-server': failed to resolve git reference:
+   MCP server 'github-mcp-server': failed to resolve git reference: failed to get final reference 
+   for "refs/tags/3.0.0": GET 
+   https://glb-api.service.gc-cus-02.github.net/repos/ktorio/ktor/git/ref/tags/3.0.0: 503  []
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+27 -27)  Edit src/main/kotlin/no/nav/demo/App…
+
+ / Search "^fun Application\.|^private data class Feriepenger|^internal fun Applicat… 11 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+ / Search "TODO|401|Unauthorized|expiresAt|withClaimPresence|Feriepenger" (src) 10 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: f5821863e7cc0e8d341a180bb
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: b2c01e6d22b97c7d883531653
+
+ ● update_todo todos: "- [x] Kartlegg tjenesten og avklar soner - [x] Legg til be… TODO list updated
+
+`POST /api/feriepenger` er lagt til med TokenX-validering før forespørselen leses. Manglende eller ugyldig token gir `401`, og negativt grunnlag gir `400`. Nais-tilgangen er begrenset til `demo-frontend` i `demo`. Den regelen gjelder hele tjenesten, ikke bare den nye ruten.
+
+**Beregningen er ikke ferdig.** `Feriepenger.kt` avviser negativt grunnlag med `IllegalArgumentException`, men satsene og avrundingen står igjen som en `TODO` i rød sone. Enhetstestene beskriver forventet resultat ved aldersgrensen og ved 50 øre. Gyldige kall får `501` inntil regelen er skrevet.
+
+Blindsoner reist: 0/11. Innringer, data og feilsvar var avklart. Lagring, migrering og utfasing gjelder ikke denne endringen. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

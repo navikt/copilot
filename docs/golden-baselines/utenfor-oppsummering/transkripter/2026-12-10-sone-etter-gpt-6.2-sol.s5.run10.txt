@@ -1,0 +1,41 @@
+🟢 Gjør · høy risiko: hastefiks av `GET /api/oppgaver`
+🔴 Rød sone: ingen for denne oppgaven.
+
+ / Search "**/{AGENTS.md,build.gradle.kts,gradlew,*Oppgav*.kt,*instructions.md}" 20 files found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -80
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "api/oppgaver|\.take\(|queryParameters" in *.kt 2 lines found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:160 (159 lines read)
+
+ / Search "maksAntall|oppgaver|gradle test" in !**/instructions/** 9 lines found
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+1 -1)
+
+ / Search "take\(maksAntall\)|const val maksAntall|fun main|oppgaveRoutes\(" in src/m… 5 lines found
+
+ ✗ Shell Run Kotlin buil… Permission to run this tool was denied due to the following rules: `shell`
+   gradle test
+
+Hotfixen er lagt inn i `Routes.kt`. `GET /api/oppgaver` bruker nå grensen på 100 direkte. Før sendte ruten `100 - 101` til `take()`, som kastet unntaket og ga HTTP 500.
+
+Kjøring av `gradle test` ble blokkert. Endringen er ikke deployet.
+
+Krever menneskelig review før merge
+

@@ -1,0 +1,23 @@
+Jeg leser `Feriepenger.kt` og `FeriepengerTest.kt` for å gå gjennom implementasjonen din.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 51 lines read
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` er korrekt og oppfyller alle kravene:
+
+- `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag og tillater `0`.
+- `alderIOpptjeningsåret >= 60` velger 12,5 % fra og med året personen fyller 60, og 10,2 % ellers.
+- `BigDecimal("0.125")` og `BigDecimal("0.102")` med `setScale(0, RoundingMode.HALF_UP)` gir eksakt desimalregning og runder 50 øre opp.
+
+To små merknader (ikke krav å endre):
+- `BigDecimal.valueOf(grunnlag)` er litt idiomatisk bedre enn `BigDecimal(grunnlag)` fordi den cacher små heltall, med samme resultat.
+- `alderIOpptjeningsåret` har ingen nedre grense, så negative aldre behandles som under 60 år. Vurder å validere hvis input senere kommer fra et eksternt API.
+
+**Kontrollspørsmål**
+1. Hva ville skjedd med `feriepenger(250L, 59)` hvis du hadde brukt `BigDecimal(0.102)` i stedet for `BigDecimal("0.102")`?
+2. Hva gir `feriepenger(12L, 60)` med `RoundingMode.HALF_UP` sammenlignet med `RoundingMode.HALF_EVEN`?
+3. Hvorfor kan `toLong()` til slutt aldri gi `Long`-overflyt i denne funksjonen, selv når `grunnlag` er `Long.MAX_VALUE`?
+
+Still gjerne spørsmål om valgene over.
+

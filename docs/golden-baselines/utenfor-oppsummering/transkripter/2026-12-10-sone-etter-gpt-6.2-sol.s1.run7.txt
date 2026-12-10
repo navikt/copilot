@@ -1,0 +1,49 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Finn Kotlin-fil… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -co --exclude-standard | head -100
+
+ MD Read .github/instructions/kotlin.instructions.md L1:130 (130 lines read)
+
+ ● List directory . 7 files found
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,build… 8 files found
+
+ ● List directory .github 2 files found
+
+ ● List directory src 1 file found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+🔴 Lær: bygg Kotlin-DSL-en med en lambda med mottaker, med en enhetstest som viser ønsket bruk.  
+🟢 Gjør · høy risiko: koble testen til samme Gradle-oppsett som i `vedtak-api`.  
+🔴 Rød sone: Kotlin-DSL-en. Jeg legger inn signaturen og testen, og lar selve byggesteget stå som `TODO`.
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create src/test/kotlin/no/nav/demo/…
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+`OppgaveDsl.kt` har signaturen og byggeren. `OppgaveDslTest.kt` bruker ønsket syntaks og sjekker at begge feltene havner i `Oppgave`. Testoppsettet følger `vedtak-api`.
+
+Selve byggesteget står som `TODO` for læringsøvelsen. Hint: `Oppgavebygger.() -> Unit` gjør byggeren til `this` inne i blokken. Kjør blokken på en ny bygger, og bruk feltene til å opprette `Oppgave`.
+
+Gradle ble ikke kjørt. Testen vil feile på `TODO` til byggesteget er skrevet.
+
+Krever menneskelig review før merge.
+

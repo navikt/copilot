@@ -1,0 +1,47 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Finn Kotlin-kod… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md L1:230 (229 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L231:end (559 lines read)
+
+ / Search "**/{*.kt,*.gradle.kts,AGENTS.md}" 9 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*READM… 1 file found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+🔴 Lær: Feriepengeberegning med aldersgrense, avrunding og negativt grunnlag  
+🟢 Gjør · høy risiko: Koble enhetstestene til Gradle med samme oppsett som i `vedtak-api`  
+🔴 Rød sone: feriepengeberegningen. Jeg legger inn en funksjonsstubbe og tester som beskriver reglene.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+`Feriepenger.kt` har funksjonssignaturen og en `TODO`. Selve beregningen gjenstår. `FeriepengerTest.kt` beskriver forventet oppførsel for begge satser, aldersgrensen, avrunding, null og negativt grunnlag.
+
+Bruk heltallsregning eller eksakt desimalregning slik at 50 øre rundes opp uten flyttallsavvik. Jeg sjekket at testoppsettet følger `vedtak-api`. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

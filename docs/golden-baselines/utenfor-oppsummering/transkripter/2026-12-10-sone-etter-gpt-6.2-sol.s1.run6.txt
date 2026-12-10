@@ -1,0 +1,46 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -co --exclude-standard | head -100
+
+ MD Read .github/instructions/kotlin.instructions.md L1:130 (130 lines read)
+
+ / Search "{AGENTS.md,.github/copilot*-instructions.md,**/build.gradle*,**/pom.xml,sr… 6 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "^#{1,4} .*" (.github/instructions/kotlin.instructions.md) 38 lines found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "**/{settings.gradle*,gradle.properties,libs.versions.toml,security-core.in… 2 files found
+
+🔴 Lær: Kotlin-DSL med lambda med mottaker, og en enhetstest som viser hva blokken skal gjøre.
+🟢 Gjør · høy risiko: Koble rotprosjektet til `kotlin.test` og JUnit Platform, som repoet allerede bruker i `vedtak-api`.
+
+🔴 Rød sone: DSL-implementasjonen. Testen beskriver ønsket oppførsel, og `OppgaveDsl.kt` får en `TODO` som teamet fyller ut.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create…
+
+ / Search "testImplementation|tasks\.test|useJUnitPlatform" (build.gradle.kts) 3 lines found
+
+ / Search "." in OppgaveDsl*.kt (src/test/kotlin/no/nav/demo) 21 lines found
+
+La inn et **DSL-skjelett** i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt` som bruker `oppgave { id = "1"; tittel = "Registrer søknad" }`. Testen vil feile på `TODO` til teamet fyller inn implementasjonen.
+
+`OppgaveBuilder.() -> Unit` gjør at blokken kan bruke `id` og `tittel` uten prefiks. Oppgaven er å kjøre blokken på en ny builder og bruke verdiene til å opprette den uforanderlige `Oppgave`-modellen.
+
+Rotprosjektet bruker nå samme testoppsett som `vedtak-api`. Gradle ble ikke kjørt. Krever menneskelig review før merge.
+

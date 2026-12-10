@@ -1,0 +1,28 @@
+ / Search "**/Oppgave.kt" 1 file found
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,kotli… 2 files found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; command -v kotlinc
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "src/main/kotlin/**/*.kt" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🟢 Gjør · høy risiko: Legg til en serialiserbar `OppgaveDto` og en mapper som kopierer `id` og `tittel`, uten å koble dem til API-et.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ / Search "OppgaveDto|tilDto\(" in *.kt (src) 2 lines found
+
+La til `@Serializable` `OppgaveDto` og `Oppgave.tilDto()` i `OppgaveDto.kt`. Mapperen kopierer `id` og `tittel` uendret. Ingen API-ruter bruker DTO-en ennå.
+
+Gradle ble ikke kjørt. Krever menneskelig review før merge.
+

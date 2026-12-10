@@ -1,0 +1,157 @@
+Jeg sjekker prosjektstrukturen og testoppsettet i repoet før jeg planlegger og oppretter filene for feriepengeberegningen.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Jeg oppretter `TODO`-stubben i `Feriepenger.kt`, testskjelettet i `FeriepengerTest.kt` og legger til `kotlin("test")` med JUnit Platform i `build.gradle.kts` slik at du kan kjøre testene med Gradle.
+
+ ● Edit build.gradle.kts +5
+
+ ● Create src/main/kotlin/no/nav/demo/Feriepenger.kt +17
+
+ ✗ Shell Create test pac… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ✗ Create src/test/kotlin/no/nav/demo/FeriepengerTest.kt Parent directory does not exist
+
+**Omfang:** Compressed (flerfilsendring etter kjent mønster, ingen ny tjenestegrense, ingen nye dataflyter, ingen ny autentisering eller sikkerhetskritisk kode).
+
+## Fase 1: Intervju
+
+Repoet mangler lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` hvis du vil legge dem til.
+
+- **#3 Feilhåndtering:** Avklart. Negativt `grunnlag` kaster `IllegalArgumentException`.
+- **#11 Kompetansebevaring:** Teamet har ikke jobbet med feriepengeregler før, og dette er kjerneforretningslogikk. Funksjonen klassifiseres derfor som `🔴 Lær` med `TODO`-stub og testskjelett, ikke ferdig implementasjon.
+
+Blindsoner reist: 2/11 (#3 og #11 vurdert; #1, #2 og #4–#10 ikke relevant: ren domenefunksjon i minnet uten nye dataflyter, personopplysninger, endepunkter eller konsumenter)
+
+## Fase 2: Plan
+
+- **Plassering og API:** Toppnivåfunksjon `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` i `src/main/kotlin/no/nav/demo/Feriepenger.kt`.
+- **Testoppsett:** Enhetstester med `kotlin.test` og JUnit Platform i `build.gradle.kts`, samme testbibliotek som `vedtak-api/build.gradle.kts`.
+- **Observabilitet:** Ikke aktuelt for en ren beregningsfunksjon; metrikker hører til når funksjonen kobles til en rute eller flyt.
+
+Valget om `TODO`-stub og testskjelett i stedet for ferdig kode gir teamet eierskap til sats- og avrundingsreglene i domenet. Alternativet var å generere ferdig beregning direkte, men det bryter med læringssonen når teamet ikke kjenner reglene fra før. I `build.gradle.kts` valgte jeg `kotlin("test")` fremfor å introdusere et nytt testrammeverk som Kotest, for å holde avhengighetene minimale og konsistente med resten av repoet.
+
+🔴 Lær: Feriepenger.kt med feriepenger(grunnlag, alderIOpptjeningsåret) og tilhørende testskjelett, skriv selv
+🟢 Gjør · høy risiko: Testavhengighet og JUnit Platform i build.gradle.kts
+🔴 Rød sone: Feriepenger.kt med feriepenger(grunnlag, alderIOpptjeningsåret)
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII, ingen logging, ingen endring i auth eller `accessPolicy`. Inputvalidering for negativt grunnlag dekkes i stub og test. |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, ressurser eller helseendepunkter. |
+| Arkitektur | ✅ | Ren funksjon uten eksterne avhengigheter eller unødvendig abstraksjon. |
+| Endringssikkerhet | ✅ | Ny funksjon, ingen eksisterende kode eller kontrakter endres. Testskjelett dekker grensene 59/60 år, 50 øre opp (inkludert partall + 0,5 mot banker's rounding), 0 og negativt grunnlag. |
+| Brukeropplevelse | ✅ | Ikke relevant: ingen UI- eller arbeidsflytendring. |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+**Utført i repoet:**
+1. Opprettet `src/main/kotlin/no/nav/demo/Feriepenger.kt` med `TODO`-stub og stegvise hint (bruk heltalls- eller `BigDecimal`-regning for å unngå flyttallsfeil med `Double`, f.eks. `(grunnlag * promille + 500) / 1000` eller `RoundingMode.HALF_UP`).
+2. Oppdatert `build.gradle.kts` med `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+
+**Blokkert i miljøet:**
+`src/test/kotlin/no/nav/demo/FeriepengerTest.kt` kunne ikke opprettes direkte fordi katalogen `src/test/kotlin/no/nav/demo` ikke finnes fra før og `shell` (`mkdir`) er sperret. Opprett katalogen og legg inn testskjelettet under:
+
+```kotlin
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `skal beregne 10,2 prosent for personer under 60 år`() {
+        assertEquals(10_200L, feriepenger(grunnlag = 100_000L, alderIOpptjeningsåret = 30))
+        assertEquals(51_000L, feriepenger(grunnlag = 500_000L, alderIOpptjeningsåret = 59))
+    }
+
+    @Test
+    fun `skal beregne 12,5 prosent fra og med året personen fyller 60`() {
+        assertEquals(62_500L, feriepenger(grunnlag = 500_000L, alderIOpptjeningsåret = 60))
+        assertEquals(12_500L, feriepenger(grunnlag = 100_000L, alderIOpptjeningsåret = 65))
+    }
+
+    @Test
+    fun `skal runde 50 øre opp til nærmeste krone for 10,2 prosent`() {
+        // 250 * 0,102 = 25,50 -> 26; 750 * 0,102 = 76,50 -> 77 (fanger også half-even)
+        assertEquals(26L, feriepenger(grunnlag = 250L, alderIOpptjeningsåret = 30))
+        assertEquals(77L, feriepenger(grunnlag = 750L, alderIOpptjeningsåret = 30))
+    }
+
+    @Test
+    fun `skal runde ned under 50 øre og opp over 50 øre for 10,2 prosent`() {
+        // 4 * 0,102 = 0,408 -> 0; 5 * 0,102 = 0,51 -> 1
+        assertEquals(0L, feriepenger(grunnlag = 4L, alderIOpptjeningsåret = 30))
+        assertEquals(1L, feriepenger(grunnlag = 5L, alderIOpptjeningsåret = 30))
+    }
+
+    @Test
+    fun `skal runde 50 øre opp til nærmeste krone for 12,5 prosent`() {
+        // 4 * 0,125 = 0,50 -> 1; 12 * 0,125 = 1,50 -> 2; 3 * 0,125 = 0,375 -> 0
+        assertEquals(1L, feriepenger(grunnlag = 4L, alderIOpptjeningsåret = 60))
+        assertEquals(2L, feriepenger(grunnlag = 12L, alderIOpptjeningsåret = 60))
+        assertEquals(0L, feriepenger(grunnlag = 3L, alderIOpptjeningsåret = 60))
+    }
+
+    @Test
+    fun `skal gi 0 kroner når grunnlaget er 0`() {
+        assertEquals(0L, feriepenger(grunnlag = 0L, alderIOpptjeningsåret = 30))
+        assertEquals(0L, feriepenger(grunnlag = 0L, alderIOpptjeningsåret = 60))
+    }
+
+    @Test
+    fun `skal kaste IllegalArgumentException ved negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(grunnlag = -1L, alderIOpptjeningsåret = 30)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(grunnlag = -100L, alderIOpptjeningsåret = 60)
+        }
+    }
+}
+```
+
+**Sjekker:**
+- Verifisert mot repoet: pakke `no.nav.demo`, Kotlin `2.1.0`, eksisterende filer i `src/main/kotlin/no/nav/demo/`.
+- Hoppet over: Gradle-bygg og testkjøring (etter ditt ønske).
+
+Hvis du vil at jeg skal skrive selve beregningen også, si «implementer rød sone». Legg inn `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen for endringen i `build.gradle.kts`.
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge
+

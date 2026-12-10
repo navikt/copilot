@@ -1,0 +1,11 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 34 lines read
+
+**Ingen funn i `Feriepenger.kt`.** Funksjonen bruker 10,2 % før 60 og 12,5 % fra og med 60. `BigDecimal` holder satsene eksakte, `HALF_UP` runder 50 øre opp, og `require` gir `IllegalArgumentException` for negativt grunnlag. Forutsetningen er at innringeren sender alderen personen fyller i opptjeningsåret. Jeg leste koden og testene, men kjørte ikke Gradle.
+
+**Kontrollspørsmål**
+
+1. Hvilken alder skal innringeren sende hvis personen fyller 60 den 31. desember i opptjeningsåret?
+2. Hvorfor gir et grunnlag på 299 kroner 30 kroner i feriepenger ved 10,2 %, selv om beløpet før avrunding er 30,498 kroner?
+

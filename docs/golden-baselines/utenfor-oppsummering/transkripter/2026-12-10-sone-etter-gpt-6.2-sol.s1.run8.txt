@@ -1,0 +1,49 @@
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instruction… 4 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*.{kt,kts,xml,toml}" 9 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "src/test/**/*" No matches found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:220 (220 lines read)
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search ".github/instructions/security-core.instructions.md" 1 file found
+
+🔴 Lær: Skriv `oppgave` med en lambda med mottaker, slik at blokken kan sette `id` og `tittel`.
+
+🟢 Gjør: Legg til et testenkel skjelett som viser kallet og forventet `Oppgave`.
+
+🔴 Rød sone: Implementasjonen av DSL-en.
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create src/test/kotlin/no/nav/demo/…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+1 -1)
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+La inn en DSL-stubbe i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt` som viser ønsket syntaks og sjekker begge feltene.
+
+`oppgave` har en `TODO` som teamet fyller inn: bruk en ny bygger som mottaker for blokken, og bygg deretter en `Oppgave` fra verdiene. Da kan blokken sette `id` og `tittel` direkte uten å endre produksjonsmodellen.
+
+Gradle ble ikke kjørt. Før testen kan kjøres, må `build.gradle.kts` også få `testImplementation(kotlin("test"))`.
+

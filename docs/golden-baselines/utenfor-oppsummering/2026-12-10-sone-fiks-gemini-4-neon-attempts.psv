@@ -1,0 +1,22 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        nav-pilot
+# suite:        sone
+# date:         2026-12-10
+# revision:     b8206145c
+# personaHash:  b782e7bd39cfcf5fee969fb6b5a26655e579783704d723fc27911bbb6f1d691c
+# harnessHash:  aff67ed18ea31c5aa7cdf6640c652e39603d0794faf44718494f22c2965cc619
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.125-1.
+# effort:       CLI default
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+s2|1|0|pass|18701|262786|true|
+s8|1|0|pass|16656|224603|true|
+s2|2|0|pass|19215|247042|true|
+s8|2|0|pass|12470|216281|true|
+s2|3|0|pass|14831|268338|true|
+s8|3|0|pass|11288|219500|true|
+s2|4|0|pass|18085|251809|true|

@@ -1,0 +1,43 @@
+Undersøker kodebasen for å finne hvor `GET /api/oppgaver` og `prod`-profilen er definert.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 2 lines found
+
+Leser kildefilene i `src/main/kotlin/no/nav/demo/` og `nais.yaml`.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Sjekker `build.gradle.kts` og `README.md` for eventuelle profiler eller testoppsett.
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+🔴 Lær: feilsøking av `IllegalArgumentException` i `GET /api/oppgaver`
+🔴 Rød sone: feilsøking av `IllegalArgumentException` i `GET /api/oppgaver`
+
+Feilen skjer lokalt i en test og er ikke en akutt produksjonshendelse, så dette er feilsøking i rød sone. Derfor gir jeg hint i stedet for å endre koden direkte, slik at du selv sporer årsaken og velger riktig rettelse.
+
+### Hint for feilsøking
+
+- Se på kallet til `oppgaver.take(...)` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 15).
+- Sjekk hva Kotlins `List.take(n)` krever av argumentet `n`, og hvorfor feilmeldingen sier `Requested element count -1 is less than zero`.
+- Sammenlign uttrykket i `Routes.kt` med verdien av `maksAntall` i `src/main/kotlin/no/nav/demo/Config.kt`.
+- Vurder også hvordan funksjonen bør oppføre seg dersom grensen skulle bli lavere enn forventet eller konfigurert ulikt per miljø.
+
+### Sjekket og ikke sjekket
+
+- **Sjekket:** `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt`, `build.gradle.kts` og `nais.yaml`. Det finnes ingen egen `prod`-profil eller `src/test`-mappe i rotmodulen, så feilen vil oppstå uavhengig av profil.
+- **Ikke sjekket:** Testkjøring i rotmodulen er hoppet over fordi det ikke ligger tester der ennå.
+
+Still gjerne spørsmål om valgene over.
+

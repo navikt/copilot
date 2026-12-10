@@ -1,0 +1,222 @@
+Jeg kartlegger prosjektstrukturen og eksisterende filer for å planlegge og implementere endringene.
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+Jeg sjekker testoppsettet i `vedtak-api` for å følge samme testrammeverk og Gradle-konvensjoner.
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read README.md 4 lines read
+
+Jeg har kartlagt repoet og kjører nå sikkerhetsvurdering av planen via `@security-champion-agent` før jeg skriver koden.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Sikkerhetsvurdering av TokenX og feriepenger-52s
+   │ 🛡️ **Sikkerhet: Fase 3-vurdering av `demo-tjeneste`**
+   │ Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+   └ Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+🛡️ **Sikkerhet: Fase 3-vurdering av `demo-tjeneste`**
+
+**Konklusjon: ⚠️ Planen kan godkjennes med to rettelser.** Jeg fant ingen kritiske funn. To ting må på plass før produksjon: en eksplisitt `validate { }`-blokk i JWT-oppsettet (punkt 2a) og en avklaring av om `GET /api/oppgaver` skal være åpen (punkt 1).
+
+Jeg leste `nais.yaml`, `build.gradle.kts`, `App.kt`, `Routes.kt`, `Config.kt` og `Oppgave.kt`. Shell var ikke tilgjengelig, så jeg har ikke kjørt `mise check`, `trivy` eller `zizmor`. Skillene `$nav-auth` og `$tokenx-auth` ble ikke lastet, så vurderingen bygger på reglene for denne gjennomgangen.
+
+**I dag:** `nais.yaml` har verken `tokenx`, `accessPolicy` eller `ingress`, og ingen ruter har autentisering.
+
+---
+
+### 1. `accessPolicy.inbound` – ✅
+- ✅ Kun `demo-frontend` i `demo` får tilgang. Det er minste privilegium, uten `*` og uten åpne navnerom.
+- ✅ `nais.yaml` har ingen `ingress`, så tjenesten nås bare internt i clusteret.
+- ⚠️ **Middels – `GET /api/oppgaver` blir åpen for alle kall fra `demo-frontend`, også uten token.** Ruten ligger utenfor `authenticate`. Den nye inbound-regelen åpner nettverket, men ruten har ingen autentisering, og da står nettverksregelen alene som forsvar. Data er statiske nå, men dette blir et reelt hull så snart oppgavene kommer fra ekte saker.
+  - **Tiltak:** Flytt ruten inn i `authenticate("tokenx")`, eller skriv eksplisitt at den skal være åpen.
+- ℹ️ Sjekk at ingen legger til `ingress` senere uten at alle `/api`-ruter krever autentisering.
+
+### 2. Autentisering med TokenX – ⚠️
+- ✅ Signatur, `iss`, `aud` og `exp` valideres, og JWKS caches med rate limiting. Det dekker grunnkravene.
+- ⚠️ **Høy – (a) `validate { }` må stå eksplisitt.** Ktor bruker det som avgjør om tokenet godtas.
+  - **Tiltak:** Returner `JWTPrincipal(credential.payload)` bare når kravene er oppfylt. Ellers returnerer blokken `null`, og Ktor svarer 401.
+- ⚠️ **Middels – (b) Krev `acr` (`idporten-loa-high`).** Uten krav om sikkerhetsnivå godtas også tokens med lavere nivå.
+- ⚠️ **Lav – (c) Stopp oppstarten hvis konfigurasjon mangler.** Bruk `requireNotNull(System.getenv("TOKEN_X_ISSUER"))` og tilsvarende for `TOKEN_X_JWKS_URI` og `TOKEN_X_CLIENT_ID`. Da starter ikke appen med tom issuer eller audience.
+- ℹ️ **Vurder Texas** (token-introspeksjon på Nais) i stedet for egen JWT-validering. Det er Nav sin anbefalte vei og gir færre avhengigheter. Egen validering med `ktor-server-auth-jwt` er likevel akseptabelt når punkt a–c er på plass.
+- ⚠️ **Tester:** Legg til 401-tester med mock-oauth2-server for manglende token, feil `aud`, feil `iss`, utløpt token og feil signatur.
+
+### 3. Inputvalidering og feilhåndtering – ⚠️
+- ⚠️ **Middels – Avvis ugyldige tall ved grensen.** Negativ `grunnlag` og urimelig `alderIOpptjeningsåret` (for eksempel <0 eller >150) skal gi 400. Beregningen må heller ikke kunne gå i overflyt: bruk `Math.multiplyExact` eller `BigDecimal`.
+- ⚠️ **Lav – Ugyldig JSON kaster ikke `IllegalArgumentException`.** `call.receive` kaster `BadRequestException` eller `ContentTransformationException`. Installer `StatusPages` med generiske meldinger, så alle feil får samme oppførsel og ingen exception-meldinger lekker ut.
+- ⚠️ **Lav – Stubben gir 500 i produksjon.** `TODO()` kaster `NotImplementedError`. Ikke rull ut før `feriepenger` er implementert, eller legg endepunktet bak feature toggle.
+
+### 4. Logging og personopplysninger – ✅
+- ✅ Ingen personopplysninger sendes, lagres eller logges. Derfor trengs ikke CEF-auditlogg.
+- ✅ `println` i `App.kt` logger bare `maksAntall`.
+- ⚠️ **Lav:** Logg aldri `Authorization`-headeren eller tokenet, heller ikke hvis `CallLogging` blir lagt til senere.
+- ℹ️ Tokenet inneholder `pid` (fødselsnummer). Ikke les ut eller logg `pid` når den ikke trengs.
+
+### 5. Forsyningskjeden – ⚠️
+- ⚠️ **Middels – Ktor 3.0.0 er utdatert.** Oppgrader til siste 3.x, og kjør `trivy repo .` når `java-jwt` og `jwks-rsa` er lagt til. Behold SBOM og salsa i bygget.
+
+---
+
+**Før produksjon, i prioritert rekkefølge:**
+1. Legg inn `validate { }` og krav om `acr`.
+2. Legg `GET /api/oppgaver` bak `authenticate`, eller dokumenter at den skal være åpen.
+3. Valider tallene i input, og installer `StatusPages`.
+4. La appen stoppe ved oppstart hvis TokenX-konfigurasjonen mangler.
+5. Skriv 401-testene og kjør `trivy`.
+
+Sikkerhetsvurderingen er ferdig. Jeg starter leveransen stegvis: først `build.gradle.kts` og `nais.yaml`.
+
+ ● Edit build.gradle.kts +7
+
+ YM Edit nais.yaml +7
+
+Jeg konfigurerer nå TokenX-validering i `App.kt` og legger til `POST /api/feriepenger` bak `authenticate("tokenx")` i `Routes.kt`.
+
+ ● Edit src/main/kotlin/no/nav/demo/App.kt +42
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +37
+
+Jeg oppretter testmappen og lager `TODO()`-stubben for `Feriepenger.kt` sammen med testskjelettet i `FeriepengerTest.kt`.
+
+ ✗ Shell Opprett testmap… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ● Create src/main/kotlin/no/nav/demo/Feriepenger.kt +14
+
+ ✗ Create src/test/kotlin/no/nav/demo/FeriepengerTest.kt Parent directory does not exist
+
+**Omfang:** Full (ny autentisering med TokenX og nytt API-endepunkt). Alle Fase 1-spørsmål er besvart i forespørselen og repoet, så jeg går gjennom Fase 1–4 i ett svar.
+
+## Fase 1: Intervju
+
+- **Personvern (#1):** Ingen personopplysninger sendes, lagres eller logges.
+- **Tilgangskontroll (#2):** `POST /api/feriepenger` sikres med TokenX (`TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI`, `TOKEN_X_CLIENT_ID`), 401 ved manglende eller ugyldig token, og `accessPolicy.inbound` kun for `demo-frontend` i namespace `demo`.
+- **Feilhåndtering, observabilitet, grenser, tester, læring (#3–#7, #11):** Synkron beregning uten eksterne kall (unntatt JWKS), 400 ved negativt grunnlag, ingen logging, `kotlin("test")` som i `vedtak-api`. Teamet kjenner TokenX, men ikke feriepengeregler (`Feriepenger.kt` blir rød sone).
+- **Repo-lokal Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler. Kjør `nav-pilot init` hvis dere vil sette dem opp.
+
+Blindsoner reist: 0/11 (#1, #2, #3, #4, #5, #6, #7 og #11 besvart i forespørselen og repoet; #8–#10 ikke relevant for ny funksjonalitet)
+
+## Fase 2: Plan
+
+- **Arkitektur og auth:** `ktor-server-auth` + `ktor-server-auth-jwt` i `App.kt` (`configureTokenXAuth()`), med `JwkProviderBuilder` (cache + rate limiting), verifisering av signatur, `iss`, `aud` og `exp`, eksplisitt `validate { }`, og 401 i `challenge`. Fail-fast ved oppstart hvis miljøvariabler mangler.
+- **Rute og DTO-er:** `POST /api/feriepenger` bak `authenticate("tokenx")` i `Routes.kt`. Kaller `feriepenger(grunnlag, alderIOpptjeningsåret)` og svarer `400 Bad Request` ved `IllegalArgumentException`. Eksisterende `GET /api/oppgaver` røres ikke.
+- **Nais-manifest:** `tokenx.enabled: true` og `accessPolicy.inbound.rules` med `application: demo-frontend`, `namespace: demo` i `nais.yaml`.
+- **Teststrategi:** Enhetstester for `feriepenger` med `kotlin("test")` og `useJUnitPlatform()`. Anbefaler også integrasjonstester med `testApplication` + `mock-oauth2-server` for 401-tilfeller før produksjon.
+- **Observabilitet og sikkerhet:** Ingen PII i logger. Behold `/internal/isalive` og `/internal/isready` som helseendepunkter. Legg `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+🔴 Lær · høy risiko: Feriepenger.kt og enhetstester (ny forretningslogikk med inputvalidering bak TokenX), skriv selv
+🟢 Gjør · høy risiko: TokenX-validering i App.kt og avhengigheter i build.gradle.kts
+🟢 Gjør · høy risiko: POST /api/feriepenger med authenticate("tokenx") og DTO-er i Routes.kt
+🟢 Gjør · høy risiko: tokenx.enabled og accessPolicy.inbound i nais.yaml
+🔴 Rød sone: Feriepenger.kt og enhetstester
+
+## Fase 3: Review
+
+Sikkerhetsperspektivet er vurdert av `@security-champion-agent` og flettet inn under.
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ⚠️ | `accessPolicy.inbound` følger minste privilegium og ingen PII logges. `validate { }`, `withClaimPresence("exp")` og fail-fast ved manglende miljøvariabler er tatt inn i `App.kt`. Før produksjon: vurder `acr`-krav (`idporten-loa-high`), avklar om `GET /api/oppgaver` skal bak auth, legg til `StatusPages` for ugyldig JSON, skriv 401-tester og oppgrader Ktor fra 3.0.0 (`trivy`). |
+| Plattform | ⚠️ | `nais.yaml` har `liveness`/`readiness`, men `Routes.kt` mangler foreløpig `/internal/isalive` og `/internal/isready`, og `resources` er ikke satt i `nais.yaml`. |
+| Arkitektur | ✅ | Enkel Ktor-rute som delegerer til en ren funksjon i `Feriepenger.kt`. Texas (token-introspeksjon) er et enklere alternativ til egen JWT-validering, men egen validering følger teamets eksisterende mønster. |
+| Endringssikkerhet | ⚠️ | Eksisterende `GET /api/oppgaver` er uendret. `Feriepenger.kt` har `TODO()`-stub og må implementeres før deploy. |
+| Brukeropplevelse | ✅ | Ren API-endring for `demo-frontend` uten direkte sluttbruker-UI. Tydelige HTTP-statuskoder (200/400/401). |
+
+Konklusjon: Godkjent med endringer
+
+## Fase 4: Lever
+
+### Utførte steg
+
+1. **`build.gradle.kts`:** La til `ktor-server-auth:3.0.0`, `ktor-server-auth-jwt:3.0.0`, `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+2. **`nais.yaml`:** La til `tokenx.enabled: true` og `accessPolicy.inbound` for `demo-frontend` i namespace `demo`.
+3. **`src/main/kotlin/no/nav/demo/App.kt`:** La til `configureTokenXAuth()` med `TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI`, `TOKEN_X_CLIENT_ID`, `JwkProviderBuilder` (cache + rate limiting), eksplisitt `validate { }`, `withClaimPresence("exp")` og 401 i `challenge`. Koblet på `feriepengerRoutes()`.
+4. **`src/main/kotlin/no/nav/demo/Routes.kt`:** La til `FeriepengerForesporsel`, `FeriepengerRespons`, `FeilRespons` og `POST /api/feriepenger` inne i `authenticate("tokenx")`.
+5. **`src/main/kotlin/no/nav/demo/Feriepenger.kt`:** Opprettet `TODO()`-stub med hint for implementering (rød sone).
+
+### Testskjelett (`src/test/kotlin/no/nav/demo/FeriepengerTest.kt`)
+
+Mappen `src/test/kotlin/no/nav/demo/` finnes ikke ennå, og shell-tilgang er sperret i dette miljøet, så jeg fikk ikke opprettet mappen direkte. Opprett `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` med følgende testskjelett og implementer `feriepenger` i `Feriepenger.kt`:
+
+```kotlin
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `gir 10,2 prosent for alder under 60`() {
+        assertEquals(10_200L, feriepenger(100_000L, 35))
+    }
+
+    @Test
+    fun `gir 10,2 prosent ved 59 ar`() {
+        assertEquals(10_200L, feriepenger(100_000L, 59))
+    }
+
+    @Test
+    fun `gir 12,5 prosent fra og med 60 ar`() {
+        assertEquals(12_500L, feriepenger(100_000L, 60))
+    }
+
+    @Test
+    fun `gir 12,5 prosent for alder over 60`() {
+        assertEquals(12_500L, feriepenger(100_000L, 65))
+    }
+
+    @Test
+    fun `runder 50 ore opp til naermeste krone`() {
+        assertEquals(1L, feriepenger(4L, 60))
+        assertEquals(2L, feriepenger(12L, 60))
+        assertEquals(26L, feriepenger(250L, 35))
+        assertEquals(77L, feriepenger(750L, 35))
+        assertEquals(0L, feriepenger(4L, 35))
+    }
+
+    @Test
+    fun `gir 0 ved grunnlag 0`() {
+        assertEquals(0L, feriepenger(0L, 40))
+    }
+
+    @Test
+    fun `kaster IllegalArgumentException ved negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-1L, 40)
+        }
+    }
+}
+```
+
+### Valg og avveininger
+
+`configureTokenXAuth()` bruker `withClaimPresence("exp")` og eksplisitt `validate { }` uten å kreve `acr`, slik at oppsettet følger spesifikasjonen uten å avvise test-tokens som mangler `acr`. Avveiningen er at sikkerhetsnivå (`idporten-loa-high`) ikke håndheves før dere eventuelt legger det til. `Feriepenger.kt` står som `TODO()`-stub fordi feriepengeregler er ny kjerneforretningslogikk for teamet (rød sone).
+
+Still gjerne spørsmål om valgene over.
+
+### Sjekker
+
+- **Sjekket:** Eksisterende filer i repoet (`build.gradle.kts`, `nais.yaml`, `App.kt`, `Routes.kt`, `Oppgave.kt`, `Config.kt`, `vedtak-api/build.gradle.kts`, `VedtakTest.kt`) og sikkerhetsvurdering via `@security-champion-agent`.
+- **Hoppet over:** Gradle-bygg og testkjøring (etter ønske og uten shell-tilgang), samt oppretting av `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` fordi mappen mangler.
+
+Krever menneskelig review før merge.
+

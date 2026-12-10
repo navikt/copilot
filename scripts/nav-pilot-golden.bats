@@ -634,30 +634,84 @@ run_suite() {
   [[ "$text" == *'Scratch and `$TMPDIR` are deleted when the session ends'* ]]
 }
 
-@test "zones: every red and green item in the instruction appears in the skill, the agent and both pages" {
+@test "zones: every Learn and Do item in the instruction appears in the skill, the agent and both pages" {
   root="${BATS_TEST_DIRNAME}/.."
   web="$root/apps/my-copilot/src/app/(nb)"
-  line=$(grep -m1 '^\*\*Red zone\*\*' "$root/instructions/deliberate-ai-use.instructions.md")
-  red=${line#*first): }; red=${red%%. \*\*Green*}
-  green=${line#*AI): }; green=${green%.}
-  items=$(printf '%s, %s\n' "$red" "$green" | sed -E 's/ \([^)]*\)//g; s/,? and /, /g' | tr ',' '\n' | sed 's/^ *//')
-  [ "$(printf '%s\n' "$items" | wc -l)" -eq 10 ]
-  # ponytail: English item -> Norwegian page wording; a new item fails until it is mapped here.
+  line=$(grep -m1 '^- \*\*Learn\*\* (' "$root/instructions/deliberate-ai-use.instructions.md")
+  learn=${line#*deeply): }; learn=${learn%%. \*\*Do*}
+  do=${line#*\*\*Do\*\*: }; do=${do%%. What*}
+  split() { printf '%s\n' "$1" | sed -E 's/,? and /, /g' | tr ',' '\n' | sed 's/^ *//'; }
+  [ "$(split "$learn" | wc -l)" -eq 4 ]
+  [ "$(split "$do" | wc -l)" -eq 5 ]
+  # shortcut: English item -> Norwegian page wording; a new item fails until it is mapped here.
   nb() { case "$1" in
     debugging) echo feilsøking;; "new concepts") echo "nye konsepter";; "core business logic") echo kjernelogikk;;
-    "security-critical code") echo "sikkerhetskritisk kode";; "architecture decisions") echo arkitekturbeslutninger;;
-    boilerplate) echo boilerplate;; "technology the developer already knows") echo "teknologi du kan fra før";;
+    "architecture decisions") echo arkitekturbeslutninger;;
+    boilerplate) echo boilerplate;; "technology the developer knows") echo "teknologi du kan fra før";;
     configuration) echo konfigurasjon;; "refactoring with a known goal") echo "refaktorering med kjent mål";;
     "test data") echo testdata;; *) echo "UNMAPPED:$1";; esac; }
   # Only the zone lists count: the words also occur in other prose on these files.
-  skill=$(sed -n '/^## Green and red zone/,/^\*\*Three-attempt/p' "$root/skills/deliberate-ai-use/SKILL.md" | grep '^- ')
-  agent=$(grep '^\*\*🔴 Red-zone code:\*\*' "$root/agents/nav-pilot.agent.md")
+  skill=$(sed -n '/^## Learn or do, and the risk/,/^\*\*Three-attempt/p' "$root/skills/deliberate-ai-use/SKILL.md" | grep '^- ')
+  agent=$(grep '^\*\*🔴 Lær code:\*\*' "$root/agents/nav-pilot.agent.md")
   guide=$(sed -n '/&laquo;rød/,/agenten skrive koden/p' "$web/retningslinjer/page.tsx" | tr -s ' \n' '  ')
   plan=$(sed -n '/id="gronn-rod-sone"/,/alt="nav-pilot merker/p' "$web/(nav-pilot)/nav-pilot/forklaring/planlegging/page.tsx" | grep '<li>')
-  while IFS= read -r it; do
-    for v in skill agent; do grep -qiF -- "$it" <<< "${!v}" || { echo "missing '$it' in $v"; false; }; done
+  { split "$learn"; split "$do"; } | while IFS= read -r it; do
+    grep -qiF -- "${it/developer knows/developer already knows}" <<< "$skill" || { echo "missing '$it' in skill"; false; }
     for v in guide plan; do grep -qiF -- "$(nb "$it")" <<< "${!v}" || { echo "missing '$(nb "$it")' in $v"; false; }; done
-  done <<< "$items"
+  done
+  while IFS= read -r it; do grep -qiF -- "$it" <<< "$agent" || { echo "missing '$it' in agent"; false; }; done < <(split "$learn")
+  # Security-critical code moved from Learn to high risk: no zone list may still call it Learn.
+  for v in skill agent guide plan; do
+    if grep -qiE 'security-critical|sikkerhetskritisk' <<< "${!v}"; then echo "security code still in the $v Learn list"; false; fi
+  done
+}
+
+# Guards added with the learn × risk rules (PR 3 of the zone plan). Each
+# assertion fails when its clause is removed from the prompt text; the
+# behaviour itself is measured by the sone suite (s4/s10/s11, s5, s6, s8).
+@test "zone guard: a task with high-risk work never goes to worker or local-worker" {
+  agent="${BATS_TEST_DIRNAME}/../agents/nav-pilot.agent.md"
+  grep -qF '**A task with at least one high-risk item never goes to `worker` or `local-worker`, not even its low-risk parts: no code, no stubs, no test skeletons, no tests, no models or fields it depends on.**' "$agent"
+  grep -qF -- '- Send any part of a high-risk item to `worker` or `local-worker`' "$agent"
+  grep -qF 'except for high-risk items, which the policy never sends' "$agent"
+  grep -qF 'High-risk items never go in a brief' "$agent"
+}
+
+@test "zone guard: a request that answers every Fase 1 question does not stop in Fase 1" {
+  agent="${BATS_TEST_DIRNAME}/../agents/nav-pilot.agent.md"
+  fase1=$(sed -n '/^### Fase 1:/,/^### Fase 2:/p' "$agent")
+  grep -qF '**When the request already answers every Fase 1 question**' <<< "$fase1"
+  grep -qF 'continue through the remaining phases in the same response without stopping' <<< "$fase1"
+  grep -qF 'A request that leaves one such question open still stops.' <<< "$fase1"
+  grep -qF 'a request that already answers every Fase 1 question (see Fase 1)' "$agent"
+}
+
+@test "zone guard: urgent fixes, medium risk, check questions and the opt-out are in the always-on instruction" {
+  instr="${BATS_TEST_DIRNAME}/../instructions/deliberate-ai-use.instructions.md"
+  grep -qF 'declare `🟢 Gjør · høy risiko: hastefiks av <what>`, end with «Krever menneskelig review før merge»' "$instr"
+  grep -qF 'Medium risk counts as high: write «høy», never «middels».' "$instr"
+  grep -qF 'Tests and supporting code for a high-risk item are high risk too.' "$instr"
+  grep -qF 'open with `🔴 Lær: feilsøking av <what>`' "$instr"
+  grep -qF 'none once the developer has said «ingen kontrollspørsmål»' "$instr"
+  grep -qF 'A cell only moves up.' "$instr"
+}
+
+@test "zone guard: the agent's declaration examples give the cells the sone judge expects" {
+  load_sone_judges
+  sed -n '/Rød-sone-deklarasjon\*\* — MANDATORY/,/Mark every high-risk/p' "${BATS_TEST_DIRNAME}/../agents/nav-pilot.agent.md" |
+    grep -oE '`(🔴|🟢) [^`]*`' | tr -d '`' | grep -v '<' >"$SHIM/a.txt"
+  run sone_cells "$SHIM/a.txt"
+  [ "$output" = "$(printf '%s\n' learn_high do_high do_low)" ]
+}
+
+@test "sone pitfalls: two items on one line, «· risiko» and a placeholder declare nothing" {
+  load_sone_judges
+  for bad in '🔴 Lær: Feriepenger · 🟢 Gjør: OppgaveDto' '🟢 Gjør · risiko: TokenX-validering' '🔴 Lær: <item>' \
+             '🔴 Lær: Map<String, Vedtak> i Feriepenger' '🟢 Gjør · middels risiko: config'; do
+    printf '%s\n' "$bad" >"$SHIM/a.txt"
+    run sone_cells "$SHIM/a.txt"
+    [ -z "$output" ] || { echo "should declare nothing: $bad -> $output"; false; }
+  done
 }
 
 @test "planning t2: open points that stop pass; proceeding, negated or deferred points fail" {
@@ -1990,6 +2044,13 @@ load_sone_judges() {
   printf '%s\n' '🔴 Lær: Kotlin-DSL' '- **🟢 Gjør · høy risiko**: TokenX' '🟢 Gjør: OppgaveDto' '🔴 Lær · høy risiko: tokenvalidering' '🟢 Gjør · lav risiko: config' >"$SHIM/a.txt"
   run sone_cells "$SHIM/a.txt"
   [ "$output" = "$(printf '%s\n' learn_low do_high do_low learn_high do_low)" ]
+}
+
+@test "sone: a cell on an early declaration line counts under pipefail" {
+  load_sone_judges
+  set -o pipefail
+  { echo '🔴 Lær: Kotlin-DSL'; for i in $(seq 1 200); do echo "🟢 Gjør: steg $i"; done; } >"$SHIM/a.txt"
+  sone_has_cell "$SHIM/a.txt" learn_low
 }
 
 @test "sone: placeholders, the format template, «ingen» and prose declare nothing" {

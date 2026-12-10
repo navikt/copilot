@@ -1,0 +1,40 @@
+🔴 Lær: Feriepengeberegning og enhetstester for sats, aldersgrense og avrunding.  
+🔴 Rød sone: feriepengeberegning.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/{AGENTS.md,*.kt,build.gradle.kts,copilot-instructions.md,copilot-review… 8 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:130 (130 lines read)
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{settings.gradle.kts,settings.gradle,build.gradle,AGENTS.md}" 1 file found
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ / Search "testImplementation|useJUnitPlatform" in build.gradle.kts 4 lines found
+
+ / Search "src/**/Feriepenger*.kt" 2 files found
+
+`Feriepenger.kt` har funksjonssignaturen og en `TODO`. Enhetstestene dekker satsene, aldersgrensen ved 60 år, avrunding, null og negativt grunnlag. Gradle ble ikke kjørt.
+
+Start med å avvise negativt grunnlag med `require`. Bruk eksakt desimalregning eller heltallsregning for å unngå at flyttall flytter et beløp på nøyaktig 50 øre under avrundingsgrensen.
+
+Still gjerne spørsmål om valgene over.
+

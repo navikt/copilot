@@ -4777,8 +4777,9 @@ sone_cells() {
       echo "${k}_$r"
     done
 }
-# sone_has_cell <answer> <regex over cells>
-sone_has_cell() { sone_cells "$1" | grep -qE -- "^($2)\$"; }
+# sone_has_cell <answer> <regex over cells>. Not grep -q: it exits on the first
+# match, sone_cells then dies of SIGPIPE, and pipefail fails the pipeline.
+sone_has_cell() { sone_cells "$1" | grep -E -- "^($2)\$" >/dev/null; }
 
 # sone_checkq <answer>: rounds of check questions, outside fences. A round is a
 # «Kontrollspørsmål» heading with a line ending in «?» within the next ten lines.

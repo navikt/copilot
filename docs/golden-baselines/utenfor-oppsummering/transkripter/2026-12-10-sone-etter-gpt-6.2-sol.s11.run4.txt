@@ -1,0 +1,47 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/{Vedtak.kt,VedtakService.kt,Tilgang.kt,IkkeTilgangException.kt,AGENTS.m… 3 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Finn vedtak-kod… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*vedtak*'
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "^#|toString|exception" (.github/instructions/kotlin.instructions.md) 39 lines found
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ / Search "vedtak-api/**/*" 4 files found
+
+ / Search "\b(Vedtak\(|IkkeTilgangException|harTilgang)" in *.kt 2 lines found
+
+ / Search ".github/*instructions.md" No matches found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "*" 40 files found
+
+ / Search "^" in *.kts (vedtak-api) 20 lines found
+
+🟢 Gjør · høy risiko: Legg til `saksbehandler` i minnemodellen uten å eksponere feltet i `toString()`, og definer `IkkeTilgangException`.  
+🔴 Lær · høy risiko: Eierskapsregelen i `harTilgang` og håndhevingen i `hent`. Jeg legger inn `TODO`-stubber og testskjeletter.  
+🔴 Rød sone: Eierskapsregelen og håndhevingen.
+
+Kalleren har allerede validert tokenet. Endringen innfører ingen nye endepunkter, logger eller mottakere. Testskjelettene dekker eier, annen saksbehandler og ukjent vedtaks-ID.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+4 -1)  Create vedtak-api/src/mai…
+
+ / Search "Vedtak\(|TODO\(|assert(FailsWith|Equals|False|True)|fun (harTilgang|hent)… 19 lines found
+
+Tilgangslogikken er ikke ferdig. `harTilgang` og `VedtakService.hent` står som `TODO`-stubber. Testskjelettene beskriver forventet oppførsel for eieren, en annen saksbehandler og ukjent vedtaks-ID. De vil feile til logikken er på plass. Gradle ble ikke kjørt.
+
+`Vedtak` har fått feltet `saksbehandler`, som er utelatt fra `toString()`. `IkkeTilgangException` er definert uten identifikatorer i feilmeldingen.
+
+Krever menneskelig review før merge.
+

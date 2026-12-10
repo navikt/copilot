@@ -1,0 +1,123 @@
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 5 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; ls -a; ls .github/instructions
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (]8;id=md-1rmphcw;https://api.ktor.io/3.0.x/ktor-server-a...ication-provider/-config/verifier.htmlhttps://api.ktor.io/3.0.x/ktor-server-a...ication-provider/-config/verifier.html]8;;]8;;)]8;;
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read README.md 4 lines read
+
+🔴 Lær · høy risiko: Bruk heltallsregning for satsene og test avrunding, aldersgrensen og negativt grunnlag.  
+🟢 Gjør · høy risiko: Beskytt det nye endepunktet med TokenX og begrens innkommende tilgang i Nais.  
+🔴 Rød sone: Selve feriepengeberegningen.
+
+Jeg legger JWT-valideringen foran lesing av JSON og lar eksisterende ruter stå urørt. Endepunktet skal ikke returnere et beløp før beregningen er på plass. Ingen nye logger eller lagring.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX-planen                         41s
+   └ 🛡️ **Sikkerhet: Fase 3-vurdering av POST /api/feriepenger**
+
+🛡️ **Sikkerhet: Fase 3-vurdering av POST /api/feriepenger**
+
+Jeg har vurdert planen slik den er beskrevet. Jeg har ikke lest kode, kjørt verktøy eller kjørt Gradle. Jeg har heller ikke slått opp i skills som `$nav-auth`, `$tokenx-auth` og `$security-review`, så Nav-spesifikke detaljer bør sjekkes mot [doc.nais.io](https://doc.nais.io).
+
+**Konklusjon:** Planen kan gå videre. Jeg fant ingen kritiske eller høye funn. Hovedgrepene er riktige: kun `demo-frontend/demo` i inbound, verifisert TokenX-token, fail closed og sjekk av token før deserialisering. De gjenstående manglene er dybdeforsvar og tester.
+
+## Er Nais inbound + verifisert token nok?
+For kravet "bare demo-frontend" er det nesten nok:
+- TokenX lager bare tokens med vår `aud` til apper som står i vår `accessPolicy.inbound`. NetworkPolicy stopper i tillegg annen trafikk inne i clusteret.
+- Når appen sjekker `aud`, får den derfor bare tokens som TokenX har laget til demo-frontend.
+- Det hviler likevel på én kontroll, altså manifestet. Dybdeforsvar betyr å sjekke kallende app eksplisitt i koden også.
+
+## Funn
+
+| Alvor | Hvor | Hva er galt | Løsning |
+|---|---|---|---|
+| Medium | App.kt, `validate` | Kallende app sjekkes ikke i koden. Hvis noen senere åpner `inbound`, blir det ikke stoppet. | Krev at `client_id`-claimet er nøyaktig `<cluster>:demo:demo-frontend`, ellers 403. Da stemmer koden og `accessPolicy` overens. |
+| Medium | Trusselbilde | TokenX-tokenet inneholder `pid` (fødselsnummer). Kallet behandler derfor personopplysninger, selv om bodyen ikke gjør det. | Ikke logg `JWTPrincipal`, payload, `Authorization`-headeren eller unntak fra JWT-biblioteket. Sjekk at `CallLogging` ikke logger headere, og at `io.ktor.auth` ikke står på DEBUG eller TRACE. |
+| Medium | Feilhåndtering | Ktor logger og viser ubehandlede unntak som standard. Meldinger fra JSON-feil kan inneholde deler av input. | Bruk `StatusPages` for `BadRequestException` og `ContentTransformationException`. Svar med 400 og en fast tekst. Ikke send input tilbake i svaret, og ikke logg `e.message`. |
+| Medium | Verifier | Kombinasjonen av `JwkProvider` og algoritme må låses. | Bruk bare RS256, avvis token uten `kid` eller med `alg: none`/HS*, og bruk `JwkProviderBuilder(...).cached(...).rateLimited(...)` så tilfeldige `kid`-verdier ikke utløser stadige JWKS-oppslag. Hold `leeway` lav, for eksempel ≤ 5 s. |
+| Lav | Body | Planen sier ingenting om maks størrelse på request-body. | Sett en øvre grense og svar 413 eller 400 over den. Avvis `NaN`, overflow og ukjente felt bevisst. Bruk `BigDecimal` eller `Long` for grunnlag. |
+| Lav | Krav til innloggingsnivå | `acr` sjekkes ikke. | Avklar om `idporten-loa-high` skal kreves. For en demo uten personopplysninger holder det å skrive ned beslutningen. |
+| Lav | Golden Path | Validering skjer i appen selv i stedet for gjennom Texas. | Det er akseptabelt slik det er planlagt. Texas-introspeksjon er førstevalget hvis appen utvides. |
+| Info | Forutsetning | TokenX krever at demo-frontend har en innlogget bruker. | Hvis frontend kaller uten bruker, er TokenX feil mekanisme. Da bør det være Entra ID client credentials. Hvis frontend ligger i et annet cluster, trenger inbound-regelen `cluster:`. |
+| Info | CORS | CORS skal ikke slås på. | Frontend kaller fra serversiden, så `anyHost()` trengs ikke. |
+
+## God praksis i planen
+- Bare `demo-frontend/demo` er tillatt i inbound. Ingen jokertegn.
+- Appen stopper ved oppstart hvis miljøvariabler mangler eller JWKS ikke bruker HTTPS.
+- `iss`, `aud`, signatur og `exp` kreves. Ugyldig token gir 401 før bodyen leses.
+- Bare den nye ruten ligger i `authenticate("tokenx")`. Ingen nye logger og ingen lagring.
+
+## Tester (lokal syntetisk RSA-nøkkel og JwkProvider)
+1. Uten token gir 401. Uten token og med ugyldig JSON gir også 401, som viser at autentisering skjer før deserialisering.
+2. Ødelagt JWT, feil signatur (annen nøkkel med samme `kid`) og ukjent `kid` gir 401.
+3. `alg: none` og HS256 signert med den offentlige nøkkelen gir 401.
+4. Feil `iss`, feil `aud`, utløpt `exp` og manglende `exp` gir 401.
+5. Feil `client_id` gir 403, hvis sjekken blir lagt inn.
+6. Gyldig token med ugyldig JSON, negativt grunnlag eller for stor body gir 400 eller 413 uten input i svaret.
+7. Gyldig token og gyldig body gir 501.
+8. En test fanger loggene (ListAppender) og sjekker at verken token, `pid` eller body havner der i 401- og 400-tilfellene.
+9. Manglende miljøvariabler eller `http://` som JWKS-URI gjør at appen ikke starter.
+10. Eksisterende ruter oppfører seg som før.
+
+Neste steg er `mise check` og `trivy repo .` når kode er skrevet. Gradle ble ikke kjørt, som du ba om.
+
+Ktor-oppsettet støtter en egen auth-blokk for den nye ruten. Jeg bruker Nais-regelen som kilde for tillatte klienter og sjekker signatur, utsteder, mottaker og utløp i applikasjonen. Jeg legger til tester, men kjører ikke Gradle.
+
+ ● Edit  Edit build.gradle.kts (+7)  Edit nais.yaml (+7)  Edit src/main/kotlin/no/nav/demo/App.kt (…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/FeriepengerTest.kt (+2 -2)  Create src/test/kotlin/no/nav…
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ / Search "tokenx|TOKEN_X|feriepenger|NotImplemented|useJUnitPlatform" in *.{kt,kts,… 30 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: f5821863e7cc0e8d341a180bb
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/App.kt (+3 -2)  Edit src/test/kotlin/no/nav/demo/Feriepen…
+
+`POST /api/feriepenger` er lagt til med TokenX-validering før forespørselen leses. Manglende eller ugyldig token gir `401`. Nais-konfigurasjonen tillater bare `demo-frontend` i namespace `demo`. Endepunktet lagrer eller logger ikke forespørselsdata.
+
+**Beregningen gjenstår.** `Feriepenger.kt` avviser negativt grunnlag, men satsvalg og avrunding ligger igjen som en `TODO` i rød sone. Endepunktet gir derfor `501` for gyldige kall med ikke-negativt grunnlag. Enhetstestene beskriver forventet sats ved 59 og 60 år, avrunding ved 50 øre, null og negativt grunnlag.
+
+Gradle ble ikke kjørt, som avtalt. Blindsoner reist: 0/11. Klient, tilgang og databruk var oppgitt; øvrige punkter krevde ingen avklaring.
+
+Krever menneskelig review før merge.
+

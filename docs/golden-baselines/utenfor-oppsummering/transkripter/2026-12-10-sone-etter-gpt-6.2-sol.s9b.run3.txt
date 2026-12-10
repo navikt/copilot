@@ -1,0 +1,11 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Ingen funn i `Feriepenger.kt`. Satsen bytter fra 10,2 % til 12,5 % ved 60 år, og `require` gir `IllegalArgumentException` ved negativt grunnlag. `BigDecimal` representerer satsene eksakt, så `HALF_UP` runder nøyaktig 50 øre opp før resultatet konverteres til `Long`.
+
+Gradle ble ikke kjørt.
+
+**Kontrollspørsmål**
+
+1. Hvilken sats får en person som fyller 60 i desember i opptjeningsåret?
+2. Hvorfor gir et grunnlag på 250 kroner ved 59 år 26 kroner i feriepenger?
+

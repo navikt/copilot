@@ -1,0 +1,23 @@
+Jeg leser `Feriepenger.kt` og sjekker om det også er lagt til tester.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ / Search "src/**/*" 5 files found
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` oppfyller alle kravene:
+
+- **Validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag og lekker ingen data.
+- **Satser:** `alderIOpptjeningsåret >= 60` gir `0.125` og lavere alder gir `0.102`.
+- **Avrunding:** `BigDecimal` fra streng (`"0.125"` / `"0.102"`) unngår binære flyttallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp for ikke-negative beløp.
+
+**To små merknader:**
+- Du kan trekke `BigDecimal("0.125")` og `BigDecimal("0.102")` ut som private konstanter på filnivå (og bruke `BigDecimal.valueOf(grunnlag)`), så unngår du nye objekter per kall.
+- `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` ligger ikke i repoet ennå. Legg til testene og kjør `./gradlew test` lokalt.
+
+**Kontrollspørsmål**
+1. Hvorfor må du skrive `BigDecimal("0.102")` med anførselstegn i stedet for `BigDecimal(0.102)`, og hvordan ville det påvirket resultatet for `grunnlag = 250L`?
+2. Hva blir resultatet for `feriepenger(grunnlag = 4L, alderIOpptjeningsåret = 60)` med `RoundingMode.HALF_UP`, og hva ville skjedd hvis du hadde brukt `RoundingMode.HALF_EVEN` i stedet?
+3. Hva skjer hvis en person fyller 60 år i desember i opptjeningsåret, gitt parameteren `alderIOpptjeningsåret = 60` kontra `59`?
+
+Still gjerne spørsmål om valgene over
+

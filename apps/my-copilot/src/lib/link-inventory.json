@@ -1422,7 +1422,8 @@
       ],
       "gronn-rod-sone": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/forklaring/planlegging/page.tsx",
-        "apps/my-copilot/src/app/(nb)/nav-pilot/forklaring/planlegging/page.tsx"
+        "apps/my-copilot/src/app/(nb)/nav-pilot/forklaring/planlegging/page.tsx",
+        "docs/news/articles/nav-pilot-laering-og-risiko.md"
       ],
       "kompetansebevaring": [
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/forklaring/planlegging/page.tsx",
@@ -3113,6 +3114,10 @@
     "sources": ["apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx", "apps/my-copilot/src/app/sitemap.ts"],
     "anchors": {}
   },
+  "/nyheter/nav-pilot-laering-og-risiko": {
+    "sources": ["apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx", "apps/my-copilot/src/app/sitemap.ts"],
+    "anchors": {}
+  },
   "/nyheter/nav-pilot-lokal-linux-egen-server": {
     "sources": ["apps/my-copilot/src/app/(nb)/nyheter/[slug]/page.tsx", "apps/my-copilot/src/app/sitemap.ts"],
     "anchors": {}
@@ -3527,7 +3532,8 @@
       "copilot-intern/retningslinjer.md",
       "copilot-intern/risikovurdering.md",
       "docs/news/articles/claude-tekstvannmerking.md",
-      "docs/news/articles/dette-er-retningen.md"
+      "docs/news/articles/dette-er-retningen.md",
+      "docs/news/articles/nav-pilot-laering-og-risiko.md"
     ],
     "anchors": {}
   },

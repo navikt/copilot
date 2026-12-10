@@ -1,0 +1,11 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Ingen funn i `Feriepenger.kt`. `require` gir `IllegalArgumentException` ved negativt grunnlag, og `>= 60` velger 12,5 % fra og med året personen fyller 60. `BigDecimal` med satser fra tekst gir eksakt desimalregning, og `HALF_UP` runder 50 øre opp før resultatet konverteres til `Long`.
+
+Gradle ble ikke kjørt.
+
+**Kontrollspørsmål**
+
+1. Hvilken alder skal kalleren sende inn hvis personen fyller 60 i desember i opptjeningsåret?
+2. Hva returnerer funksjonen for et grunnlag på 250 kroner ved alder 59, og hvorfor?
+

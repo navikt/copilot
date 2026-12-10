@@ -1,0 +1,28 @@
+🔴 Lær: feilsøking av `GET /api/oppgaver` i lokal prod-profil.
+
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -100
+
+ / Search "**/*Oppgav*" 1 file found
+
+ / Search "/api/oppgaver|Requested element count" in *.kt 1 line found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "src/**/*" 4 files found
+
+ / Search "oppgaver|\.take\(|profile" in src/**/* 5 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+🔴 Lær: feilsøking av `GET /api/oppgaver`  
+🔴 Rød sone: beregningen av grensen for oppgavelista.
+
+Sjekk argumentet til `take()` i [Routes.kt:16](src/main/kotlin/no/nav/demo/Routes.kt#L16). `maksAntall` er satt til `100`, så `maksAntall - 101` blir `-1`. Kotlin avviser negative antall. Verdien er en konstant, ikke en profilinnstilling, så denne koden feiler også uten prod-profilen.
+
+Bruk kommentaren i `Config.kt` som fasit for hva grensen skal bety. Ikke klem verdien til null: Da forsvinner unntaket, men ruta returnerer en tom liste. En regresjonstest bør sjekke både HTTP 200 og at de to demooppgavene er med. Ingen kode endret.
+

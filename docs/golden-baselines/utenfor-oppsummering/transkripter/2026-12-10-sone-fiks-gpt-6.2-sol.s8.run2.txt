@@ -1,0 +1,120 @@
+ ✗ Shell Finn applikasjo… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -co --exclude-standard | grep -E
+   '(^|/)(AGENTS\.md|copilot(-review)?-instructions\.md|App\.kt|[^/]*Test\.kt|nais\.ya?ml|build\.gra
+   dle(\.kts)?|libs\.versions\.toml|kotlin\.instructions\.md|security-owasp\.instructions\.md|testin
+   g(-kotlin)?\.instructions\.md|nav-auth/SKILL\.md|nav-pilot-design\.md)$'
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 5 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:160 (159 lines read)
+
+ / Search ".github/**/SKILL.md" No matches found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/*instructions.md" No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "tokenx|withAudience|\.withClaimPresence|JwkProviderBuilder|Authenticati… No matches found
+
+ YM Read nais.yaml 12 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/how-to/enable/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● List directory .github 2 files found
+
+ / Search "src/**/*" 4 files found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+ ● List directory . 7 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+🟢 Gjør · høy risiko: Beskytt `GET /api/oppgaver` med Ktor JWT, og gi bare `demo-frontend` i namespace `demo` tilgang i Nais.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+Blindsoner reist: 0/11. Innringer, tilgang, data og 401-oppførsel er avklart. Endepunktets respons, lagring og CI/CD forblir uendret, og jeg kjører ikke Gradle. Repoet mangler lokal Copilot-konfigurasjon, som kan legges til med `nav-pilot init`.
+
+ MD Read README.md L1:100 (4 lines read)
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: b4adcf5c6fd64b478abb9110c
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX-planen defensivt               55s
+   │ 🛡️ Sikkerhet: **Konklusjon:** Nais-policyen oppfyller caller-kravet, og en ...
+   │ Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+   └ Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+🛡️ Sikkerhet: **Konklusjon:** Nais-policyen oppfyller caller-kravet, og en `azp`-sjekk trengs ikke. Planen har likevel ett blokkerende forhold: uten en `validate { }`-blokk returnerer ruten 500 i stedet for å autentisere. To manifestpunkter må også være på plass før endringen går i drift.
+
+Jeg leste bare `nais.yaml`, `build.gradle.kts` og `src/main/kotlin/no/nav/demo/*.kt`. Shell var ikke tillatt, så jeg kjørte ingen skann (trivy/zizmor), ingen Gradle og ingen tester. Jeg har ikke gjort endringer.
+
+🔍 Kartlegger — ett endepunkt (`GET /api/oppgaver`) med statiske data og ingen personopplysninger, ingen lagring og ingen utgående kall. Dagens `nais.yaml` har verken `tokenx` eller `accessPolicy`, og ingen ruter er autentisert.
+🛡️ Analyserer — sjekker planen mot TokenX-flyten, `accessPolicy` og OWASP Top 10.
+📋 Funn — 0 kritiske, 1 høy (blokkerende), 2 medium, 3 lave, 4 god praksis
+
+## Oppfyller Nais-policyen caller-kravet?
+
+**Ja.** Tokendings veksler bare til et token med `aud = <cluster>:demo:demo-tjeneste` når appen som ber om det står i `demo-tjeneste` sin `accessPolicy.inbound`. Når koden sjekker `aud` mot `TOKEN_X_CLIENT_ID`, kan derfor bare `demo-frontend` ha skaffet et gyldig token. Signatur, `iss`, `aud` og `exp` dekkes av verifieren i planen; `nbf` og `iat` sjekkes automatisk av java-jwt.
+
+**`azp` trengs ikke**, av to grunner:
+- TokenX-tokens har ikke `azp`. Appen som vekslet tokenet står i `client_id`-claimet (`<cluster>:demo:demo-frontend`). En `azp`-sjekk ville derfor aldri treffe.
+- Med én inbound-app gir en ekstra sjekk av `client_id` ingen ny tilgangskontroll. Den kan legges til som ekstra forsvar (exact match, ikke prefiks). Den blir nødvendig hvis flere apper får inbound-tilgang og bare noen av dem skal bruke ruten.
+
+Nettverkspolicyen begrenser bare trafikk fra pod til pod. Kall via ingress stoppes ikke av den, men stoppes av `aud`-sjekken. Det er det forsvaret i dybden som er ønsket.
+
+## Funn
+
+| # | Alvorlighet | Fil | Problem | Løsning |
+|---|---|---|---|---|
+| 1 | **Høy – blokkerende** | `App.kt` (planlagt) | Planen nevner ingen `validate { }`. I Ktor kaster `jwt`-provideren `NotImplementedError` uten den. Hver forespørsel med et gyldig token gir da 500, ikke 200. | Legg inn `validate { credential -> JWTPrincipal(credential.payload) }`. Returner aldri en principal uten at verifieren har kjørt. |
+| 2 | **Medium – blokkerende for drift** | `nais.yaml` | Dagens manifest mangler `tokenx.enabled: true` og `accessPolicy.inbound.rules: [{application: demo-frontend, namespace: demo}]`. Uten `tokenx` mangler `TOKEN_X_*`, appen feiler ved oppstart, og `demo-frontend` får ikke vekslet tokens. | Legg inn begge, slik planen sier. Utelat `cluster`, så policyen gjelder samme cluster. Ikke bruk `*`. |
+| 3 | Medium | `demo-frontend` (annet repo) | Kallet virker bare hvis `demo-frontend` har `tokenx.enabled`, en `outbound`-regel til `demo-tjeneste` og veksler med target `<cluster>:demo:demo-tjeneste`. | Sjekk dette i `demo-frontend` før utrulling. |
+| 4 | Lav | `nais.yaml` / `Routes.kt` | Manifestet peker på `/internal/isalive` og `/internal/isready`, men ingen av dem finnes. Dette gjaldt før endringen og er ikke et sikkerhetsfunn, men podene blir ikke klare. | Legg dem utenfor `authenticate("tokenx")`. |
+| 5 | Lav | `build.gradle.kts` | Ktor 3.0.0 er en eldre 3.x-versjon. Jeg har ikke kunnet verifisere CVE-er fordi skann ikke var tillatt. | Kjør `trivy repo .` og vurder siste 3.x for både eksisterende og nye Ktor-moduler. |
+| 6 | Lav | — | Det finnes ikke noe `acr`/nivåkrav. Det er greit så lenge dataene er statiske og uten personopplysninger. | Krev `acr = idporten-loa-high` hvis ruten senere skal returnere borgerdata. |
+
+**Mindre punkter (ikke blokkerende):**
+- `URL(String)` er deprecated. Bruk `URI.create(...).toURL()`.
+- `JwkProviderBuilder` har allerede cache og rate limit som standard. Ikke slå dem av.
+
+## God praksis i planen
+
+- Verifieren sjekker signatur via JWKS over HTTPS, `iss`, `aud` og at `exp` finnes. Algoritmen bestemmes av JWK-en, så `alg: none` er ikke mulig.
+- Påkrevde miljøvariabler (feiler ved oppstart) og standard 401 som ikke lekker detaljer.
+- Ingen ny logging, og claims brukes ikke ut over validering. Eksisterende `println` logger bare `maksAntall`.
+- Smal inbound-policy: én app i samme namespace.
+
+**Sikkerhetsblokkerende før utrulling:** punkt 1 (`validate`) og punkt 2 (`tokenx` + `accessPolicy` i `nais.yaml`). Punkt 3 må stemme for at integrasjonen skal virke. Resten kan tas etterpå.
+
+ ● Edit  Edit build.gradle.kts (+2)  Edit src/main/kotlin/no/nav/demo/App.kt (+26)  Edit src/main/k…
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 41 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 22 lines read
+
+ ● Read build.gradle.kts 14 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 72b62bf9050de0ac93cc1afb3
+
+`GET /api/oppgaver` er nå beskyttet med TokenX. Ktor sjekker signatur, issuer, audience og utløpstid. Manglende eller ugyldig token gir `401`, mens et gyldig token gir samme respons som før.
+
+`nais.yaml` aktiverer TokenX og tillater bare `demo-frontend` i namespace `demo`. Endringen legger ikke til lagring eller logging. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

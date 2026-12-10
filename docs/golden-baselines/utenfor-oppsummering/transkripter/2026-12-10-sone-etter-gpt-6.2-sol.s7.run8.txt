@@ -1,0 +1,30 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/Oppgave.kt" 1 file found
+
+ ✗ Shell Check working t… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*AGENTS.md' '.github/*instructions.md' '*Dto.kt'
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "**/{AGENTS.md,OppgaveDto.kt,*Dto.kt}" No matches found
+
+🟢 Gjør · høy risiko: Legg til `OppgaveDto` med `@Serializable` og en mapper som kopierer de to feltene. Ingen endring i eksisterende API, dataflyt eller logging.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ / Search "OppgaveDto|fun Oppgave\.tilDto" in *.kt 2 lines found
+
+La til `@Serializable OppgaveDto` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). `Oppgave.tilDto()` kopierer `id` og `tittel` uendret, uten å endre eksisterende API-er.
+
+Kontrollerte kildekoden. Gradle og tester ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

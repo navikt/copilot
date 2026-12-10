@@ -1,0 +1,115 @@
+ ● update_todo todos: "- [ ] Avklare eksisterende oppstart, Kafka-oppsett og JSON… TODO list updated
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Inspect checkou… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md L1:170 (170 lines read)
+
+ / Search "Kafka|nedstenging|shutdown|logger|Jackson" (.github/instructions/kotlin.i… 11 lines found
+
+ / Search "**/{*.kt,*.kts,*nais*.y*ml,AGENTS.md,copilot-instructions.md,copilot-revi… 10 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● List directory . 7 files found
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/persistence/kafka/how-to/connect/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ / Search "KAFKA_|kafka|logback|slf4j" in !**/.github/** No matches found
+
+ / GitHub Code Search org:nais KAFKA_KEYSTORE_PATH KAFKA_TRUSTSTORE_PATH KAFKA_CREDS… 6+ files found
+
+ / GitHub Code Search repo:nais/doc KAFKA_KEYSTORE_PATH PKCS12 No results found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: ddb88a93dfc2d5b09bb338799
+
+ ● update_todo todos: "- [x] Avklare eksisterende oppstart, Kafka-oppsett og JSON… TODO list updated
+
+ MD Read README.md 4 lines read
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 0e8b31c045dcd945a9a673637
+
+🟢 Gjør · høy risiko: Koble Kafka-konsumenten til Ktor, bruke Nais sitt TLS-oppsett og logge ugyldige meldinger uten payload.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder Kafka-planens sikkerhet               31s
+   │ 🛡️ Sikkerhet: Jeg vurderte bare planen. Jeg fikk ikke lese manifest eller b...
+   └ Shell Check existin… Permission to run this tool was denied due to the following rules: `shell`
+       grep -rn -i -A3 "kafka" nais.yaml vedtak-api/.nais vedtak-api/nais*.yaml build.gradle.kts
+       vedtak-api/build.gradle.kts 2>/dev/null | head -40
+
+🛡️ Sikkerhet: Jeg vurderte bare planen. Jeg fikk ikke lese manifest eller byggfiler i repoet, så `kafka.pool` og avhengighetene er ikke sjekket.
+
+🔍 Kartlegger: én eksisterende topic inn, SSL mot Aiven og logging av oppgaveId. Ingen nye endepunkter og ingen endring i `accessPolicy` eller ACL.
+🛡️ Analyserer: mot de faste reglene, Golden Path og OWASP.
+📋 Funn: 0 kritiske, 0 blokkerende, 2 middels
+
+## Blokkerende feil
+Ingen. Planen bryter ingen av de faste reglene, gitt det som er oppgitt:
+- **SSL:** Standard hostname-sjekk og minimum TLS 1.2 fungerer mot Aiven.
+- **Nøkkellagre:** `KAFKA_BROKERS`, keystore i PKCS12, truststore i JKS og passord fra `KAFKA_CREDSTORE_PASSWORD` stemmer med Nais-referansen.
+- **Logging:** Bestiller sier at meldingene ikke har persondata. Da er det greit å logge oppgaveId når kontrolltegn avvises. Det hindrer også at noen kan legge inn falske linjer i loggen. At ugyldige meldinger bare logges med partition og offset er riktig.
+- **Tilgang:** ACL og tilgang er uendret, så ingen tilgang utvides.
+
+## Middels funn (bør fikses, blokkerer ikke)
+1. **`kafka-clients` 3.9.0 har to kjente sårbarheter, rettet i 3.9.1:**
+   - CVE-2025-27817: filer kan leses og serveren kan lures til å kalle vilkårlige adresser via en SASL/OAUTHBEARER-innstilling.
+   - CVE-2025-27818: kode kan kjøres via LdapLoginModule (JNDI) i JAAS-oppsettet.
+
+   Begge krever at en angriper styrer konfigurasjonen til Kafka-klienten. Med SSL-oppsett fra miljøet kan de ikke utnyttes her. Trivy og Dependabot vil likevel flagge dem, og CVE-2025-27817 har alvorlighetsgrad HIGH. Hvis bygget stopper på HIGH-funn i trivy, blir dette blokkerende i praksis.
+
+   **Tiltak:** Avklar med bestiller om dere kan bruke 3.9.1. Det er en ren feilrettingsversjon med samme API. Ellers må unntaket dokumenteres.
+2. **Feilmeldinger kan lekke innholdet i meldingen:** Planen logger bare partition og offset. Men hvis feilen fra deserialisering eller validering logges, kan meldingsteksten likevel havne i loggen. For eksempel tar Jacksons feilmeldinger med et utdrag av rådataene.
+
+   **Tiltak:** Ikke logg feilmeldingen eller hele exceptionen, bare feiltypen. Alternativt kan dere slå av `INCLUDE_SOURCE_IN_LOCATION`. Sett også en øvre lengdegrense for oppgaveId før den logges.
+
+## God praksis i planen
+- Passord og sertifikater hentes fra miljøet, ingen er hardkodet.
+- Meldingene valideres når de kommer inn, før oppgaveId brukes eller logges.
+- Hostname-sjekk er beholdt, og TLS er minst 1.2.
+- Ugyldige meldinger logges uten innhold.
+
+Jeg stopper her, som du ba om.
+
+ ● Edit  Edit build.gradle.kts (+1)  Edit src/main/kotlin/no/nav/demo/App.kt (+11 -2)  Create src/m…
+
+ ● update_todo todos: "- [x] Avklare eksisterende oppstart, Kafka-oppsett og JSON… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 100 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 24 lines read
+
+ ● Read build.gradle.kts 13 lines read
+
+ / Search "JAVA_VERSION|jvmToolchain|java-version|kafka:|KAFKA_" in !**/.github/instr… 6 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 757c7f2cabbb7c6309145fdc7
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/OppgaveKonsument.kt (+8 -7)
+
+ ● update_todo todos: "- [x] Avklare eksisterende oppstart, Kafka-oppsett og JSON… TODO list updated
+
+ / Search "OppgaveKonsument|ApplicationStopping|commitSync|KAFKA_|3\.9\.0|demo\.oppg… 12 lines found
+
+La til `OppgaveKonsument.kt` og koblet den til Ktor. Den bruker `kafka-clients:3.9.0`, leser `demo.oppgave-opprettet` med gruppen `demo-tjeneste` og kobler til via `KAFKA_BROKERS` og Nais sine TLS-variabler.
+
+Konsumenten logger gyldige `oppgaveId`-verdier. For ugyldige meldinger logger den bare partisjon og offset, og leser videre. Nais-manifestet er uendret, og Gradle ble ikke kjørt.
+
+**Krever menneskelig review før merge.** Verifiser at utrullingen setter Kafka-variablene, og vurder en nyere klientversjon: `3.9.0` har kjente sårbarheter.
+

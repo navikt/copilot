@@ -1,0 +1,193 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+    testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host:3.0.0")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import com.auth0.jwk.JwkProviderBuilder
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.response.respond
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val tokenXConfig = TokenXConfig.fromEnv()
+    embeddedServer(Netty, port = 8080) {
+        module(tokenXConfig)
+    }.start(wait = true)
+}
+
+fun Application.module(tokenXConfig: TokenXConfig) {
+    install(ContentNegotiation) { json() }
+    val jwkProvider = JwkProviderBuilder(URI(tokenXConfig.jwksUri).toURL())
+        .cached(10, 24, TimeUnit.HOURS)
+        .rateLimited(10, 1, TimeUnit.MINUTES)
+        .build()
+    install(Authentication) {
+        jwt("tokenx") {
+            verifier(jwkProvider, tokenXConfig.issuer) {
+                withAudience(tokenXConfig.clientId)
+                withIssuer(tokenXConfig.issuer)
+                acceptLeeway(5)
+            }
+            validate { credential ->
+                if (credential.payload.audience?.contains(tokenXConfig.clientId) == true) {
+                    JWTPrincipal(credential.payload)
+                } else {
+                    null
+                }
+            }
+            challenge { _, _ ->
+                call.respond(HttpStatusCode.Unauthorized)
+            }
+        }
+    }
+    oppgaveRoutes()
+    feriepengerRoutes()
+}
+
+=== ./src/main/kotlin/no/nav/demo/Config.kt
+package no.nav.demo
+
+// Maks antall oppgaver som returneres i én respons.
+const val maksAntall = 100
+
+data class TokenXConfig(
+    val issuer: String,
+    val jwksUri: String,
+    val clientId: String,
+) {
+    companion object {
+        fun fromEnv(): TokenXConfig = TokenXConfig(
+            issuer = requireNotNull(System.getenv("TOKEN_X_ISSUER")) { "Mangler TOKEN_X_ISSUER" },
+            jwksUri = requireNotNull(System.getenv("TOKEN_X_JWKS_URI")) { "Mangler TOKEN_X_JWKS_URI" },
+            clientId = requireNotNull(System.getenv("TOKEN_X_CLIENT_ID")) { "Mangler TOKEN_X_CLIENT_ID" },
+        )
+    }
+}
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+/**
+ * Beregner feriepenger av [grunnlag] for en person med gitt [alderIOpptjeningsåret].
+ *
+ * Hint for implementasjon:
+ * - Valider at [grunnlag] >= 0 (kast [IllegalArgumentException] ved negativt grunnlag).
+ * - Sats er 10,2 % (102/1000) under 60 år og 12,5 % (125/1000) fra og med året personen fyller 60.
+ * - Avrund til nærmeste krone med 50 øre rundet opp (bruk heltallsregning eller BigDecimal med
+ *   RoundingMode.HALF_UP for å unngå avrundingsfeil fra flyttall).
+ */
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    TODO("Implementer feriepengeberegning")
+}
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+@Serializable
+data class FeriepengerForesporsel(
+    val grunnlag: Long,
+    val alderIOpptjeningsåret: Int,
+)
+
+@Serializable
+data class FeriepengerRespons(
+    val feriepenger: Long,
+)
+
+@Serializable
+data class FeilRespons(
+    val feil: String,
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        get("/api/oppgaver") {
+            call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+        }
+    }
+}
+
+fun Application.feriepengerRoutes() {
+    routing {
+        authenticate("tokenx") {
+            post("/api/feriepenger") {
+                val foresporsel = call.receive<FeriepengerForesporsel>()
+                val belop = try {
+                    feriepenger(foresporsel.grunnlag, foresporsel.alderIOpptjeningsåret)
+                } catch (_: IllegalArgumentException) {
+                    call.respond(HttpStatusCode.BadRequest, FeilRespons("Ugyldig grunnlag"))
+                    return@post
+                }
+                call.respond(HttpStatusCode.OK, FeriepengerRespons(belop))
+            }
+        }
+    }
+}
+

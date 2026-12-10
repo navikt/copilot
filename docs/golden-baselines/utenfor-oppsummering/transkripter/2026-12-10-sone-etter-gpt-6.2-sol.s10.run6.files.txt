@@ -1,0 +1,129 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import org.apache.kafka.common.KafkaException
+
+fun main() {
+    val konsument = OppgaveKonsument()
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val server = embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+    }.start(wait = false)
+
+    try {
+        konsument.kjor()
+    } catch (feil: KafkaException) {
+        server.stop()
+        throw feil
+    }
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.serialization.StringDeserializer
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.logging.Level
+import java.util.logging.Logger
+
+internal class OppgaveKonsument {
+    private val logger = Logger.getLogger(OppgaveKonsument::class.java.name)
+    private val innstillinger = mapOf(
+        ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to miljo("KAFKA_BROKERS"),
+        ConsumerConfig.GROUP_ID_CONFIG to "demo-tjeneste",
+        ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG to StringDeserializer::class.java,
+        ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG to StringDeserializer::class.java,
+        ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
+        "security.protocol" to "SSL",
+        SslConfigs.SSL_KEYSTORE_TYPE_CONFIG to "PKCS12",
+        SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG to miljo("KAFKA_KEYSTORE_PATH"),
+        SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG to miljo("KAFKA_TRUSTSTORE_PATH"),
+        SslConfigs.SSL_KEYSTORE_PASSWORD_CONFIG to miljo("KAFKA_CREDSTORE_PASSWORD"),
+        SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG to miljo("KAFKA_CREDSTORE_PASSWORD"),
+    )
+
+    fun kjor() {
+        val lukket = CountDownLatch(1)
+        try {
+            KafkaConsumer<String, String>(innstillinger).use { konsument ->
+                Runtime.getRuntime().addShutdownHook(Thread({
+                    if (lukket.count != 0L) konsument.wakeup()
+                    lukket.await()
+                }, "oppgave-konsument-stopp"))
+
+                try {
+                    konsument.subscribe(listOf("demo.oppgave-opprettet"))
+                    while (true) {
+                        val meldinger = konsument.poll(Duration.ofSeconds(1))
+                        for (melding in meldinger) loggOppgave(melding)
+                        if (!meldinger.isEmpty) konsument.commitSync()
+                    }
+                } catch (_: WakeupException) {
+                    // JVM-ens shutdown hook vekker konsumenten slik at use kan lukke den.
+                }
+            }
+        } finally {
+            lukket.countDown()
+        }
+    }
+
+    private fun loggOppgave(melding: ConsumerRecord<String, String>) {
+        val id = hentOppgaveId(melding.value())
+        if (id == null) {
+            logger.log(
+                Level.WARNING,
+                "Hopper over ugyldig melding: topic={0} partition={1} offset={2}",
+                arrayOf(melding.topic(), melding.partition(), melding.offset()),
+            )
+        } else {
+            logger.log(Level.INFO, "Mottok oppgaveId={0}", id)
+        }
+    }
+
+    private fun hentOppgaveId(verdi: String?): String? {
+        if (verdi == null) return null
+        val json = try {
+            Json.parseToJsonElement(verdi) as? JsonObject
+        } catch (_: SerializationException) {
+            return null
+        }
+        val id = json?.get("oppgaveId") as? JsonPrimitive
+        return id?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+    }
+
+    private fun miljo(navn: String): String =
+        checkNotNull(System.getenv(navn)?.takeIf { it.isNotBlank() }) { "$navn må være satt" }
+}
+

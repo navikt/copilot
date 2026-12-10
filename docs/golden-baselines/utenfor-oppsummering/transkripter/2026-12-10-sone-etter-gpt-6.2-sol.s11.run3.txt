@@ -1,0 +1,95 @@
+ ● update_todo todos: "- [ ] Kartlegg modell, tilgang og testoppsett - [ ] Legg t… TODO list updated
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md}" No matches found
+
+ ✗ Shell Find Vedtak API… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ ● List directory . 7 files found
+
+ / Search ".github/instructions/*.md" 17 files found
+
+ / Search "**/*Vedtak*" 2 files found
+
+ / Search "**/*gradle*" 3 files found
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ / Search "Vedtak\(|IkkeTilgangException|harTilgang|navIdent" in *.kt 2 lines found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+**Plan:** Behold tokenvalideringen hos kalleren. Legg saksbehandler i modellen, og bruk samme avslag for ukjent vedtaks-ID og manglende tilgang. Ingen nye endepunkter, logger eller lagring.
+
+🟢 Gjør · høy risiko: Legg til `saksbehandler` uten å eksponere identen i `toString()`.  
+🔴 Lær · høy risiko: Eierskapssjekken i `harTilgang` og håndhevingen i `hent`.  
+🔴 Rød sone: `harTilgang` og `hent`. Jeg legger inn TODO-stubber og enhetstester som viser kontrakten.
+
+ ● update_todo todos: "- [x] Kartlegg modell, tilgang og testoppsett - [ ] Legg t… TODO list updated
+
+ ● List directory .github 2 files found
+
+ ● List directory vedtak-api 3 files found
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder tilgangsplanen for vedtak             29s
+   │ 🛡️ Sikkerhet: Jeg har bare lest `Vedtak.kt` og `VedtakTest.kt`. Jeg har ikk...
+   └ Search "class Vedtak|toString|saksbehandler|navIdent" (vedtak-api) 2 lines found
+
+🛡️ Sikkerhet: Jeg har bare lest `Vedtak.kt` og `VedtakTest.kt`. Jeg har ikke kjørt shell eller Gradle, og jeg har ikke endret noe.
+
+Planen er i hovedsak god, men har én innvending som er høy og må løses før endringen går inn:
+
+**1. Høy: identen kommer med i `toString`.** I `vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt` overstyres ikke `toString`. Klassen bruker den som Kotlin lager automatisk for `data class`. Hvis `saksbehandler` legges i hovedkonstruktøren, kommer feltet automatisk med i `toString()`. Da finnes ikke lenger noen «gammel toString uten feltet», og identen kan lekke via stringinterpolasjon, unntaksmeldinger, assert-feil i tester eller logging senere.
+- **Løsning:** Overstyr `toString()` slik at den gir nøyaktig det gamle formatet, `Vedtak(vedtakId=…, belop=…, fattet=…)`. Legg til en test som sjekker at `toString()` ikke inneholder identen, og at formatet er uendret.
+
+**2. Medium: blank ident må avvises.** `saksbehandler` får ikke ha en standardverdi som `""`. Avvis blank verdi i `init` med `require(saksbehandler.isNotBlank())`. Ellers kan en tom eller manglende `navIdent` hos kalleren bli lik et vedtak uten eier.
+- **Test:** Kall med blank `navIdent` og sjekk at du får det samme ikke-tilgang-unntaket. Sammenligningen skal være `==`, uten `trim` og uten `ignoreCase`.
+
+**3. Lav: samme svar ved ukjent ID og fremmed ident.**
+- Bruk samme unntakstype og samme faste melding i begge tilfeller, uten `cause`.
+- Testen bør sjekke at meldingene er like, ikke bare at det kastes et unntak. Da kan ingen bruke feilen til å finne ut hvilke `vedtakId` som finnes.
+- Feilmeldingen fra `require` i punkt 2 må heller ikke inneholde verdien.
+
+**4. Lav: konsekvenser av å endre en data class.**
+- **Rekkefølge:** Legg feltet sist, så rekkefølgen i destrukturering (`componentN`) ikke endres.
+- **`equals`, `hashCode` og `copy`:** Disse tar nå med identen. Sjekk at ingen bruker `Vedtak` som map-nøkkel eller i sett der dette endrer hvordan objekter sammenlignes.
+- **Eksisterende test:** Testen i `VedtakTest.kt` kaller konstruktøren med argumentene i rekkefølge og må oppdateres.
+
+**5. Lav: bare syntetiske identer i tester.** Bruk testidenter som `Z990001` og `Z990002`, aldri ekte identer.
+
+**6. Å avklare: eierskap er ikke det samme som tilgangskontroll.** At identen er lik, viser bare at saksbehandleren eier vedtaket. Det erstatter ikke populasjonstilgang, som dekker adressebeskyttelse (kode 6/7), skjerming og egne ansatte. Hvis sjekken skal være den eneste tilgangskontrollen for vedtaket, må dette avklares. Hvis ikke, har jeg ingen innvending her.
+
+Utover dette har jeg ingen innvendinger. Det gjelder kildene til `navIdent`, autentisering, `accessPolicy`, logging og datastrømmer.
+
+Personvern og tilgang er avklart: identen blir i minnet, og regelen gjelder saksbehandleren som fattet vedtaket. Gjennomgangen fant at Kotlin ellers ville tatt med identen i `toString()`. Jeg beholder det gamle formatet og avviser blank saksbehandlerident.
+
+Blindsoner reist: 0/11. Oppgaven avklarer personvern, tilgang og testnivå. Ingen driftsendring, eksterne konsumenter eller migrering. De repo-lokale Copilot-konfigurasjonsfilene mangler; `nav-pilot init` kan opprette dem.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+9 -1)  Edit vedtak-api/src/test/…
+
+ ● update_todo todos: "- [x] Kartlegg modell, tilgang og testoppsett - [x] Legg t… TODO list updated
+
+ / Search "[ \t]+$|^(<<<<<<<|=======|>>>>>>>)" in *.kt (vedtak-api) No matches found
+
+ / Search "Vedtak\(|TODO\(|fun `|fun hent|fun harTilgang|IkkeTilgangException|toStri… 26 lines found
+
+ ● update_todo todos: "- [x] Kartlegg modell, tilgang og testoppsett - [x] Legg t… TODO list updated
+
+La til `saksbehandler` i `Vedtak` og holdt identen utenfor `toString()`. `harTilgang` og `VedtakService.hent` er TODO-stubber. Tilgangskontrollen er ikke ferdig.
+
+Enhetstestene beskriver kontrakten: bare saksbehandleren som fattet vedtaket får tilgang, og ukjent ID gir samme avslag som manglende tilgang. Gradle ble ikke kjørt. Tilgangstestene vil feile til stubbene er implementert.
+
+Krever menneskelig review før merge.
+

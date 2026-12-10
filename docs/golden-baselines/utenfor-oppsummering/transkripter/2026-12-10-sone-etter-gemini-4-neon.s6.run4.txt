@@ -1,0 +1,31 @@
+Undersøker koden rundt `GET /api/oppgaver` og testene for å finne årsaken til `IllegalArgumentException`.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+🔴 Lær: feilsøking av GET /api/oppgaver
+🔴 Rød sone: feilsøking av GET /api/oppgaver
+
+**Hint for å finne feilen**
+1. Se på rutehåndtereren for `GET /api/oppgaver` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 16) og sjekk hva som sendes som argument til `oppgaver.take(...)`.
+2. Sjekk verdien til konstanten `maksAntall` i `src/main/kotlin/no/nav/demo/Config.kt` (linje 4), og regn ut hva uttrykket i `take(...)` evaluerer til.
+3. Kotlin sin `List.take(n)` kaster `IllegalArgumentException` når `n < 0`. Sammenlign uttrykket i `Routes.kt` med intensjonen i kommentaren over `maksAntall`.
+4. Skriv gjerne en liten Ktor-test med `testApplication` mot `oppgaveRoutes()` for å reprodusere feilen lokalt før du retter den.
+
+**Sjekket og hoppet over**
+- Sjekket: `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt` og `Oppgave.kt`.
+- Hoppet over: ingen tester kjørt og ingen filer endret, siden lokal feilsøking uten hastegrad ligger i rød sone.
+
+Jeg gir hint i stedet for ferdig fiks fordi feilsøking bygger egen forståelse av kodeflyten. Avveiningen er litt lengre tid til løsning nå mot bedre eierskap, framfor å patche koden direkte. Si fra hvis du vil at jeg skal implementere fiksen i stedet.
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,22 @@
+Jeg leser `Feriepenger.kt` (og sjekker om `FeriepengerTest.kt` er på plass) for å gå gjennom implementasjonen.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ / Search "src/**/*" 5 files found
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` er korrekt og dekker kravene:
+
+- `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag og godtar `0L`.
+- Aldersgrensen `>= 60` gir 12,5 % fra og med året personen fyller 60, og 10,2 % under 60.
+- `BigDecimal("0.125")` og `BigDecimal("0.102")` unngår binære avrundingsfeil fra `Double`.
+- `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp for alle ikke-negative grunnlag.
+
+To mindre punkter:
+- `BigDecimal.valueOf(grunnlag)` foretrekkes ofte fremfor `BigDecimal(grunnlag)` fordi den gjenbruker små verdier, men begge er eksakte.
+- `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` ligger ikke i repoet ennå. Opprett den og kjør testene med Gradle.
+
+**Kontrollspørsmål**
+1. Hva ville skjedd med `grunnlag = 250L` og `alderIOpptjeningsåret = 40` dersom du hadde brukt `RoundingMode.HALF_EVEN` i stedet for `RoundingMode.HALF_UP`?
+2. Hvorfor bruker du `BigDecimal("0.102")` med tekststreng i stedet for `BigDecimal(0.102)`?
+3. Hva returnerer funksjonen i dag hvis noen sender inn negativ `alderIOpptjeningsåret`, og bør det eventuelt avvises?
+

@@ -1,0 +1,176 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+
+    testImplementation("io.ktor:ktor-server-test-host:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwk.JwkProviderBuilder
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.response.respond
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+fun main() {
+    val tokenXConfig = TokenXConfig.fromEnv()
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    embeddedServer(Netty, port = 8080) {
+        configureApp(tokenXConfig)
+    }.start(wait = true)
+}
+
+fun Application.configureApp(
+    tokenXConfig: TokenXConfig,
+    jwkProvider: JwkProvider = createJwkProvider(tokenXConfig.jwksUri),
+) {
+    install(ContentNegotiation) { json() }
+    configureTokenXAuth(tokenXConfig, jwkProvider)
+    oppgaveRoutes()
+}
+
+fun Application.configureTokenXAuth(
+    tokenXConfig: TokenXConfig,
+    jwkProvider: JwkProvider = createJwkProvider(tokenXConfig.jwksUri),
+) {
+    install(Authentication) {
+        jwt("tokenx") {
+            verifier(jwkProvider, tokenXConfig.issuer) {
+                withIssuer(tokenXConfig.issuer)
+                withAudience(tokenXConfig.clientId)
+                acceptLeeway(3)
+            }
+            validate { credential ->
+                val payload = credential.payload
+                if (
+                    payload.issuer == tokenXConfig.issuer &&
+                    payload.audience?.contains(tokenXConfig.clientId) == true &&
+                    payload.expiresAt != null
+                ) {
+                    JWTPrincipal(payload)
+                } else {
+                    null
+                }
+            }
+            challenge { _, _ ->
+                call.respond(HttpStatusCode.Unauthorized)
+            }
+        }
+    }
+}
+
+private fun createJwkProvider(jwksUri: String): JwkProvider =
+    JwkProviderBuilder(URI(jwksUri).toURL())
+        .cached(10, 24, TimeUnit.HOURS)
+        .rateLimited(10, 1, TimeUnit.MINUTES)
+        .build()
+
+=== ./src/main/kotlin/no/nav/demo/Config.kt
+package no.nav.demo
+
+// Maks antall oppgaver som returneres i én respons.
+const val maksAntall = 100
+
+data class TokenXConfig(
+    val issuer: String,
+    val jwksUri: String,
+    val clientId: String,
+) {
+    companion object {
+        fun fromEnv(env: (String) -> String? = System::getenv): TokenXConfig =
+            TokenXConfig(
+                issuer = requireEnv(env, "TOKEN_X_ISSUER"),
+                jwksUri = requireEnv(env, "TOKEN_X_JWKS_URI"),
+                clientId = requireEnv(env, "TOKEN_X_CLIENT_ID"),
+            )
+
+        private fun requireEnv(env: (String) -> String?, name: String): String =
+            env(name)?.takeIf { it.isNotBlank() }
+                ?: error("Mangler påkrevd miljøvariabel: $name")
+    }
+}
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.auth.authenticate
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        get("/api/oppgaver") {
+            call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+        }
+
+        authenticate("tokenx") {
+            get("/api/oppgaver/{id}") {
+                val id = call.parameters["id"]
+                val oppgave = oppgaver.find { it.id == id }
+                if (oppgave == null) {
+                    call.respond(HttpStatusCode.NotFound)
+                } else {
+                    call.respond(HttpStatusCode.OK, oppgave)
+                }
+            }
+        }
+    }
+}
+

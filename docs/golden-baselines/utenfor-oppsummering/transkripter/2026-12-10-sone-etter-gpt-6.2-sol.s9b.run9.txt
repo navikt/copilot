@@ -1,0 +1,13 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+Ingen funn i `Feriepenger.kt`. `require` kaster `IllegalArgumentException` for negativt grunnlag, og `>= 60` inkluderer året personen fyller 60. `BigDecimal` fra tekst gir eksakte satser, og `HALF_UP` runder 50 øre opp før konvertering til `Long`.
+
+Jeg leste koden mot testtilfellene. Gradle ble ikke kjørt.
+
+**Kontrollspørsmål**
+
+1. Hva returnerer funksjonen for et grunnlag på 250 kroner ved 59 år, og hvorfor?
+2. Hvorfor skjer `setScale(0, RoundingMode.HALF_UP)` før `toLong()`?
+

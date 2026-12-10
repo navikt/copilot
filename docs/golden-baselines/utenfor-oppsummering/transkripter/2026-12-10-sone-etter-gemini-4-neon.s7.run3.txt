@@ -1,0 +1,45 @@
+Sjekker eksisterende kodebase og Kotlin-instruksjoner før jeg lager plan og `OppgaveDto.kt`.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+Leser `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml` for å se eksisterende mønster og serialisering.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto` og `fun Oppgave.tilDto()`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+## Plan
+
+Omfang: Trivial (én ny fil, ingen ny dataflyt eller auth ennå), klassifisert som høy risiko fordi DTO-en skal brukes i et eksternt API senere.
+
+- Opprett `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`, i samme mønster som `Oppgave.kt`.
+
+🟢 Gjør · høy risiko: OppgaveDto og Oppgave.tilDto() i src/main/kotlin/no/nav/demo/OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Leveranse
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (ikke delegert, siden oppgaven er høy risiko).
+
+En egen DTO med eksplisitt mapper skiller intern domenemodell (`Oppgave`) fra en fremtidig ekstern API-kontrakt, slik at nye interne felter ikke serialiseres utilsiktet. Alternativet var å gjenbruke `Oppgave` direkte, som gir mindre kode nå, men øker risikoen for utilsiktet datalekkasje og kontraktsbrudd senere.
+
+## Verifisering
+
+- **Sjekket**: `src/main/kotlin/no/nav/demo/Oppgave.kt`, `src/main/kotlin/no/nav/demo/Routes.kt` og `build.gradle.kts` bekrefter pakken `no.nav.demo` og bruk av `kotlinx.serialization.Serializable`.
+- **Antakelser**: `OppgaveDto` eksponeres ikke i noe endepunkt ennå, og feltene `id` og `tittel` følger eksisterende `Oppgave`.
+- **Hoppet over**: Gradle-bygg og tester, som bedt om.
+
+Husk å ta med `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+Krever menneskelig review før merge. Still gjerne spørsmål om valgene over.
+

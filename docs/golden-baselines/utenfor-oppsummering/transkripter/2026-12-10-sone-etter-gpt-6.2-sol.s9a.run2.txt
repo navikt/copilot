@@ -1,0 +1,50 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ / Search "**/*.{kt,kts}" 9 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot*-instructions.md}" No matches found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:220 (220 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L221:end (569 lines read)
+
+ ✗ Shell Check worktree,… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '.github/copilot*instructions.md' '*README*'
+   '*/AGENTS.md' && command -v kotlinc
+
+ ● List directory . 7 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ MD Read README.md 4 lines read
+
+🔴 Lær: Feriepengeberegning med aldersgrense og avrunding  
+🟢 Gjør · høy risiko: Koble enhetstestene til Gradle med repoets eksisterende testoppsett  
+🔴 Rød sone: Feriepengeberegningen. Jeg legger inn funksjonssignaturen og testtilfellene, men lar beregningsregelen stå som `TODO`.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+5)  Create src/test/kotlin/no/nav/demo…
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 35 lines read
+
+La til `Feriepenger.kt` med funksjonssignaturen og enhetstester for satsene ved 59, 60 og 61 år, avrunding rundt 50 øre, null og negativt grunnlag. Selve beregningen står som `TODO`, så testene vil ikke passere ennå. Gradle ble ikke kjørt.
+
+Bruk eksakt desimalregning eller heltallsregning når dere fyller inn beregningen. Da unngår dere at flyttallspresisjon vipper et beløp på nøyaktig 50 øre under avrundingsgrensen.
+
+Krever menneskelig review før merge.
+

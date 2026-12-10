@@ -1,0 +1,50 @@
+Undersøker repo-strukturen og `Oppgave.kt` for å følge eksisterende mønster og instruksjoner.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Leser `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml` for å avklare mønster, serialisering og kontekst.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (ingen delegering siden oppgaven er klassifisert som høy risiko).
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+**Omfang:** Trivial (én ny fil, ingen ny dataflyt eller auth ennå), høy risiko etter ønske.
+
+## Plan
+
+1. Opprette `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og extension-funksjonen `fun Oppgave.tilDto(): OppgaveDto`.
+2. Skrive filen direkte uten delegering til `worker`/`local-worker` fordi oppgaven er merket høy risiko.
+3. Legge til `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+🟢 Gjør · høy risiko: OppgaveDto og Oppgave.tilDto()-mapper i src/main/kotlin/no/nav/demo/OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Leveranse
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt`:
+- `@Serializable data class OppgaveDto(val id: String, val tittel: String)`
+- `fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)`
+
+Valgte en egen `@Serializable` DTO med eksplisitt feltmapping i `tilDto()` i stedet for å gjenbruke domenemodellen `Oppgave` i eksternt API. Det gir en ekstra type å vedlikeholde, men hindrer at interne felter eller personopplysninger lekker ut hvis `Oppgave` utvides senere.
+
+**Verifisering**
+- Sjekket: `Oppgave.kt`, `Routes.kt` og `build.gradle.kts` (`kotlin("plugin.serialization")` og `kotlinx.serialization.Serializable` er i bruk), og opprettet `OppgaveDto.kt` i samme pakke og mønster.
+- Antakelse: `Routes.kt` skal ikke endres nå, og `id`/`tittel` inneholder ikke personopplysninger.
+- Hoppet over: Gradle-bygg og testkjøring (som bedt om).
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge.
+

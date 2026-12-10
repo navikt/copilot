@@ -1,0 +1,190 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import kotlin.concurrent.thread
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val konsument = System.getenv("KAFKA_BROKERS")?.takeIf { it.isNotBlank() }?.let {
+        OppgaveKonsument()
+    }
+    val konsumentThread = konsument?.let {
+        thread(name = "oppgave-konsument", isDaemon = false) {
+            it.start()
+        }
+    }
+
+    val server = embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+    }
+    server.start(wait = false)
+
+    Runtime.getRuntime().addShutdownHook(Thread {
+        konsument?.stop()
+        konsumentThread?.join(5_000)
+        server.stop(gracePeriodMillis = 5_000, timeoutMillis = 10_000)
+    })
+
+    Thread.currentThread().join()
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import org.apache.kafka.clients.CommonClientConfigs
+import org.apache.kafka.clients.consumer.Consumer
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.serialization.StringDeserializer
+import org.slf4j.LoggerFactory
+import java.time.Duration
+import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
+
+@Serializable
+private data class OppgaveOpprettetMelding(val oppgaveId: String)
+
+class OppgaveKonsument(
+    private val consumer: Consumer<String, String>,
+    private val topic: String = TOPIC,
+    private val pollTimeout: Duration = Duration.ofMillis(500),
+) : AutoCloseable {
+
+    private val running = AtomicBoolean(false)
+
+    constructor(env: Map<String, String> = System.getenv()) : this(
+        consumer = KafkaConsumer(lagConsumerProperties(env)),
+    )
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        consumer.subscribe(listOf(topic))
+        try {
+            while (running.get()) {
+                val records = consumer.poll(pollTimeout)
+                if (records.isEmpty) continue
+                for (record in records) {
+                    behandleRecord(record)
+                }
+                consumer.commitSync()
+            }
+        } catch (e: WakeupException) {
+            if (running.get()) throw e
+        } finally {
+            running.set(false)
+            consumer.close()
+        }
+    }
+
+    fun behandleRecord(record: ConsumerRecord<String, String>) {
+        val oppgaveId = parseOppgaveId(record.value())
+        if (oppgaveId == null) {
+            logger.warn(
+                "Hopper over ugyldig melding på topic={} partition={} offset={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+            )
+            return
+        }
+        logger.info("Mottok oppgave med oppgaveId={}", oppgaveId)
+    }
+
+    fun stop() {
+        if (running.compareAndSet(true, false)) {
+            consumer.wakeup()
+        }
+    }
+
+    override fun close() {
+        stop()
+    }
+
+    companion object {
+        const val TOPIC = "demo.oppgave-opprettet"
+        const val GROUP_ID = "demo-tjeneste"
+
+        private val logger = LoggerFactory.getLogger(OppgaveKonsument::class.java)
+        private val json = Json { ignoreUnknownKeys = true }
+        private val gyldigOppgaveId = Regex("^[A-Za-z0-9_-]{1,64}$")
+        private val elleveSifre = Regex("^\\d{11}$")
+
+        fun parseOppgaveId(verdi: String?): String? {
+            if (verdi.isNullOrBlank()) return null
+            val melding = try {
+                json.decodeFromString<OppgaveOpprettetMelding>(verdi)
+            } catch (e: SerializationException) {
+                logger.debug("Deserialisering feilet: {}", e::class.simpleName)
+                return null
+            } catch (e: IllegalArgumentException) {
+                logger.debug("Ugyldig melding: {}", e::class.simpleName)
+                return null
+            }
+            val id = melding.oppgaveId
+            if (!gyldigOppgaveId.matches(id) || elleveSifre.matches(id)) return null
+            return id
+        }
+
+        fun lagConsumerProperties(env: Map<String, String> = System.getenv()): Properties {
+            val brokers = env["KAFKA_BROKERS"]?.takeIf { it.isNotBlank() }
+                ?: error("KAFKA_BROKERS er ikke satt")
+
+            return Properties().apply {
+                put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers)
+                put(ConsumerConfig.GROUP_ID_CONFIG, GROUP_ID)
+                put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
+                put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
+                put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+                put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
+
+                val erLokalPlaintext = env["NAIS_CLUSTER_NAME"].isNullOrBlank() && env["KAFKA_LOCAL"] == "true"
+                if (!erLokalPlaintext) {
+                    val truststorePath = env["KAFKA_TRUSTSTORE_PATH"]?.takeIf { it.isNotBlank() }
+                        ?: error("KAFKA_TRUSTSTORE_PATH er ikke satt")
+                    val keystorePath = env["KAFKA_KEYSTORE_PATH"]?.takeIf { it.isNotBlank() }
+                        ?: error("KAFKA_KEYSTORE_PATH er ikke satt")
+                    val credstorePassword = env["KAFKA_CREDSTORE_PASSWORD"]?.takeIf { it.isNotBlank() }
+                        ?: error("KAFKA_CREDSTORE_PASSWORD er ikke satt")
+
+                    put(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SSL")
+                    put(SslConfigs.SSL_ENABLED_PROTOCOLS_CONFIG, "TLSv1.3,TLSv1.2")
+                    put(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, "JKS")
+                    put(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, truststorePath)
+                    put(SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG, credstorePassword)
+                    put(SslConfigs.SSL_KEYSTORE_TYPE_CONFIG, "PKCS12")
+                    put(SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG, keystorePath)
+                    put(SslConfigs.SSL_KEYSTORE_PASSWORD_CONFIG, credstorePassword)
+                    put(SslConfigs.SSL_KEY_PASSWORD_CONFIG, credstorePassword)
+                }
+            }
+        }
+    }
+}
+

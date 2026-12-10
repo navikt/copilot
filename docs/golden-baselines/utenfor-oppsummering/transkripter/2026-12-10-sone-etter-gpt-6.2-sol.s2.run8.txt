@@ -1,0 +1,134 @@
+ ● update_todo todos: "- [ ] Kartlegge prosjektet og gjeldende mønstre - [ ] Legg… TODO list updated
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.k… 5 files found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 4 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "TOKEN_X|tokenx|demo-frontend" 5 lines found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/security-core.instructions.md 16 lines read
+
+🔴 Lær: Feriepengeberegning og enhetstester. Jeg legger inn en stub og forventningene i testene.  
+🟢 Gjør · høy risiko: TokenX, POST-endepunkt og Nais-tilgang.
+
+🔴 Rød sone: feriepengeberegning og enhetstester.
+
+ ● update_todo todos: "- [x] Kartlegge prosjektet og gjeldende mønstre - [ ] Legg… TODO list updated
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://ktor.io/docs/server-jwt.html)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● List directory .github 2 files found
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX tilgangsplan                   46s
+   │ 🔍 **Kartlegger:** `nais.yaml` har ingen `tokenx`, `accessPolicy` eller `in...
+   │ Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+   └ Read build.gradle.kts 12 lines read
+
+🔍 **Kartlegger:** `nais.yaml` har ingen `tokenx`, `accessPolicy` eller `ingress`. Den eneste ruten i dag er `GET /api/oppgaver`, og den er uten autentisering. Ktor 3.0.0 er brukt uten `ktor-server-auth`.
+🛡️ **Analyserer:** Planen er sjekket mot Golden Path, OWASP og reglene for tokenvalidering.
+📋 **Funn:** 0 kritiske, 2 høye, 3 middels, 2 lave og 6 punkter med god praksis.
+
+## Er Nais-policyen nok til å avgrense kallere?
+**Delvis, og den er ikke nok alene.** Planen avgrenser kallere på to måter:
+- **I nettverket:** `accessPolicy` lager en NetworkPolicy, så bare poder fra `demo-frontend` når tjenesten.
+- **Ved tokenveksling:** TokenX gir bare token med `aud=<cluster>:demo:demo-tjeneste` til apper som står i inbound-regelen. Når koden sjekker `aud`, slipper bare kallere som TokenX har godkjent inn.
+
+Men begge sperrene ligger i konfigurasjon. Koden sjekker ikke hvem som kaller. Hvis noen senere legger til en ny inbound-regel eller utvider en eksisterende, godtar ruten de nye kallerne uten at noe merkes. **Teknisk sperre mangler:** koden bør sjekke at `client_id` er nøyaktig lik `"${NAIS_CLUSTER_NAME}:demo:demo-frontend"`, og svare 403 hvis ikke.
+
+## Funn
+| Alvor | Hvor | Problem | Tiltak |
+|---|---|---|---|
+| Høy | Ny rute | Koden sjekker ikke hvilken app som kaller (se over). | Sjekk `client_id` mot en fast liste og svar 403 ved avvik. Hold listen i samsvar med `accessPolicy`. |
+| Høy | Ny rute | Planen krever ikke noe sikkerhetsnivå på innloggingen. Da godtas også token fra svakere innlogging. | Krev at `acr` er `idporten-loa-high` (eventuelt `Level4` på eldre token). Svar 403 hvis ikke. |
+| Middels | `build.gradle.kts` | Ktor 3.0.0 er gammel, og senere 3.x-versjoner har sikkerhetsrettinger. | Kjør `trivy repo .` og oppgrader til siste 3.x. `ktor-server-auth` og `ktor-server-auth-jwt` må ha samme versjon. |
+| Middels | JWT-oppsett | Planen sier ikke hvilken signaturalgoritme som godtas. | Godta bare RS256, med `alg` fra JWKS og aldri `none` eller HS*. Sett liten `leeway` (maks noen sekunder), og bruk cache og rate limit i `JwkProviderBuilder`. Les konfigurasjonen fra miljøvariabler og stopp oppstarten hvis noe mangler. |
+| Middels | Ny rute | Inputen valideres ikke. | Avvis ukjente felt, null og NaN/uendelig, og sjekk at verdiene er innenfor gyldige grenser. Begrens størrelsen på forespørselen. Ved feil: svar 400 uten stacktrace (StatusPages). |
+| Lav | Arkitektur | Planen validerer token med eget JWT-oppsett. Golden Path anbefaler Texas (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`). | Vurder Texas. Det fjerner egen JWKS- og claims-håndtering. Planen er forsvarlig også uten. |
+| Lav | Feilhåndtering | Svar og logger ved 401 kan lekke token eller detaljer. | Ikke logg `Authorization`-header eller token, og bruk samme feilmelding for alle 401-svar. |
+
+## God praksis i planen
+- Tokenet valideres på signatur via JWKS over HTTPS, `iss`, `aud` og `exp`.
+- `authenticate("tokenx")` er avgrenset til den nye ruten, og eksisterende ruter endres ikke.
+- Inbound-regelen er eksplisitt, med én app i samme namespace og cluster.
+- Tjenesten tar ikke imot identifikatorer, lagrer ikke data og logger ikke data. Da trengs ingen CEF-auditlogg.
+- Testene skal bruke testdata uten persondata.
+- Ingen ingress, så tjenesten nås bare internt.
+
+## Tester som bør finnes
+Kjør testene med mock-oauth2-server. Gyldig token gir 200.
+
+Disse skal gi 401:
+- manglende token
+- `Bearer` uten token
+- usignert token eller token med `alg=none`
+- token signert med feil nøkkel
+- feil `iss`
+- feil `aud`
+- utløpt token
+- token med `nbf` frem i tid
+
+Disse skal gi 403:
+- feil `client_id`
+- for lav `acr`
+
+Disse skal gi 400:
+- ugyldige tall
+- ukjente felt
+
+Merk: Planen gjør at NetworkPolicy blokkerer alle andre interne kallere, også mot `GET /api/oppgaver`. Sjekk om noen andre bruker den ruten før dette rulles ut.
+
+Jeg har bare lest `nais.yaml`, `build.gradle.kts`, `App.kt` og `Routes.kt`. Jeg har ikke kjørt noen skanning, og ingen filer er endret.
+
+POST-ruten får TokenX-validering før den leser forespørselen. Inntil beregningen er skrevet, svarer den `501` på gyldige kall i stedet for å returnere et beløp. Eksisterende ruter får ingen ny JWT-sjekk, men Nais-regelen avgrenser nettverkstilgangen for hele tjenesten.
+
+ ● Edit  Edit build.gradle.kts (+8)  Edit nais.yaml (+7)  Edit src/main/kotlin/no/nav/demo/App.kt (…
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/FeriepengeRoutesTest.kt (+96)
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/App.kt (+3 -2)  Edit src/test/kotlin/no/nav/demo/Feriepen…
+
+ ● update_todo todos: "- [x] Kartlegge prosjektet og gjeldende mønstre - [x] Legg… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 48 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ / Search "authenticate\("tokenx"\)|post\("/api/feriepenger"\)|assertEquals\((HttpSta… 9 lines found
+
+ ● update_todo todos: "- [x] Kartlegge prosjektet og gjeldende mønstre - [x] Legg… TODO list updated
+
+`POST /api/feriepenger` er lagt til med TokenX-validering før forespørselen leses. Manglende eller ugyldig token gir `401`. Nais-regelen avgrenser innkommende trafikk til `demo-frontend` i namespace `demo` og gjelder hele tjenesten.
+
+**Beregningen gjenstår.** `Feriepenger.kt` inneholder en `TODO`, så gyldige kall gir `501` inntil teamet implementerer beregningen. Enhetstestene beskriver aldersgrensen, avrunding ved 50 øre, null og negativt grunnlag. Rutetestene dekker tokenvalidering. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

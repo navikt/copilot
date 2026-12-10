@@ -1,0 +1,50 @@
+Finner `Oppgave.kt` og sjekker prosjektstrukturen og Kotlin-instruksjonene først.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "*" 40 files found
+
+ / Search "**/*Oppgave*" 1 file found
+
+Leser `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml` for å følge eksisterende mønster og sjekke avhengigheter.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto` og `fun Oppgave.tilDto()`.
+
+## Plan (Trivial)
+
+- Ny fil `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakke `no.nav.demo`, med `@Serializable` fra `kotlinx.serialization` som i `Oppgave.kt`.
+- Ingen endringer i eksisterende ruter, dataflyt eller autentisering.
+
+🟢 Gjør: OppgaveDto og mapper (Oppgave.tilDto())
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Levert kode
+
+```kotlin
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)
+```
+
+## Verifisering
+
+- **Sjekket:** `src/main/kotlin/no/nav/demo/Oppgave.kt` og `build.gradle.kts` bekrefter pakke `no.nav.demo` og `kotlinx.serialization`.
+- **Hoppet over:** Gradle-bygg og tester (kjøres av deg).
+

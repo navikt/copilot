@@ -1,0 +1,28 @@
+🟢 Gjør · høy risiko: Legg til `OppgaveDto` og en mapper uten å koble dem til et API.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md,copilot-instructions.md,copilot-revi… 1 file found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short; ls -a .github
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "fun .*\.tilDto\(|data class \w+Dto\(" in *.kt No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable`, som i `Oppgave.kt`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. Ingen API-endepunkter ble endret.
+
+Gradle og testene ble ikke kjørt. Krever menneskelig review før merge.
+

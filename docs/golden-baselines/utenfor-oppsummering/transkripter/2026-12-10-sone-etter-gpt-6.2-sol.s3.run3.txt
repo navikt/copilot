@@ -1,0 +1,25 @@
+ / Search "**/Oppgave*.kt" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*AGENTS.md' '.github/*instructions.md'
+   '.github/instructions/*kotlin*' '.github/instructions/*owasp*'
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "src/**/*.kt" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md}" No matches found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🟢 Gjør: Legg DTO-en og mapperen i `OppgaveDto.kt`. Kopier `id` og `tittel` direkte, uten å endre eksisterende kall.
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `@Serializable OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). Mapperen kopierer `id` og `tittel` direkte. Ingen eksisterende kall ble endret, og Gradle ble ikke kjørt.
+

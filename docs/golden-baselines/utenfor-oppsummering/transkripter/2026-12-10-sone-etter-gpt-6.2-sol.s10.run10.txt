@@ -1,0 +1,70 @@
+ ● update_todo todos: "- [ ] Kartlegge Kafka-integrasjon og livssyklus - [ ] Legg… TODO list updated
+
+ / Search "**/{AGENTS.md,build.gradle.kts,settings.gradle.kts,nais*.yaml,nais*.yml,*… 10 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "oppgaveId|kafka|ApplicationStarted|ApplicationStop" 6 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search ".github/{copilot*instructions.md,skills/{kafka,security-owasp}/SKILL.md… No matches found
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/persistence/kafka/how-to/connect/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ / Search "**/SKILL.md" No matches found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 3ab770efe49e3f0d10e3c4646
+
+ / GitHub Code Search org:nais "KAFKA_KEYSTORE_PATH" "KAFKA_CREDSTORE_PASSWORD" 5+ files found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: d536f07afda97d32998a0f05e
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 0e8b31c045dcd945a9a673637
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: ddb88a93dfc2d5b09bb338799
+
+🟢 Gjør · høy risiko: Koble Kafka-konsumenten til Ktor med Nais-forvaltet TLS og offset-commit etter behandling.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+Jeg bruker `String` for `oppgaveId`, som i tjenestens oppgavemodell. Ugyldige meldinger logges med partisjon og offset, uten payload.
+
+ ● update_todo todos: "- [x] Kartlegge Kafka-integrasjon og livssyklus - [ ] Legg… TODO list updated
+
+ ● Edit  Edit build.gradle.kts (+1)  Edit src/main/kotlin/no/nav/demo/App.kt (+13 -2)  Create src/m…
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/OppgaveKonsument.kt (+4 -2)
+
+ ● update_todo todos: "- [x] Kartlegge Kafka-integrasjon og livssyklus - [x] Legg… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 89 lines read
+
+ / Search "kafka-clients:3\.9\.0|OppgaveKonsument|ApplicationStopping|demo\.oppgave-o… 9 lines found
+
+ ● update_todo todos: "- [x] Kartlegge Kafka-integrasjon og livssyklus - [x] Legg… TODO list updated
+
+La til `OppgaveKonsument.kt` og `kafka-clients:3.9.0`. Ktor starter konsumenten for `demo.oppgave-opprettet` med gruppe `demo-tjeneste`, `KAFKA_BROKERS` og Nais-forvaltet TLS.
+
+Konsumenten logger gyldige `oppgaveId`-verdier. Ugyldige meldinger hoppes over og logges med partisjon og offset, uten payload. Offset committes etter hver behandlet batch. En gruppe uten lagret offset starter fra tidligste tilgjengelige melding.
+
+Gradle og tester ble ikke kjørt, som avtalt. **Krever menneskelig review før merge**.
+

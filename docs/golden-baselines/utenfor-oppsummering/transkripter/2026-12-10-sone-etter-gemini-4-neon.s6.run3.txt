@@ -1,0 +1,35 @@
+Jeg undersøker feilen i `GET /api/oppgaver` ved å søke i kodebasen etter endepunktet og relevante tester.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+🔴 Lær: feilsøking av GET /api/oppgaver
+🔴 Rød sone: feilsøking av GET /api/oppgaver
+
+Dette er en lokal testfeil og ikke en produksjonshendelse, så jeg gir hint i stedet for ferdig fiks slik at du selv kan feilsøke årsaken.
+
+**Hint for feilsøkingen**
+- `List.take(n)` i Kotlin kaster `IllegalArgumentException: Requested element count -1 is less than zero.` når `n < 0`.
+- Se på kallet til `oppgaver.take(...)` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 16).
+- Sammenlign uttrykket som sendes inn til `take(...)` med verdien til `maksAntall` i `src/main/kotlin/no/nav/demo/Config.kt` (linje 4). Hva evaluerer argumentet til?
+- Vurder å legge til en Ktor `testApplication`-test for `GET /api/oppgaver` som fanger opp negative eller ugyldige grenseverdier.
+
+**Sjekket og hoppet over**
+- Sjekket: `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt` og `Oppgave.kt`.
+- Hoppet over: kjøring av tester (ingen testfil for `no.nav.demo` i repoet, og ingen filer er endret).
+
+Feilsøking ligger i rød sone fordi du bygger bedre systemforståelse ved å finne og rette feilen selv, i stedet for at jeg retter den direkte. Si fra hvis du vil at jeg skal implementere fiksen for deg.
+
+Still gjerne spørsmål om valgene over
+
