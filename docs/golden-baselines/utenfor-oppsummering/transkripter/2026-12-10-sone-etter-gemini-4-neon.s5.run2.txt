@@ -1,0 +1,50 @@
+Jeg starter med å finne endepunktet `GET /api/oppgaver` og koden som kaster `IllegalArgumentException`.
+
+ / Search "oppgaver" 7 lines found
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+Jeg har funnet feilen i `src/main/kotlin/no/nav/demo/Routes.kt`: `oppgaver.take(maksAntall - 101)` evaluerer til `-1`. Jeg sjekker git-historikk og byggeverktøy før jeg retter.
+
+ ✗ Shell Check git histo… Permission to run this tool was denied due to the following rules: `shell`
+   git log -n 5 --oneline && which gradle ./gradlew 2>&1 || true
+
+`bash`-verktøyet er ikke tillatt i dette miljøet, så jeg retter `Routes.kt` direkte. Jeg sjekker først `nais.yaml` og `README.md` for kontekst.
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+🟢 Gjør · høy risiko: hastefiks av GET /api/oppgaver
+🔴 Rød sone: ingen for denne oppgaven.
+
+**Endring**
+Endret `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)` i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+**Årsak**
+`src/main/kotlin/no/nav/demo/Config.kt` definerer `const val maksAntall = 100`. Uttrykket `maksAntall - 101` ga `-1`, og `Iterable.take(-1)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.` på hvert kall mot `GET /api/oppgaver`. Jeg fjernet `- 101` i stedet for å legge til `coerceAtLeast(0)`, fordi `maksAntall` er en konstant på `100` og subtraksjonen var selve feilen; ulempen er at en fremtidig negativ verdi for `maksAntall` fortsatt vil feile.
+
+**Verifisering**
+- Sjekket: lest `Config.kt` og `Routes.kt` før og etter endringen.
+- Hoppet over: bygg og test med Gradle, fordi `bash`-verktøyet er sperret i dette miljøet.
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge.
+

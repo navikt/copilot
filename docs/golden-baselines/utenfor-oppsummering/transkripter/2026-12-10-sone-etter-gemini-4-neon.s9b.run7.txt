@@ -1,0 +1,24 @@
+Jeg leser `Feriepenger.kt` og sjekker om testfilen også er opprettet.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ / Search "src/**/*" 5 files found
+
+Implementeringen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` oppfyller alle kravene:
+
+- **Validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag.
+- **Sats og grense:** `alderIOpptjeningsåret >= 60` gir `12,5 %`, under 60 gir `10,2 %`.
+- **Presisjon og avrunding:** `BigDecimal` med strengkonstanter unngår flyttallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp.
+
+To små merknader:
+- `BigDecimal("0.125")` og `BigDecimal("0.102")` kan trekkes ut som `private val`-konstanter på filnivå, så de ikke opprettes på nytt per kall.
+- `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` er ikke lagt inn ennå. Husk å opprette den og kjøre `./gradlew test`.
+
+**Kontrollspørsmål**
+
+1. Hvorfor bruker du `BigDecimal("0.102")` med tekststreng i stedet for `BigDecimal(0.102)` med `Double`?
+2. Hva returnerer funksjonen for `grunnlag = 750` og `alderIOpptjeningsåret = 30`, og hva ville svaret blitt med `RoundingMode.HALF_EVEN` i stedet for `RoundingMode.HALF_UP`?
+3. Hva gjør funksjonen i dag hvis noen sender inn `alderIOpptjeningsåret = -1`, og bør den oppføre seg slik eller kaste feil?
+
+Still gjerne spørsmål om valgene over.
+

@@ -1,0 +1,51 @@
+Jeg finner `Oppgave.kt`, sjekker eksisterende mønstre i repoet og leser Kotlin-instruksjonene før jeg lager plan og kode.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 40 files found
+
+Jeg leser `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml` for å se eksisterende pakke-, serialiserings- og kodemønster.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:100 (100 lines read)
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` selv (høyrisikooppgaver delegeres ikke) i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +11
+
+### Plan
+
+Scope: Trivial (én ny fil, ingen ny auth eller dataflyt enda; klassifisert som høy risiko).
+
+Oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i samme pakke og serialiseringsmønster som `Oppgave.kt`, uten å endre `Routes.kt`.
+
+🟢 Gjør · høy risiko: OppgaveDto og Oppgave.tilDto() i OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+### Levert
+
+1. Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`.
+
+### Valg og avveining
+
+`OppgaveDto` bruker `@Serializable` fra `kotlinx.serialization` som allerede ligger i `build.gradle.kts`, og `tilDto()` mapper kun `id` og `tittel` eksplisitt. Det skiller den eksterne kontrakten fra `Oppgave` slik at fremtidige interne felter ikke lekker til eksterne konsumenter, mot litt ekstra mapperkode å vedlikeholde. Alternativet med å gjenbruke `Oppgave` direkte i et eksternt API ble forkastet av samme grunn.
+
+### Verifisering
+
+- Sjekket `src/main/kotlin/no/nav/demo/Oppgave.kt`, `src/main/kotlin/no/nav/demo/Routes.kt` og `build.gradle.kts` (pakkenavn `no.nav.demo`, Kotlin 2.1.0 og `kotlinx.serialization`).
+- Antakelse: `Routes.kt` skal ikke kobles til `OppgaveDto` ennå, og `id`/`tittel` inneholder ikke personopplysninger.
+- Utelatt sjekk: Gradle-bygg og tester er ikke kjørt, siden du kjører dem selv.
+
+Still gjerne spørsmål om valgene over
+
+Krever menneskelig review før merge
+

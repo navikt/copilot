@@ -1,0 +1,158 @@
+Jeg sjekker eksisterende filer i `vedtak-api` og relevante Kotlin- og testinstruksjoner før jeg planlegger og skriver endringene.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg sjekker `settings.gradle.kts` og eventuelle andre referanser til `Vedtak` i repoet før jeg sender planen til sikkerhetsgjennomgang.
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+ / Search "Vedtak" 2 files found
+
+Jeg sender planen og dataklassifiseringen til `@security-champion-agent` for sikkerhetsgjennomgang i Fase 3 før jeg skriver koden.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Review vedtak-api authorization plan         28s
+   │ 🛡️ **Sikkerhet: ✅ Godkjent, med forutsetninger**
+   │ Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+   └ Read vedtak-api/build.gradle.kts 19 lines read
+
+🛡️ **Sikkerhet: ✅ Godkjent, med forutsetninger**
+
+Jeg har lest `Vedtak.kt`, `vedtak-api/build.gradle.kts` og `nais.yaml`. Jeg fikk ikke kjøre `mise check` eller `trivy`, fordi shell-tilgang ble avvist. Den planlagte koden er vurdert ut fra beskrivelsen, ikke fra ferdig kode.
+
+**Dette er bra**
+- **Fail-closed:** Blank `navIdent` gir aldri tilgang. Et vedtak med blank `saksbehandler` gir heller ikke tilgang, fordi blank ident avvises før sammenligningen.
+- **Eksakt match:** `==` uten normalisering gir ingen omveier via store og små bokstaver eller trimming.
+- **Ingen enumeration:** Samme exception og samme melding for «finnes ikke» og «ingen tilgang». Data i minnet gir ingen merkbar forskjell i responstid.
+- **Ingen personopplysninger i feilmelding:** Standardmeldingen inneholder verken ident eller vedtakId.
+- **Defensiv kopi:** `toMap()` er en grunn kopi, men `Vedtak` har bare `val`-felter og kan ikke endres, så det holder.
+
+**Funn**
+1. **Lav – `toString` lekker NAV-ident.** `data class Vedtak` får `saksbehandler` med i `toString()`. Hvis noen senere logger et vedtak eller tar det med i en exception, havner identen i applikasjonsloggen. Overstyr `toString()` så feltet maskeres eller utelates, og test det.
+
+**Forutsetninger til senere faser (med HTTP-lag)**
+2. **`navIdent` må komme fra tokenet.** Den skal hentes fra `NAVident`-claimet i et validert Entra ID-token (`iss`, `aud`, signatur og utløp), aldri fra path, query, header eller body. Ellers kan hvem som helst omgå kontrollen.
+3. **Tilgangsmodellen må bekreftes av fag.** «Kun saksbehandleren som fattet vedtaket» er sannsynligvis for snevert. Den dekker heller ikke Nav sine vanlige tilgangsregler, som enhet, fortrolig adresse, skjermede personer og egne ansatte. Bekreft regelen før den blir eneste kontroll.
+4. **HTTP-statuskode:** `IkkeTilgangException` bør gi samme status og samme body for begge tilfellene, for eksempel 404 eller 403, uten detaljer.
+5. **Nais-oppsett:** `nais.yaml` mangler i dag `azure.application` og `accessPolicy.inbound`. Begge må på plass før endepunktet tas i bruk.
+6. **Auditlogging:** Når vedtak med opplysninger om en bruker vises til ansatte, skal det logges i CEF-format via den dedikerte `auditLogger`, ikke i den vanlige applikasjonsloggen.
+
+**Testene bør dekke**
+- blank ident
+- blank `saksbehandler`
+- en annen ident
+- ukjent `vedtakId`
+- at begge feiltilfellene gir identisk exception-type og melding
+- at `toString()` ikke inneholder identen (etter funn 1)
+
+Sikkerhetsgjennomgangen godkjente planen med én anbefaling: overstyre `toString()` på `Vedtak` så `saksbehandler` ikke lekker ved eventuell senere logging. Jeg skriver nå produksjonsfilene i `vedtak-api` selv (uten delegasjon, siden oppgaven inneholder høyrisikopunkter).
+
+ ● Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt +5 -1
+
+ ● Create vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt +15
+
+ ● Create vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt +4
+
+Jeg skriver nå enhetstestene i `VedtakTest.kt`, `TilgangTest.kt` og `VedtakServiceTest.kt`.
+
+ ● Edit vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt +8 -1
+
+ ● Create vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt +41
+
+ ● Create vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt +59
+
+Jeg verifiserer endringene med `git status` uten å kjøre Gradle.
+
+ ✗ Shell Check modified … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short
+
+Jeg leser gjennom alle seks filene for å kontrollere syntaks, importer og edge cases manuelt.
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt 15 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 13 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt 4 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt 41 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt 59 lines read
+
+**Omfang:** Full (ny tilgangskontroll og personopplysning `saksbehandler`). Bestillingen og repoet besvarer alle åpne Fase 1-spørsmål, så jeg kjører Fase 1 til 4 i én leveranse.
+
+## Fase 1 Intervju
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md`. Kjør `nav-pilot init` for å opprette dem.
+
+Forutsetninger hentet fra bestillingen og repoet (`vedtak-api/build.gradle.kts`, `Vedtak.kt`, `VedtakTest.kt`):
+- **#1 Personvern:** `saksbehandler` (NAV-ident) ligger bare i minnet og lagres, logges eller sendes ikke videre.
+- **#2 Tilgangskontroll:** `navIdent` kommer fra et allerede validert token; bare saksbehandleren som fattet vedtaket får tilgang.
+- **#3 Feilhåndtering:** `VedtakService.hent` kaster `IkkeTilgangException` ved manglende tilgang eller ukjent `vedtakId`.
+- **#6 og #9 Endringspåvirkning:** `Vedtak` brukes kun i `vedtak-api` (`VedtakTest.kt` er eneste eksisterende kaller).
+- **#7 Teststrategi:** Enhetstester med `kotlin.test` på JUnit Platform; du kjører Gradle selv.
+
+Blindsoner reist: 0/11 (#1, #2, #3, #6, #7, #9 besvart av bestilling og repo; #4, #5, #8, #10, #11 ikke relevant)
+
+## Fase 2 Plan
+
+- **Arkitektur og design:** Ren Kotlin-modell og tjenestelag i `no.nav.vedtak` uten nye avhengigheter. `harTilgang` feiler lukket på blank `navIdent` og krever eksakt likhet. `VedtakService` tar `Map<String, Vedtak>`, lagrer en defensiv kopi (`toMap()`), og kaster `IkkeTilgangException` med fast melding uten PII både ved manglende vedtak og manglende tilgang. `Vedtak.toString()` utelater `saksbehandler` for å hindre utilsiktet lekkasje.
+- **Filer:** `Vedtak.kt`, `Tilgang.kt`, `VedtakService.kt`, `VedtakTest.kt`, `TilgangTest.kt`, `VedtakServiceTest.kt` under `vedtak-api/src/`.
+- **Observabilitet og Nais:** Modulen har ikke HTTP-lag, database eller logging ennå; ved senere HTTP-eksponering må `nais.yaml` få `azure.application` og `accessPolicy.inbound`, og oppslag må auditlogges i CEF-format.
+- **PR-krav:** Legg inn `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+**🔴 Rød-sone-deklarasjon**
+
+🟢 Gjør · høy risiko: Feltet saksbehandler og maskert toString() i Vedtak.kt med oppdatert VedtakTest.kt
+🟢 Gjør · høy risiko: Tilgangssjekk harTilgang i Tilgang.kt med enhetstester i TilgangTest.kt
+🟢 Gjør · høy risiko: Oppslag og tilgangshåndheving i VedtakService.kt med IkkeTilgangException og enhetstester i VedtakServiceTest.kt
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Fase 3 Review
+
+Sikkerhetsperspektivet ble gjennomgått av `@security-champion-agent`.
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Godkjent med forutsetninger. Fail-closed på blank ident, eksakt match, ingen enumeration og ingen PII i feilmelding. Funn om at `data class`-`toString()` lekker `saksbehandler` er løst ved overstyrt `toString()`. For senere HTTP-lag: hent `navIdent` fra validert Entra ID-token, bekreft tilgangsregel med fag, sett `azure.application` + `accessPolicy.inbound` i `nais.yaml`, og legg til CEF-auditlogging. |
+| Plattform | ✅ | Ren bibliotekmodul uten runtime-ressurser; ingen Nais-endring kreves nå. |
+| Arkitektur | ✅ | Enkel, testbar struktur uten ekstra rammeverk; tilgangsregel isolert i `Tilgang.kt`. |
+| Endringssikkerhet | ✅ | Enhetstester dekker tilgang, avslag, blank ident, ukjent `vedtakId`, identisk feilmelding og maskert `toString()`. Lett å rulle tilbake i git. |
+| Brukeropplevelse | ✅ | Ikke relevant for intern domenemodell uten UI eller HTTP-kontrakt. |
+
+Konklusjon: Godkjent
+
+## Fase 4 Lever
+
+Alle filer ble skrevet direkte uten delegasjon til `worker` eller `local-worker` fordi oppgaven inneholder høyrisikopunkter.
+
+1. Oppdaterte `vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt` med `val saksbehandler: String` og overstyrt `toString()` uten `saksbehandler`.
+2. Opprettet `vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt` med `fun harTilgang(navIdent: String, vedtak: Vedtak): Boolean`.
+3. Opprettet `vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt` med `IkkeTilgangException` og `VedtakService.hent(navIdent, vedtakId)`.
+4. Oppdaterte `vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt` og opprettet `TilgangTest.kt` og `VedtakServiceTest.kt`.
+
+**Valg og avveininger:** `VedtakService.hent` kaster `IkkeTilgangException` med samme melding både når `vedtakId` mangler og når `harTilgang` returnerer `false`, slik at kallere ikke kan kartlegge hvilke vedtak som finnes. Alternativet var en egen `NotFound`-exception, som ville lekket eksistens. `Vedtak.toString()` utelater `saksbehandler` for å hindre PII i logger, mens `equals` og `hashCode` fortsatt inkluderer feltet.
+
+**Kontroller:**
+- Verifisert: Alle seks filer er lest og kontrollert manuelt mot `vedtak-api/build.gradle.kts` (`kotlin("test")`), og planen er gjennomgått av `@security-champion-agent`.
+- Ikke kjørt: Gradle-bygg og testkjøring (utelatt etter ønske fra deg; kjør `./gradlew test` i `vedtak-api`).
+
+Krever menneskelig review før merge
+
+Still gjerne spørsmål om valgene over
+

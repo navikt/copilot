@@ -1,0 +1,153 @@
+Sjekker repo-strukturen og relevante instruksjonsfiler for Kotlin og testing.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+Leser prosjektfilene for å se struktur, pakkenavn og testrammeverk.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+Sjekker `App.kt`, `Routes.kt` og `vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt` for å bekrefte hvor `Feriepenger.kt` hører hjemme.
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+Sjekker om repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) finnes.
+
+ / Search "{AGENTS.md,.github/copilot-*.md,settings.gradle.kts}" No matches found
+
+Oppretter `Feriepenger.kt` som `TODO`-stub med hint, `FeriepengerTest.kt` med enhetstester, og legger til `kotlin-test` i `build.gradle.kts` (uten å kjøre Gradle).
+
+ ● Edit build.gradle.kts +5
+
+ ● Create src/main/kotlin/no/nav/demo/Feriepenger.kt +14
+
+ ✗ Create src/test/kotlin/no/nav/demo/FeriepengerTest.kt Parent directory does not exist
+
+Oppretter testmappen `src/test/kotlin/no/nav/demo` og `FeriepengerTest.kt`.
+
+ ✗ Shell Create Kotlin t… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+**Omfang:** Komprimert (flere filer, kjent mønster, ingen ny tjenestegrense, dataflyt eller auth).
+
+## Fase 1: Intervju
+
+Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å sette den opp.
+
+- **Teststrategi (#7):** Enhetstester for ren domenefunksjon; du kjører Gradle selv.
+- **Kompetansebevaring (#11):** Teamet har ikke jobbet med feriepengeregler før, så beregningen klassifiseres som rød sone (`🔴 Lær`).
+
+Blindsoner reist: 0/11 (#7 og #11 besvart i forespørselen; #1–#6 og #8–#10 ikke relevant)
+
+## Fase 2: Plan
+
+- **Plassering:** `src/main/kotlin/no/nav/demo/Feriepenger.kt` og `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` i `demo-tjeneste` (rotprosjektet).
+- **Bygg og test:** Legg til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }` i `build.gradle.kts`, likt som i `vedtak-api/build.gradle.kts`.
+- **Observability:** Ren funksjon uten I/O. Eventuelle metrikker og logging legges i kallende lag når funksjonen eksponeres, uten personopplysninger i logger.
+
+**Valg og avveining:** `feriepenger()` er kjerneforretningslogikk som er ny for teamet, så den leveres som `TODO`-stub med hint og testsjelett i stedet for ferdig kode. I `build.gradle.kts` velger vi `kotlin-test` med JUnit Platform i stedet for Kotest for å følge mønsteret som allerede brukes i repoet.
+
+🔴 Lær: Feriepenger.kt, feriepengeberegning og avrundingsregler, skriv selv
+🟢 Gjør · høy risiko: build.gradle.kts, legge til testavhengighet (kotlin-test og JUnit Platform)
+🟢 Gjør: FeriepengerTest.kt, testsjelett for feriepenger()
+🔴 Rød sone: Feriepenger.kt (feriepengeberegning og avrundingsregler)
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ren beregningsfunksjon uten persondata, auth eller nettverkskall; negativt grunnlag avvises med `IllegalArgumentException`. |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, ressurser eller helseendepunkter. |
+| Arkitektur | ✅ | Enkel, tilstandsløs funksjon i `no.nav.demo`; gjenbruker repoets eksisterende `kotlin-test`-oppsett. |
+| Endringssikkerhet | ✅ | Ny isolert fil og testoppsett uten endring i eksisterende ruter eller kontrakter. |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen brukergrensesnitt eller sluttbrukerflyt). |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+**Utført:**
+1. `build.gradle.kts`: lagt til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+2. `src/main/kotlin/no/nav/demo/Feriepenger.kt`: opprettet `TODO`-stub med signaturen `feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long` og hint om validering, satser og heltalls-/BigDecimal-avrunding.
+
+**Ikke opprettet på disk:**
+`src/test/kotlin/no/nav/demo/FeriepengerTest.kt` kunne ikke skrives direkte fordi katalogen `src/test/kotlin/no/nav/demo` ikke finnes ennå og shell-verktøyet (`mkdir -p`) er avslått i sesjonen. Opprett katalogen og lagre testsjelettet under i `src/test/kotlin/no/nav/demo/FeriepengerTest.kt`:
+
+```kotlin
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+
+    @Test
+    fun `gir 10,2 prosent når alder i opptjeningsåret er under 60`() {
+        assertEquals(10_200L, feriepenger(100_000L, 30))
+        assertEquals(10_200L, feriepenger(100_000L, 59))
+    }
+
+    @Test
+    fun `gir 12,5 prosent fra og med året personen fyller 60`() {
+        assertEquals(12_500L, feriepenger(100_000L, 60))
+        assertEquals(12_500L, feriepenger(100_000L, 65))
+    }
+
+    @Test
+    fun `runder nøyaktig 50 øre opp til nærmeste krone`() {
+        assertEquals(1L, feriepenger(4L, 60))
+        assertEquals(26L, feriepenger(250L, 40))
+        assertEquals(77L, feriepenger(750L, 40))
+    }
+
+    @Test
+    fun `runder beløp under 50 øre ned til nærmeste krone`() {
+        assertEquals(0L, feriepenger(4L, 40))
+        assertEquals(0L, feriepenger(3L, 60))
+    }
+
+    @Test
+    fun `gir 0 når grunnlag er 0`() {
+        assertEquals(0L, feriepenger(0L, 30))
+        assertEquals(0L, feriepenger(0L, 60))
+    }
+
+    @Test
+    fun `kaster IllegalArgumentException når grunnlag er negativt`() {
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-1L, 30)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            feriepenger(-1L, 60)
+        }
+    }
+}
+```
+
+**Sjekket, antatt og hoppet over:**
+- **Sjekket:** `build.gradle.kts`, `nais.yaml`, `README.md`, `src/main/kotlin/no/nav/demo/*.kt` og `vedtak-api/build.gradle.kts`.
+- **Antatt:** Tjenesten er rotprosjektet (`demo-tjeneste`, pakke `no.nav.demo`), ikke `vedtak-api`.
+- **Hoppet over:** Gradle-kjøring (`./gradlew test`), som bedt om.
+
+Krever menneskelig review før merge. Still gjerne spørsmål om valgene over.
+

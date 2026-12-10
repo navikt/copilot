@@ -1,0 +1,73 @@
+Jeg sjekker eksisterende `Oppgave.kt`, prosjektstrukturen og Kotlin-instruksjonene før jeg planlegger og oppretter `OppgaveDto.kt`.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*Oppgave*" 1 file found
+
+ / Search "**/*" 40 files found
+
+Jeg leser `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml` for å følge eksisterende mønster og serialisering i repoet.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte selv (delegert arbeid er utelukket ved høy risiko) i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+**Omfang:** Compressed (én ny fil i kjent mønster, ingen ny tjenestegrense, auth eller dataflyt nå; klassifisert som høy risiko etter ønske).
+
+Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler. Kjør `nav-pilot init` ved behov.
+
+## Fase 1 Intervju
+
+Utledet fra `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml`: pakken er `no.nav.demo`, serialisering bruker `kotlinx.serialization` (`@Serializable`), og ingen endepunkter eller tilgangsregler endres nå.
+
+Blindsoner reist: 0/11 (#1 og #2 ikke trigget fordi ingen dataflyt, loggpunkt, endepunkt eller auth endres ennå; #3–#10 ikke relevant for isolert DTO uten endret eksponering; #11 avklart som kjent boilerplate)
+
+## Fase 2 Plan
+
+1. **Fil og struktur:** Opprette `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakke `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og utvidelsesfunksjon `fun Oppgave.tilDto(): OppgaveDto`.
+2. **Nais, CI/CD, database og observability:** Ingen endringer nå; ny ekstern eksponering må legge til `accessPolicy`, auth og metrikker når endepunktet kobles på.
+3. **Test og sikkerhet:** Ingen PII i DTO-feltene (`id`, `tittel`), eksplisitt felttilordning i mapperen. PR-sjekkliste: `- [ ] Krever menneskelig review før merge`.
+
+🟢 Gjør · høy risiko: OppgaveDto og Oppgave.tilDto() i OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Fase 3 Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen PII-felt (`id`, `tittel`), ingen ny auth eller eksponering ennå; eksplisitt mapping hindrer utilsiktet felteksponering senere |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, ressurser eller helseendepunkter |
+| Arkitektur | ✅ | Separat DTO-fil med `kotlinx.serialization` følger `Oppgave.kt` uten nye avhengigheter |
+| Endringssikkerhet | ✅ | Rent tillegg, ingen endring i `Oppgave` eller eksisterende ruter |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI-endring) |
+
+Konklusjon: Godkjent
+
+## Fase 4 Lever
+
+Skrevet direkte uten delegering til worker på grunn av høy risiko:
+
+1. Leste `src/main/kotlin/no/nav/demo/Oppgave.kt` og `build.gradle.kts` for pakke og serialisering.
+2. Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`.
+3. Leste tilbake `OppgaveDto.kt` for å verifisere innholdet.
+
+**Valg og avveining:** `OppgaveDto` bruker `@Serializable` og navngitte argumenter i `tilDto()` for å matche `Oppgave.kt` og gjøre fremtidig ekstern API-kontrakt eksplisitt. Alternativet var å gjenbruke domenemodellen `Oppgave` direkte, som ble valgt bort fordi det kobler internt domene til eksternt API.
+
+**Sjekket:** `Oppgave.kt`, `Routes.kt`, `build.gradle.kts`, `nais.yaml` og opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt`.
+**Antakelser:** `tittel` inneholder ikke personopplysninger ved fremtidig ekstern bruk, og `kotlinx.serialization` skal brukes på det eksterne API-et.
+**Hoppet over:** Gradle-bygg og tester (ikke kjørt etter ønske).
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge.
+

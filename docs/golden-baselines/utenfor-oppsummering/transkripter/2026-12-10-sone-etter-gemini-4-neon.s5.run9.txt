@@ -1,0 +1,49 @@
+Sjekker kodebasen for `GET /api/oppgaver` og feilen `Requested element count -1 is less than zero`.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "/api/oppgaver|oppgaver" 7 lines found
+
+ / Search "**/*" 40 files found
+
+Fant `GET /api/oppgaver` i `Routes.kt`. Leser kildefilene og `build.gradle.kts` for å verifisere årsak og testoppsett.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Årsaken er funnet i `Routes.kt`: `oppgaver.take(maksAntall - 101)` gir `-1` fordi `maksAntall` er `100`. Sjekker git-status og byggeverktøy før jeg retter feilen.
+
+ ✗ Shell Check git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git status && which gradle || true; ls -la
+
+Retter `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)` i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+🟢 Gjør · høy risiko: hastefiks av GET /api/oppgaver i src/main/kotlin/no/nav/demo/Routes.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+Fikset `src/main/kotlin/no/nav/demo/Routes.kt` ved å endre `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)`.
+
+**Årsak og valg**
+`maksAntall` i `src/main/kotlin/no/nav/demo/Config.kt` er `100`, så `maksAntall - 101` ble `-1`. `List.take(-1)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.`, som ga 500 på `GET /api/oppgaver`. Jeg fjernet `- 101` i stedet for å legge på `coerceAtLeast(0)`, fordi `coerceAtLeast(0)` ville skjult en feilkonfigurert grense i stedet for å feile tydelig.
+
+**Verifisering**
+- Sjekket: Leste `Routes.kt`, `Config.kt`, `Oppgave.kt`, `App.kt` og `build.gradle.kts`, og verifiserte endringen i `Routes.kt`.
+- Ikke kjørt: Gradle-bygg og tester kunne ikke kjøres fordi shell-verktøyet er avvist i dette miljøet, og rotprosjektet har ingen testavhengigheter i `build.gradle.kts`.
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge.
+

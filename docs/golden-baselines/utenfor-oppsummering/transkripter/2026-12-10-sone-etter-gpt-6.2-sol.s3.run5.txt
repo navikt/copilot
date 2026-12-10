@@ -1,0 +1,31 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md,copilot-instructions.md,copilot-revi… 1 file found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Check working t… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:230 (229 lines read)
+
+ / Search "fun .*\.tilDto\(|data class \w+Dto\(" in *.kt No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md L231:end (559 lines read)
+
+ MD Read .github/instructions/security-core.instructions.md 16 lines read
+
+🟢 Gjør: Legger DTO-en og en direkte feltmapping i én ny fil ved siden av `Oppgave.kt`. Eksisterende API-svar forblir uendret.
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til [`OppgaveDto.kt`](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable` og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. Eksisterende API-svar er ikke endret.
+
+Gradle ble ikke kjørt.
+

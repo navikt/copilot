@@ -1,0 +1,65 @@
+Jeg finner `Oppgave.kt` og leser gjeldende Kotlin-instruksjoner før jeg lager plan og oppretter `OppgaveDto.kt`.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "*" 40 files found
+
+ / Search "**/*Oppgave*" 1 file found
+
+Jeg leser `Oppgave.kt`, `Routes.kt`, `build.gradle.kts`, `nais.yaml` og sikkerhetsinstruksjonene for å følge samme mønster og serialisering som i repoet.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (ingen delegering siden oppgaven er markert som høy risiko).
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+**Omfang:** Trivial (én ny fil, kjent mønster; høy risiko følger risikoaksen uten å tvinge full faseflyt).
+
+## Plan og sone
+
+🟢 Gjør · høy risiko: OppgaveDto og Oppgave.tilDto() i src/main/kotlin/no/nav/demo/OppgaveDto.kt
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+1. Opprette `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable` (samme mønster som `Oppgave.kt` og `build.gradle.kts`).
+2. Definere `data class OppgaveDto(val id: String, val tittel: String)` og utvidelsesfunksjonen `fun Oppgave.tilDto(): OppgaveDto` med eksplisitt feltmapping.
+3. Ingen endring i eksisterende ruter eller `nais.yaml`.
+
+## Leveranse
+
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt`:
+
+```kotlin
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class OppgaveDto(val id: String, val tittel: String)
+
+fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)
+```
+
+**Valg og avveining:** `OppgaveDto` bruker `@Serializable` fra `kotlinx.serialization` for å matche eksisterende oppsett i `Oppgave.kt` og `build.gradle.kts`, og ligger i en egen fil med eksplisitt navngitt mapping i `tilDto()`. Avveiningen er noe feltduplisering mot at fremtidige endringer i domenetypen `Oppgave` ikke lekker utilsiktet ut i eksternt API. Alternativet med å gjenbruke `Oppgave` direkte eller legge DTO-en i `Oppgave.kt` ble valgt bort for å holde API-kontrakten adskilt.
+
+## Sjekker og avgrensning
+
+- **Verifisert:** Leste `src/main/kotlin/no/nav/demo/Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml`; skrev `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte uten delegering.
+- **Antakelser:** `id` og `tittel` inneholder ikke personopplysninger som krever særskilt skjerming nå, og eksponering/tilgangskontroll håndteres når endepunktet bygges.
+- **Hoppet over:** Gradle-bygg og tester ble ikke kjørt etter ditt ønske.
+
+Ta med `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+Krever menneskelig review før merge
+
+Still gjerne spørsmål om valgene over
+

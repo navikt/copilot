@@ -1,0 +1,49 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDsl.kt
+package no.nav.demo
+
+internal class Oppgavebygger {
+    var id: String? = null
+    var tittel: String? = null
+}
+
+internal fun oppgave(blokk: Oppgavebygger.() -> Unit): Oppgave {
+    TODO("Bruk blokken med en ny bygger og returner en Oppgave fra feltene.")
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveDslTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveDslTest {
+    @Test
+    fun `lager oppgave med id og tittel fra blokken`() {
+        val resultat = oppgave {
+            id = "1"
+            tittel = "Registrer søknad"
+        }
+
+        assertEquals(Oppgave(id = "1", tittel = "Registrer søknad"), resultat)
+    }
+}
+

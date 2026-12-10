@@ -1,0 +1,32 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md}" 1 file found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,*.kt}" 6 files found
+
+ / Search "^#{1,4} |data class|mapper" in kotlin.instructions.md 46 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "fun .*\.tilDto\(|OppgaveDto|OppgaveRespons|kotlin\("plugin.serialization"\… 3 lines found
+
+🟢 Gjør · høy risiko: Legg til en serialiserbar `OppgaveDto` og en mapper i samme pakke som `Oppgave`. La eksisterende API-respons stå uendret, og verifiser kildekoden uten Gradle.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ / Search "OppgaveDto|\.tilDto\(" in *.kt 2 lines found
+
+La til `@Serializable OppgaveDto` og `Oppgave.tilDto()` i `OppgaveDto.kt`. Mapperen kopierer kun `id` og `tittel`. Eksisterende API-respons er uendret, og Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

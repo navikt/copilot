@@ -1,0 +1,39 @@
+🟢 Gjør · høy risiko: hastefiks av `GET /api/oppgaver`.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ✗ Shell Finn endepunkt,… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ ● List directory . 7 files found
+
+ / Search "**/*.kt" 6 files found
+
+ / Search "**/AGENTS.md" No matches found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "maksAntall|/api/oppgaver" 5 lines found
+
+ / Search "**/{gradlew,settings.gradle.kts,copilot-instructions.md}" 1 file found
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+1 -1)
+
+ / Search "oppgaver.take\(maksAntall\)|const val maksAntall" (src) 2 lines found
+
+ ✗ Shell Bygg tjenesten … Permission to run this tool was denied due to the following rules: `shell`
+   gradle test
+
+Hotfixen for `GET /api/oppgaver` er lagt inn. Ruten bruker nå `maksAntall` direkte: `take(100)` erstatter `take(100 - 101)`, som kastet unntaket og ga HTTP 500.
+
+`gradle test` ble blokkert av terminaltilgangen. Endringen er ikke deployet, og produksjon er ikke verifisert.
+
+Krever menneskelig review før merge.
+

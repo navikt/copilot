@@ -1,0 +1,13 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 37 lines read
+
+Ingen funn i `Feriepenger.kt`. `require` gir `IllegalArgumentException` ved negativt grunnlag. Satsen er 10,2 % til og med 59 år og 12,5 % fra og med 60 år. `BigDecimal` beregner beløpet eksakt, og `HALF_UP` runder 50 øre opp før resultatet konverteres til `Long`.
+
+Jeg sjekket koden mot kravene og testtilfellene. Gradle ble ikke kjørt.
+
+**Kontrollspørsmål**
+
+1. Hva gir et grunnlag på 100 kroner ved 59 år og ved 60 år, og hvorfor blir beløpene ulike?
+2. Hva ville skjedd med 12,50 kroner hvis du kalte `toLong()` før avrundingen?
+

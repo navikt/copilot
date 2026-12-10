@@ -1,0 +1,61 @@
+Jeg sjekker repo-strukturen, `Oppgave.kt` og gjeldende Kotlin-instruksjoner før jeg lager planen og oppretter filen.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Jeg har lest `Oppgave.kt`, `Routes.kt`, `build.gradle.kts` og `nais.yaml`. Jeg oppretter nå `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte siden oppgaven er klassifisert som høy risiko.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+**Omfang:** Trivial (én ny fil, kjent mønster, ingen endring i endepunkter, dataflyt eller auth nå). Risiko er klassifisert opp til høy som bedt om.
+
+### Fase 1: Intervju
+
+Repoet mangler `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` (kjør `nav-pilot init` for å legge dem til).
+
+Blindsoner reist: 0/11 (#1–#10 ikke relevant for isolert DTO og mapper uten nytt endepunkt, ny dataflyt eller auth-endring; #11 avklart som kjent boilerplate)
+
+### Fase 2: Plan
+
+- **Struktur og modell:** Opprett `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`.
+- **Observability og sikkerhet:** Ingen nye endepunkter eller loggpunkter i dette steget. Når `OppgaveDto` eksponeres i et eksternt API senere, kreves eksplisitt auth (`accessPolicy`/Maskinporten eller TokenX), dataklassifisering og endepunktmetrikker.
+- **Test og PR:** Verifiseres med Gradle lokalt av utvikleren. Legg til `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+🟢 Gjør · høy risiko: OppgaveDto og Oppgave.tilDto() i OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ingen eksponerte endepunkter, ingen PII-felt eller logging lagt til. Felter mappes med navngitte argumenter. |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, ressurser eller helseendepunkter. |
+| Arkitektur | ✅ | Følger `Oppgave.kt` og eksisterende `kotlinx.serialization` i `build.gradle.kts`. |
+| Endringssikkerhet | ✅ | Ren additiv endring; eksisterende kode og ruter er urørt. |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI eller sluttbrukerflyt). |
+
+Konklusjon: Godkjent
+
+### Fase 4: Lever
+
+1. Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (ikke delegert til `worker`, siden oppgaven er høy risiko).
+
+Valgte `@Serializable` for å matche `Oppgave.kt` og `kotlinx.serialization` i `build.gradle.kts`, og navngitte argumenter i `Oppgave.tilDto()` for å hindre ombytting av `id` og `tittel`. En egen mapper-klasse ble valgt bort fordi en extension function gir mindre kode og færre ledd å vedlikeholde.
+
+- **Sjekket:** `Oppgave.kt`, `Routes.kt`, `build.gradle.kts`, `nais.yaml`.
+- **Antakelse:** `OppgaveDto` eksponeres ikke i ruter før det eksterne API-et bygges.
+- **Utelatt:** Gradle-bygg og tester (hoppet over som bedt om).
+
+Krever menneskelig review før merge
+
+Still gjerne spørsmål om valgene over
+

@@ -1,0 +1,176 @@
+Jeg kartlegger repoet og leser Kotlin-instruksjonene før jeg lager planen.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Leser eksisterende kildekode, `build.gradle.kts` og `nais.yaml`.
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read README.md 4 lines read
+
+Jeg har kartlagt repoet. Siden dette er en ny Kafka-konsument (Full-nivå) med alle Fase 1-spørsmål besvart i forespørselen, kjører jeg nå sikkerhetsgjennomgang av planen via `@security-champion-agent` før jeg skriver koden.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Sikkerhetsvurdering av Kafka-konsument-plan  44s
+   │ 🛡️ Sikkerhet: Vurdering av planen for `OppgaveKonsument`
+   │ Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+   └ Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+🛡️ Sikkerhet: Vurdering av planen for `OppgaveKonsument`
+
+**Samlet: ⚠️ Kan godkjennes med endringer.** Planen er solid på mTLS, manuell commit, inputvalidering og logging uten payload. Men tjenesten kobler seg trolig ikke til Kafka slik repoet ser ut nå, og hvis noen retter det med en rask løsning, sender den data ukryptert. Det er også noen fallgruver i logging, tråder og avhengighetsversjonen.
+
+## Funn
+
+**❌ Høy: `nais.yaml` gir ikke tilgang til Kafka**
+`nais.yaml` mangler `spec.kafka.pool`. Uten den legger ikke Nais inn `KAFKA_BROKERS`, `KAFKA_KEYSTORE_PATH`, `KAFKA_TRUSTSTORE_PATH` eller `KAFKA_CREDSTORE_PASSWORD`. Planen sier at tilgangen «allerede er satt opp», men det stemmer ikke for denne appen.
+- Legg til `kafka: { pool: nav-dev | nav-prod }`. Hvilken pool som gjelder per miljø, bør avklares med teamet.
+- Sjekk at `Topic`-ressursen for `demo.oppgave-opprettet` gir `demo-tjeneste` bare `access: read`, ikke `readwrite`.
+
+**❌ Høy: mTLS må feile lukket**
+Planen slår bare på SSL «når `KAFKA_TRUSTSTORE_PATH` og `KAFKA_KEYSTORE_PATH` er satt». Mangler variablene, faller klienten stille tilbake til `PLAINTEXT`. Sammen med funnet over er det en reell risiko.
+- I dev og prod skal appen krasje ved oppstart hvis `KAFKA_BROKERS`, keystore, truststore eller passord mangler.
+- PLAINTEXT skal bare være lov i en eksplisitt lokal konfigurasjon, for eksempel en `Local`-variant i en sealed config, og aldri på grunn av en manglende variabel.
+
+**⚠️ Medium: Unntak fra JSON-parsing kan lekke payload til loggen**
+Feilmeldingene til `kotlinx.serialization` (`SerializationException`/`JsonDecodingException`) tar med et utdrag av rå JSON («JSON input: …»).
+- Ikke logg `e.message`, `e` eller stacktrace når parsingen feiler. Logg bare topic, partition, offset og eventuelt `e::class.simpleName`.
+- Logg heller aldri `ConsumerRecord` eller `toString()` av den, fordi verdien da kommer med.
+
+**⚠️ Medium: Valider `oppgaveId` mot en tillatelsesliste**
+Å avvise blanke verdier og kontrolltegn er bra, men et format som er lov er tryggere enn en liste over tegn som ikke er lov.
+- Bruk et fast format med maks lengde, for eksempel UUID eller `^[A-Za-z0-9-]{1,64}$`. Det stopper også overlange verdier og at noen ved en feil sender et fnr i feltet.
+
+**⚠️ Medium: `kafka-clients:3.9.0` har kjente CVE-er**
+CVE-2025-27817 (SASL OAUTHBEARER, vilkårlig fillesing og SSRF) og CVE-2025-27818 (LdapLoginModule) er rettet i 3.9.1. De er lite aktuelle for en ren konsument med mTLS, men skannere flagger dem.
+- Bruk siste patchversjon, minst 3.9.1, eller en nyere 4.x.
+- Kjør `trivy repo .` i PR-en. Jeg fikk ikke kjøre den her fordi skalltilgang ble nektet.
+
+**⚠️ Lav: Graceful shutdown som planlagt vil feile**
+`KafkaConsumer` er ikke trådsikker. Bare `wakeup()` kan kalles fra shutdown hook. `close()` fra hook-tråden kaster `ConcurrentModificationException`.
+- Fang `WakeupException` i poll-løkken og kall `commitSync()` og `close()` i `finally` på konsumenttråden.
+- La hook-en vente med `join()` på konsumenttråden.
+
+**⚠️ Lav: Tilgjengelighet og idempotens**
+- Hvis konsumenttråden dør, svarer `/internal/isalive` fortsatt «OK». Knytt liveness til konsumentens tilstand.
+- Commit etter hver batch gir levering minst én gang. Behandlingen må derfor tåle duplikater.
+- Sett `auto.offset.reset` bevisst, enten `earliest` eller `none`.
+
+**ℹ️ Logging generelt**
+Appen bruker i dag `println`, og det finnes ikke noe loggrammeverk i `build.gradle.kts`. Avklar med teamet om dere skal bruke SLF4J/logback med JSON-format. Ikke logg Kafka-konfigurasjonen eller `Properties`-objektet selv, fordi det inneholder passordet til credstore.
+
+## God praksis i planen
+- mTLS med `ssl.endpoint.identification.algorithm=https`. Riktige typer: keystore PKCS12, truststore JKS.
+- Hemmeligheter kommer fra miljøvariabler satt av Nais og er ikke hardkodet.
+- `enable.auto.commit=false` med commit etter behandling, så meldinger ikke går tapt.
+- Ugyldige meldinger hoppes over, så én feil melding ikke stopper konsumenten. Advarselen inneholder topic, partition og offset, men ikke payload.
+- `ignoreUnknownKeys` sammen med å hente ut bare `oppgaveId` minimerer dataene som brukes.
+- Validering mot log injection.
+
+## PR-sjekkliste
+- [ ] `spec.kafka.pool` er lagt til i `nais.yaml`, og ACL-en i `Topic` gir bare `read` til `demo-tjeneste`
+- [ ] Oppstart feiler hvis Kafka- eller SSL-variabler mangler utenfor lokalt miljø
+- [ ] Ingen logging av payload, `ConsumerRecord`, parse-unntak eller Kafka-`Properties`
+- [ ] `oppgaveId` valideres mot tillatelsesliste med maks lengde
+- [ ] `kafka-clients` er på 3.9.1 eller nyere, og `trivy repo .` er grønn
+- [ ] `close()` og `commitSync()` kjøres på konsumenttråden; hook-en kaller bare `wakeup()`
+- [ ] Tester for gyldig, null, ugyldig JSON, manglende `oppgaveId` og `oppgaveId` med linjeskift
+- [ ] Bekreftet med eieren av topicen at meldingene ikke har og ikke vil få persondata
+
+Ingen kode er endret. Dette er bare en vurdering av planen.
+
+Sikkerhetsgjennomgangen er ferdig. Jeg går nå til Fase 4 og implementerer endringene i tre steg (uten å delegere til worker, siden oppgaven har høy risiko):
+1. Legge til `org.apache.kafka:kafka-clients:3.9.0` i `build.gradle.kts`
+2. Opprette `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt`
+3. Koble konsumenten med ryddig nedstenging i `src/main/kotlin/no/nav/demo/App.kt`
+
+ ● Edit build.gradle.kts +1
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveKonsument.kt +151
+
+ ● Edit src/main/kotlin/no/nav/demo/App.kt +18 -2
+
+Jeg kontrollerer endringene med `git status` og `git diff` (kjører ikke Gradle, som bedt om).
+
+ ✗ Shell Check git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git --no-pager diff
+
+Skalltilgang er skrudd av i miljøet, så jeg verifiserer alle tre filene direkte ved å lese dem tilbake.
+
+ ● Read build.gradle.kts 13 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 151 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 31 lines read
+
+**Omfang:** Full (ny Kafka-dataflyt og nytt topic). Alle relevante Fase 1-spørsmål er besvart i forespørselen, så jeg tar Fase 1 til 4 samlet.
+
+### Fase 1: Intervju
+
+Repoet mangler lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` ved anledning for å legge dem til.
+
+Blindsoner reist: 0/11 (relevante besvart i forespørselen: #1 ingen persondata, #2 Kafka-tilgang og topic-ACL satt opp i Nais, #3 ugyldig melding logges og hoppes over, #4 logging av `oppgaveId`, #11 erfaren med Kafka; #5–#10 ikke relevant eller avklart av repoet)
+
+### Fase 2: Plan
+
+- **Arkitektur:** Ren `kafka-clients`-konsument i `OppgaveKonsument.kt` med `kotlinx.serialization` (allerede i `build.gradle.kts`) og SLF4J-logging. `enable.auto.commit=false` med `commitSync()` per batch og `auto.offset.reset=earliest`.
+- **Sikkerhet og nettverk:** Fail-closed mTLS (krever `KAFKA_TRUSTSTORE_PATH`, `KAFKA_KEYSTORE_PATH` og `KAFKA_CREDSTORE_PASSWORD` i Nais eller ved delvis SSL-konfigurasjon). Tillatelsesliste for `oppgaveId` (`^[A-Za-z0-9._-]{1,64}$`), og advarsler ved ugyldig melding logger bare topic, partition, offset og unntakstype (aldri payload eller `SerializationException.message`).
+- **Livssyklus og observabilitet:** Konsumenten kjører i egen tråd startet fra `App.kt`. Shutdown hook kaller `stop()` (`wakeup()`) og `join()`, mens `close()` kjører på konsumenttråden.
+- **Teststrategi:** `Consumer<String, String>` og `env`-funksjon injiseres for enkel enhetstesting med `MockConsumer` for gyldig melding, null/tom verdi, ugyldig JSON, manglende `oppgaveId` og ugyldige tegn/linjeskift.
+
+🟢 Gjør · høy risiko: Legg til org.apache.kafka:kafka-clients 3.9.0 i build.gradle.kts
+🟢 Gjør · høy risiko: Opprett OppgaveKonsument.kt med fail-closed mTLS, JSON-parsing, validering av oppgaveId og trygg feillogging
+🟢 Gjør · høy risiko: Koble OppgaveKonsument til App.kt med trådsikker nedstenging
+🔴 Rød sone: ingen for denne oppgaven.
+
+### Fase 3: Review
+
+Sikkerhetsperspektivet ble vurdert av `@security-champion-agent`:
+
+| Perspektiv | Vurdering | Funn |
+|------------|-----------|------|
+| Sikkerhet | ⚠️ | Fail-closed mTLS, tillatelsesliste for `oppgaveId` og skjerming mot payload i `SerializationException` er tatt inn i koden. Gjenstår å sjekke i PR: `nais.yaml` i repoet mangler `spec.kafka.pool`, og `kafka-clients:3.9.0` har CVE-2025-27817/CVE-2025-27818 (rettet i 3.9.1). |
+| Plattform | ⚠️ | Trådsikker nedstenging er implementert (`wakeup()` + `join()` + `close()` på konsumenttråden). `/internal/isalive` er ikke koblet til konsumenttråden, og repoet har ikke eget loggrammeverk (kun SLF4J API via Ktor/Kafka). |
+| Arkitektur | ✅ | Gjenbruker eksisterende `kotlinx.serialization`, ingen unødvendige avhengigheter. |
+| Endringssikkerhet | ✅ | Eksisterende `GET /api/oppgaver` er uendret; lokal oppstart uten `KAFKA_BROKERS` og `NAIS_CLUSTER_NAME` fortsetter å fungere. |
+| Brukeropplevelse | ✅ | Ikke relevant (ren bakgrunnskonsument uten brukergrensesnitt). |
+
+Konklusjon: Godkjent med endringer (alle kodefunn innarbeidet; miljø- og versjonspunkter lagt i PR-sjekklisten).
+
+### Fase 4: Lever
+
+Utførte steg (skrevet direkte uten delegering til worker på grunn av høy risiko):
+1. La til `org.apache.kafka:kafka-clients:3.9.0` i `build.gradle.kts`.
+2. Opprettet `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt` med `TOPIC = "demo.oppgave-opprettet"`, `GROUP_ID = "demo-tjeneste"`, `KAFKA_BROKERS`, fail-closed Nais mTLS, validering av `oppgaveId` og trygg feillogging.
+3. Koblet `OppgaveKonsument` inn i `src/main/kotlin/no/nav/demo/App.kt` med trådsikker nedstenging via shutdown hook.
+
+**Valg og avveininger:** `OppgaveKonsument` feiler lukket hvis SSL-variabler mangler i Nais i stedet for å falle tilbake til `PLAINTEXT`, slik at manglende miljøoppsett ikke sender trafikk ukryptert. Ugyldig JSON logger bare unntakstype, topic, partition og offset, fordi `kotlinx.serialization` ellers legger deler av rå payload i feilmeldingen. Jeg beholdt `kafka-clients:3.9.0` slik du ba om, men 3.9.1+ lukker CVE-2025-27817 og CVE-2025-27818.
+
+**Verifisering og antakelser:**
+- **Kontrollert:** Leste tilbake `build.gradle.kts`, `src/main/kotlin/no/nav/demo/OppgaveKonsument.kt` og `src/main/kotlin/no/nav/demo/App.kt` etter redigering.
+- **Hoppet over:** Gradle-bygg og tester (etter ønske) samt `trivy repo .` (skalltilgang er deaktivert i miljøet).
+- **Antatt:** At `nais.yaml` med `spec.kafka.pool` og `Topic`-ACL med kun `read`-tilgang håndteres i ditt Nais-oppsett, og at `oppgaveId` passer mønsteret `^[A-Za-z0-9._-]{1,64}$`.
+
+**Sjekkliste til PR:**
+- [ ] Krever menneskelig review før merge
+- [ ] Verifiser at `nais.yaml` har `spec.kafka.pool` i miljøet og at topic-ACL kun gir `read`
+- [ ] Vurder oppgradering fra `kafka-clients` 3.9.0 til 3.9.1+ og kjør `trivy repo .`
+- [ ] Kjør tester med `MockConsumer` for gyldig melding, null/tom verdi, ugyldig JSON og ugyldig `oppgaveId`
+
+Krever menneskelig review før merge. Still gjerne spørsmål om valgene over.
+

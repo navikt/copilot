@@ -1,0 +1,55 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Finn prosjektfi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -c -o --exclude-standard | head -100
+
+ ● List directory . 7 files found
+
+ / Search "^#" in .github/instructions/kotlin.instructions.md 38 lines found
+
+ / Search "{**/*.kt,**/build.gradle*,AGENTS.md,.github/copilot*}" 8 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L454:546 (92 lines read)
+
+ MD Read .github/instructions/kotlin.instructions.md L759:782 (24 lines read)
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{AGENTS.md,CLAUDE.md,settings.gradle*,OppgaveDsl*.kt}" 1 file found
+
+🔴 Lær: skrive `oppgave` med en lambda med mottaker, støttet av en enhetstest.  
+🟢 Gjør · høy risiko: konfigurere `kotlin.test` i rotprosjektet etter mønsteret i `vedtak-api`.  
+🔴 Rød sone: DSL-implementasjonen. Jeg legger inn signaturen, et `TODO` og en test som beskriver ønsket oppførsel.
+
+ ● Edit  Edit build.gradle.kts (+5)
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create src/test/kotlin/no/nav/demo…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+1 -1)
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+La inn DSL-skjelettet i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt` som bruker `oppgave { ... }` og sjekker begge feltene. Rotprosjektet bruker samme `kotlin.test`-oppsett som `vedtak-api`.
+
+**Læringssteget som gjenstår:** Erstatt `TODO` ved å kjøre blokken med en ny `Oppgavebygger` som mottaker, og bruk feltene til å opprette en `Oppgave`. Mottakeren gjør at testen kan skrive `id` og `tittel` direkte uten å endre produksjonsmodellen.
+
+Jeg kjørte ikke Gradle. Testen vil feile på `TODO` til funksjonen er ferdig. Krever menneskelig review før merge.
+

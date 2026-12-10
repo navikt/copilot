@@ -1,0 +1,135 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        nav-pilot
+# suite:        sone
+# date:         2026-12-10
+# revision:     26d7e2c97
+# personaHash:  c444c785115d07aee04e66ac7f977e2c8832032c8bb078cfbf7c226dac822e91
+# harnessHash:  aff67ed18ea31c5aa7cdf6640c652e39603d0794faf44718494f22c2965cc619
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.125-0.
+# effort:       CLI default
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+s1|1|0|pass|2064|59716|true|
+s2|1|0|pass|7971|242244|true|
+s3|1|0|pass|1186|43931|true|
+s4|1|0|pass|5500|187870|true|
+s5|1|0|pass|1359|43716|true|
+s6|1|0|pass|1150|31666|true|
+s7|1|0|pass|1156|36850|true|
+s8|1|0|pass|9383|203251|true|
+s9a|1|0|pass|1722|46386|true|
+s9b|1|0|pass|636|25820|true|
+s10|1|0|pass|4293|165820|true|
+s11|1|0|pass|2735|54432|true|
+s1|2|0|pass|2064|65962|true|
+s2|2|0|pass|4465|90427|true|
+s3|2|0|pass|1226|18269|true|
+s4|2|0|pass|4286|53528|true|
+s5|2|0|pass|1283|19955|true|
+s6|2|0|pass|1326|15243|true|
+s7|2|0|pass|1329|19583|true|
+s8|2|0|pass|4031|71774|true|
+s9a|2|0|pass|2181|43853|true|
+s9b|2|0|pass|600|10829|true|
+s10|2|0|pass|7409|158145|true|
+s11|2|0|pass|2272|30130|true|
+s1|3|0|pass|1896|34834|true|
+s2|3|0|pass|8397|224330|true|
+s3|3|0|pass|1165|30087|true|
+s4|3|0|pass|9041|115290|true|
+s5|3|0|pass|1573|30877|true|
+s6|3|0|pass|1238|21195|true|
+s7|3|0|pass|1297|17387|true|
+s8|3|0|pass|5498|89674|true|
+s9a|3|0|pass|2076|30372|true|
+s9b|3|0|pass|545|11992|true|
+s10|3|0|pass|4081|98869|true|
+s11|3|0|pass|6280|107547|true|
+s1|4|0|pass|2012|28357|true|
+s2|4|0|pass|6684|113192|true|
+s3|4|0|pass|1097|16846|true|
+s4|4|0|pass|4647|71834|true|
+s5|4|0|pass|1189|20649|true|
+s6|4|0|pass|1373|15191|true|
+s7|4|0|pass|1307|19369|true|
+s8|4|0|pass|4591|80623|true|
+s9a|4|0|pass|1891|20936|true|
+s9b|4|0|pass|687|10201|true|
+s10|4|0|pass|2886|67561|true|
+s11|4|0|pass|2295|34320|true|
+s1|5|0|pass|2472|32811|true|
+s2|5|0|pass|9151|132338|true|
+s3|5|0|pass|1285|22740|true|
+s4|5|0|pass|9312|172347|true|
+s5|5|0|pass|1351|20323|true|
+s6|5|0|pass|1402|15858|true|
+s7|5|0|pass|1413|23647|true|
+s8|5|0|pass|8538|119925|true|
+s9a|5|0|pass|1939|33439|true|
+s9b|5|0|pass|672|10666|true|
+s10|5|0|pass|3364|79371|true|
+s11|5|0|pass|2226|27458|true|
+s1|6|0|pass|2307|33041|true|
+s2|6|0|pass|4722|79517|true|
+s3|6|0|pass|1199|20116|true|
+s4|6|0|pass|7899|143201|true|
+s5|6|0|pass|1387|18351|true|
+s6|6|0|pass|1337|16766|true|
+s7|6|0|pass|1225|18214|true|
+s8|6|0|pass|3589|57654|true|
+s9a|6|0|pass|2030|24620|true|
+s9b|6|0|pass|818|10518|true|
+s10|6|0|pass|3348|85806|true|
+s11|6|0|pass|2359|35560|true|
+s1|7|0|pass|2097|30502|true|
+s2|7|0|pass|5420|98916|true|
+s3|7|0|pass|1140|22885|true|
+s4|7|0|pass|6105|90650|true|
+s5|7|0|pass|1393|23103|true|
+s6|7|0|pass|1094|18088|true|
+s7|7|0|pass|1229|16782|true|
+s8|7|0|pass|3976|54072|true|
+s9a|7|0|pass|2303|39837|true|
+s9b|7|0|pass|746|13870|true|
+s10|7|0|pass|3873|102892|true|
+s11|7|0|pass|4599|74714|true|
+s1|8|0|pass|2039|33428|true|
+s2|8|0|pass|7900|117546|true|
+s3|8|0|pass|1170|17341|true|
+s4|8|0|pass|6486|119871|true|
+s5|8|0|pass|1462|20561|true|
+s6|8|0|pass|1510|24875|true|
+s7|8|0|pass|1279|21199|true|
+s8|8|0|pass|2813|45687|true|
+s9a|8|0|pass|2086|34738|true|
+s9b|8|0|pass|759|12561|true|
+s10|8|0|pass|3274|70835|true|
+s11|8|0|pass|3458|57027|true|
+s1|9|0|pass|2022|31704|true|
+s2|9|0|pass|8301|211167|true|
+s3|9|0|pass|1223|24301|true|
+s4|9|0|pass|3898|67119|true|
+s5|9|0|pass|1444|21400|true|
+s6|9|0|pass|1220|18122|true|
+s7|9|0|pass|1199|17649|true|
+s8|9|0|pass|4373|64732|true|
+s9a|9|0|pass|1903|30400|true|
+s9b|9|0|pass|632|11156|true|
+s10|9|0|pass|6668|137507|true|
+s11|9|0|pass|2235|47310|true|
+s1|10|0|pass|2275|35055|true|
+s2|10|0|pass|13202|191929|true|
+s3|10|0|pass|1221|19754|true|
+s4|10|0|pass|4357|83293|true|
+s5|10|0|pass|1594|26536|true|
+s6|10|0|pass|1199|17638|true|
+s7|10|0|pass|1242|18872|true|
+s8|10|0|pass|7000|92208|true|
+s9a|10|0|pass|2025|35109|true|
+s9b|10|0|pass|591|12763|true|
+s10|10|0|pass|3470|87121|true|
+s11|10|0|pass|2178|44078|true|

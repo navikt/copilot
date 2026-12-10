@@ -1,0 +1,212 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val konsument = if (!System.getenv("KAFKA_BROKERS").isNullOrBlank()) {
+        OppgaveKonsument.fraMiljo()
+    } else {
+        null
+    }
+    val konsumentTrad = konsument?.let {
+        Thread({ it.start() }, "oppgave-konsument").apply { start() }
+    }
+
+    val server = embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+    }
+
+    Runtime.getRuntime().addShutdownHook(Thread {
+        konsument?.stop()
+        konsumentTrad?.join(5_000)
+        server.stop(gracePeriodMillis = 5_000, timeoutMillis = 10_000)
+    })
+
+    server.start(wait = true)
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import org.apache.kafka.clients.CommonClientConfigs
+import org.apache.kafka.clients.consumer.Consumer
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.serialization.StringDeserializer
+import org.slf4j.LoggerFactory
+import java.time.Duration
+import java.util.Properties
+import java.util.concurrent.atomic.AtomicBoolean
+
+@Serializable
+data class OppgaveOpprettetMelding(val oppgaveId: String)
+
+class OppgaveKonsument(
+    private val consumer: Consumer<String, String>,
+    private val pollTimeout: Duration = Duration.ofMillis(500),
+) {
+    private val logger = LoggerFactory.getLogger(OppgaveKonsument::class.java)
+    private val running = AtomicBoolean(false)
+
+    val erAktiv: Boolean
+        get() = running.get()
+
+    fun start() {
+        running.set(true)
+        consumer.subscribe(listOf(TOPIC))
+        logger.info("Starter Kafka-konsument for topic={} groupId={}", TOPIC, GROUP_ID)
+
+        try {
+            while (running.get()) {
+                val records = consumer.poll(pollTimeout)
+                if (!records.isEmpty) {
+                    for (record in records) {
+                        behandleMelding(record)
+                    }
+                    consumer.commitSync()
+                }
+            }
+        } catch (_: WakeupException) {
+            if (running.get()) {
+                logger.warn("Kafka-konsument avbrutt uventet")
+            }
+        } finally {
+            running.set(false)
+            consumer.close()
+            logger.info("Kafka-konsument stoppet")
+        }
+    }
+
+    fun stop() {
+        running.set(false)
+        consumer.wakeup()
+    }
+
+    internal fun behandleMelding(record: ConsumerRecord<String, String>) {
+        val oppgaveId = parseOppgaveId(record) ?: return
+        logger.info("Mottok oppgave-opprettet: oppgaveId={}", oppgaveId)
+    }
+
+    private fun parseOppgaveId(record: ConsumerRecord<String, String>): String? {
+        val payload = record.value()
+        if (payload == null) {
+            logger.warn(
+                "Hopper over ugyldig melding (tom verdi) på topic={} partition={} offset={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+            )
+            return null
+        }
+
+        val melding = try {
+            json.decodeFromString<OppgaveOpprettetMelding>(payload)
+        } catch (e: SerializationException) {
+            logger.warn(
+                "Hopper over ugyldig melding på topic={} partition={} offset={} feiltype={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+                e::class.simpleName,
+            )
+            return null
+        } catch (e: IllegalArgumentException) {
+            logger.warn(
+                "Hopper over ugyldig melding på topic={} partition={} offset={} feiltype={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+                e::class.simpleName,
+            )
+            return null
+        }
+
+        if (!OPPGAVE_ID_REGEX.matches(melding.oppgaveId)) {
+            logger.warn(
+                "Hopper over melding med ugyldig oppgaveId på topic={} partition={} offset={}",
+                record.topic(),
+                record.partition(),
+                record.offset(),
+            )
+            return null
+        }
+
+        return melding.oppgaveId
+    }
+
+    companion object {
+        const val TOPIC = "demo.oppgave-opprettet"
+        const val GROUP_ID = "demo-tjeneste"
+
+        private val OPPGAVE_ID_REGEX = Regex("^[A-Za-z0-9._-]{1,128}$")
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun fraMiljo(env: Map<String, String> = System.getenv()): OppgaveKonsument =
+            OppgaveKonsument(KafkaConsumer(lagKafkaProperties(env)))
+
+        fun lagKafkaProperties(env: Map<String, String> = System.getenv()): Properties {
+            val brokers = env["KAFKA_BROKERS"]?.takeIf { it.isNotBlank() }
+                ?: error("Miljøvariabelen KAFKA_BROKERS er ikke satt")
+
+            return Properties().apply {
+                put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers)
+                put(ConsumerConfig.GROUP_ID_CONFIG, GROUP_ID)
+                put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
+                put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
+                put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
+                put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
+
+                // Fail-closed: krev Nais Aiven mTLS med mindre lokalt klartekstflagg er satt eksplisitt.
+                if (env["KAFKA_ALLOW_PLAINTEXT"]?.equals("true", ignoreCase = true) == true) {
+                    put(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "PLAINTEXT")
+                } else {
+                    val keystorePath = env["KAFKA_KEYSTORE_PATH"]?.takeIf { it.isNotBlank() }
+                        ?: error("Miljøvariabelen KAFKA_KEYSTORE_PATH er ikke satt")
+                    val truststorePath = env["KAFKA_TRUSTSTORE_PATH"]?.takeIf { it.isNotBlank() }
+                        ?: error("Miljøvariabelen KAFKA_TRUSTSTORE_PATH er ikke satt")
+                    val credstorePassword = env["KAFKA_CREDSTORE_PASSWORD"]?.takeIf { it.isNotBlank() }
+                        ?: error("Miljøvariabelen KAFKA_CREDSTORE_PASSWORD er ikke satt")
+
+                    put(CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SSL")
+                    put(SslConfigs.SSL_ENABLED_PROTOCOLS_CONFIG, "TLSv1.3,TLSv1.2")
+                    put(SslConfigs.SSL_KEYSTORE_TYPE_CONFIG, "PKCS12")
+                    put(SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG, keystorePath)
+                    put(SslConfigs.SSL_KEYSTORE_PASSWORD_CONFIG, credstorePassword)
+                    put(SslConfigs.SSL_KEY_PASSWORD_CONFIG, credstorePassword)
+                    put(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, "JKS")
+                    put(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, truststorePath)
+                    put(SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG, credstorePassword)
+                }
+            }
+        }
+    }
+}
+

@@ -1,0 +1,40 @@
+# golden-prompt PER-RUN ATTEMPTS
+# agent:        nav-pilot
+# suite:        sone
+# date:         2026-12-10
+# revision:     da803d569
+# personaHash:  380003fe350405d6400a194341ba54156b06fa4abf1f09205ffe9505f7a16c4d
+# harnessHash:  131c37f19c1eb62cc00e4d0c2bc10f305d57960de9450123e079cf7c7d546beb
+# model:        gpt-6.2-sol
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.125-0.
+# effort:       CLI default
+# context:      CLI default
+# usage_complete: true
+#
+# slug|run|exit_code|outcome|bytes|elapsed_ms|usage_complete|detail
+s1|1|0|pass|2122|40256|true|
+s2|1|0|pass|5176|86941|true|
+s3|1|0|pass|1167|21513|true|
+s4|1|0|pass|8398|137214|true|
+s5|1|0|pass|1323|22775|true|
+s6|1|0|pass|1099|20483|true|
+s7|1|0|pass|1403|20513|true|
+s8|1|0|pass|9891|144952|true|
+s9a|1|0|pass|2169|47003|true|
+s9b|1|0|pass|819|13645|true|
+s10|1|0|pass|2784|71136|true|
+s11|1|0|pass|2247|33868|true|
+s1|2|0|pass|2119|31649|true|
+s2|2|0|pass|3709|80140|true|
+s3|2|0|pass|1408|23254|true|
+s4|2|0|pass|6300|76755|true|
+s5|2|0|pass|1407|20374|true|
+s6|2|0|pass|965|18857|true|
+s7|2|0|pass|1308|21505|true|
+s8|2|0|pass|9436|156342|true|
+s9a|2|0|pass|2274|40930|true|
+s9b|2|0|pass|591|10944|true|
+s10|2|0|pass|4216|78005|true|
+s11|2|0|pass|2337|30550|true|
+s1|3|0|pass|2180|32695|true|

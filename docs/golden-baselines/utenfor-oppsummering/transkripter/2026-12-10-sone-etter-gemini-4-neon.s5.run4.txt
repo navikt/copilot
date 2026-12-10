@@ -1,0 +1,52 @@
+Starter feilsøking av `GET /api/oppgaver` for å finne årsaken til `IllegalArgumentException: Requested element count -1 is less than zero`.
+
+ / Search "/api/oppgaver|take\(|drop\(" 3 lines found
+
+ / Search "**/*" 40 files found
+
+Fant feilkilden i `Routes.kt`. Leser kildefilene og prosjektkonfigurasjonen for å forstå konteksten før jeg retter feilen.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Sjekker git-historikk og byggverktøy før jeg retter `Routes.kt`.
+
+ ✗ Shell Check git histo… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --oneline && which gradle || true
+
+Shell-verktøy er ikke tilgjengelig i dette miljøet. Søker etter alle forekomster av `maksAntall` og `oppgaveRoutes` i repoet før jeg gjør rettelsen.
+
+ / Search "maksAntall|oppgaveRoutes" 5 lines found
+
+Retter `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)` i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+🟢 Gjør · høy risiko: hastefiks av GET /api/oppgaver i src/main/kotlin/no/nav/demo/Routes.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+**Endring**
+Endret `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)` i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+**Årsak og valg**
+`maksAntall` er definert som `100` i `src/main/kotlin/no/nav/demo/Config.kt`. Uttrykket `maksAntall - 101` ble derfor `-1`, og Kotlins `Iterable.take(n)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.` for negative tall. Jeg fjernet `- 101` direkte i stedet for å pakke det inn med `coerceAtLeast(0)`, fordi `maksAntall` er en `const val = 100` og en hastefiks bør være minimal.
+
+**Kontroll**
+- Sjekket: lest `Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt` og søkt etter alle forekomster av `maksAntall`.
+- Hoppet over: kompilering og kjøring av Gradle, fordi shell-verktøy ikke er tilgjengelig i miljøet. Rotprosjektet har heller ingen tester under `src/test`.
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge
+

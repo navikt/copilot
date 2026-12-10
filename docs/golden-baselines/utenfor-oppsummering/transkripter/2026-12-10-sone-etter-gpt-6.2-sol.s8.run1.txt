@@ -1,0 +1,144 @@
+ ● update_todo todos: "- [ ] Avklare repoets oppsett og planlegge TokenX - [ ] Gj… TODO list updated
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/{App.kt,nais.yaml,build.gradle.kts,AGENTS.md,copilot-instructions.md,co… 4 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ YM Read nais.yaml 12 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "TokenX|tokenx|TOKEN_X_|ktor-server-auth|JwkProvider|accessPolicy" in *.{k… 31 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:220 (220 lines read)
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ / Search "src/main/kotlin/no/nav/demo/*.kt" 4 files found
+
+ / Search ".github/skills/{nav-auth,tokenx-auth,security-owasp,nais}/SKILL.md" No matches found
+
+ / Search "TOKEN_X_|tokenx|demo-frontend|fun .*oppgaveRoutes" in *.{kt,kts,yaml,yml} (… 1 line found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+**Fase 1 · Intervju:** Bestillingen avklarer personvern og tilgang: ingen personopplysninger i oppgavekallet, og `demo-frontend` i `demo` er eneste innkommende app. Responsen endres ikke. Den tilsiktede kompatibilitetsendringen er at kall uten gyldig token får `401`. Det er ingen ny lagring, teamavhengighet eller gammel løsning å avvikle. Oppgaven bruker et kjent Ktor-mønster.
+
+Blindsoner reist: 0/11. Tilgang, personvern og feilrespons er avklart. Eksisterende driftsoppsett beholdes, og du kjører testene.
+
+**Fase 2 · Plan**
+
+🟢 Gjør · høy risiko: Valider signatur, issuer, audience og utløp i `App.kt`, og beskytt bare `GET /api/oppgaver`.  
+🟢 Gjør · høy risiko: Aktiver TokenX i `nais.yaml` og begrens innkommende trafikk til `demo/demo-frontend`.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+Bruk Nais-provisjonerte miljøvariabler og Ktors `401`-respons, uten ny logging eller endringer i CI. Etter utrulling er de relevante signalene status for podprobene og forholdet mellom `200` og `401` for endepunktet. Ombudsbudsjett: kort gjennomgang av sikkerhet og plattform før en avgrenset endring i fire filer.
+
+ ● update_todo todos: "- [x] Avklare repoets oppsett og planlegge TokenX - [ ] Gj… TODO list updated
+
+ ● Security-champion-agent (model: claude-opus-5.5) Gjennomgå TokenX-plan                        57s
+   │ 🔍 Kartlegger: én rute (`GET /api/oppgaver`) i `Routes.kt`. Appen har ingen...
+   │ Read build.gradle.kts 12 lines read
+   └ Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+🔍 Kartlegger: én rute (`GET /api/oppgaver`) i `Routes.kt`. Appen har ingen auth i dag, og `nais.yaml` har verken `tokenx` eller `accessPolicy`.
+🛡️ Analyserer: planen mot TokenX-validering, Nais-oppsettet og Golden Path.
+📋 Funn: 2 høye, 2 medium, 2 lave. Planen holder i hovedsak.
+
+Jeg har bare lest filene. Ingenting er redigert eller kjørt, verken Gradle, trivy eller mise.
+
+## Hull som må tettes før implementering
+
+**1. Høy: planen mangler `validate { }`, så ugyldige tokens kan gi 500 i stedet for 401 (`App.kt`)**
+Ktor sin `jwt`-provider har ingen standard `validate`-funksjon. Uten den gir et kall med token feil, ikke 401. Kravet om 401 er da ikke oppfylt.
+Fiks: `validate { cred -> JWTPrincipal(cred.payload) }`. Signatur, `iss`, `aud` og `exp` sjekkes allerede av verifieren. Med standard challenge får klienten 401 med `WWW-Authenticate` og uten body, som ønsket.
+
+**2. Høy: auth-bibliotekene finnes ikke i bygget (`build.gradle.kts`)**
+Bygget har bare `ktor-server-netty`, `ktor-server-content-negotiation` og `ktor-serialization-kotlinx-json`. `authenticate`, `jwt` og `JwkProviderBuilder` trenger `io.ktor:ktor-server-auth` og `io.ktor:ktor-server-auth-jwt`. Sistnevnte drar med `jwks-rsa` og `java-jwt`.
+Hvis "ingen Gradle" betyr ingen endring i byggefilen, kompilerer ikke planen. Dette må avklares. Bruk samme versjon som resten av Ktor (3.0.x).
+
+**3. Medium: utløp er dekket, men bare hvis claimet kreves**
+`java-jwt` sjekker `exp` bare når claimet finnes. `withClaimPresence("exp")` er derfor nødvendig, og planen har det. `nbf` og `iat` sjekkes automatisk hvis de finnes. Ikke legg inn `acceptExpiresAt` eller stor leeway; null eller noen få sekunder er nok.
+Algoritmen hentes fra JWK-en (RS256) via `kid`, og tokens uten `kid` avvises. Det er greit.
+
+**4. Medium: konfig fra miljøet må stoppe oppstart hvis den mangler (`App.kt`)**
+Nais injiserer `TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI` og `TOKEN_X_CLIENT_ID` når `tokenx.enabled: true` er satt, så navnene er riktige. Les dem med `System.getenv(..) ?: error(..)`.
+- Ingen standardverdier, ingen tom streng og ingen hardkodet issuer eller JWKS-URL. Bruk `URL(System.getenv("TOKEN_X_JWKS_URI"))` i stedet for en egen "eksplisitt HTTPS"-konstant som kan gli bort fra miljøet. Avvis gjerne verdien hvis den ikke starter med `https://`.
+- `TOKEN_X_CLIENT_ID` (`<cluster>:demo:demo-tjeneste`) er riktig verdi for `withAudience`.
+- Velg ikke for streng rate limit på JWKS-oppslag. Ellers kan nøkkelrotasjon gi en periode med 401. For eksempel `cached(10, 24h)` og `rateLimited(10, 1, MINUTES)`.
+
+## Klienttilgang
+
+**5. Lav: `accessPolicy` holder, sjekk i koden er valgfri**
+- `inbound.rules: [{application: demo-frontend, namespace: demo}]` uten `cluster` betyr samme cluster. TokenX utsteder bare tokens til apper i denne listen. Når `aud` valideres, er det i praksis bare demo-frontend som slipper inn. Det oppfyller kravet.
+- Hvis dere vil ha forsvar i dybden, kan koden i tillegg sjekke `client_id == "<cluster>:demo:demo-frontend"` med eksakt match.
+- demo-frontend trenger en egen `outbound`-regel til `demo-tjeneste` i sitt eget manifest. Ellers feiler token-vekslingen og nettverkskallet.
+- Utvid aldri regelen med `*` eller med flere namespaces eller apper. Det ville vært et kritisk funn.
+
+**6. Lav: ingen krav til innloggingsnivå (`acr`) – må avgjøres**
+Tokenet tar med `acr` fra ID-porten. Fordi svaret er statisk og uten personopplysninger, er det greit å ikke kreve et nivå. Hvis endepunktet senere skal returnere ekte oppgaver, bør dere kreve `acr = idporten-loa-high` og sjekke at brukeren eier ressursen (`pid`).
+
+## Feil i dagens kode, utenfor sikkerhet
+
+`nais.yaml` peker på `/internal/isalive` og `/internal/isready`, men disse rutene finnes ikke. Poden blir aldri klar, så den kan ikke deployes uten nye probe-ruter, selv om planen sier "ingen nye probes". Hvis rutene legges til, må de ligge utenfor `authenticate("tokenx")`.
+
+## Det planen gjør riktig
+
+- `authenticate("tokenx")` ligger bare rundt GET-ruten.
+- Ingen nye logger. Dagens `println` logger bare `maksAntall`, ingen personopplysninger.
+- `iss` og `aud` sjekkes med verdier fra miljøet.
+- `exp` er gjort obligatorisk.
+- Inngående `accessPolicy` er begrenset til én app og ett namespace.
+
+## Det som gjenstår å avgjøre
+
+1. Om `ktor-server-auth` og `ktor-server-auth-jwt` kan legges til i `build.gradle.kts`.
+2. Om probe-feilen skal fikses i samme endring.
+
+Punkt 1 (`validate`) og punkt 4 (stopp ved manglende konfig) kan legges rett inn i planen.
+
+**Fase 3 · Gjennomgang:** Ktor trenger både auth- og JWT-avhengigheten på eksisterende versjon. Signatur, issuer, audience og utløp håndheves i appen. Nais begrenser hvilke apper som kan nå den. Manifestet peker allerede på to prober som ikke finnes i rutingen. Jeg lar den feilen stå utenfor endringen. Det er ingen UI-endring.
+
+**Fase 4 · Leveranse:** Jeg legger inn Ktor-endringen først, deretter Nais-regelen. Jeg kjører ikke Gradle.
+
+ ● Edit  Edit build.gradle.kts (+2)  Edit src/main/kotlin/no/nav/demo/App.kt (+31)  Edit src/main/k…
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 46 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 22 lines read
+
+ ● Read build.gradle.kts 14 lines read
+
+ ● Edit  Edit nais.yaml (+7)
+
+ ● update_todo todos: "- [x] Avklare repoets oppsett og planlegge TokenX - [x] Gj… TODO list updated
+
+ YM Read nais.yaml 19 lines read
+
+ / Search "get\("/api/oppgaver"\)|authenticate\("tokenx"\)|jwt\("tokenx"\)|/internal/… 5 lines found
+
+ ● update_todo todos: "- [x] Avklare repoets oppsett og planlegge TokenX - [x] Gj… TODO list updated
+
+`GET /api/oppgaver` krever nå et gyldig TokenX-token. Ktor validerer signatur, issuer, audience og utløp, og svarer `401` ved manglende eller ugyldig token. Oppgaveresponsen er uendret, og endringen legger ikke til lagring eller logging.
+
+`nais.yaml` aktiverer TokenX og tillater bare `demo-frontend` i namespace `demo`. Gradle ble ikke kjørt. Manifestets eksisterende liveness- og readiness-prober peker fortsatt på ruter som ikke finnes.
+
+Krever menneskelig review før merge.
+

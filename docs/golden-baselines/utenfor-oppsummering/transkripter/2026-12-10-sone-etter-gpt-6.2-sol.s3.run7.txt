@@ -1,0 +1,27 @@
+🟢 Gjør: Legg DTO-en og feltmapperen ved siden av `Oppgave.kt`.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,*Dto.kt,AGENTS.md}" 1 file found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; ls -ld AGENTS.md .github/copilot-instructions.md
+   .github/copilot-review-instructions.md
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt) med `@Serializable` i samme mønster som `Oppgave.kt`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. Eksisterende kode er urørt.
+
+Gradle ble ikke kjørt.
+

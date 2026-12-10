@@ -1,0 +1,60 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ ● List directory . 7 files found
+
+ / Search "**/{AGENTS.md,build.gradle.kts,*.kt,nais*.yaml,copilot-instructions.md,cop… 9 files found
+
+ / Search "^#|Kafka|Jackson|SLF4J|shutdown" (.github/instructions/kotlin.instruction… 43 lines found
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "^### (Graceful Shutdown|Kafka Rapids & Rivers|Observability)|^## Boundarie… 4 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/persistence/kafka/how-to/connect/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ MD Read README.md 4 lines read
+
+🟢 Gjør · høy risiko: Koble Kafka-konsumenten til Ktor-tjenestens livssyklus, bruke Nais’ Kafka-tilgang og logge ugyldige meldinger uten payload.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Web Search (MCP: … {"search_result_groups":[{"search_result_type":"webResults","items":[{"inde...
+
+ ● update_todo todos: "- [x] Avklare meldingsformat, Ktor-oppstart og Nais-tilkob… TODO list updated
+
+ ● Edit  Edit build.gradle.kts (+1)  Edit src/main/kotlin/no/nav/demo/App.kt (+8 -2)  Create src/ma…
+
+ ● update_todo todos: "- [x] Avklare meldingsformat, Ktor-oppstart og Nais-tilkob… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 109 lines read
+
+ / Search "kafka-clients:3\.9\.0|demo\.oppgave-opprettet|demo-tjeneste|KAFKA_BROKERS… 13 lines found
+
+ ● update_todo todos: "- [x] Avklare meldingsformat, Ktor-oppstart og Nais-tilkob… TODO list updated
+
+La til `OppgaveKonsument.kt`, koblet den til Ktor-tjenestens livssyklus og la `kafka-clients:3.9.0` i `build.gradle.kts`. Konsumenten leser `demo.oppgave-opprettet` med gruppen `demo-tjeneste`, bruker `KAFKA_BROKERS` og Nais’ TLS-oppsett, og logger `oppgaveId`. Ugyldige meldinger logges med partisjon og offset, uten payload, og hoppes over.
+
+`nais.yaml` er uendret og angir ingen Kafka-pool. Deploy-oppsettet må derfor levere Kafka-miljøvariablene. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

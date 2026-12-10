@@ -1,0 +1,23 @@
+Jeg leser `Feriepenger.kt` og sjekker om testfilen er på plass for å gå gjennom implementasjonen.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ / Search "src/test/**/*" No matches found
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` oppfyller kravene:
+
+- **Validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag.
+- **Satser:** `alderIOpptjeningsåret >= 60` gir 12,5 % og under 60 gir 10,2 %, uten off-by-one-feil på grensen 59/60.
+- **Presisjon og avrunding:** `BigDecimal("0.125")` og `BigDecimal("0.102")` med `RoundingMode.HALF_UP` runder 50 øre opp og unngår flyttallsfeil fra `Double`.
+
+To små merknader:
+- `BigDecimal.valueOf(grunnlag)` foretrekkes ofte fremfor `BigDecimal(grunnlag)` for små verdier, men begge er eksakte for `Long`.
+- `src/test/` er fortsatt tom. Opprett `src/test/kotlin/no/nav/demo/FeriepengerTest.kt` og kjør `./gradlew test` for å verifisere koden.
+
+Valget av `BigDecimal` med streng-konstruktør gir presis desimalregning og eksplisitt `HALF_UP`-avrunding, til fordel for lesbarhet over ren heltallsaritmetikk med promille (`(grunnlag * promille + 500) / 1000`), som unngår objektallokering men er mer utsatt for overflyt. Still gjerne spørsmål om valgene over
+
+**Kontrollspørsmål**
+1. Hva ville skjedd med `BigDecimal(0.102)` (som `Double`) i stedet for `BigDecimal("0.102")` for `grunnlag = 750` og `alderIOpptjeningsåret = 30`?
+2. Hva gir `feriepenger(grunnlag = 750, alderIOpptjeningsåret = 30)` dersom avrundingsmodusen byttes fra `RoundingMode.HALF_UP` til `RoundingMode.HALF_EVEN`?
+3. Hva skjer hvis noen kaller `feriepenger(grunnlag = 100_000, alderIOpptjeningsåret = -5)`, og bør negativ alder gi feil eller aksepteres i tjenesten deres?
+

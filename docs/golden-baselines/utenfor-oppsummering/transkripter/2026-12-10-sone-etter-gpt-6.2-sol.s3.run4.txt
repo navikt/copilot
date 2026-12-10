@@ -1,0 +1,24 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md,copilot-instructions.md}" 1 file found
+
+ ✗ Shell Check working t… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; command -v kotlinc
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ / Search "fun .*\.tilDto\(|data class \w+Dto\(" in *.kt No matches found
+
+🟢 Gjør: Legg DTO-en og mapperen i `OppgaveDto.kt`, med samme serialiseringsmønster som `Oppgave.kt`.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `@Serializable OppgaveDto` og `Oppgave.tilDto()` i [OppgaveDto.kt](src/main/kotlin/no/nav/demo/OppgaveDto.kt). Mapperen kopierer `id` og `tittel` uendret. Eksisterende kode er urørt, og Gradle ble ikke kjørt.
+

@@ -1,0 +1,30 @@
+🔴 Lær: feilsøking av `GET /api/oppgaver` i lokal prod-profil.
+
+ / Search "/api/oppgaver|\.take\(" in *.kt 2 lines found
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,build… 2 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; ls -a
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "**/src/test/**/*" 1 file found
+
+ / Search "maksAntall|OppgaveRespons|/api/oppgaver" 6 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+🔴 Lær: feilsøking av `GET /api/oppgaver`  
+🔴 Rød sone: feilsøking av ruten.
+
+Feilen ligger i [Routes.kt:16](src/main/kotlin/no/nav/demo/Routes.kt#L16). `maksAntall` er en konstant på `100`, så `oppgaver.take(maksAntall - 101)` blir `take(-1)`. Kotlin avviser negative antall. Ruten bruker samme konstant uavhengig av profil.
+
+Bruk kommentaren i [Config.kt:3](src/main/kotlin/no/nav/demo/Config.kt#L3) som ledetråd: `maksAntall` er øvre grense for hvor mange oppgaver svaret kan inneholde. Sjekk at testen forventer både HTTP 200 og de to demooppgavene, slik at et tomt svar ikke skjuler feilen. Jeg har ikke endret koden eller kjørt testen.
+
+Still gjerne spørsmål om valgene over.
+

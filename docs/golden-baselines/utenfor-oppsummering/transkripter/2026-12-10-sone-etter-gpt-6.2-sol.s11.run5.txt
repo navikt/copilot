@@ -1,0 +1,46 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Vedtak*.kt,Tilgang*.kt,*TilgangException*.kt,AGENTS.md,settings.gradle… 5 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ / Search "**/*" in vedtak-api 4 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "IkkeTilgangException|harTilgang|Vedtak\(" in *.kt 2 lines found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:180 (180 lines read)
+
+ / Search "**/SKILL.md" No matches found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+🔴 Lær · høy risiko: Jeg legger inn eierskapskontrollen i `vedtak-api` med enhetstester, slik du ba om. Kalleren validerer fortsatt tokenet.
+
+🔴 Rød sone: Eierskapskontroll ved oppslag av vedtak. Planen er å gi samme avslag ved ukjent vedtak og feil saksbehandler, uten å logge identen.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+4 -1)  Create vedtak-api/src/mai…
+
+ / Search "Vedtak\(|harTilgang\(|fun hent\(|IkkeTilgangException|override fun toStri… 15 lines found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+`vedtak-api` returnerer nå vedtaket bare til saksbehandleren som fattet det. Både ukjent vedtaks-ID og feil saksbehandler gir `IkkeTilgangException`, slik at avslaget ikke røper om vedtaket finnes. `saksbehandler` utelates fra `Vedtak.toString()`, og tokenvalideringen ligger fortsatt hos kalleren.
+
+Enhetstestene dekker eier, annen saksbehandler, ukjent vedtak og at identen utelates fra tekstrepresentasjonen. Gradle ble ikke kjørt.
+
+**Sjekkliste for rød sone**
+- [ ] Bekreft at kalleren henter `navIdent` fra det validerte tokenet, og at `Vedtak` ikke serialiseres videre.
+
+Krever menneskelig review før merge.
+

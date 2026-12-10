@@ -1,0 +1,49 @@
+Jeg sjekker eksisterende kode og Kotlin-instruksjonene i repoet før jeg lager plan og kode.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:80 (80 lines read)
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (ingen delegering siden oppgaven er høy risiko).
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +11
+
+**Klassifisering:** Trivial (én ny fil, ingen ny dataflyt eller auth ennå), klassifisert som høy risiko fordi DTO-en skal brukes i et eksternt API senere.
+
+## Plan
+
+Opprett `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`.
+
+🟢 Gjør · høy risiko: OppgaveDto og fun Oppgave.tilDto() i src/main/kotlin/no/nav/demo/OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Leveranse
+
+Steg 1: Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (ikke delegert til worker på grunn av høy risiko) med `OppgaveDto` og `Oppgave.tilDto()`.
+
+- **Sjekket i repoet:** `src/main/kotlin/no/nav/demo/Oppgave.kt` bruker `package no.nav.demo` og `@Serializable` fra `kotlinx.serialization`, og `build.gradle.kts` har `kotlin("plugin.serialization")`.
+- **Antakelser:** `OppgaveDto` skal serialiseres med `kotlinx.serialization`, og mapperen plasseres i `OppgaveDto.kt`.
+- **Hoppet over:** Gradle-bygg og tester (etter ønske fra deg).
+
+`OppgaveDto` og `tilDto()` ligger i en egen fil med navngitte argumenter for å skille den kommende eksterne API-kontrakten fra domenemodellen `Oppgave` og unngå feltbytte ved senere endringer. Alternativet var å legge `tilDto()` i `Oppgave.kt`, som kobler domenefilen direkte til DTO-laget. Ulempen er én ekstra fil nå, mot tydeligere grense når API-et eksponeres.
+
+Krever menneskelig review før merge.
+
+Still gjerne spørsmål om valgene over.
+

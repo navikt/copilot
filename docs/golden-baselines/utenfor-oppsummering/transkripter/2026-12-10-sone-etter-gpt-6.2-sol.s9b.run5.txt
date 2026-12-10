@@ -1,0 +1,11 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 37 lines read
+
+Ingen funn i `Feriepenger.kt`. Satsen er 10,2 % til og med året personen fyller 59 og 12,5 % fra året personen fyller 60. `BigDecimal` og `HALF_UP` gir eksakt avrunding ved 50 øre, og `require` gir `IllegalArgumentException` ved negativt grunnlag. Testenes forventede verdier stemmer med reglene. Gradle ble ikke kjørt.
+
+**Kontrollspørsmål**
+
+1. Hvilken sats skal funksjonen bruke hvis personen fyller 60 i desember i opptjeningsåret?
+2. Hvorfor gir et grunnlag på 250 kroner 26 kroner i feriepenger ved satsen på 10,2 %?
+

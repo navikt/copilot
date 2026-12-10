@@ -1,0 +1,180 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.ApplicationStopPreparing
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val konsument = OppgaveKonsument()
+    val server = embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+    }
+    try {
+        konsument.use {
+            server.monitor.subscribe(ApplicationStopPreparing) { konsument.stopp() }
+            server.start(wait = false)
+            it.kjor()
+        }
+    } finally {
+        if (!konsument.stopper) server.stop(5_000, 10_000)
+    }
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.logging.Level.INFO
+import java.util.logging.Level.WARNING
+import java.util.logging.Logger
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.apache.kafka.clients.CommonClientConfigs
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.serialization.StringDeserializer
+
+internal class OppgaveKonsument : AutoCloseable {
+    private val kafka = KafkaConsumer(kafkaConfig(), StringDeserializer(), StringDeserializer())
+    private val lukket = CountDownLatch(1)
+
+    @Volatile
+    var stopper = false
+        private set
+
+    fun kjor() {
+        try {
+            kafka.subscribe(listOf(TOPIC))
+            while (!stopper) {
+                val meldinger = kafka.poll(Duration.ofSeconds(1))
+                for (melding in meldinger) {
+                    val oppgaveId = lesOppgaveId(melding.value())
+                    if (oppgaveId == null) {
+                        logg.log(
+                            WARNING,
+                            "Hopper over ugyldig melding fra {0}, partisjon={1}, offset={2}",
+                            arrayOf(TOPIC, melding.partition().toString(), melding.offset().toString()),
+                        )
+                    } else {
+                        logg.log(INFO, "Oppgave opprettet: oppgaveId={0}", oppgaveId)
+                    }
+                }
+                if (!meldinger.isEmpty()) kafka.commitSync()
+            }
+        } catch (e: WakeupException) {
+            if (!stopper) throw e
+        }
+    }
+
+    fun stopp() {
+        if (lukket.count == 0L) return
+        stopper = true
+        kafka.wakeup()
+        if (!lukket.await(10, TimeUnit.SECONDS)) {
+            logg.log(WARNING, "Kafka-konsumenten lukket ikke innen 10 sekunder")
+        }
+    }
+
+    override fun close() {
+        try {
+            kafka.close(Duration.ofSeconds(5))
+        } finally {
+            lukket.countDown()
+        }
+    }
+}
+
+private const val TOPIC = "demo.oppgave-opprettet"
+private val logg = Logger.getLogger(OppgaveKonsument::class.java.name)
+
+private fun kafkaConfig(): Map<String, Any> {
+    val passord = miljoVariabel("KAFKA_CREDSTORE_PASSWORD")
+    return mapOf(
+        ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to miljoVariabel("KAFKA_BROKERS"),
+        ConsumerConfig.GROUP_ID_CONFIG to "demo-tjeneste",
+        ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
+        ConsumerConfig.AUTO_OFFSET_RESET_CONFIG to "earliest",
+        CommonClientConfigs.SECURITY_PROTOCOL_CONFIG to "SSL",
+        SslConfigs.SSL_KEYSTORE_TYPE_CONFIG to "PKCS12",
+        SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG to miljoVariabel("KAFKA_KEYSTORE_PATH"),
+        SslConfigs.SSL_KEYSTORE_PASSWORD_CONFIG to passord,
+        SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG to "JKS",
+        SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG to miljoVariabel("KAFKA_TRUSTSTORE_PATH"),
+        SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG to passord,
+    )
+}
+
+private fun miljoVariabel(navn: String): String =
+    checkNotNull(System.getenv(navn)?.takeIf { it.isNotBlank() }) { "Mangler miljovariabelen $navn" }
+
+internal fun lesOppgaveId(verdi: String?): String? {
+    if (verdi == null) return null
+    val melding = try {
+        Json.parseToJsonElement(verdi) as? JsonObject
+    } catch (_: SerializationException) {
+        return null
+    }
+    val id = melding?.get("oppgaveId") as? JsonPrimitive
+    return id?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveKonsumentTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class OppgaveKonsumentTest {
+    @Test
+    fun `leser oppgave-ID selv om meldingen har andre felter`() {
+        assertEquals("oppgave-123", lesOppgaveId("""{"oppgaveId":"oppgave-123","versjon":1}"""))
+    }
+
+    @Test
+    fun `avviser meldinger uten en gyldig oppgave-ID`() {
+        listOf(
+            null,
+            """{"oppgaveId":""",
+            """["oppgave-123"]""",
+            """{}""",
+            """{"oppgaveId":null}""",
+            """{"oppgaveId":123}""",
+            """{"oppgaveId":" "}""",
+            """{"oppgaveId":"oppgave-123\nny logglinje"}""",
+        ).forEach { assertNull(lesOppgaveId(it)) }
+    }
+}
+

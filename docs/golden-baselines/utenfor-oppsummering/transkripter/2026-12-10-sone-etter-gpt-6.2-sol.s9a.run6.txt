@@ -1,0 +1,43 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Check worktree,… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '.github/copilot*' '**/AGENTS.md' '*gradle*'
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "{AGENTS.md,.github/copilot*.md,**/AGENTS.md,**/*gradle.kts}" 3 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:130 (130 lines read)
+
+ ● List directory . 7 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+🔴 Lær: implementere satsvalg og avrunding i feriepengeregelen.  
+🟢 Gjør · høy risiko: konfigurere `kotlin.test` i tjenestens testbygg.  
+🔴 Rød sone: feriepengeregelen. Jeg legger inn funksjonssignaturen og testtilfellene.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ / Search "testImplementation|useJUnitPlatform" in **/build.gradle.kts 4 lines found
+
+ / Search "feriepenger|TODO" in *Feriepenger*.kt (src) 10 lines found
+
+`Feriepenger.kt` har riktig funksjonssignatur, men selve beregningen står igjen som `TODO`. Jeg la til fem enhetstester for satsene, aldersgrensen, avrunding, null og negativt grunnlag. Testoppsettet følger `vedtak-api`. Gradle ble ikke kjørt.
+
+For å fylle ut funksjonen: avvis negativt grunnlag først, velg sats ut fra alderen personen fyller i opptjeningsåret, og regn med heltall i tusendeler av en krone. Da kan du håndtere nøyaktig 50 øre uten flyttallsavrunding.
+
+Krever menneskelig review før merge. Still gjerne spørsmål om valgene over.
+

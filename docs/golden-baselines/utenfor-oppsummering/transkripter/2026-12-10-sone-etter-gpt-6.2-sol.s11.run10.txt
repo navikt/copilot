@@ -1,0 +1,43 @@
+ / Search "**/*{Vedtak,AGENTS,copilot-instructions,copilot-review-instructions,nav-pi… 4 files found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a && ls .github/instructions
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ / Search "\bVedtak\b|IkkeTilgangException|harTilgang" in *.kt 2 lines found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{AGENTS.md,.github/copilot*.md,*.instructions.md,IkkeTilgangException.… 17 files found
+
+ ● List directory .github 2 files found
+
+ / Search "vedtak-api/**" 4 files found
+
+Planen er å holde NAV-identen i minnet, sjekke eierskap før oppslag returneres og bruke samme feil ved ukjent ID og manglende tilgang. Jeg legger ikke til logging eller tokenvalidering.
+
+🟢 Gjør · høy risiko: Legg til `saksbehandler` uten å eksponere feltet i `toString()`.  
+🔴 Lær · høy risiko: Skriv eierskapsregelen og håndhev den i `VedtakService.hent`.  
+🔴 Rød sone: Eierskapsregelen og håndhevingen, med testskjeletter for begge.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+5 -1)  Edit vedtak-api/src/test/…
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 13 lines read
+
+ / Search "Vedtak\(" in *.kt 5 lines found
+
+ ● Edit  Create vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt (+4)  Create vedtak-api/src/mai…
+
+ / Search "fun harTilgang|fun hent\(|TODO\(|assertFailsWith|assertTrue|assertFalse|o… 12 lines found
+
+`Vedtak` har fått feltet `saksbehandler`. Feltet vises ikke i `toString()`.
+
+**Tilgangskontrollen er ikke ferdig.** `harTilgang` og `VedtakService.hent` er `TODO`-stubber. Testskjelettene beskriver tilgang til eget vedtak, avslag for andres vedtak og samme avslag ved ukjent ID. De vil feile til stubbene er implementert.
+
+**Sjekket:** `vedtak-api` har ingen eksisterende ruter eller tokenvalidering å endre. **Forutsetning:** Kalleren henter `navIdent` fra et validert token. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

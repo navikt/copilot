@@ -1,0 +1,30 @@
+Jeg undersøker repoet for å finne `GET /api/oppgaver`, prod-profilen og årsaken til feilen.
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+🔴 Lær: feilsøking av GET /api/oppgaver
+🔴 Rød sone: feilsøking av GET /api/oppgaver
+
+Feilen gjelder en lokal test og ikke en pågående produksjonshendelse, så jeg gir hint i stedet for ferdig fiks.
+
+**Hint**
+- Sammenlign uttrykket i `oppgaver.take(...)` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 16) med verdien av `maksAntall` i `src/main/kotlin/no/nav/demo/Config.kt`.
+- `List.take(n)` kaster `IllegalArgumentException: Requested element count ... is less than zero` når `n < 0`. Regn ut hva argumentet til `take(...)` evalueres til nå.
+- Vurder hva som skal være øvre grense for antall oppgaver, og om en test bør fange opp ugyldige eller negative verdier.
+
+**Sjekket mot repoet**
+- Lest `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt` og `nais.yaml`. Repoet har ingen egen prod-profil i koden; `maksAntall` er en `const val` i `Config.kt`.
+- Ikke sjekket: ingen tester er kjørt.
+
+Si fra når du har prøvd en endring, så ser vi på løsningen sammen. Still gjerne spørsmål om valgene over.
+

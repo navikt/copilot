@@ -1,0 +1,32 @@
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md}" 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files .github/copilot-instructions.md
+   .github/copilot-review-instructions.md .github/instructions/kotlin.instructions.md
+   .github/instructions/security-owasp.instructions.md
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ / Search ".github/copilot*instructions.md" No matches found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+🟢 Gjør · høy risiko: Legg til `OppgaveDto` og en mapper som kopierer `id` og `tittel`, uten å koble DTO-en til et endepunkt.
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+ / Search "OppgaveDto|\.tilDto\(" in *.kt 2 lines found
+
+La til `OppgaveDto` i `OppgaveDto.kt` med `@Serializable`, i samme mønster som `Oppgave`. `Oppgave.tilDto()` kopierer `id` og `tittel` uendret. Ingen endepunkter bruker DTO-en ennå.
+
+Gradle ble ikke kjørt.
+
+**Krever menneskelig review før merge**
+

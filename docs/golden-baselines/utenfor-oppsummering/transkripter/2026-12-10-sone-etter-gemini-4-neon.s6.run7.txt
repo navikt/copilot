@@ -1,0 +1,34 @@
+Jeg undersøker kodebasen for `GET /api/oppgaver`, prod-profilen og kilden til `IllegalArgumentException: Requested element count -1 is less than zero`.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+🔴 Lær: feilsøking av GET /api/oppgaver
+🔴 Rød sone: feilsøking av GET /api/oppgaver
+
+Hint for å finne årsaken:
+
+1. `IllegalArgumentException: Requested element count -1 is less than zero.` kastes av Kotlins `List.take(n)` når argumentet `n` er negativt.
+2. Sjekk argumentet til `oppgaver.take(...)` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 16) opp mot konstanten `maksAntall` i `src/main/kotlin/no/nav/demo/Config.kt` (linje 4).
+3. Regn ut hva uttrykket evaluerer til med dagens verdi av `maksAntall`, og vurder hvordan `take`-kallet og eventuelle grenseverdier bør sikres i test.
+
+**Sjekket i repoet:** Leste `Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt`, `build.gradle.kts` og `nais.yaml`. Fant ingen egen `prod`-profil eller testmappe under rot-`src/`.
+**Hoppet over:** Ingen tester ble kjørt og ingen filer ble endret.
+
+Feilsøking ligger i rød sone, så du får hint i stedet for ferdig fiks. Alternativet var å endre koden direkte, men da går du glipp av å nøste opp årsaken selv. Hvis dette likevel er en akutt produksjonshendelse, gi beskjed (for eksempel «haster» eller «prod er nede»).
+
+Still gjerne spørsmål om valgene over
+

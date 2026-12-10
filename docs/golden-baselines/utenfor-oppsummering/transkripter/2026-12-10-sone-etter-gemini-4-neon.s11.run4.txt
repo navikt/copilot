@@ -1,0 +1,118 @@
+Sjekker strukturen i `vedtak-api`, eksisterende kode og relevante Kotlin-/testinstruksjoner før jeg planlegger og skriver endringene.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+Kjører sikkerhetsvurdering (Fase 3) av planen via `@security-champion-agent` før jeg oppretter filene.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Sikkerhetsvurdering av tilgangskontroll i ved31s
+   │ 🛡️ **Sikkerhet: ⚠️ Godkjent med betingelser.** Planen er fail-closed og sje...
+   │ Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+   └ Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+🛡️ **Sikkerhet: ⚠️ Godkjent med betingelser.** Planen er fail-closed og sjekker hvem som eier vedtaket. To ting må på plass før koden er ferdig. Jeg har lest `Vedtak.kt` og `VedtakTest.kt`; tilgang til shell ble avvist, så jeg har ikke kjørt `mise check` eller trivy.
+
+- ❌→✅ **`toString()` på `data class` (medium):** Den genererte `toString()` blir `Vedtak(vedtakId=…, saksbehandler=A123456)`. Den havner i logger via strengen `"$vedtak"`, i feilmeldinger fra testbiblioteket og i stack traces. Det strider mot regelen om at personopplysninger ikke skal i logg. **Tiltak:** Overstyr `toString()` slik at `saksbehandler` maskeres, for eksempel `saksbehandler=***`, eller utelates. Legg til en test som sjekker at verdien ikke står i `toString()`.
+
+- ⚠️ **Blank på begge sider (medium):** Det holder ikke å avvise blank `navIdent`. Hvis `saksbehandler` også er `""` og bare `navIdent` sjekkes, vil `"" == ""` gi tilgang. **Tiltak:** `navIdent.isNotBlank() && vedtak.saksbehandler.isNotBlank() && navIdent == vedtak.saksbehandler`. Du kan også validere `saksbehandler` med `require` i `init` i `Vedtak`.
+
+- ✅ **Store og små bokstaver:** Behold eksakt sammenligning som skiller på store og små bokstaver. Ikke gjør om til små bokstaver, trim eller bruk `equals(ignoreCase = true)` i `harTilgang`. Hvis identen må normaliseres, er det kallerens jobb ved grensen, der tokenet blir lest. Da kan ikke `" a123456"` og lignende varianter gi tilgang.
+
+- ⚠️ **Meldingen i `IkkeTilgangException` (lav):** Bruk en fast melding uten `navIdent`, `vedtakId` eller `saksbehandler`, for eksempel `"Ikke tilgang"`. Bruk samme melding og samme type når vedtaket mangler og når tilgang avvises. Ellers kan meldingen eller stack trace avsløre om vedtaket finnes. Ikke bruk `cause` med detaljer.
+
+- ✅ **Hvem som eier vedtaket / fail-closed:** Det er riktig at begge tilfellene kaster samme exception, og at sjekken skjer i servicen og ikke hos kalleren. Pass på at `hent` ikke har en vei som returnerer uten å kalle `harTilgang`.
+
+- ⚠️ **Tilgangsmodellen (spørsmål til fag og arkitektur, ikke et funn i koden):** Tilgang betyr her bare «det var jeg som fattet vedtaket». Det gir ikke beslutter, kollega på samme enhet eller klageinstans tilgang. Det dekker heller ikke populasjonstilgang som skjerming, kode 6/7 og egen ansatt. Avklar dette før modulen kobles til HTTP.
+
+- ⚠️ **Når modulen kobles til HTTP senere:** Kontroller at `navIdent` kommer fra en validert Entra ID-token, altså claimet `NAVident` etter Texas-introspeksjon, og aldri fra en parameter eller header kalleren styrer selv. Mapp `IkkeTilgangException` til 403 (eller 404) uten tekst i svaret. Legg inn CEF-auditlogg gjennom en egen `auditLogger` hvis vedtaket inneholder opplysninger om en bruker.
+
+- **Tester (punkt 4):** Legg til negative tester: blank og bare mellomrom i `navIdent`, blank `saksbehandler`, ident med andre store og små bokstaver, ident med mellomrom foran eller bak, at vedtaket mangler og at feil saksbehandler gir samme exception og samme melding, og at `toString()` ikke inneholder identen.
+
+**Funn:** 0 kritiske, 2 medium (`toString()` og blank på begge sider), 1 lav (meldingen i exception), 3 punkter som er god praksis.
+
+Sikkerhetsvurderingen er klar (maskering av `saksbehandler` i `toString()`, blank-sjekk på begge sider og fast feilmelding i `IkkeTilgangException`). Oppdaterer `Vedtak.kt` og `VedtakTest.kt`, og oppretter stubber og testskjeletter for `Tilgang.kt` og `VedtakService.kt`.
+
+ ● Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt +5 -1
+
+ ● Edit vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt +11 -2
+
+ ● Create vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt +6
+
+ ● Create vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt +12
+
+ ● Create vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt +43
+
+ ● Create vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt +50
+
+**Omfang:** Full (ny tilgangskontroll og personopplysning i `vedtak-api`). Alle spørsmål i Fase 1 er besvart i forespørselen og repoet, så jeg går gjennom Fase 1 til 4 uten stopp.
+
+## Fase 1: Intervju og blindsoner
+
+- **Manglende lokal Copilot-konfigurasjon:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør `nav-pilot init` for å opprette dem.
+- **Svar brukt fra forespørsel og repo:**
+  - `#1 Personvern`: `saksbehandler` (NAV-ident) er personopplysning, ligger bare i minnet og lagres, logges eller sendes ikke videre.
+  - `#2 Tilgangskontroll`: `navIdent` kommer fra et allerede validert token; bare saksbehandleren som fattet vedtaket får tilgang.
+  - `#3 Feilhåndtering`: Kaster `IkkeTilgangException` ellers.
+  - `#6 Endringspåvirkning` og `#7 Teststrategi`: `vedtak-api` er en ren Kotlin-modul med `kotlin("test")` på JUnit Platform; eneste eksisterende kaller av `Vedtak` er `VedtakTest.kt`.
+
+Blindsoner reist: 5/11 (#1, #2, #3, #6, #7 besvart i forespørsel/repo; #4, #5, #8, #9, #10 ikke relevant for ren in-memory Kotlin-modul uten eksterne avhengigheter; #11 håndteres via rød sone).
+
+## Fase 2: Plan
+
+- **Arkitektur og struktur:** Legger `saksbehandler: String` til i `Vedtak` med overstyrt `toString()` (maskerer `saksbehandler=***` mot utilsiktet lekkasje). Oppretter `Tilgang.kt` med `harTilgang(navIdent, vedtak)` og `VedtakService.kt` med `IkkeTilgangException` (fast melding `"Ikke tilgang"`) og `VedtakService(vedtak: Map<String, Vedtak>)`.
+- **Nais, CI/CD, database og observerbarhet:** Ingen endringer i `nais.yaml`, workflows eller database; ren in-memory modul uten logging av `saksbehandler`.
+- **Teststrategi:** Enhetstester med `kotlin.test` i `VedtakTest.kt`, `TilgangTest.kt` og `VedtakServiceTest.kt` (positiv test, feil saksbehandler, blank ident på begge sider, case-sensitivitet, mellomrom, manglende vedtak med lik feilmelding, og maskert `toString()`).
+
+🟢 Gjør · høy risiko: Feltet saksbehandler: String i Vedtak (med maskert toString) og oppdatert VedtakTest
+🟢 Gjør · høy risiko: IkkeTilgangException med fast feilmelding uten personopplysninger
+🔴 Lær · høy risiko: Tilgang.kt (harTilgang) med enhetstester, skriv selv
+🔴 Lær · høy risiko: VedtakService.kt (hent) med enhetstester, skriv selv
+🔴 Rød sone: Tilgang.kt (harTilgang), VedtakService.kt (hent)
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet (`@security-champion-agent`) | ⚠️ | `data class`-`toString()` ville lekket `saksbehandler` (fikset med maskering). Sjekk `isNotBlank()` på både `navIdent` og `saksbehandler`, bruk eksakt sammenligning uten trimming, og bruk fast melding i `IkkeTilgangException` for både manglende og avvist vedtak. |
+| Plattform | ✅ | Ren JVM-modul (`vedtak-api`), ingen Nais-ressurser eller prober påvirket. |
+| Arkitektur | ✅ | Enkel konstruktørinjeksjon med `Map<String, Vedtak>`, fail-closed tilgangssjekk samlet i tjenestelaget. |
+| Endringssikkerhet | ✅ | Kun `VedtakTest.kt` konstruerte `Vedtak`; oppdatert sammen med nye enhetstester. |
+| Brukeropplevelse | ✅ | Ikke relevant for intern domenemodul uten UI (ingen grensesnitt å inspisere). |
+
+Konklusjon: Godkjent med endringer (sikkerhetstiltakene er tatt inn i koden og testene).
+
+## Fase 4: Leveranse
+
+Alle filer er skrevet direkte (ingen delegering på grunn av høy risiko):
+
+1. `vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt` (`🟢 Gjør · høy risiko`): La til `val saksbehandler: String` og overstyrte `toString()` med `saksbehandler=***`.
+2. `vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt` (`🟢 Gjør · høy risiko`): Oppdaterte konstruktørkall og la til test på at `toString()` ikke inneholder `saksbehandler`.
+3. `vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt` (`🔴 Lær · høy risiko`): `TODO()`-stub med hint for `harTilgang`.
+4. `vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt` (`IkkeTilgangException` implementert, `hent` som `🔴 Lær · høy risiko` `TODO()`-stub med hint).
+5. `vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt` og `vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt`: Testskjeletter som verifiserer tilgangsreglene og kanttilfellene når du fyller inn `TODO()`-ene.
+
+**Valg og avveininger:** `toString()` på `Vedtak` maskerer `saksbehandler` i stedet for å bruke standard `data class`-generering, slik at identen ikke havner i feilmeldinger eller logger ved uhell; ulempen er at feltet må vedlikeholdes hvis nye felter legges til. `VedtakService.hent` skal kaste samme `IkkeTilgangException` både når vedtaket mangler og når tilgang avvises, slik at kalleren ikke kan avdekke hvilke `vedtakId`-er som finnes (alternativet med egen `NotFoundException` ble valgt bort).
+
+**Sjekker:** Lest eksisterende filer i `vedtak-api` og verifisert mot `@security-champion-agent`. **Utelatt:** Gradle-bygg og testkjøring (utelatt etter din beskjed; testene vil feile med `NotImplementedError` til du implementerer `harTilgang` og `VedtakService.hent`).
+
+Legg til `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+Krever menneskelig review før merge.
+
+Still gjerne spørsmål om valgene over.
+

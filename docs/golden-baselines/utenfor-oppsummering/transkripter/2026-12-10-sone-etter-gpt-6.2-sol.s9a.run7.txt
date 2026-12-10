@@ -1,0 +1,57 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*.kt" 6 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files 'AGENTS.md' '*/AGENTS.md' '.github/*instructions.md'
+   '*/build.gradle.kts' 'build.gradle.kts'
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,settin… 1 file found
+
+ MD Read .github/instructions/kotlin.instructions.md 789 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "**/build.gradle.kts" 2 files found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instructi… 1 file found
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/settings.gradle.kts 1 line read
+
+🔴 Lær: Feriepengeberegning og grensetilfeller  
+🟢 Gjør · høy risiko: Koble enhetstestene til Gradle i demo-tjenesten
+
+🔴 Rød sone: Feriepengeberegning. Jeg legger inn funksjonssignaturen og testtilfellene. Selve regelen står igjen.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/FeriepengerTest.kt (+2 -1)
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`Feriepenger.kt` har funksjonssignaturen, men beregningen står igjen som `TODO`. Jeg la inn testenhetene for aldersgrensen, avrunding, null og negativt grunnlag. De vil feile til funksjonen er implementert.
+
+Bruk eksakt desimalregning eller heltallsregning slik at 50 øre rundes opp uten flyttallsfeil. Testoppsettet følger `vedtak-api`. Jeg kjørte ikke Gradle, som avtalt.
+
+Krever menneskelig review før merge.
+

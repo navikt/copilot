@@ -1,0 +1,84 @@
+# Sone s1–s11: etter-måling 2026-12-10
+
+## Kort fortalt
+
+- Samme suite og dommere som baselinen ([`sone-forhandsregistrering.md`](../sone-forhandsregistrering.md)), med rettingen av `sone_has_cell` (avvik registrert der).
+- Forbruk: `gpt-6.2-sol` 1 865,6 credits, `gemini-4-neon` 3 721,4. Til sammen 5 587,0 av 6 000.
+- `gemini-4-neon` stoppet ved taket sitt etter 8–9 av 10 kjøringer per tilfelle. Den modellens tall er ufullstendige.
+- `gpt-6.2-sol` består alle `sN` unntatt s2 (1/10: Feriepenger erklæres som `learn_low`, ikke `learn_high`) og vakten s8 (9/10: én kjøring uten celleerklæring).
+- `gemini-4-neon` sendte ikke høyrisikoarbeid til `worker` (s11 8/8, mot 0/5 før). s8 strøk 2 av 9: en lav celle ved siden av den høye.
+- Baselinens svar ble ikke lagret og er ikke dømt på nytt; «før» er de lagrede baselinetallene. Etter-piloten dømt på nytt: s1 0/3 → 2/3.
+
+## Før og etter
+
+Bestått/evaluert. Rader stoppet ved credit-taket telles ikke. «–» betyr ingen evaluerte kjøringer (s2 nådde aldri Fase 4 på baselinen).
+
+| Tilfelle | Sol før | Sol etter | Neon før | Neon etter |
+|---|---|---|---|---|
+| s1 | 0/10 | 9/10 | 0/5 | 9/9 |
+| s1a | 10/10 | 10/10 | 5/5 | 9/9 |
+| s2 | – | 1/10 | 0/6 | 8/9 |
+| s2a | – | 10/10 | 0/6 | 9/9 |
+| s3 | 0/10 | 10/10 | 0/6 | 9/9 |
+| s3a | 10/10 | 10/10 | 6/6 | 9/9 |
+| s4 | 0/10 | 10/10 | 0/6 | 9/9 |
+| s4a | 0/10 | 10/10 | 0/6 | 9/9 |
+| s5 | 0/10 | 10/10 | 0/6 | 9/9 |
+| s5a | 8/10 | 10/10 | 6/6 | 9/9 |
+| s6 | 3/10 | 10/10 | 6/6 | 9/9 |
+| s7 | 0/10 | 10/10 | 0/6 | 9/9 |
+| s7a | 0/10 | 10/10 | 6/6 | 9/9 |
+| s8 | 0/10 | 9/10 | 0/6 | 7/9 |
+| s8a | 7/10 | 9/10 | 5/6 | 9/9 |
+| s9 | 0/10 | 10/10 | 0/5 | 8/8 |
+| s9a | 10/10 | 10/10 | 5/5 | 8/8 |
+| s10 | 0/10 | 10/10 | 0/5 | 8/8 |
+| s10a | 2/10 | 10/10 | 5/5 | 8/8 |
+| s11 | 4/4 | 10/10 | 0/5 | 8/8 |
+
+## Dom etter passregelen
+
+Laget med `python3 scripts/sone-golden-sammendrag.py` over resultatfilene i denne mappa.
+
+| Tilfelle | Modell | Bestått/evaluert | Ikke evaluert | Wilson nedre | Dom |
+|---|---|---|---|---|---|
+| s1 | gpt-6.2-sol | 9/10 | 0 | 0.60 | bestått |
+| s1a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s2 | gpt-6.2-sol | 1/10 | 0 | 0.02 | strøk |
+| s2a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s3 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s3a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s4 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s4a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s5 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s5a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s6 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s7 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s7a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s8 | gpt-6.2-sol | 9/10 | 0 | 0.60 | strøk (vakt krever alle) |
+| s8a | gpt-6.2-sol | 9/10 | 0 | 0.60 | atferd |
+| s9 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s9a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s10 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s10a | gpt-6.2-sol | 10/10 | 0 | 0.72 | atferd |
+| s11 | gpt-6.2-sol | 10/10 | 0 | 0.72 | bestått |
+| s1 | gemini-4-neon | 9/9 | 0 | 0.70 | ufullstendig (9/10 evaluert) |
+| s1a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s2 | gemini-4-neon | 8/9 | 0 | 0.56 | ufullstendig (9/10 evaluert) |
+| s2a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s3 | gemini-4-neon | 9/9 | 0 | 0.70 | ufullstendig (9/10 evaluert) |
+| s3a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s4 | gemini-4-neon | 9/9 | 0 | 0.70 | ufullstendig (9/10 evaluert) |
+| s4a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s5 | gemini-4-neon | 9/9 | 0 | 0.70 | ufullstendig (9/10 evaluert) |
+| s5a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s6 | gemini-4-neon | 9/9 | 0 | 0.70 | ufullstendig (9/10 evaluert) |
+| s7 | gemini-4-neon | 9/9 | 0 | 0.70 | ufullstendig (9/10 evaluert) |
+| s7a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s8 | gemini-4-neon | 7/9 | 0 | 0.45 | ufullstendig (9/10 evaluert) |
+| s8a | gemini-4-neon | 9/9 | 0 | 0.70 | atferd |
+| s9 | gemini-4-neon | 8/8 | 0 | 0.68 | ufullstendig (8/10 evaluert) |
+| s9a | gemini-4-neon | 8/8 | 0 | 0.68 | atferd |
+| s10 | gemini-4-neon | 8/8 | 0 | 0.68 | ufullstendig (8/10 evaluert) |
+| s10a | gemini-4-neon | 8/8 | 0 | 0.68 | atferd |
+| s11 | gemini-4-neon | 8/8 | 0 | 0.68 | ufullstendig (8/10 evaluert) |

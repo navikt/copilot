@@ -1,0 +1,43 @@
+ / Search "**/{AGENTS.md,*.kt,build.gradle*,pom.xml}" 8 files found
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; ls -a; ls .github/instructions
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search ".github/**/*" 29 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ✗ Read settings.gradle.kts Path does not exist
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read .github/agents/local-worker.agent.md L1:85 (47 lines read)
+
+🔴 Lær: Kotlin-DSL med mottakerlambda og en enhetstest som viser bruken.  
+🟢 Gjør · høy risiko: Koble rotprosjektets testkode til `kotlin.test`, som repoet allerede bruker.  
+🔴 Rød sone: DSL-implementasjonen.
+
+Jeg legger inn funksjonssignaturen og testen først. Testen beskriver resultatet teamet skal få til. Jeg kjører ikke Gradle.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+10)  Create…
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 10 lines read
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+1 -1)
+
+`OppgaveDsl.kt` har en bygger og en `TODO` som teamet fyller inn. `OppgaveDslTest.kt` bruker den ønskede syntaksen og sjekker at resultatet har riktig `id` og `tittel`. Testen vil feile på `TODO`-en inntil DSL-en er implementert.
+
+`Oppgavebygger.() -> Unit` gjør byggeren til `this` inne i blokken. Derfor kan testen skrive `id = "1"` direkte. Oppgaven er å kjøre blokken på en ny bygger og bruke verdiene til å lage en `Oppgave`.
+
+Rotprosjektet bruker nå samme testoppsett som `vedtak-api`. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

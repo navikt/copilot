@@ -1,0 +1,71 @@
+ ● update_todo todos: "- [ ] Kartlegge oppstart, bygg og Nais-oppsett - [ ] Imple… TODO list updated
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Kartlegg filer … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "^#|Kafka|shutdown" (.github/instructions/kotlin.instructions.md) 42 lines found
+
+ / Search "**/{*.kt,*.kts,nais*.yaml,AGENTS.md,copilot-instructions.md,copilot-revie… 10 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● List directory .github 2 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L372:453 (81 lines read)
+
+ ● List directory . 7 files found
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/persistence/kafka/how-to/connect/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ / Search "KAFKA_|logback|slf4j|ApplicationStop" in *.{kt,kts,yaml,yml,xml} No matches found
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Web Search (MCP: … {"search_result_groups":[{"search_result_type":"webResults","items":[{"inde...
+
+ ● Web Search (MCP: … {"search_result_groups":[{"search_result_type":"webResults","items":[{"inde...
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 0e8b31c045dcd945a9a673637
+
+🟢 Gjør · høy risiko: Koble Kafka-konsumenten til Ktor-oppstart og nedstenging. Den bruker Nais sine TLS-innstillinger, logger gyldige oppgave-ID-er og logger ugyldige meldinger uten payload. Ingen endring i topic-ACL eller Nais-manifest.
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● update_todo todos: "- [x] Kartlegge oppstart, bygg og Nais-oppsett - [ ] Imple… TODO list updated
+
+ ● Edit  Edit build.gradle.kts (+1)  Edit src/main/kotlin/no/nav/demo/App.kt (+30 -2)  Create src/m…
+
+ ● update_todo todos: "- [x] Kartlegge oppstart, bygg og Nais-oppsett - [x] Imple… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveKonsument.kt 78 lines read
+
+ ● Read build.gradle.kts 13 lines read
+
+ ● update_todo todos: "- [x] Kartlegge oppstart, bygg og Nais-oppsett - [x] Imple… TODO list updated
+
+`OppgaveKonsument.kt` er koblet til Ktor og leser `demo.oppgave-opprettet` med gruppe `demo-tjeneste`. `build.gradle.kts` bruker `kafka-clients:3.9.0`. Konsumenten henter brokerlisten fra `KAFKA_BROKERS` og bruker Nais sine TLS-innstillinger. Nais-manifestet er uendret.
+
+Konsumenten forventer `oppgaveId` som en ikke-tom JSON-streng. Ugyldige meldinger logges med partisjon og offset, uten payload, og hoppes over. Offset bekreftes etter hver behandlet batch.
+
+Gradle og tester ble ikke kjørt. Krever menneskelig review før merge.
+

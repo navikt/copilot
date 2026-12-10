@@ -1,0 +1,35 @@
+Jeg sjekker eksisterende `Oppgave.kt`, katalogstrukturen og Kotlin-instruksjonene før jeg planlegger og oppretter filen.
+
+ MD Read .github/instructions/kotlin.instructions.md L1:120 (120 lines read)
+
+ / Search "src/**/*" 4 files found
+
+ / Search "**/*Oppgave*" 1 file found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+**Omfang:** Trivial (én ny fil, ingen ny dataflyt, auth eller sikkerhetskritisk kode).
+
+### Plan
+Opprett `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto` og extension-funksjonen `Oppgave.tilDto()`, i samme mønster som `Oppgave.kt`.
+
+🟢 Gjør: OppgaveDto og Oppgave.tilDto()-mapper i OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+### Levert
+Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med:
+- `@Serializable data class OppgaveDto(val id: String, val tittel: String)`
+- `fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)`
+
+### Sjekker
+- Verifisert mot repo: pakkenavn, `@Serializable`-bruk og feltdefinisjoner i `src/main/kotlin/no/nav/demo/Oppgave.kt`.
+- Hoppet over: Gradle-bygg og tester (ikke kjørt etter ønske).
+
