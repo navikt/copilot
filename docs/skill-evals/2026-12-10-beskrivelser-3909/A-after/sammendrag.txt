@@ -1,0 +1,9 @@
+resultat (gpt-6.2-sol, low, 3 kjøringer per prompt):
+  credits totalt: 211.6
+  playwright-testing   nesten   falsk 0/15 (5 prompter)
+  playwright-testing   positiv  treff 15/15 (5 prompter)
+  security-owasp       nesten   falsk 0/15 (5 prompter)
+  security-owasp       positiv  treff 15/15 (5 prompter)
+  security-review      nesten   falsk 0/15 (5 prompter)
+  security-review      positiv  treff 6/6 (2 prompter)
+kontroll: tidevann fyrte 0 ganger, harnesset er gyldig

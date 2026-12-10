@@ -128,7 +128,7 @@ func parseApplySet(raw []byte, gh *auth.GitHubClaims) (applySetIn, []applyObject
 // validateApplyObject is design A6: the binding's namespace, then the PUT validator and the content hash.
 func (s *server) validateApplyObject(b bindingRow, o *applyObject) error {
 	if o.Metadata.Namespace != b.Metadata.Namespace {
-		return stErr(http.StatusForbidden, ReasonNamespaceMismatch, "%s: every object must be in the binding's namespace", o.field())
+		return auth.Deny("namespace", stErr(http.StatusForbidden, ReasonNamespaceMismatch, "%s: every object must be in the binding's namespace", o.field()))
 	}
 	// The same 422 as PUT. CI never writes labels or annotations, but a set PUT would refuse is refused here too.
 	if !dnsLabelRegex.MatchString(o.Metadata.Name) {
@@ -275,7 +275,7 @@ func (d *DB) applyObjects(ctx context.Context, c caller, gh *auth.GitHubClaims, 
 		case err == nil && storedHash != bodyHash:
 			return conflict("spec", ReasonOperationConflict, "this commit was applied with a different body")
 		case err == nil && !workflowOK():
-			return auth.ErrWorkflowNotAllowed
+			return auth.Deny("workflow_sha", auth.ErrWorkflowNotAllowed)
 		case err == nil:
 			var o applySetOut
 			if err = json.Unmarshal(stored, &o); err != nil {

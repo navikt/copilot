@@ -25,7 +25,7 @@ Første tiltak har to bekreftede treff i produksjon. Om den berørte funksjonen 
 
 ## Dekning
 
-GitHub-utdrag G1 omfatter alle sider i de tilgjengelige køene. Avhengighetsgrafen og skanningen etter hemmeligheter var oppdatert for begge repoene. Siste kodeanalyse av `merkeverk-tjenester` fullførte ved R1 og omfattet begge arbeidslastene. PR-kolonnen teller åpne Dependabot-PR-er.
+GitHub-utdrag G1 omfatter alle sider med åpne varsler i de tilgjengelige køene. Et tidligere rettet avhengighetsvarsel i `merkeverk-format` er utelatt fra opptellingen. Avhengighetsgrafen og skanningen etter hemmeligheter var oppdatert for begge repoene. Siste kodeanalyse av `merkeverk-tjenester` fullførte ved R1 og omfattet begge arbeidslastene. PR-kolonnen teller åpne Dependabot-PR-er.
 
 | Repo | Avhengighetsvarsler | Kodeskanning | Maskerte hemmelighetsvarsler | PR-er |
 |---|---:|---|---:|---:|

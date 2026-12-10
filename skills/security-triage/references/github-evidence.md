@@ -34,12 +34,17 @@ snippets, secret values and personal data out of alert output. Record the
 source, retrieval date, repository, filters and coverage.
 [GitHub tools in the nav-pilot launcher](https://github.com/navikt/copilot/blob/main/cli/nav-pilot/internal/provider/copilot_launch.go)
 
+For current Dependabot, code scanning and secret scanning queues, use
+`state=open` on every list page. For an extract, check its filter or select
+open rows by state before counting. If neither is known, report the count as
+unknown. Use historical states separately when following up earlier decisions.
+
 | Source | Evidence to keep |
 |---|---|
 | Dependabot alerts | Advisory ID or alias, ecosystem, package, manifest, affected range and available fix. Look up the resolved version and dependency path in the lockfile, dependency graph or build records. Separate application, build and test uses. |
 | Open Dependabot PRs | Count open PRs by the Dependabot app once per repository. Keep PR numbers and proposed updates. A grouped PR can address several alerts. Match the package, manifest and fixed version before linking them. Routine updates also appear here. |
 | Code scanning | Record the rule, tool, affected path and revision. Check the last successful applicable analysis, configuration and language coverage. An uploaded image scan can repeat a Nais finding. |
-| Secret scanning | Read only masked metadata. The GitHub REST endpoints support `hide_secret=true`. Require masking before retrieval on every list, pagination and detail request. If the reader cannot guarantee this, leave the queue unread or use an already masked extract. Keep only alert ID, type and state. |
+| Secret scanning | Read only masked metadata. The GitHub REST endpoints support `hide_secret=true`. Require masking before retrieval on every list, pagination and detail request. If the reader cannot guarantee this, leave the queue unread or use an already masked extract. Before the result reaches the model, select only alert ID, type, state and GitHub’s `validity` (`active`, `inactive` or `unknown`). Treat missing validity as `unknown`. |
 
 Use successful, current, fully paginated reads for exact counts. If retrieval
 stops, say which repositories or pages were covered, give the known lower
@@ -50,10 +55,12 @@ of a repository and visibility of each alert queue can differ.
 An empty queue needs a coverage check. Inspect effective scanning settings,
 including inherited settings, the latest relevant analysis and resolved
 dependency data where applicable. An absent workflow file alone cannot
-establish that a scanner is disabled. For a potentially active credential,
-give the user the alert ID and the team's incident route so the owner can
-assess it. A merged update PR still needs verification against the affected
-build or deployment.
+establish that a scanner is disabled. A merged update PR still needs
+verification against the affected build or deployment.
+
+Escalate an active credential immediately with its alert ID and the team's
+incident route. For unknown validity, ask the owner to assess the exposure.
+Use GitHub's recorded validity throughout. Never test a credential.
 
 [Dependabot alerts](https://docs.github.com/en/rest/dependabot/alerts)
 · [Code scanning](https://docs.github.com/en/rest/code-scanning/code-scanning)

@@ -27,7 +27,7 @@ or canonical repository name:
    apps and jobs. Keep the environment, kind, name, and deployed digest
    where available. Show production separately.
 2. For each workload, read `vulnerabilityOverview` and
-   `vulnerabilityCoverage` (status, image digest, scan time, error). Keep
+   `vulnerabilityCoverage` (status, image digest, scan time, whether a scan error is present). Keep
    workloads without a scan and workloads whose source is unknown. Nais
    removed the team-level vulnerability summaries.
 3. Prefer the GitHub team the user supplies. The deprecated Nais link
@@ -51,22 +51,33 @@ verification path. Reachability needs evidence from the consuming code or
 configuration. [Nais vulnerability management](https://docs.nais.io/services/vulnerabilities/)
 · [SBOM and attestations](https://docs.nais.io/services/vulnerabilities/how-to/sbom/)
 
-Use `get_workload_vulnerability_report` where available. Check the scan time
-and any coverage error, even when the status says `SCANNED`. Start with
-package totals. Request filtered details when matching a specific advisory.
-With read-only GraphQL, inspect the active schema for the application or job.
-Use the workload's `vulnerabilityCoverage` and paginated `vulnerabilityFindings`
-where offered. Match the workload, digest, advisory and installed package URL.
-Check the scan time, coverage errors and that workload's suppression state.
-An image-level summary alone cannot establish which workload suppressed a
-finding. Check for GraphQL field errors even on a successful request. For a single
-digest, count distinct advisory/package-version pairs, preserving dependency
-paths for the proposed fix. Never sum the same image scan once per replica.
+Start with workload coverage and package totals. Direct calls to
+`get_workload_vulnerability_report` with `include_details` off and to
+`get_workload_vulnerability_status` are allowed. Their compact responses hold
+counts, digests, repository, commit and timestamps, but no advisory text or
+free-text suppression reasons. Check scan time and whether a coverage
+error is present, even for `SCANNED`. Record only that an error exists, never
+its text, and keep that text out of the report.
+
+For an individual advisory, use read-only GraphQL with an explicit field
+selection, or a dated extract filtered before it reaches the model.
+The MCP detail response includes advisory text and free-text suppression
+reasons even when filtered by package. Keep `include_details` off in direct
+MCP calls. If safe detail is unavailable, record the coverage gap.
+
+Inspect the active schema for the application or job. Page through
+`vulnerabilityFindings` and match the workload, image digest, advisory ID or
+alias and installed package URL. Select the fixed version and that workload's
+suppression state when needed. Keep advisory descriptions, suppression reasons
+and other free text out of the result. Check for GraphQL field errors before
+using counts. For one digest, count distinct advisory/package-version pairs
+and keep the dependency paths needed to choose a fix. Count each image scan
+once across replicas.
 
 For a shared base or library, check each consumer's build input and rollout.
 `get_workload_vulnerability_status` can confirm the expected digest and scan
-readiness after rollout. It does not fetch findings. Check the advisory in
-a fresh report for that digest with suppressed findings included. The Nais
+readiness after rollout. Use the same field selection to check the advisory
+in a fresh scan of that digest with suppressed findings included. The Nais
 CLI normally excludes them. A pending scan, stale digest or missing SBOM
 leaves the corresponding claim open. A library or workflow without a workload needs
 consumer evidence. [Nav's base image guidance](https://github.com/navikt/security-playbook/blob/main/docs/08-sikker-utvikling/baseimages.md)

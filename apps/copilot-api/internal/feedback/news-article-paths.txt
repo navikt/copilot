@@ -49,6 +49,10 @@
 /nyheter/mcp-i-nav-pilot
 /nyheter/mcp-registry-tools-page
 /nyheter/model-pinning-kostnadsoptimalisering
+/nyheter/modellanalyse-desember-2026
+/nyheter/modellanalyse-egne-malinger-2026-12
+/nyheter/modellanalyse-eksterne-trender-2026-12
+/nyheter/modellanalyse-neste-malinger-2026-12
 /nyheter/nav-pilot-alpha-decide
 /nyheter/nav-pilot-hooks-redaction-loop-guard
 /nyheter/nav-pilot-lokal-linux-egen-server

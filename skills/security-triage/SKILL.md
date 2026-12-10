@@ -1,6 +1,6 @@
 ---
 name: security-triage
-description: Prioriter sikkerhetsarbeidet for et team, ett repo eller utvalgte tjenester. Sammenhold GitHub-varsler, funn i produksjon og manglende dekning. Få en rapport med felles tiltak, ansvar og ferdigkriterier.
+description: Bruk når teamet vil prioritere sikkerhetsfunn i GitHub og Nais for sine repoer og tjenester (security triage).
 disable-model-invocation: true
 license: MIT
 metadata:
