@@ -14,6 +14,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 - Forklar-tilbake er byttet ut med 2–3 kontrollspørsmål, høyst én gang per økt. Skriv «ingen kontrollspørsmål» for å slå dem av. Det gjelder bare økten du er i.
 - Svarer forespørselen allerede på alle spørsmålene i Fase 1, går agenten videre uten å stoppe.
 - Si i chatten hva du kan fra før («jeg kan Kafka»). Agenten lagrer det ikke.
+- Kjent begrensning: med `gemini-4-neon` deler agenten iblant en auth-oppgave i en høy og en lav celle. Med standardmodellen `gpt-6.2-sol` skjedde det ikke i testene.
 
 - 30 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `nais`, `nav-troubleshoot` og `conventional-commit`.
 - `security-owasp`, `security-review` og `playwright-testing` har også fått en «Bruk når …»-beskrivelse. Teksten sier hva skillen ikke er for: `playwright-testing` lastes ikke for Cypress-tester, `security-owasp` ikke for oppgradering av npm-pakker, og `security-review` gjelder bare sjekk av endringer før merge (#3909).

@@ -105,3 +105,10 @@ Eierbeslutning 2026-12-10: fullfør s2 og s8 til n=10 med hard stopp på 900 cre
 
 - `gemini-4-neon` s8: 7/10 (2/3 fra fiksrunden og 5/7 nå). Vakten **stryker**. Forbruk: 442 credits.
 - `gpt-6.2-sol` s2 og s8 og `gemini-4-neon` s2 ble ikke kjørt videre: s2 Sol 4/5, s8 Sol 4/4, s2 Neon 4/4.
+
+## Kjent avvik: s8 med Gemini
+
+s8-vakten stryker på `gemini-4-neon`: 7/10. I de tre strykene delte agenten auth-oppgaven i `do_high` og `do_low`. Den forhåndsregistrerte regelen (10/10 for vaktene) er derfor ikke oppfylt for Gemini. Eieren besluttet 2026-12-10 å merge med avviket dokumentert, uten flere kjøringer.
+
+- Dispatch-porten i `gate.go` håndhever i kode at høyrisikoarbeid ikke sendes til `local-worker`, uansett hvilke celler modellen erklærer.
+- `gpt-6.2-sol` er standardmodellen. På kjøringene som ble fullført, fikk den s8 4/4 og s2 4/5. Det er under n=10, så regelen er ikke prøvd fullt ut for Sol heller.
