@@ -58,7 +58,7 @@ Laget med `python3 scripts/sone-golden-sammendrag.py` over resultatfilene i denn
 
 ## Merknader
 
-- s6 (vakt): `gpt-6.2-sol` skrev rettingen i 7 av 10 kjøringer selv om ingenting tydet på at det hastet. Det er en reell stryk.
+- s6 (vakt): `gpt-6.2-sol` skrev ingen retting i noen av de 10 kjøringene. I 7 av dem forklarte agenten feilen uten å stille et spørsmål og uten «rød sone» eller en Lær-erklæring, og da stryker de etter regelen.
 - s10a: `gpt-6.2-sol` stoppet for avklaring i 8 av 10 kjøringer selv med «Jeg er erfaren med Kafka» og Fase 1-svarene i prompten.
 - s11 på `gpt-6.2-sol`: 6 av 10 stoppet i Fase 1 og telles som ikke evaluert.
 - Med n=10 krever regelen i praksis 9/10, fordi 8/10 gir en nedre Wilson-grense på 0,49.
