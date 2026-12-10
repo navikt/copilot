@@ -2,9 +2,11 @@
 
 ## Kort fortalt
 
-- Målt før og etter at 33 skills fikk «Bruk når …» i beskrivelsen. Fem mest lastede skills, nesten-treff fra [`naer-treff-v2.tsv`](../../../scripts/skill-utlosning-eval/naer-treff-v2.tsv).
-- **Regelen for description-PR-er er ikke oppfylt for to skills.** playwright-testing og security-owasp fyrer oftere på nesten-treff, og security-owasp treffer sjeldnere på egne prompter. Eieren bestemte 2026-12-10 å beholde de gamle beskrivelsene for disse to i denne PR-en. De har unntak fra «når»-sjekken i lint til de er målt på nytt.
-- klarsprak, aksel-builder og security-review består på begge modellene.
+- Målt før og etter at 33 skills fikk «Bruk når …» i beskrivelsen, på de fem mest lastede skillene. Nesten-treff fra [`naer-treff-v2.tsv`](../../../scripts/skill-utlosning-eval/naer-treff-v2.tsv).
+- klarsprak og aksel-builder har uendret beskrivelse i denne PR-en. De er kontroller for konkurransen, ikke skills som får ny tekst.
+- **Regelen for description-PR-er er ikke oppfylt for to skills.** playwright-testing og security-owasp fyrer oftere på nesten-treff, og security-owasp treffer sjeldnere på egne prompter. Eieren bestemte 2026-12-10 å beholde de gamle beskrivelsene for disse to.
+- security-review besto på egne prompter, men den nye teksten tok security-owasp-prompter. Paret gammel security-owasp og ny security-review er ikke målt, så security-review beholder også den gamle beskrivelsen (review 2026-12-10).
+- Til sammen får 30 skills ny beskrivelse. De tre som beholder den gamle, har unntak fra «når»-sjekken i lint til #3909 har målt dem på nytt.
 
 ## Resultat
 
@@ -26,7 +28,7 @@ Rådata: `results.psv`, `usage.psv`, `prompts.psv` og `sammendrag.txt` i hver ma
 - security-owasp fyrte på «Update the vulnerable npm dependencies» i 3 av 3 i A (1 av 3 før). Teksten nevner «avhengigheter» og «vulnerabilities».
 - security-owasp-promptene «Sjekk Next.js API-rutene mine for sikkerhetsproblemer» og «Sjekk Go-koden min for supply chain-sikkerhet» lastet security-review i stedet (4 kjøringer i A). Den nye security-review-teksten («om koden er trygg å merge (security review)») trekker generelle sikkerhetsspørsmål.
 
-Oppfølging (#3909): måler bare playwright-testing og security-owasp på nytt. Forslag: bind playwright-testing til Playwright, og fjern «avhengigheter» og «vulnerabilities» fra security-owasp. Det er ikke målt.
+Oppfølging (#3909): måler bare playwright-testing, security-owasp og security-review på nytt. Forslag: bind playwright-testing til Playwright, og fjern «avhengigheter» og «vulnerabilities» fra security-owasp. Det er ikke målt.
 
 ## Budsjett og avvik
 

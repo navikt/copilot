@@ -1,6 +1,6 @@
 ---
 name: nais
-description: 'Deploy til Nais, GCP-ressurser og pods. Bruk når du endrer nais.yaml, deployer eller undersøker hvorfor en pod ikke starter (deployment, manifest).'
+description: 'Deploy til Nais, GCP-ressurser og pods. Bruk når du skriver eller endrer nais.yaml og deployer (deployment, manifest). Krasjer appen i drift, bruk nav-troubleshoot.'
 license: MIT
 compatibility: Applikasjon på Nais (Kubernetes på GCP)
 metadata:

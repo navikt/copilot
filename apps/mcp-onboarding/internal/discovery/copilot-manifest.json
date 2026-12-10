@@ -732,9 +732,9 @@
       "type": "skill",
       "name": "nais",
       "displayName": "nais",
-      "description": "Deploy til Nais, GCP-ressurser og pods. Bruk når du endrer nais.yaml, deployer eller undersøker hvorfor en pod ikke starter (deployment, manifest).",
+      "description": "Deploy til Nais, GCP-ressurser og pods. Bruk når du skriver eller endrer nais.yaml og deployer (deployment, manifest). Krasjer appen i drift, bruk nav-troubleshoot.",
       "filePath": "skills/nais/SKILL.md",
-      "contentHash": "8bd26ec220a71022b03ab695e839d24b4aacd94275b8ab2cceb5f1cecf115513",
+      "contentHash": "5ebbf612a3b2f1bff0f24137a213edd44074c1c9994b398a3cc9a9d51e0d2ff7",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nais/SKILL.md",
       "references": [
@@ -874,9 +874,9 @@
       "type": "skill",
       "name": "nav-troubleshoot",
       "displayName": "nav-troubleshoot",
-      "description": "Feilsøkingstrær for Nais: pod-krasj, auth-feil, Kafka-lag og databaseproblemer. Bruk når en app på Nais feiler og du ikke vet hvor du skal begynne (troubleshooting).",
+      "description": "Feilsøkingstrær for Nais: pod-krasj, CrashLoopBackOff, auth-feil, Kafka-lag og databaseproblemer. Bruk når en app som er deployet feiler eller krasjer og du ikke vet hvor du skal begynne (troubleshooting).",
       "filePath": "skills/nav-troubleshoot/SKILL.md",
-      "contentHash": "e877cb572f99ee64ad50b2ac73381c58732cb7dafc124f98b3a1e93b18e288ea",
+      "contentHash": "640f0af3e2903fa2767f00a01f190f1819def912c733ea0c7f22cb7d20a29c12",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/nav-troubleshoot/SKILL.md",
       "references": [
@@ -1066,9 +1066,9 @@
       "type": "skill",
       "name": "security-review",
       "displayName": "security-review",
-      "description": "Sikkerhetssjekk av endringene før commit, push eller pull request. Bruk når du vil vite om koden er trygg å merge (security review).",
+      "description": "Bruk før commit, push eller pull request for å sjekke at koden er trygg å merge",
       "filePath": "skills/security-review/SKILL.md",
-      "contentHash": "85be02dafb387e6fbdb3d2c7e5255d903b9c119f78e82e788e0adc8b5b1eb6a0",
+      "contentHash": "17e8b12c06f999384c68e72867bfac9b878c4629eecda8e0848fb956461c8c5b",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/SKILL.md",
       "references": [
@@ -1148,9 +1148,9 @@
       "type": "skill",
       "name": "workstation-security",
       "displayName": "workstation-security",
-      "description": "Sikkerhetssjekk av macOS-maskiner for utviklere: brannmur, SSH, Git, hemmeligheter og nettverk. Bruk når du vil sjekke eller herde maskinen din (workstation security).",
+      "description": "Sjekk og herd din egen macOS-maskin: brannmur, SSH, Git, hemmeligheter og nettverk. Bruk når det gjelder maskinen, ikke koden (workstation security, hardening).",
       "filePath": "skills/workstation-security/SKILL.md",
-      "contentHash": "2da540328808f3d3161957124f7ebdf9645f0c3cfadd46c7c752b395fb5c4dd5",
+      "contentHash": "5a2267322d0a43c1359b8059591c8fa6832807f418f7564da041716ae790feb5",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/workstation-security/SKILL.md"
     }
