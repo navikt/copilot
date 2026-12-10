@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -174,4 +175,70 @@ func fakeRuntimeUV(t *testing.T, fail ...string) *[]runCall {
 		}
 		return "", errors.New("unexpected command " + name)
 	})
+}
+
+// TestEnsureRuntimeSkipsTheSourceAfterAFailedHashedInstall: a hash mismatch
+// stops before the git step and leaves no stamp.
+func TestEnsureRuntimeSkipsTheSourceAfterAFailedHashedInstall(t *testing.T) {
+	stubDirs(t)
+	calls := fakeRuntimeUV(t, "--require-hashes")
+	m := Model{Name: "Qwen4", Runtime: qwen4Runtime}
+	if err := EnsureRuntime(context.Background(), m); err == nil {
+		t.Fatal("EnsureRuntime succeeded with the hashed install failing")
+	}
+	if ranWith(*calls, "--no-index") || RuntimeInstalled(m) {
+		t.Errorf("ran %v, installed %v; want no source step and no stamp", *calls, RuntimeInstalled(m))
+	}
+}
+
+// TestNewVenvDropsTheOldStamp: a stamp left from a removed venv must not make
+// the new, empty one count as installed.
+func TestNewVenvDropsTheOldStamp(t *testing.T) {
+	stubDirs(t)
+	rt := runtimes[qwen4Runtime]
+	if err := os.MkdirAll(rt.root(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.writeStamp(); err != nil {
+		t.Fatal(err)
+	}
+	fakeRuntimeUV(t)
+	if err := ensureVenv(context.Background(), rt); err != nil {
+		t.Fatalf("ensureVenv: %v", err)
+	}
+	if rt.installed() {
+		t.Error("stamp survived a new venv")
+	}
+}
+
+// TestReplacedNeverPointsAtARuntimeEntry: an existing local_model must not be
+// moved onto a runtime it never provisioned.
+func TestReplacedNeverPointsAtARuntimeEntry(t *testing.T) {
+	data := []byte(`{"schema_version":1,"channel":"alpha","models":[` + modelJSON("qwen", okModel, true) +
+		`],"runtime_models":[` + runtimeModelJSON("qwen4", qwen4Runtime, false) + `],"replaced":{"mlx-community/Old-4bit":"qwen4"}}`)
+	m, err := Parse(data)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if r, ok := m.ReplacedBy("mlx-community/Old-4bit"); ok {
+		t.Errorf("ReplacedBy = %+v, want none", r)
+	}
+}
+
+// TestDuplicateIDsAcrossListsAreRefused.
+func TestDuplicateIDsAcrossListsAreRefused(t *testing.T) {
+	r := `{"key":"qwen","name":"Q","model":"mlx-community/Other","backend":"mlx-lm","params":{},"runtime":"` + qwen4Runtime + `"}`
+	if _, err := Parse(runtimeManifest(modelJSON("qwen", okModel, true), r)); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Errorf("Parse error = %v, want a duplicate refusal", err)
+	}
+}
+
+// TestGitPinsAreFullSHAsOnGitHub: every source pin is content-addressed.
+func TestGitPinsAreFullSHAsOnGitHub(t *testing.T) {
+	pin := regexp.MustCompile(`^[a-z0-9-]+ @ git\+https://github\.com/[\w.-]+/[\w.-]+@[0-9a-f]{40}$`)
+	for id, rt := range runtimes {
+		if rt.gitPin != "" && !pin.MatchString(rt.gitPin) {
+			t.Errorf("runtime %q gitPin %q is not a GitHub URL at a full commit SHA", id, rt.gitPin)
+		}
+	}
 }

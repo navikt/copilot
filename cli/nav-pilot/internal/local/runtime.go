@@ -665,6 +665,10 @@ func ensureVenv(ctx context.Context, rt pyRuntime) error {
 			"the local-inference virtual environment at %s runs Python %s, but it must be Python %s. mlx only publishes macOS arm64 wheels for cp310 to cp312, and its source build fails.\n\n  Remove it and run the command again:\n\n    %s",
 			rt.venv(), found, pythonVersion, domain.Bold("rm -rf "+rt.venv()))
 	}
+	// A stamp describes packages in a venv; a new venv has none.
+	if err := os.Remove(rt.stampPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing the stale environment stamp: %w", err)
+	}
 	out, err := runCommand(ctx, uvPath(), []string{"venv", "--python", pythonVersion, rt.venv()}, nil)
 	if err != nil {
 		return fmt.Errorf("creating the Python %s environment: %w: %s", pythonVersion, err, strings.TrimSpace(out))

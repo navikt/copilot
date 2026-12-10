@@ -316,6 +316,9 @@ func cmdLocalInit(args []string) error {
 	// A model on its own runtime needs that environment too; the shared one
 	// is still provisioned, since the weights download runs from it.
 	envReady := local.Installed() && local.RuntimeInstalled(model)
+	if model.Runtime != "" && !local.RuntimeInstalled(model) {
+		download += envDownloadGB
+	}
 	if present && envReady {
 		download = 0
 	}

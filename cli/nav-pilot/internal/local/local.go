@@ -456,6 +456,15 @@ func (m *Manifest) mergeRuntimeModels() error {
 			return fmt.Errorf("local-model manifest entry %q needs runtime %q and cannot be the default", model.Key, model.Runtime)
 		}
 	}
+	seen := map[string]bool{}
+	for _, model := range append(slices.Clone(m.Models), m.RuntimeModels...) {
+		for _, id := range slices.Compact([]string{model.Key, model.Model}) {
+			if id != "" && seen[id] {
+				return fmt.Errorf("local-model manifest lists %q twice across \"models\" and \"runtime_models\"", id)
+			}
+			seen[id] = true
+		}
+	}
 	m.Models = append(m.Models, m.RuntimeModels...)
 	m.RuntimeModels = nil
 	return nil

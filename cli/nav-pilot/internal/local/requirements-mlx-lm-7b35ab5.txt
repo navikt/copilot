@@ -9,10 +9,13 @@
 #
 #   SHA=7b35ab57159442082a64f0a8282ea61b4940cd17
 #   printf 'mlx-lm @ git+https://github.com/ml-explore/mlx-lm@%s\nmlx==0.32.5\nsetuptools>=80\nsetuptools-scm>=9\n' "$SHA" > /tmp/q.in
-#   uv pip compile /tmp/q.in --generate-hashes --python-version 3.12 --no-header -o /tmp/q.txt
+#   uv pip compile /tmp/q.in --generate-hashes --python-version 3.12 --no-header \
+#       --exclude-newer 2026-12-10T00:00:00Z -o /tmp/q.txt
 #   grep -v '^mlx-lm @ ' /tmp/q.txt >> cli/nav-pilot/internal/local/requirements-mlx-lm-7b35ab5.txt
 #
-# (after this header). Compiled with uv 0.13.9; installs with the pinned uv 0.12.6.
+# (after this header). --exclude-newer makes the output reproducible: the same
+# command gives the same versions and hashes later. Compiled with uv 0.13.9;
+# installs with the pinned uv 0.12.6.
 #
 annotated-doc==0.0.7 \
     --hash=sha256:0a30ef8f5322a4173720ae6712dc9a5e58f5a19868f3f167b4b5778db066c2b5 \
@@ -30,9 +33,9 @@ click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
     # via huggingface-hub
-filelock==4.4.2 \
-    --hash=sha256:6387bd4d45630542a034e393a66e014c9b65a31c5f384b8bdbe383084d9ff55d \
-    --hash=sha256:e7b6e583ddc6ed5c6989122d4d01ce7b3f7a7fbcf1399397cb6a35b0bec849ce
+filelock==4.4.1 \
+    --hash=sha256:ad75cb203ffab4d77b81f1f11fa50bde1000738861b75e86aa28e101c2616e97 \
+    --hash=sha256:d56f9fd017c8ca443c70e44615f6c7f02d7396d302520ea9f8af01ce646fc28b
     # via huggingface-hub
 fsspec==2026.9.0 \
     --hash=sha256:0f08147951c8cb31d844c3547d631053b127863b60be04cf06e121333ee0e2fe \
@@ -375,9 +378,9 @@ mlx==0.32.5 \
     --hash=sha256:f0c903e27f1e17662d973bae27f8dd751a6dbe873ac1b6a49e80f2c3fb6c851f \
     --hash=sha256:fdaf3bd9fc19ce9ed057613d514077623ae3c9a2d1a12bd3eaa101ebf180871c
     # via
-    #   -r qwen4.in
+    #   -r q.in
     #   mlx-lm
-    # via -r qwen4.in
+    # via -r q.in
 mlx-metal==0.32.5 \
     --hash=sha256:4d1803083d1d04092ebb0fdbc1e204bbc6c4c1ddce3732a2409b33ff3b04e26c \
     --hash=sha256:4dc95a2960b5431ceb8f6a1bd7621449c09b71c43a4b864c92dbbf7ec8e01570 \
@@ -975,12 +978,12 @@ setuptools==84.2.1 \
     --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
     # via
-    #   -r qwen4.in
+    #   -r q.in
     #   setuptools-scm
 setuptools-scm==10.3.4 \
     --hash=sha256:82f34c3e3084fc2b57d397200637cc13f2338004052d2fee47baa5f0e902464e \
     --hash=sha256:a69f28bfc245608781205e912faae437c2b2165773afa4e7b979d77447a69dd2
-    # via -r qwen4.in
+    # via -r q.in
 shellingham==1.5.4 \
     --hash=sha256:7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686 \
     --hash=sha256:8dbca0739d487e5bd35ab3ca4b36e11c4078f3a234bfce294b0a0291363404de
