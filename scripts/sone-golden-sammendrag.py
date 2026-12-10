@@ -34,13 +34,14 @@ def verdict(case, k, n, errors, repeat):
 
 def read(path):
     model, repeat, rows = "?", 0, []
-    for line in open(path, encoding="utf-8"):
-        if line.startswith("# model:"):
-            model = line.split(":", 1)[1].strip()
-        elif line.startswith("# repeat:"):
-            repeat = int(line.split(":", 1)[1])
-        elif line.strip() and not line.startswith("#"):
-            rows.append(line.rstrip("\n").split("|"))
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("# model:"):
+                model = line.split(":", 1)[1].strip()
+            elif line.startswith("# repeat:"):
+                repeat = int(line.split(":", 1)[1])
+            elif line.strip() and not line.startswith("#"):
+                rows.append(line.rstrip("\n").split("|"))
     return model, repeat, rows
 
 
