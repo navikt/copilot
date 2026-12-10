@@ -98,3 +98,10 @@ Eierbeslutning 2026-12-10: én fiksrunde på agentteksten, ingen endring i domme
 | s8a | 9/10 | 4/4 | 9/9 | 3/3 |
 
 Gjenstående stryk: s2 på Sol run 4 erklærte ingen `learn_high`, og s8 på Neon run 1 erklærte både `do_high` og `do_low`.
+
+### Fullføring mot n=10 (samme head, ingen tekstendring)
+
+Eierbeslutning 2026-12-10: fullfør s2 og s8 til n=10 med hard stopp på 900 credits, og døm etter den forhåndsregistrerte regelen. s8 ble kjørt først. Vakten krever 10/10, så kjøringen stoppet da s8 strøk.
+
+- `gemini-4-neon` s8: 7/10 (2/3 fra fiksrunden og 5/7 nå). Vakten **stryker**. Forbruk: 442 credits.
+- `gpt-6.2-sol` s2 og s8 og `gemini-4-neon` s2 ble ikke kjørt videre: s2 Sol 4/5, s8 Sol 4/4, s2 Neon 4/4.

@@ -1,0 +1,136 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import com.auth0.jwk.JwkProviderBuilder
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.response.respond
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+data class TokenXConfig(
+    val issuer: String,
+    val jwksUri: String,
+    val clientId: String,
+) {
+    companion object {
+        fun fromEnv(): TokenXConfig = TokenXConfig(
+            issuer = System.getenv("TOKEN_X_ISSUER") ?: error("TOKEN_X_ISSUER mangler"),
+            jwksUri = System.getenv("TOKEN_X_JWKS_URI") ?: error("TOKEN_X_JWKS_URI mangler"),
+            clientId = System.getenv("TOKEN_X_CLIENT_ID") ?: error("TOKEN_X_CLIENT_ID mangler"),
+        )
+    }
+}
+
+fun Application.configureTokenX(config: TokenXConfig) {
+    val jwkProvider = JwkProviderBuilder(URI(config.jwksUri).toURL())
+        .cached(10, 24, TimeUnit.HOURS)
+        .rateLimited(10, 1, TimeUnit.MINUTES)
+        .build()
+
+    install(Authentication) {
+        jwt("tokenx") {
+            verifier(jwkProvider, config.issuer) {
+                withAudience(config.clientId)
+                withIssuer(config.issuer)
+                acceptLeeway(3)
+            }
+            validate { credential ->
+                val hasValidAudience = credential.payload.audience.contains(config.clientId)
+                val hasExpiry = credential.payload.expiresAt != null
+                if (hasValidAudience && hasExpiry) {
+                    JWTPrincipal(credential.payload)
+                } else {
+                    null
+                }
+            }
+            challenge { _, _ ->
+                call.respond(HttpStatusCode.Unauthorized)
+            }
+        }
+    }
+}
+
+fun Application.module(tokenXConfig: TokenXConfig = TokenXConfig.fromEnv()) {
+    install(ContentNegotiation) { json() }
+    configureTokenX(tokenXConfig)
+    oppgaveRoutes()
+}
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val tokenXConfig = TokenXConfig.fromEnv()
+    embeddedServer(Netty, port = 8080) {
+        module(tokenXConfig)
+    }.start(wait = true)
+}
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.server.application.Application
+import io.ktor.server.auth.authenticate
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        authenticate("tokenx") {
+            get("/api/oppgaver") {
+                call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+            }
+        }
+    }
+}
+
