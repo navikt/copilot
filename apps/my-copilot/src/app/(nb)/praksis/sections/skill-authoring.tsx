@@ -111,7 +111,7 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
             <li>
               Alle beskrivelsene deler én kontekst. Vi har et tak på 8000 tegn til sammen for Navs felles skills (
               <Src href={`${REPO}/blob/main/scripts/check-harness-budget.py`}>check-harness-budget.py</Src>). Etter{" "}
-              <Src href={`${REPO}/pull/3907`}>#3907</Src> er beskrivelsene 7782 tegn til sammen. Hold hver beskrivelse
+              <Src href={`${REPO}/pull/3907`}>#3907</Src> er beskrivelsene 7695 tegn til sammen. Hold hver beskrivelse
               kort, og flytt detaljene til brødteksten.
             </li>
             <li>
@@ -250,9 +250,9 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               <Src href={`${REPO}/blob/main/docs/skill-evals/2026-12-09-baseline/README.md`}>første måling</Src>).
             </li>
             <li>
-              Sett kostnadsrammen ut fra en liten prøvekjøring, ikke et anslag. Vi måtte heve taket tre ganger. Anslaget
-              var laget fra de dyreste promptene først, og nesten-treffene kostet rundt 6 credits per kjøring på én
-              modell (<Src href={`${REPO}/pull/3907`}>#3907</Src>).
+              Sett kostnadsrammen ut fra en liten prøvekjøring, ikke et anslag. Vi måtte heve taket tre ganger.
+              Nesten-treffene kostet rundt 6 credits per kjøring på én modell, og 356 av 1756 credits gikk til kjøringer
+              som budsjettsperren stoppet før de var ferdige (<Src href={`${REPO}/pull/3907`}>#3907</Src>).
             </li>
             <li>
               Vår <Src href={`${REPO}/blob/main/scripts/lint-skills.sh`}>lint-skills.sh</Src> sjekker navn, lengde,
