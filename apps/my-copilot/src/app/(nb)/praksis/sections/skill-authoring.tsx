@@ -105,13 +105,14 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               Skills som overlapper, konkurrerer om de samme forespørslene. I samme måling gikk generelle
               sikkerhetsspørsmål til <code className={code}>security-review</code> i stedet for{" "}
               <code className={code}>security-owasp</code>, og treffene på egne forespørsler falt fra 14 av 15 til 11 av
-              15 (<Src href={`${REPO}/pull/3907`}>#3907</Src>). Si i hver beskrivelse hvordan agenten skiller dem.
+              15 på én modell og fra 10 av 10 til 8 av 10 på den andre (<Src href={`${REPO}/pull/3907`}>#3907</Src>). Si
+              i hver beskrivelse hvordan agenten skiller dem.
             </li>
             <li>
               Alle beskrivelsene deler én kontekst. Vi har et tak på 8000 tegn til sammen for Navs felles skills (
-              <Src href={`${REPO}/blob/main/scripts/check-harness-budget.py`}>check-harness-budget.py</Src>). Første
-              utkast i <Src href={`${REPO}/pull/3907`}>#3907</Src> gikk over taket, så vi kortet ned beskrivelsene og
-              flyttet detaljene til brødteksten.
+              <Src href={`${REPO}/blob/main/scripts/check-harness-budget.py`}>check-harness-budget.py</Src>). Etter{" "}
+              <Src href={`${REPO}/pull/3907`}>#3907</Src> er beskrivelsene 7782 tegn til sammen. Hold hver beskrivelse
+              kort, og flytt detaljene til brødteksten.
             </li>
             <li>
               Maks 1024 tegn. Vår lint gir advarsel når beskrivelsen mangler «når» eller «when». Kilde:{" "}
@@ -249,8 +250,9 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               <Src href={`${REPO}/blob/main/docs/skill-evals/2026-12-09-baseline/README.md`}>første måling</Src>).
             </li>
             <li>
-              Sett kostnadsrammen ut fra en liten prøvekjøring, ikke et anslag. Vi måtte heve taket tre ganger, mest på
-              grunn av nesten-treff på én modell (<Src href={`${REPO}/pull/3907`}>#3907</Src>).
+              Sett kostnadsrammen ut fra en liten prøvekjøring, ikke et anslag. Vi måtte heve taket tre ganger. Anslaget
+              var laget fra de dyreste promptene først, og nesten-treffene kostet rundt 6 credits per kjøring på én
+              modell (<Src href={`${REPO}/pull/3907`}>#3907</Src>).
             </li>
             <li>
               Vår <Src href={`${REPO}/blob/main/scripts/lint-skills.sh`}>lint-skills.sh</Src> sjekker navn, lengde,
