@@ -1,6 +1,6 @@
 ---
 name: dependency-upgrade
-description: Oppgrader avhengigheter i Go, npm, Gradle og .NET med repoets låste pakkehåndterer. Sjekk versjoner mot pakkeregisteret og kjør bygg og tester. Hold tilbake verktøypinner og major-hopp for database og infrastruktur med mindre brukeren ber om dem. Utbedre CVE-er i transitive avhengigheter, gå gjennom Dependabot-varsler og PR-er, sett opp Dependabot-grupper og fjern ubrukte avhengigheter.
+description: 'Oppgrader avhengigheter i Go, npm, Gradle og .NET med repoets låste pakkehåndterer, og kjør bygg og tester. Bruk når du oppdaterer avhengigheter, retter CVE-er eller går gjennom Dependabot (dependency upgrade).'
 license: MIT
 compatibility: Repoer med låsefil og testkommando (Go-moduler, npm/pnpm/yarn, Gradle, .NET). Skrevet for lokale modeller i nav-pilot, men virker med alle modeller.
 metadata:

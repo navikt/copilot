@@ -1,5 +1,5 @@
 {
-  "description": "TokenX i Nais – token exchange og validering av innkommende TokenX-tokens via Texas. Bruk nav-auth for Entra ID, ID-porten og Maskinporten.",
+  "description": "TokenX i Nais: token exchange og validering via Texas. Bruk når en tjeneste kaller en annen på vegne av en innlogget bruker. Bruk nav-auth for Entra ID, ID-porten og Maskinporten.",
   "domain": "auth",
   "tags": ["tokenx", "auth", "service-to-service", "nais"],
   "examples": [

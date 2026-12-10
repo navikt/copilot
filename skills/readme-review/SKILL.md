@@ -1,6 +1,6 @@
 ---
 name: readme-review
-description: "Strukturell gjennomgang og generering av README-er tilpasset prosjekttype — tjeneste, bibliotek, monorepo eller naisjob"
+description: 'Gå gjennom eller skriv README-er for tjeneste, bibliotek, monorepo eller naisjob. Bruk når en README skal lages eller vurderes (README review).'
 license: MIT
 metadata:
   domain: general

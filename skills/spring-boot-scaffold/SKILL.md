@@ -1,6 +1,6 @@
 ---
 name: spring-boot-scaffold
-description: Sett opp et nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og standardmønstre fra Nav
+description: 'Nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og Nav-mønstre. Bruk når du starter en ny Spring Boot-tjeneste (scaffold Spring Boot app).'
 license: MIT
 compatibility: Kotlin med Spring Boot på Nais
 metadata:

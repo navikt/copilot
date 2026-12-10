@@ -1,5 +1,5 @@
 {
-  "description": "Rapids & Rivers, eventdrevet arkitektur, Kafka-mønstre og schema-design for Nav-applikasjoner",
+  "description": "Rapids & Rivers, hendelsesdrevet arkitektur og Kafka-mønstre for Nav. Bruk når du produserer eller konsumerer Kafka-meldinger eller designer topics (event-driven).",
   "domain": "backend",
   "tags": ["kafka", "events", "rapids-rivers", "streaming", "event-driven"],
   "references": ["references/patterns.md"]

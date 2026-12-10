@@ -1,5 +1,5 @@
 {
-  "description": "Trinnvis Java-til-Kotlin-migrering med rammeverk-bevisste transformasjoner for Spring, Ktor og Nav-mønstre",
+  "description": "Trinnvis migrering fra Java til Kotlin, tilpasset Spring, Ktor og Nav-mønstre. Bruk når du konverterer Java-kode til Kotlin (Java to Kotlin).",
   "domain": "backend",
   "tags": ["kotlin", "java", "migration", "refactoring", "ktor", "spring"],
   "examples": [

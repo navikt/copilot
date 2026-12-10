@@ -1,0 +1,13 @@
+resultat (gemini-4-neon, low, 2 kjøringer per prompt):
+  aksel-builder        nesten   falsk 0/8 (4 prompter)
+  aksel-builder        positiv  treff 17/18 (9 prompter)
+  credits totalt: 314.4
+  klarsprak            nesten   falsk 2/7 (4 prompter), døde 1
+  klarsprak            positiv  treff 8/8 (4 prompter)
+  playwright-testing   nesten   falsk 0/8 (4 prompter)
+  playwright-testing   positiv  treff 10/10 (5 prompter)
+  security-owasp       nesten   falsk 0/8 (4 prompter)
+  security-owasp       positiv  treff 10/10 (5 prompter)
+  security-review      nesten   falsk 0/8 (4 prompter)
+  security-review      positiv  treff 4/4 (2 prompter)
+kontroll: tidevann fyrte 0 ganger, harnesset er gyldig

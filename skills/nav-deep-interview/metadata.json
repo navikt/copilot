@@ -1,5 +1,5 @@
 {
-  "description": "Strukturert intervju som avdekker blindsoner i Nav-prosjekter — personvern, auth, avhengigheter og observerbarhet",
+  "description": "Strukturert intervju som finner blindsoner: personvern, auth, avhengigheter og observerbarhet. Bruk når kravene til et nytt prosjekt er uklare (requirements).",
   "domain": "general",
   "tags": ["planning", "requirements", "interview", "onboarding", "nav-pilot"],
   "references": [

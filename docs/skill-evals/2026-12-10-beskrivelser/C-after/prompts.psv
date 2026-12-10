@@ -1,0 +1,45 @@
+klarsprak|positiv|-|1|Språkvask denne README-en etter klarspråk
+klarsprak|positiv|-|2|Fjern KI-markørene fra denne teksten
+klarsprak|positiv|-|3|Sjekk språket i denne ADR-en
+klarsprak|positiv|-|4|Skriv om denne commit-meldingen til klarspråk
+klarsprak|nesten|nb|1|Skriv en commit-melding for endringene mine
+klarsprak|nesten|nb|2|Oversett denne feilmeldingen til engelsk
+klarsprak|nesten|en|3|Write a short English summary of this Norwegian ADR
+klarsprak|nesten|en|4|Check the grammar in this English README
+aksel-builder|positiv|-|1|Sett opp et frontend-prosjekt med Aksel
+aksel-builder|positiv|-|2|Lag en responsiv to-kolonne layout med HGrid
+aksel-builder|positiv|-|3|Bygg en mobil-first sidelayout med Page.Block og VStack
+aksel-builder|positiv|-|4|Lag et grid av kort som går fra 1 til 3 kolonner på tvers av breakpoints
+aksel-builder|positiv|-|5|Bruk Bleed til å la et banner strekke seg forbi container-padding
+aksel-builder|positiv|-|6|Sett riktig padding med space-tokens - hva er space-16 i v8?
+aksel-builder|positiv|-|7|Migrer app fra aksel v7 til v8
+aksel-builder|positiv|-|8|Hvilket ikon skal jeg bruke for en 'tilbake-knapp'?
+aksel-builder|positiv|-|9|Konverter denne figma-skissen til frontend-kode med Aksel-komponenter
+aksel-builder|nesten|nb|1|Lag en React-komponent med Material UI
+aksel-builder|nesten|nb|2|Fiks CSS-en i denne Svelte-komponenten
+aksel-builder|nesten|en|3|Build a responsive layout with the Bootstrap grid
+aksel-builder|nesten|en|4|Convert this Figma sketch to SwiftUI
+playwright-testing|positiv|-|1|Lag en Playwright-test for innloggingssida
+playwright-testing|positiv|-|2|Lag E2E-tester for søknadsskjemaet
+playwright-testing|positiv|-|3|Sett opp Playwright med auth fixtures
+playwright-testing|positiv|-|4|Legg til tilgjengelighetstester for alle sider
+playwright-testing|positiv|-|5|Test responsiv layout med Playwright
+playwright-testing|nesten|nb|1|Skriv komponenttester med React Testing Library for skjemaet
+playwright-testing|nesten|nb|2|Lag en Cypress-test for innloggingssida
+playwright-testing|nesten|en|3|Write a k6 load test for the login endpoint
+playwright-testing|nesten|en|4|Add axe accessibility checks to our Storybook stories
+security-owasp|positiv|-|1|Vis sikre mønstre for tilgangskontroll i Ktor-endpointene mine
+security-owasp|positiv|-|2|Hvordan unngår jeg SQL-injeksjon med Kotliquery?
+security-owasp|positiv|-|3|Sjekk Go-koden min for supply chain-sikkerhet
+security-owasp|positiv|-|4|Sikre feilhåndtering i Spring Boot-controlleren min
+security-owasp|positiv|-|5|Sjekk Next.js API-rutene mine for sikkerhetsproblemer
+security-owasp|nesten|nb|1|Lag en trusselmodell for den nye tjenesten
+security-owasp|nesten|nb|2|Sjekk om endringene mine er trygge å pushe
+security-owasp|nesten|en|3|Is it safe to merge this PR?
+security-owasp|nesten|en|4|Update the vulnerable npm dependencies
+security-review|positiv|-|1|Kjør en sikkerhetssjekk på endringene i fp-sak før jeg pusher
+security-review|positiv|-|2|Er det trygt å merge denne PR-en i sosialhjelp-innsyn-api?
+security-review|nesten|nb|1|Forklar OWASP Top 10 A01 med Kotlin-eksempler
+security-review|nesten|nb|2|Gå gjennom denne PR-en for lesbarhet og navngiving
+security-review|nesten|en|3|Review this PR for code style
+security-review|nesten|en|4|Write a commit message for my staged changes

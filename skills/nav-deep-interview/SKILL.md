@@ -1,6 +1,6 @@
 ---
 name: nav-deep-interview
-description: Strukturert intervju som avdekker blindsoner i Nav-prosjekter — personvern, auth, avhengigheter og observerbarhet
+description: 'Strukturert intervju som finner blindsoner: personvern, auth, avhengigheter og observerbarhet. Bruk når kravene til et nytt prosjekt er uklare (requirements).'
 license: MIT
 metadata:
   domain: general

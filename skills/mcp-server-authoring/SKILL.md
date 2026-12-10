@@ -1,6 +1,6 @@
 ---
 name: mcp-server-authoring
-description: Skriv, test og registrer MCP-servere som kjører bak fleet-gateway på Nais, med Texas-auth, verktøydesign for agenter, ROS og OWASP MCP Top 10
+description: 'Skriv, test og registrer MCP-servere bak fleet-gateway på Nais, med Texas-auth, ROS og OWASP MCP Top 10. Bruk når du bygger en MCP-server (MCP server, tools).'
 license: MIT
 compatibility: MCP server on Nais behind fleet-gateway (Kotlin, TypeScript or Go)
 metadata:

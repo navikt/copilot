@@ -1,6 +1,6 @@
 ---
 name: nav-architecture-review
-description: Generer Architecture Decision Records (ADR) med flerperspektiv-review tilpasset Nav
+description: 'Arkitekturbeslutninger (ADR) med review fra flere perspektiver. Bruk når en arkitekturbeslutning skal tas eller dokumenteres (architecture decision record).'
 license: MIT
 metadata:
   domain: general

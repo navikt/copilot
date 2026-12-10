@@ -1,5 +1,5 @@
 {
-  "description": "Scaffold et nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon",
+  "description": "Nytt Ktor-prosjekt med database, migreringer, DI og Nais-konfigurasjon. Bruk når du starter en ny Ktor-tjeneste (scaffold Ktor app).",
   "domain": "backend",
   "tags": ["kotlin", "ktor", "scaffold", "nais"],
   "references": ["references/kotlin-testing-examples.md"],

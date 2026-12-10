@@ -1,6 +1,6 @@
 ---
 name: conventional-commit
-description: Generer conventional commit-meldinger med Nav-relevante scopes og breaking change-format
+description: 'Commit-meldinger etter Conventional Commits, med Nav-scopes og breaking changes. Bruk når du skal skrive en commit-melding (commit message).'
 license: MIT
 metadata:
   domain: general

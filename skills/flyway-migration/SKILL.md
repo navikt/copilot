@@ -1,6 +1,6 @@
 ---
 name: flyway-migration
-description: Databasemigrasjonsmønstre med Flyway og versjonerte SQL-skript
+description: 'Databasemigrasjoner med Flyway og versjonerte SQL-skript. Bruk når du lager eller endrer en migrasjon (database migration, schema change).'
 license: MIT
 compatibility: Kotlin or Java with Flyway
 metadata:

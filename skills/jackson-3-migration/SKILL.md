@@ -1,6 +1,6 @@
 ---
 name: jackson-3-migration
-description: Migrer Jackson 2.x til Jackson 3.x (tools.jackson) i Kotlin/Java-prosjekter — automatisert OpenRewrite-pass pluss manuell Kotlin-spesifikk opprydding og verifisering
+description: 'Migrer fra Jackson 2 til Jackson 3 (tools.jackson) i Kotlin og Java med OpenRewrite og manuell opprydding. Bruk når et prosjekt skal over på Jackson 3.'
 license: MIT
 compatibility: Gradle/Maven project using com.fasterxml.jackson (2.x), migrating to Jackson 3.x
 metadata:

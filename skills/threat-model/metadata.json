@@ -1,5 +1,5 @@
 {
-  "description": "STRIDE-A trusselmodellering for Nais-mikrotjenester — dataflyt, tillitsgrenser og risikovurdering",
+  "description": "STRIDE-A-trusselmodellering for Nais-tjenester: dataflyt, tillitsgrenser og risiko. Bruk når du lager en trusselmodell (threat model).",
   "domain": "auth",
   "tags": ["threat-modeling", "stride", "security", "nais", "architecture"],
   "references": [
