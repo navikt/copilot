@@ -718,7 +718,7 @@
       "displayName": "mcp-server-authoring",
       "description": "Skriv, test og registrer MCP-servere bak fleet-gateway på Nais, med Texas-auth, ROS og OWASP MCP Top 10. Bruk når du bygger en MCP-server (MCP server, tools).",
       "filePath": "skills/mcp-server-authoring/SKILL.md",
-      "contentHash": "ff03376cdf8969943fbfb315f179a6f14636d3be94dfcc5c21089fc70b173792",
+      "contentHash": "95bbd71c7d02ea83f8a7aa425baed35f794270d3d7e28ecbb76338ef1fec396a",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/mcp-server-authoring/SKILL.md",
       "references": [

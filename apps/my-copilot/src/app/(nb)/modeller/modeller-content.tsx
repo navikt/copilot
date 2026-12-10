@@ -20,6 +20,7 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { BackToTop } from "@/components/back-to-top";
+import type { NewsItem } from "@/lib/news-types";
 import { PageHero } from "@/components/page-hero";
 import { navigateToSection, TableOfContents, type TocItem } from "@/components/table-of-contents";
 import {
@@ -30,6 +31,8 @@ import {
   modelName,
   passRate,
   runsBySuite,
+  SUITE_ORDER,
+  suiteName,
   sourceUrl,
   type Effort,
   type GoldenRun,
@@ -46,18 +49,6 @@ const SLACK_URL = "https://nav-it.slack.com/archives/C0ASJSZK8P8";
 const MODELLVALG_DOC = "https://github.com/navikt/copilot/blob/main/docs/modellvalg.md";
 const BASELINES_DIR = "https://github.com/navikt/copilot/tree/main/docs/golden-baselines";
 
-// The everyday tasks come first, the narrow agents last.
-const SUITE_NAMES: Record<Suite, string> = {
-  coding: "Koding",
-  norsk: "Norsk tekst",
-  planning: "Planlegging",
-  research: "Research",
-  review: "Kodegjennomgang",
-  kafka: "Kafka",
-  rust: "Rust",
-};
-const SUITE_ORDER = Object.keys(SUITE_NAMES);
-const suiteName = (suite: string) => SUITE_NAMES[suite as Suite] ?? suite;
 const sortedSuites = (runs: GoldenRun[]) =>
   runsBySuite(runs).sort(([a], [b]) => SUITE_ORDER.indexOf(a) - SUITE_ORDER.indexOf(b));
 
@@ -924,8 +915,10 @@ export function ModellerContent({
   summary,
   users,
   pricingTable,
+  analyses = [],
 }: {
   summary: GoldenSummary | null;
+  analyses?: NewsItem[];
   users: Record<string, string[]>;
   pricingTable: ReactNode;
 }) {
@@ -938,6 +931,7 @@ export function ModellerContent({
       label: "Målinger",
       children: sortedSuites(summary?.runs ?? []).map(([suite]) => ({ id: suiteId(suite), label: suiteName(suite) })),
     },
+    ...(analyses.length ? [{ id: "analyser", label: "Analyser" }] : []),
     { id: "priser", label: "Priser" },
     { id: "innsatsniva", label: "Innsatsnivå" },
     { id: "del-erfaringer", label: "Del dine erfaringer" },
@@ -1002,6 +996,25 @@ export function ModellerContent({
                   </Heading>
                   <Measurements summary={summary} />
                 </VStack>
+
+                {analyses.length > 0 && (
+                  <VStack gap="space-12">
+                    <Heading size="medium" level="2" id="analyser" className={H2}>
+                      Analyser
+                    </Heading>
+                    <BodyLong>Artikler der vi går gjennom en måling og hva den betyr for modellvalget.</BodyLong>
+                    <ul>
+                      {analyses.map((item) => (
+                        <li key={item.slug}>
+                          <Link as={NextLink} href={`/nyheter/${item.slug}`}>
+                            {item.title}
+                          </Link>{" "}
+                          ({formatDate(item.date)})
+                        </li>
+                      ))}
+                    </ul>
+                  </VStack>
+                )}
 
                 <VStack gap="space-12">
                   <Heading size="medium" level="2" id="priser" className={H2}>

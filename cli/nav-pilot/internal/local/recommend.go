@@ -62,7 +62,10 @@ func (m *Manifest) replacement(id string) (Model, bool) {
 		return Model{}, false
 	}
 	for _, e := range m.Models {
-		if e.Key == to || e.Model == to {
+		// Not to a runtime entry: a developer who chose the removed model
+		// never provisioned that environment, so the switch would only make
+		// start refuse.
+		if (e.Key == to || e.Model == to) && e.Runtime == "" {
 			return e, true
 		}
 	}

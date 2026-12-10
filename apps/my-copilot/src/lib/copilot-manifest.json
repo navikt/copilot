@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-10T10:01:07.067Z",
+  "generatedAt": "2026-12-10T13:56:57.629Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1194,7 +1194,7 @@
       "filePath": "skills/mcp-server-authoring/SKILL.md",
       "repoPath": "skills/mcp-server-authoring/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/mcp-server-authoring/SKILL.md",
-      "contentHash": "ff03376cdf8969943fbfb315f179a6f14636d3be94dfcc5c21089fc70b173792",
+      "contentHash": "95bbd71c7d02ea83f8a7aa425baed35f794270d3d7e28ecbb76338ef1fec396a",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["mcp", "fleet-gateway", "texas", "kotlin", "typescript", "go", "owasp", "security"],

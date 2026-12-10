@@ -4,8 +4,10 @@
  * @param value - The number to format
  * @returns Formatted string with space as thousands separator
  */
-export function formatNumber(value: number): string {
-  return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(value);
+export function formatNumber(value: number, decimals = 0): string {
+  return new Intl.NumberFormat("nb-NO", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(
+    value
+  );
 }
 
 /** Percent in nb-NO style: formatPercent(12) → "12 %", formatPercent(12.34, 1) → "12,3 %", with a non-breaking space. */

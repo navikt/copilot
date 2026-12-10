@@ -269,17 +269,17 @@ func (g gate) authorizeOperatorGroup(kind string, h http.HandlerFunc) http.Handl
 func (g gate) authorizeFleetCI(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if len(r.Header.Values("Authorization")) != 1 {
-			writeCIStatus(w, r, auth.ErrUnauthorized)
+			writeCIStatus(w, r, auth.Deny("app_token_missing", auth.ErrUnauthorized))
 			return
 		}
 		claims, err := g.a.Introspect(r.Context(), r.Header.Get("Authorization"))
 		if err != nil {
-			writeCIStatus(w, r, err)
+			writeCIStatus(w, r, auth.Deny("app_token", err))
 			return
 		}
 		if claims.Idtyp != "app" || g.appType(claims.Azp) != callerFleetCI {
 			slog.Warn("applysets refused caller", "azp", claims.Azp)
-			writeCIStatus(w, r, auth.ErrGitHubForbidden)
+			writeCIStatus(w, r, auth.Deny("app_caller", auth.ErrGitHubForbidden))
 			return
 		}
 		c := &tableCaller{typ: callerFleetCI, azp: claims.Azp}
