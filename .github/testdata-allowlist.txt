@@ -24,3 +24,6 @@ pdl-api.prod-fss-pub.nais.io
 pdl-docs.ansatt.nav.no
 tempo.dev-gcp.nav.cloud.nais.io
 tempo.prod-gcp.nav.cloud.nais.io
+doc.nais.io
+docs.nais.io
+sikkerhet.nav.no
