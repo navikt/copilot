@@ -60,11 +60,14 @@ Publish Fleet objects from the team repo instead of clicking in /fleet. Full rul
 - [ ] `.nais/fleet/repositorybinding.yaml` (kind `RepositoryBinding`) exists, names the repo access approved in /fleet, and is the only file with that kind.
 - [ ] One YAML document per file: no `---` second document, no anchors, aliases or `<<`, no duplicate keys.
 - [ ] Top level only `apiVersion: fleet.nav.no/v1alpha1`, `kind`, `metadata` (just `namespace` and `name`) and `spec`; namespace equals the binding's.
-- [ ] Kind `MCPServer`. CI also parses `AgentProfile` and `WorkloadBinding`, but team-workflow.md lists only `MCPServer` as working today.
+- [ ] Kind `MCPServer` only. `AgentProfile` and `WorkloadBinding` pass CI but fleet-control refuses them with 422 today.
+- [ ] At least one object file: an empty `.nais/fleet/` is 422. Delete objects in /fleet.
 - [ ] Limits: at most 50 object files, 64 KiB per file, 256 KiB in total; no two files with the same kind, namespace and name.
 - [ ] Caller job: `uses: navikt/copilot/.github/workflows/fleet-deploy.yaml@v1` with `cluster: dev-gcp` (prod is not open), `permissions: id-token: write, contents: read`, and `if: ${{ !startsWith(github.head_ref, 'fleet/') }}`. Copy the full job from team-workflow.md.
 - [ ] A PR runs a preview, a push to `main` publishes. Branches named `fleet/*` (agent branches) get no preview.
-- [ ] A new server, or one that gives more access than before, stays «Venter på godkjenning» until team copilot approves it in /fleet. The job is still green.
+- [ ] Publishing needs branch protection or a ruleset on the binding's default branch, or it is 403 `BranchNotProtected`.
+- [ ] A new server, more access than before, a changed `registry.title` or `registry.description`, or a tool risk changed in either direction stays «Venter på godkjenning» until team copilot approves it in /fleet. The job is still green.
+- [ ] `consumerAccess: Open` needs a `dataCategory` other than `Fortrolig`; on `Fortrolig` or with no `dataCategory` it is 422.
 
 ```yaml
 # .nais/fleet/min-server.yaml
