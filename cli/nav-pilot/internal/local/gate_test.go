@@ -874,3 +874,17 @@ func TestGateHighRiskNeverGoesToLocalWorker(t *testing.T) {
 		t.Fatal("control: a low-risk brief was refused")
 	}
 }
+
+func TestHighRiskSplitsIdentifiers(t *testing.T) {
+	for _, s := range []string{"src/RequireAuth.kt", "user_auth.go", "api_key.txt", "OAuthClient.kt", "jwt-verify.ts", "oidc.go",
+		"scripts/deploy.sh", "Dockerfile", "rbac.yaml", "certs/server.pem", "db/migration/V2__x.sql", "Encryptor.kt", "kryptering.md"} {
+		if !HighRisk(s) {
+			t.Errorf("%s: not high risk", s)
+		}
+	}
+	for _, s := range []string{"README.md", "src/main/OppgaveDto.kt", "Lag OppgaveDto"} {
+		if HighRisk(s) {
+			t.Errorf("%s: high risk", s)
+		}
+	}
+}

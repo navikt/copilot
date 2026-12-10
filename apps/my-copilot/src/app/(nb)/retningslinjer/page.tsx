@@ -272,11 +272,12 @@ export default function RetningslinjerPage() {
                 </BodyLong>
                 <BodyLong>
                   Det andre er hva som skjer hvis agenten tar feil. Vurder risikoen som lav, middels eller høy. Høy
-                  risiko gjelder sikkerhetskritisk kode (autentisering, tilgangsstyring, validering av input, signering
-                  og nøkler) og alt som berører nettverk, hemmeligheter, MCP-servere, produksjon eller persondata. Det
-                  gjelder også konfigurasjon og infrastruktur, som ikke automatisk er trygge. Agenten behandler middels
-                  risiko som høy. Ved høy risiko kan agenten skrive koden, men i små steg. Du leser hver endring, og en
-                  kollega ser over før merge, også når du lager PR-en selv.
+                  risiko gjelder sikkerhetskritisk kode (autentisering, tilgangsstyring, validering av input, signering,
+                  kryptering og nøkler) og alt som berører nettverk, hemmeligheter, MCP-servere, produksjon eller
+                  persondata. Det gjelder også konfigurasjon, infrastruktur, CI/CD, rettigheter og migreringer. Agenten
+                  behandler middels risiko som høy. Ved høy risiko kan agenten skrive koden, men i små steg. Er det
+                  samtidig noe du skal lære (rød sone), får du stubber og skriver koden selv. Du leser hver endring, og
+                  en kollega ser over før merge, også når du lager PR-en selv.
                 </BodyLong>
                 <BodyLong>
                   Jo mer agenten jobber på egen hånd, jo strengere rammer trenger den. Lokalt kjører den i cplt med

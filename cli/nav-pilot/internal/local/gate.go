@@ -102,12 +102,26 @@ const GateCreateText = "nav-pilot (local_dispatch = aggressive): new files go to
 const GateHighRiskText = "nav-pilot (local_dispatch): this task contains high-risk work (auth, access, secrets, crypto, migrations, CI or deploy config). " +
 	"High-risk work never goes to `local-worker`, not even its low-risk parts. Write it yourself and end with «Krever menneskelig review før merge»."
 
-// reHighRisk matches paths, briefs and commands that touch high-risk work.
-// It errs toward high risk: a false match keeps work with the orchestrator.
-var reHighRisk = regexp.MustCompile(`(?i)\bauth|\bsecur|sikkerhet|token|tilgang|access|\bsign|crypt|krypt|secret|hemmelig|passord|password|\bkeys?\b|migrat|migrer|\.sql\b|nais|\.github/|høy risiko|high[ -]risk|personopplysning|\bfnr\b|fødselsnummer`)
+// reHighRisk matches paths, briefs and commands that touch high-risk work,
+// after highRiskWords has split identifiers into words. It errs toward high
+// risk: a false match keeps work with the orchestrator.
+var reHighRisk = regexp.MustCompile(`(?i)crypt|krypt|\b(auth|oauth|jwt|oidc|secur|sikkerhet|token|tilgang|access|sign|secret|hemmelig|passord|password|keys?\b|cert|rbac|migrat|migrer|sql\b|nais|github|deploy|dockerfile|høy risiko|high risk|personopplysning|fnr\b|fødselsnummer)`)
+
+var (
+	reCamel     = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	reAcronym   = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
+	reSeparator = regexp.MustCompile(`[_\-./\\]+`)
+)
+
+// highRiskWords splits camelCase, snake_case and paths into words, so
+// RequireAuth, user_auth.go and api_key all match on a word boundary.
+func highRiskWords(s string) string {
+	s = reAcronym.ReplaceAllString(reCamel.ReplaceAllString(s, "$1 $2"), "$1 $2")
+	return reSeparator.ReplaceAllString(s, " ")
+}
 
 // HighRisk reports whether s names high-risk work.
-func HighRisk(s string) bool { return reHighRisk.MatchString(s) }
+func HighRisk(s string) bool { return reHighRisk.MatchString(highRiskWords(s)) }
 
 // GateVerifyText is appended to what `local-worker` returns, so the
 // orchestrator reads it at the moment it decides whether to accept the work.
