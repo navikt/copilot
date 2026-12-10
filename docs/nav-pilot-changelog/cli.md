@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-10
+
+- Lokale modeller kan nå kjøre i et eget Python-miljø når modellen trenger en annen mlx-lm-versjon enn den felles. nav-pilot installerer miljøet bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det sammen med resten. Eldre versjoner av nav-pilot ser ikke disse modellene.
+
 ## 2026-12-09
 
 - nav-pilot kjenner igjen skills teamet har lagt i `.agents/skills/`. `nav-pilot doctor` viser hvor mange det er. nav-pilot skriver, flytter og sletter aldri noe der, og installerer fortsatt i `.github/skills/`.

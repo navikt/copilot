@@ -313,7 +313,10 @@ func cmdLocalInit(args []string) error {
 	if !present {
 		download += model.WeightsGB
 	}
-	if present && local.Installed() {
+	// A model on its own runtime needs that environment too; the shared one
+	// is still provisioned, since the weights download runs from it.
+	envReady := local.Installed() && local.RuntimeInstalled(model)
+	if present && envReady {
 		download = 0
 	}
 
@@ -348,7 +351,7 @@ func cmdLocalInit(args []string) error {
 	}
 
 	switch {
-	case present && local.Installed():
+	case present && envReady:
 		fmt.Printf("\n  %s Environment and weights are already here. Nothing to download.\n", green("✓"))
 	case present:
 		fmt.Printf("\n  %s Weights are already here. Download: about %d GB (the Python environment).\n",
@@ -410,6 +413,9 @@ func cmdLocalInit(args []string) error {
 		return err
 	}
 	if err := local.EnsureEnv(ctx); err != nil {
+		return err
+	}
+	if err := local.EnsureRuntime(ctx, model); err != nil {
 		return err
 	}
 	fmt.Printf("%s Environment ready.\n", green("✓"))

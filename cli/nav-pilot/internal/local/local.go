@@ -206,6 +206,11 @@ type Model struct {
 	// RecommendedFor lists keys from [Recommendations]: what the benchmark
 	// recommends this entry for. Unknown keys are ignored; see [Model.Recommended].
 	RecommendedFor []string `json:"recommended_for,omitempty"`
+
+	// Runtime names the Python environment the model is served from, by id
+	// from this binary's own table (runtime.go); empty is the shared default.
+	// Only entries under runtime_models may set it, see [Manifest.RuntimeModels].
+	Runtime string `json:"runtime,omitempty"`
 }
 
 // releaseVersion is min_nav_pilot as read from the manifest. It never fails to
@@ -240,6 +245,14 @@ type Manifest struct {
 	Channel string `json:"channel"`
 
 	Models []Model `json:"models"`
+
+	// RuntimeModels are entries that need a Python environment other than the
+	// shared one. They live under their own key because every nav-pilot that
+	// predates runtimes ignores unknown fields: it never sees these entries, so
+	// it cannot offer one and then run it in an environment that cannot load
+	// it. A key, not min_nav_pilot, because releases before 2026-09-24 do not
+	// read min_nav_pilot. [Parse] moves them into Models.
+	RuntimeModels []Model `json:"runtime_models,omitempty"`
 
 	// Replaced maps a model id that was removed from the manifest to the key
 	// (or model id) of the entry that replaces it, with the same settings. A
@@ -276,6 +289,9 @@ func parse(data []byte, benchOrgs []string) (*Manifest, error) {
 		return nil, fmt.Errorf("local-model manifest is not valid JSON: %w", err)
 	}
 	if err := m.checkSchemaVersion(); err != nil {
+		return nil, err
+	}
+	if err := m.mergeRuntimeModels(); err != nil {
 		return nil, err
 	}
 	// Before checkModels: an entry meant for a newer binary may carry values
@@ -419,6 +435,32 @@ func (m *Manifest) checkModels() error {
 	return nil
 }
 
+// mergeRuntimeModels moves runtime_models into Models. An entry in models that
+// sets a runtime is refused: older binaries read that list and would run it in
+// the shared environment. A runtime entry may not be the default, because the
+// default is what a developer who chose nothing gets, and that must not mean a
+// second environment.
+func (m *Manifest) mergeRuntimeModels() error {
+	for _, model := range m.Models {
+		if model.Runtime != "" {
+			return fmt.Errorf(
+				"local-model manifest entry %q sets runtime %q under \"models\"; it belongs under \"runtime_models\", which older nav-pilot versions do not read",
+				model.Key, model.Runtime)
+		}
+	}
+	for _, model := range m.RuntimeModels {
+		switch {
+		case model.Runtime == "":
+			return fmt.Errorf("local-model manifest entry %q is under \"runtime_models\" but names no runtime", model.Key)
+		case model.Default:
+			return fmt.Errorf("local-model manifest entry %q needs runtime %q and cannot be the default", model.Key, model.Runtime)
+		}
+	}
+	m.Models = append(m.Models, m.RuntimeModels...)
+	m.RuntimeModels = nil
+	return nil
+}
+
 // withholdTooNew moves entries this binary must not offer from Models to
 // Withheld. It is the one per-entry exception to Parse's whole-file rule: a
 // min_nav_pilot this binary is too old for is the manifest working as meant,
@@ -427,6 +469,14 @@ func (m *Manifest) checkModels() error {
 func (m *Manifest) withholdTooNew() {
 	kept := m.Models[:0]
 	for _, model := range m.Models {
+		// Before min_nav_pilot: a runtime this binary has no pins for is
+		// never run, whatever version the entry asks for.
+		if !KnownRuntime(model.Runtime) {
+			m.Withheld = append(m.Withheld, Withheld{model, fmt.Sprintf(
+				"%s needs runtime %q, which this nav-pilot cannot install. Update with %s",
+				model.Name, model.Runtime, domain.Bold("nav-pilot upgrade"))})
+			continue
+		}
 		if model.MinNavPilot == "" {
 			kept = append(kept, model)
 			continue

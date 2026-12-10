@@ -247,7 +247,10 @@ func cmdLocalUse(args []string) error {
 	if err != nil {
 		return err
 	}
-	if present {
+	if present && e.Runtime != "" && !local.RuntimeInstalled(e) {
+		fmt.Fprintf(os.Stderr, "%s The weights are here, but this model runs in its own Python environment. %s installs it.\n",
+			yellow("⚠"), bold("nav-pilot alpha local init"))
+	} else if present {
 		// use never downloads, so say which of the two it means.
 		fmt.Printf("%s Already on disk. Nothing to download.\n", green("✓"))
 	} else {

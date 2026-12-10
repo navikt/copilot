@@ -81,6 +81,69 @@ var requirementsTxt []byte
 
 const DefaultPort = 8080
 
+//go:embed requirements-mlx-lm-7b35ab5.txt
+var requirements7b35ab5 []byte
+
+// pyRuntime is one pinned Python environment a model can be served from. The
+// default ("") is the shared environment every model used before runtimes
+// existed. Any other is chosen by a manifest entry's runtime id, and only by
+// id: the manifest can pick from this table but never add to it, so what gets
+// installed is still bytes reviewed in this repository.
+type pyRuntime struct {
+	// dir is the environment's directory under dataDir(); "" is dataDir()
+	// itself, where the default has always lived.
+	dir string
+	// mlxLM and mlx are what the stamp records and [pyRuntime.installed]
+	// compares against.
+	mlxLM, mlx string
+	req        []byte
+	// gitPin is installed after req with --no-deps, for a server that has no
+	// release yet. uv cannot hash a git source, so the full commit SHA is the
+	// pin, and req carries every dependency and the build backend hashed.
+	gitPin string
+}
+
+// runtimes is every environment this binary can provision.
+var runtimes = map[string]pyRuntime{
+	"": {mlxLM: mlxLMVersion, mlx: mlxVersion, req: requirementsTxt},
+	// ml-explore/mlx-lm#2140 (unreleased): adds the qwen4_moe model type.
+	"mlx-lm-7b35ab5": {
+		dir:    filepath.Join("runtimes", "mlx-lm-7b35ab5"),
+		mlxLM:  "0.32.3.dev27+g7b35ab571",
+		mlx:    "0.32.5",
+		req:    requirements7b35ab5,
+		gitPin: "mlx-lm @ git+https://github.com/ml-explore/mlx-lm@7b35ab57159442082a64f0a8282ea61b4940cd17",
+	},
+}
+
+func (rt pyRuntime) root() string           { return filepath.Join(dataDir(), rt.dir) }
+func (rt pyRuntime) venv() string           { return filepath.Join(rt.root(), "venv") }
+func (rt pyRuntime) bin(name string) string { return filepath.Join(rt.venv(), "bin", name) }
+func (rt pyRuntime) stampPath() string      { return filepath.Join(rt.root(), "env.json") }
+func (rt pyRuntime) installed() bool {
+	s, err := rt.readStamp()
+	return err == nil && s.MLXLM == rt.mlxLM && s.MLX == rt.mlx
+}
+
+func (rt pyRuntime) readStamp() (envStamp, error) {
+	var s envStamp
+	data, err := os.ReadFile(rt.stampPath())
+	if err != nil {
+		return s, err
+	}
+	return s, json.Unmarshal(data, &s)
+}
+
+// KnownRuntime reports whether this binary can provision a runtime id.
+func KnownRuntime(id string) bool { _, ok := runtimes[id]; return ok }
+
+// RuntimeInstalled reports whether the environment a model is served from is
+// provisioned at its pins. False for a runtime this binary does not know.
+func RuntimeInstalled(m Model) bool {
+	rt, ok := runtimes[m.Runtime]
+	return ok && rt.installed()
+}
+
 // freePort asks the kernel for a port nothing is using.
 //
 // Bind, read the number, close, and hand it to the child. That leaves a window
@@ -319,11 +382,11 @@ type envStamp struct {
 }
 
 func uvPath() string   { return filepath.Join(dataDir(), "bin", "uv") }
-func venvPath() string { return filepath.Join(dataDir(), "venv") }
+func venvPath() string { return runtimes[""].venv() }
 
-func venvBin(name string) string { return filepath.Join(venvPath(), "bin", name) }
+func venvBin(name string) string { return runtimes[""].bin(name) }
 
-func stampPath() string { return filepath.Join(dataDir(), "env.json") }
+func stampPath() string { return runtimes[""].stampPath() }
 
 // LogPath is where the server's stdout and stderr go. Without it mlx_lm.server
 // writes its tracebacks, bind errors and OOM messages to a pipe nobody reads,
@@ -393,25 +456,20 @@ func matchesPythonPin(v string) bool {
 	return v == pythonVersion || strings.HasPrefix(v, pythonVersion+".")
 }
 
-func readStamp() (envStamp, error) {
-	var s envStamp
-	data, err := os.ReadFile(stampPath())
-	if err != nil {
-		return s, err
-	}
-	return s, json.Unmarshal(data, &s)
-}
+func readStamp() (envStamp, error) { return runtimes[""].readStamp() }
 
 // Pins are the mlx-lm and mlx versions this binary provisions, and what
 // [Installed] compares the environment's stamp with.
 func Pins() (mlxLM, mlx string) { return mlxLMVersion, mlxVersion }
 
-func writeStamp() error {
-	data, err := json.Marshal(envStamp{MLXLM: mlxLMVersion, MLX: mlxVersion})
+func writeStamp() error { return runtimes[""].writeStamp() }
+
+func (rt pyRuntime) writeStamp() error {
+	data, err := json.Marshal(envStamp{MLXLM: rt.mlxLM, MLX: rt.mlx})
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(stampPath(), data, 0o644)
+	return writeFileAtomic(rt.stampPath(), data, 0o644)
 }
 
 // EnsureEnv brings the local-inference environment up to the pins, doing only
@@ -447,10 +505,33 @@ func EnsureEnv(ctx context.Context) error {
 	if err := ensureUV(ctx); err != nil {
 		return err
 	}
-	if err := ensureVenv(ctx); err != nil {
+	if err := ensureVenv(ctx, runtimes[""]); err != nil {
 		return err
 	}
-	return ensurePackages(ctx)
+	return ensurePackages(ctx, runtimes[""])
+}
+
+// EnsureRuntime provisions the extra environment a model's runtime names, after
+// [EnsureEnv]. It does nothing for a model on the default runtime, so a
+// developer who never picks such a model downloads nothing more. It is called
+// by `alpha local init` for the chosen model, never by a launch.
+func EnsureRuntime(ctx context.Context, m Model) error {
+	if m.Runtime == "" {
+		return nil
+	}
+	rt, ok := runtimes[m.Runtime]
+	if !ok {
+		return fmt.Errorf("%s needs runtime %q, which this nav-pilot does not know; run %s", m.Name, m.Runtime, domain.Bold("nav-pilot upgrade"))
+	}
+	if err := os.MkdirAll(rt.root(), 0o755); err != nil {
+		return fmt.Errorf("creating the runtime directory: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, installTimeout)
+	defer cancel()
+	if err := ensureVenv(ctx, rt); err != nil {
+		return err
+	}
+	return ensurePackages(ctx, rt)
 }
 
 // uvAsset is the release asset for this machine. uv publishes a static binary
@@ -575,23 +656,23 @@ func ensureUV(ctx context.Context) error {
 // rebuilt: the directory may hold packages a developer installed, and deleting
 // it is a decision for them. The message says the pin is about wheels, because
 // "use 3.12" with no reason is the kind of instruction people work around.
-func ensureVenv(ctx context.Context) error {
-	switch found := probeVersion(ctx, venvBin("python"), "Python"); {
+func ensureVenv(ctx context.Context, rt pyRuntime) error {
+	switch found := probeVersion(ctx, rt.bin("python"), "Python"); {
 	case matchesPythonPin(found):
 		return nil
 	case found != "":
 		return fmt.Errorf(
 			"the local-inference virtual environment at %s runs Python %s, but it must be Python %s. mlx only publishes macOS arm64 wheels for cp310 to cp312, and its source build fails.\n\n  Remove it and run the command again:\n\n    %s",
-			venvPath(), found, pythonVersion, domain.Bold("rm -rf "+venvPath()))
+			rt.venv(), found, pythonVersion, domain.Bold("rm -rf "+rt.venv()))
 	}
-	out, err := runCommand(ctx, uvPath(), []string{"venv", "--python", pythonVersion, venvPath()}, nil)
+	out, err := runCommand(ctx, uvPath(), []string{"venv", "--python", pythonVersion, rt.venv()}, nil)
 	if err != nil {
 		return fmt.Errorf("creating the Python %s environment: %w: %s", pythonVersion, err, strings.TrimSpace(out))
 	}
 	// Believe the created environment, not the command that created it: uv
 	// resolving --python to something else is exactly the failure the pin
 	// exists to stop, and it must not reach an mlx install to be discovered.
-	if found := probeVersion(ctx, venvBin("python"), "Python"); !matchesPythonPin(found) {
+	if found := probeVersion(ctx, rt.bin("python"), "Python"); !matchesPythonPin(found) {
 		return fmt.Errorf(
 			"the local-inference virtual environment was created with Python %q, not the pinned %s that mlx publishes wheels for",
 			found, pythonVersion)
@@ -600,8 +681,8 @@ func ensureVenv(ctx context.Context) error {
 }
 
 // ensurePackages installs the pinned mlx-lm and mlx into the venv.
-func ensurePackages(ctx context.Context) error {
-	if stamp, err := readStamp(); err == nil && stamp.MLXLM == mlxLMVersion && stamp.MLX == mlxVersion {
+func ensurePackages(ctx context.Context, rt pyRuntime) error {
+	if rt.installed() {
 		return nil
 	}
 	// From the embedded lockfile with --require-hashes, not from two version
@@ -610,20 +691,29 @@ func ensurePackages(ctx context.Context) error {
 	// developer's repository. The lockfile is written to disk because uv reads a
 	// path, and it is embedded rather than fetched so an install cannot be
 	// steered by anything a network can change.
-	reqPath := filepath.Join(dataDir(), "requirements.txt")
-	if err := os.WriteFile(reqPath, requirementsTxt, 0o644); err != nil {
+	reqPath := filepath.Join(rt.root(), "requirements.txt")
+	if err := os.WriteFile(reqPath, rt.req, 0o644); err != nil {
 		return fmt.Errorf("writing the pinned requirements: %w", err)
 	}
 	out, err := runCommand(ctx, uvPath(), []string{
-		"pip", "install", "--python", venvBin("python"),
+		"pip", "install", "--python", rt.bin("python"),
 		"--require-hashes", "--requirement", reqPath,
 	}, nil)
+	if err == nil && rt.gitPin != "" {
+		// --no-index: nothing beyond the commit is fetched, and
+		// --no-build-isolation builds it with the hashed backend above
+		// rather than one resolved unhashed into a throwaway environment.
+		out, err = runCommand(ctx, uvPath(), []string{
+			"pip", "install", "--python", rt.bin("python"),
+			"--no-deps", "--no-build-isolation", "--no-index", rt.gitPin,
+		}, nil)
+	}
 	if err != nil {
 		return fmt.Errorf(
 			"installing the pinned Python environment for mlx-lm %s and mlx %s: %w: %s\n\n  A hash mismatch here means the package index served different bytes than this nav-pilot was built against, which is worth reporting rather than working around",
-			mlxLMVersion, mlxVersion, err, strings.TrimSpace(out))
+			rt.mlxLM, rt.mlx, err, strings.TrimSpace(out))
 	}
-	return writeStamp()
+	return rt.writeStamp()
 }
 
 // ---------------------------------------------------------------------------
@@ -1223,10 +1313,17 @@ func serverCommand(model Model, port int) (string, []string) {
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 	}
-	return venvBin("python"), append(args, serverFlags(model.Params)...)
+	return runtimes[model.Runtime].bin("python"), append(args, serverFlags(model.Params)...)
 }
 
 func (s *Server) Start(ctx context.Context, model Model) error {
+	// Never fall back to the shared environment: it cannot load a model that
+	// needs another runtime, and an unknown id would otherwise map to it.
+	// No install here either; a launch must not start a download.
+	if model.Runtime != "" && !RuntimeInstalled(model) {
+		return fmt.Errorf("%s runs in its own Python environment (runtime %q), which is not provisioned. Set it up: %s",
+			model.Name, model.Runtime, domain.Bold("nav-pilot alpha local init"))
+	}
 	s.mu.Lock()
 	if s.proc != nil && s.exit == nil {
 		s.mu.Unlock()
