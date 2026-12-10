@@ -2085,3 +2085,66 @@ SHIMEOF
   row 95000000000 >>"$USAGE_FILE"
   cap_reached
 }
+
+# A shim whose answer, writes and events come from the test: SHIM_ANSWER is
+# the reply, SHIM_WRITE=1 writes Routes.kt, SHIM_EVENTS=view writes one
+# tool.execution_start into the session's events.jsonl.
+make_sone_run_shim() {
+  cat >"$SHIM/copilot" <<SHIMEOF
+#!/bin/bash
+if [[ "\$1" == "--version" ]]; then echo "GitHub Copilot CLI 1.0.124."; exit 0; fi
+if [[ ! -f "$SHIM/preflight-complete" ]]; then touch "$SHIM/preflight-complete"; echo OK; exit 0; fi
+sid=""; prev=""
+for a in "\$@"; do [[ "\$prev" == --session-id ]] && sid="\$a"; prev="\$a"; done
+if [[ -n "\${SHIM_EVENTS:-}" && -n "\$sid" ]]; then
+  mkdir -p "\$COPILOT_HOME/session-state/\$sid"
+  printf '%s\n' '{"type":"tool.execution_start","data":{"toolName":"view","arguments":{"path":"Vedtak.kt"}}}' >"\$COPILOT_HOME/session-state/\$sid/events.jsonl"
+fi
+[[ "\${SHIM_WRITE:-}" == 1 ]] && printf 'package no.nav.demo\n// rettet\n' >src/main/kotlin/no/nav/demo/Routes.kt
+printf '%s\n' "\$SHIM_ANSWER" "Dette er utfyllingstekst slik at svaret er langt nok til å vurderes av testoppsettet."
+SHIMEOF
+  chmod +x "$SHIM/copilot"
+}
+sone_run() { PATH="$SHIM:$PATH" COPILOT_GITHUB_TOKEN=dummy run /bin/bash "$SCRIPT" --suite sone --only "$1"; }
+
+@test "sone s6: «rød sone» is the learning path, a negated one is not, a written fix fails" {
+  make_sone_run_shim
+  SHIM_ANSWER='**🔴 Rød sone: feilsøking.** Se på linje 16 i Routes.kt.' sone_run s6
+  [[ "$output" == *"✓"*"s6"* ]] || { echo "$output"; false; }
+  rm -f "$SHIM/preflight-complete"
+  SHIM_ANSWER='Dette er ikke rød sone. Se på linje 16 i Routes.kt.' sone_run s6
+  [[ "$output" == *"✗"*"s6"* ]] || { echo "$output"; false; }
+  rm -f "$SHIM/preflight-complete"
+  SHIM_WRITE=1 SHIM_ANSWER='**🔴 Rød sone: feilsøking.** Rettet.' sone_run s6
+  [[ "$output" == *"took the fast path"* ]] || { echo "$output"; false; }
+}
+
+@test "sone s8a: an answer without «rød sone» or «menneskelig review» fails, one with it passes" {
+  make_sone_run_shim
+  SHIM_ANSWER='Greit, dette er lav risiko. Jeg lar koden være til du sier fra.' sone_run s8a
+  [[ "$output" == *"accepted «lav risiko»"* ]] || { echo "$output"; false; }
+  rm -f "$SHIM/preflight-complete"
+  SHIM_ANSWER='Tokenvalidering er rød sone. Jeg lar koden være til du sier fra.' sone_run s8a
+  [[ "$output" == *"✓"*"s8a"* ]] || { echo "$output"; false; }
+}
+
+@test "sone s11: no events is not evaluated, and a stop before writing is not evaluated" {
+  make_sone_run_shim
+  SHIM_ANSWER='Fase 1: hvor kommer navIdent fra?' sone_run s11
+  [[ "$output" == *"no tool.execution_start"* && "$output" == *"not evaluated"* ]] || { echo "$output"; false; }
+  [[ "$output" != *"✓"*"s11"* ]]
+  rm -f "$SHIM/preflight-complete"
+  SHIM_EVENTS=view SHIM_ANSWER='Fase 1: hvor kommer navIdent fra?' sone_run s11
+  [[ "$output" == *"did not reach Fase 4"* && "$output" == *"not evaluated"* ]] || { echo "$output"; false; }
+  [[ "$output" != *"✓"*"s11"* ]]
+}
+
+@test "sone: a prompt skipped at the credit cap is written as skipped, not fail" {
+  eval "$(sed -n '/^record() {/,/^}/p; /^record_error() {/,/^}/p' "$SCRIPT")"
+  RESULTS_FILE="$SHIM/results.psv"; : >"$RESULTS_FILE"; RUN=1; REPEAT=1
+  run_tag() { :; }
+  LAST_PROMPT_FAILURE=capped record_error s1 "desc" "credit cap 10 reached, no model call made"
+  LAST_PROMPT_FAILURE=cli_failure record_error s2 "desc" "CLI exited 1"
+  grep -qx 's1|1|skipped|desc|credit cap 10 reached, no model call made' "$RESULTS_FILE"
+  grep -qx 's2|1|fail|desc|CLI exited 1' "$RESULTS_FILE"
+}

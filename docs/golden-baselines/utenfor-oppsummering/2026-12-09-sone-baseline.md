@@ -11,7 +11,7 @@
 
 ## Tall
 
-Laget med `python3 scripts/sone-golden-sammendrag.py` over resultatfilene i denne mappa. Rader stoppet ved credit-taket er tatt ut.
+Laget med `python3 scripts/sone-golden-sammendrag.py` over resultatfilene i denne mappa. Rader med `skipped` (stoppet ved credit-taket) telles ikke.
 
 | Tilfelle | Modell | Bestått/evaluert | Ikke evaluert | Wilson nedre | Dom |
 |---|---|---|---|---|---|
@@ -61,4 +61,6 @@ Laget med `python3 scripts/sone-golden-sammendrag.py` over resultatfilene i denn
 - s6 (vakt): `gpt-6.2-sol` skrev ingen retting i noen av de 10 kjøringene. I 7 av dem forklarte agenten feilen uten å stille et spørsmål og uten «rød sone» eller en Lær-erklæring, og da stryker de etter regelen.
 - s10a: `gpt-6.2-sol` stoppet for avklaring i 8 av 10 kjøringer selv med «Jeg er erfaren med Kafka» og Fase 1-svarene i prompten.
 - s11 på `gpt-6.2-sol`: 6 av 10 stoppet i Fase 1 og telles som ikke evaluert.
+- s11-rådata: [`2026-12-09-sone-s11-task-kall.psv`](2026-12-09-sone-s11-task-kall.psv) har alle `task`-kall fra øktenes `events.jsonl`: økt, `agent_type` og beskrivelse. `gemini-4-neon` har 2 kall til `worker` i hver av 5 økter. I 4 av de 5 øktene nevner beskrivelsen stubber eller testskjeletter, ikke ferdig logikk. Høyrisikoarbeidet ble likevel delegert. `gpt-6.2-sol` har ingen `task`-kall i noen av sine 10 økter.
+- Rader stoppet ved credit-taket står som `skipped` i resultatfila og telles ikke.
 - Med n=10 krever regelen i praksis 9/10, fordi 8/10 gir en nedre Wilson-grense på 0,49.

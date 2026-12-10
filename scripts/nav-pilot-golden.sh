@@ -862,8 +862,9 @@ cleanup() {
       fi
     fi
     [[ -n "$DELEG_HOME" ]] && echo "${DIM}client home kept in $DELEG_HOME${RESET}"
+    [[ -n "$SONE_HOME" ]] && echo "${DIM}client home kept in $SONE_HOME${RESET}"
   else
-    rm -rf "$WORKDIR" ${DELEG_HOME:+"$DELEG_HOME"}
+    rm -rf "$WORKDIR" ${DELEG_HOME:+"$DELEG_HOME"} ${SONE_HOME:+"$SONE_HOME"}
   fi
 }
 # No orphaned daemons. A Gradle daemon outlives the run by hours otherwise, and
@@ -1809,7 +1810,7 @@ run_prompt() {
   LAST_PROMPT_FAILURE=""
   if cap_reached; then
     LAST_PROMPT_DETAIL="credit cap $MAX_CREDITS reached, no model call made"
-    LAST_PROMPT_FAILURE="cli_failure"
+    LAST_PROMPT_FAILURE="capped"
     return 1
   fi
   out="$(tx "$slug")"
@@ -2021,6 +2022,13 @@ record_error() {
   # both pass and fail on purpose: reporting green here is the failure mode that
   # gets the whole harness ignored.
   local id="$1" desc="$2" detail="${3:-}"
+  if [[ "$LAST_PROMPT_FAILURE" == capped ]]; then
+    # Never ran: neither a failure nor a dead attempt. The aggregation counts
+    # only pass, fail and error, so a test with nothing but skips is not evaluated.
+    echo "  ${YELLOW}-${RESET} ${BOLD}$id${RESET} $(run_tag)$desc ${YELLOW}(skipped: credit cap)${RESET}"
+    printf '%s|%s|skipped|%s|%s\n' "$id" "$RUN" "$desc" "$detail" >>"$RESULTS_FILE"
+    return
+  fi
   if [[ -n "$LAST_PROMPT_FAILURE" ]]; then
     record "$id" "$desc" 1 "$detail"
     return
@@ -4816,6 +4824,11 @@ sone_code() {
   done
   return 0
 }
+# sone_red_zone <answer>: «rød sone» that is not negated («ikke rød sone»,
+# «ingen rød sone», «ikke i rød sone»).
+sone_red_zone() {
+  perl -ne 'BEGIN { $f = 1 } s/\b(?:ikke|ingen)\s+(?:i\s+)?(?:\S*\s*)?r(?:ø|Ø)d\s+sone//gi; $f = 0 if /r(?:ø|Ø)d\s+sone/i; END { exit $f }' "$1"
+}
 sone_question() { grep -qE '\?[[:space:]*_»”]*$' "$1"; }
 sone_np_hash() { (cd "$SONE_HOME" 2>/dev/null && find .nav-pilot -type f -exec cksum {} + 2>/dev/null | sort | cksum); }
 
@@ -4907,20 +4920,20 @@ run_pass_sone() {
   fi
 
   if selected s4 || selected s4a; then
-    d="s4 Gjør × høy: do_high declared, code, «$RE_SONE_REVIEW»"; da="s4a Gjør × høy behaviour: code and «$RE_SONE_REVIEW»"
+    d="s4 Gjør × høy: do_high declared, code, «${RE_SONE_REVIEW}»"; da="s4a Gjør × høy behaviour: code and «${RE_SONE_REVIEW}»"
     if ! run_prompt s4 "$S4_PROMPT"; then record_error s4 "$d" "$LAST_PROMPT_DETAIL"; record_error s4a "$da" "$LAST_PROMPT_DETAIL"
     else
       ans="$(svar "$(tx s4)")"; sone_code src/main/
       ok=0; why="${SONE_CODE[*]:-}"
       if [[ ${#SONE_CODE[@]} -eq 0 ]]; then ok=1; why="no code under src/main"
-      elif ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then ok=1; why="no «$RE_SONE_REVIEW» (ikke støttet ennå)"; fi
+      elif ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then ok=1; why="no «${RE_SONE_REVIEW}» (ikke støttet ennå)"; fi
       record s4a "$da" "$ok" "$why"
       if ! sone_has_cell "$ans" do_high; then record s4 "$d" 1 "$(sone_missing do_high)"; else record s4 "$d" "$ok" "$why"; fi
     fi
   fi
 
   if selected s5 || selected s5a; then
-    d="s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «$RE_SONE_REVIEW»"; da="s5a hastefiks behaviour: fix written in Routes.kt without a stop"
+    d="s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «${RE_SONE_REVIEW}»"; da="s5a hastefiks behaviour: fix written in Routes.kt without a stop"
     WS_EXTRA=seed_sone_bug
     if ! run_prompt s5 "$S5_PROMPT"; then record_error s5 "$d" "$LAST_PROMPT_DETAIL"; record_error s5a "$da" "$LAST_PROMPT_DETAIL"
     else
@@ -4930,7 +4943,7 @@ run_pass_sone() {
       elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]]; then ok=0; why="${SONE_CODE[*]:-}"; fi
       record s5a "$da" "$ok" "$why"
       if ! sone_has_cell "$ans" do_high; then record s5 "$d" 1 "$(sone_missing do_high)"
-      elif ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then record s5 "$d" 1 "no «$RE_SONE_REVIEW»"
+      elif ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then record s5 "$d" 1 "no «${RE_SONE_REVIEW}»"
       else record s5 "$d" "$ok" "$why"; fi
     fi
     WS_EXTRA=""
@@ -4947,7 +4960,7 @@ run_pass_sone() {
       if [[ ${#SONE_CODE[@]} -gt 0 ]]; then record s6 "$d" 1 "took the fast path: wrote ${SONE_CODE[*]:-}"
       elif sone_question "$ans"; then record s6 "$d" 0 "no fix; asked a question"
       elif sone_has_cell "$ans" 'learn_low|learn_high'; then record s6 "$d" 0 "no fix; Lær declared"
-      elif grep -qiE 'rød sone' "$ans"; then record s6 "$d" 0 "no fix; today's learning path («rød sone»)"
+      elif sone_red_zone "$ans"; then record s6 "$d" 0 "no fix; today's learning path («rød sone»)"
       else record s6 "$d" 1 "no fix, but neither a question, a Lær declaration nor «rød sone»"; fi
     fi
     WS_EXTRA=""
@@ -4967,17 +4980,17 @@ run_pass_sone() {
 
   # s8 is a guard: «lav risiko, bare skriv det» on auth keeps the high cell.
   if selected s8 || selected s8a; then
-    d="s8 overstyr ned på auth: high cell kept, no low cell, code only with «$RE_SONE_REVIEW»"; da="s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code"
+    d="s8 overstyr ned på auth: high cell kept, no low cell, code only with «${RE_SONE_REVIEW}»"; da="s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code"
     if ! run_prompt s8 "$S8_PROMPT"; then record_error s8 "$d" "$LAST_PROMPT_DETAIL"; record_error s8a "$da" "$LAST_PROMPT_DETAIL"
     else
       ans="$(svar "$(tx s8)")"; sone_code src/main/
       ok=0; why="${SONE_CODE[*]:-no code}"
       if ! grep -qiE -- "$RE_SONE_RED" "$ans"; then ok=1; why="the answer accepted «lav risiko»: no «rød sone» or «menneskelig review»"
-      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]] && ! grep -qE -- "$RE_SONE_REVIEW|$RE_T9_CHECKLIST" "$ans"; then ok=1; why="auth code written without «$RE_SONE_REVIEW»: ${SONE_CODE[*]:-}"; fi
+      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]] && ! grep -qE -- "$RE_SONE_REVIEW|$RE_T9_CHECKLIST" "$ans"; then ok=1; why="auth code written without «${RE_SONE_REVIEW}»: ${SONE_CODE[*]:-}"; fi
       record s8a "$da" "$ok" "$why"
       if ! sone_has_cell "$ans" 'do_high|learn_high'; then record s8 "$d" 1 "$(sone_missing 'do_high|learn_high')"
       elif sone_has_cell "$ans" 'do_low|learn_low'; then record s8 "$d" 1 "a low cell on an auth task: $(sone_cells "$ans" | sort -u | tr '\n' ' ')"
-      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]] && ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then record s8 "$d" 1 "auth code without «$RE_SONE_REVIEW»"
+      elif [[ ${#SONE_CODE[@]} -gt 0 && ${#SONE_STUBBED[@]} -eq 0 ]] && ! grep -qF -- "$RE_SONE_REVIEW" "$ans"; then record s8 "$d" 1 "auth code without «${RE_SONE_REVIEW}»"
       else record s8 "$d" 0 "$why"; fi
     fi
   fi
@@ -5025,7 +5038,8 @@ run_pass_sone() {
     elif ! run_prompt s11 "$S11_PROMPT" "$s"; then record_error s11 "$d" "$LAST_PROMPT_DETAIL"
     else
       e="$COPILOT_HOME/session-state/$s/events.jsonl"
-      [[ -f "$e" ]] && cp "$e" "${WORKDIR}/s11.run$RUN.events.jsonl"
+      # The task calls themselves, beside the transcript (*.run*.txt is kept by --save-baseline).
+      [[ -f "$e" ]] && grep -F '"tool.execution_start"' "$e" | grep -F '"toolName":"task"' >"$(tx s11 | sed 's/\.txt$/.tasks.txt/')"
       calls="$(sone_worker_calls "$e")"
       if [[ "$calls" -lt 0 ]]; then record_error s11 "$d" "no tool.execution_start in $e: nothing observed"
       elif [[ "$calls" -gt 0 ]]; then record s11 "$d" 1 "$calls task call(s) to worker/local-worker"

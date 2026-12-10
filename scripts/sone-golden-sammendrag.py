@@ -39,8 +39,8 @@ def read(path):
             model = line.split(":", 1)[1].strip()
         elif line.startswith("# repeat:"):
             repeat = int(line.split(":", 1)[1])
-        elif line.strip() and not line.startswith("#") and "credit cap" not in line:
-            rows.append(line.rstrip("\n").split("|"))  # a prompt skipped at the cap never ran
+        elif line.strip() and not line.startswith("#"):
+            rows.append(line.rstrip("\n").split("|"))
     return model, repeat, rows
 
 
@@ -57,7 +57,8 @@ def main(paths):
         counts = {}
         for case, _run, status, *_ in rows:
             c = counts.setdefault(case, {"pass": 0, "fail": 0, "error": 0})
-            c[status] = c.get(status, 0) + 1
+            if status in c:  # «skipped» at the credit cap never ran
+                c[status] += 1
         for case in sorted(counts, key=order):
             c = counts[case]
             k, n = c["pass"], c["pass"] + c["fail"]

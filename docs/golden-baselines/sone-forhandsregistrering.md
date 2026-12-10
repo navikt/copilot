@@ -74,3 +74,9 @@ Baselinen før PR 3 forventes å stryke på `sN` for alle tilfeller med markør.
 ## Endret etter piloten (før baseline)
 
 Piloten (n=3, `gpt-6.2-sol`, 305 credits) viste at s2, s4, s10 og s11 stoppet i Fase 1 på personvern, tilgang og meldingsformat. Disse svarene står nå i promptene: innkommende klient og ingen personopplysninger for TokenX-tilfellene, meldingsformat og Kafka-tilgang for s10, og hvor navIdent kommer fra for s11. I s6 ga agenten hint uten retting og merket det «🔴 Rød sone: feilsøking». Det er dagens læringsbane, så s6 godtar nå også «rød sone». Ingen andre dommere er endret.
+
+### Avvik fra registreringen
+
+- **s6, `31a425161`:** Passregelen ble løsnet etter piloten, etter at resultatene var sett. Det er et avvik fra regelen over om at dommerne ikke endres etter resultatene uten en ny kjøring. Baselinen er kjørt med den løsnede regelen.
+- **s6, review-runde 1 (2026-12-10):** «rød sone» teller ikke når det står etter «ikke» eller «ingen» («ikke rød sone», «ingen rød sone», «ikke i rød sone»). De lagrede s6-transkriptene er dømt på nytt uten modellkall: pilot 1/3 (opprinnelig 0/3, med regelen fra før løsningen), `gpt-6.2-sol` 3/10 (uendret) og `gemini-4-neon` 6/6 (uendret). Ingen svar i baselinen hadde bare et negert «rød sone».
+- **Credit-taket, review-runde 1:** Prompter som ble hoppet over ved taket, ble skrevet som `fail` i `gemini-4-neon`-resultatfila. De 85 radene er endret til `skipped`, som skriptet nå skriver. Sammendraget teller bare `pass`, `fail` og `error`. Tabellen er uendret.
