@@ -4,6 +4,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 ## 2026-12-10
 
+- Skillen `mcp-server-authoring` har en sjekkliste for Git-utrulling av fleet-filer i `.nais/fleet/`: hvor filene ligger, hvilke YAML-regler CI avviser, workflow-linjen og når en endring må godkjennes i /fleet.
 - Navs standardinnstillinger for Copilot (managed settings) bruker nå `gpt-6.2-sol` som standardmodell, samme modell som `@nav-pilot` har brukt siden 7. desember. Modellen besto ikke kravet om ingen tilbakegang i golden-målingen (#3540), men GPT-6.1 Sol skal fases ut. ki-utvikling viser GPT-6.2 Sol som standard og anbefaling til daglig koding.
 - 30 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `nais`, `nav-troubleshoot` og `conventional-commit`.
 
