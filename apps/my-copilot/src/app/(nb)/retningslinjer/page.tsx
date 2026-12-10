@@ -266,16 +266,17 @@ export default function RetningslinjerPage() {
                 </BodyLong>
                 <BodyLong>
                   Still deg to spørsmål før du gir agenten en oppgave. Det første er om du skal lære dette. I &laquo;rød
-                  sone&raquo; (feilsøking, nye konsepter, kjernelogikk, sikkerhetskritisk kode og
-                  arkitekturbeslutninger) skriver du koden selv først og bruker KI som støtte, ikke omvendt. I
-                  &laquo;grønn sone&raquo; (boilerplate, teknologi du kan fra før, konfigurasjon, refaktorering med
-                  kjent mål og testdata) kan agenten skrive koden.
+                  sone&raquo; (feilsøking, nye konsepter, kjernelogikk og arkitekturbeslutninger) skriver du koden selv
+                  først og bruker KI som støtte, ikke omvendt. I &laquo;grønn sone&raquo; (boilerplate, teknologi du kan
+                  fra før, konfigurasjon, refaktorering med kjent mål og testdata) kan agenten skrive koden.
                 </BodyLong>
                 <BodyLong>
-                  Det andre er hva som skjer hvis agenten tar feil. Vurder risikoen som lav, middels eller høy. Oppgaver
-                  som berører nettverk, hemmeligheter, MCP-servere, produksjon eller persondata, har høy risiko. Det
-                  gjelder også konfigurasjon og infrastruktur, som ikke automatisk er trygt. Ved høy risiko deler du
-                  oppgaven i små steg, leser hver endring og får en kollega til å se over før merge.
+                  Det andre er hva som skjer hvis agenten tar feil. Vurder risikoen som lav, middels eller høy. Høy
+                  risiko gjelder sikkerhetskritisk kode (autentisering, tilgangsstyring, validering av input, signering
+                  og nøkler) og alt som berører nettverk, hemmeligheter, MCP-servere, produksjon eller persondata. Det
+                  gjelder også konfigurasjon og infrastruktur, som ikke automatisk er trygge. Agenten behandler middels
+                  risiko som høy. Ved høy risiko kan agenten skrive koden, men i små steg. Du leser hver endring, og en
+                  kollega ser over før merge, også når du lager PR-en selv.
                 </BodyLong>
                 <BodyLong>
                   Jo mer agenten jobber på egen hånd, jo strengere rammer trenger den. Lokalt kjører den i cplt med

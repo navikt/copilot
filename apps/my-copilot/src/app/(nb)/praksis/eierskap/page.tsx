@@ -36,7 +36,8 @@ export default function EierskapPage() {
               <List>
                 <ListItem>
                   <strong>Forstå fullt ut:</strong> kjernelogikk, sikkerhet (autentisering, tilgangskontroll, validering
-                  av input), behandling av personopplysninger og arkitekturvalg.
+                  av input), behandling av personopplysninger og arkitekturvalg. Agenten kan skrive sikkerhetskoden, men
+                  en kollega ser over før merge.
                 </ListItem>
                 <ListItem>
                   <strong>Sikre med tester:</strong> boilerplate, konfigurasjon, testdata og refaktorering med kjent

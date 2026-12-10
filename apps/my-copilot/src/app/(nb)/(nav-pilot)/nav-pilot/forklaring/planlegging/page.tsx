@@ -162,8 +162,8 @@ export default function Planlegging() {
             Grønn og rød sone
           </LinkableHeading>
           <BodyLong>
-            nav-pilot deler derfor planen i to. I fase 2 (Plan) merker den hver del som grønn eller rød sone. Risikoen
-            vurderer du selv, se under. I fase 4 leverer den full kode for det grønne. For det røde får du
+            nav-pilot deler derfor planen i to. I fase 2 (Plan) merker den hver del som grønn eller rød sone. Høy risiko
+            merker den i tillegg, se under. I fase 4 leverer den full kode for det grønne. For det røde får du
             testskjeletter og stubber med <code className={code}>TODO</code>, og skriver kjernelogikken selv.
           </BodyLong>
           <BodyLong>
@@ -177,6 +177,8 @@ export default function Planlegging() {
             Sonen svarer på om du skal lære dette. Risikoen svarer på hva som skjer hvis agenten tar feil: lav, middels
             eller høy. Oppgaver som berører nettverk, hemmeligheter, MCP-servere, produksjon eller persondata, har høy
             risiko, også når de er grønne. Konfigurasjon og infrastruktur er ikke automatisk lav risiko.
+            Sikkerhetskritisk kode er ikke lenger automatisk rød sone: agenten skriver den i små steg, og en kollega ser
+            over før merge. Etter rød-sone-kode stiller agenten 2–3 kontrollspørsmål, høyst én gang per økt.
           </BodyLong>
           <BodyLong>
             Jo høyere risiko og jo mer agenten jobber på egen hånd, jo strengere kontroller trengs. Lokalt kjører
@@ -209,7 +211,6 @@ export default function Planlegging() {
                   <li>Feilsøking</li>
                   <li>Nye konsepter og ukjent teknologi</li>
                   <li>Kjernelogikk og forretningsregler</li>
-                  <li>Sikkerhetskritisk kode</li>
                   <li>Arkitekturbeslutninger</li>
                 </Bullets>
               </VStack>

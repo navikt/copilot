@@ -127,7 +127,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "f51e315558294a29d2a07fdb31f0aed399d4f5c1a45f8b547205588277481c7c",
+      "contentHash": "c444c785115d07aee04e66ac7f977e2c8832032c8bb078cfbf7c226dac822e91",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -260,9 +260,9 @@
       "type": "instruction",
       "name": "deliberate-ai-use",
       "displayName": "Bevisst KI-bruk",
-      "description": "Regler for bevisst KI-bruk som alltid gjelder: forklar valg, merk rød sone, spør før full delegering. Hele rammeverket ligger i deliberate-ai-use-skillen",
+      "description": "Regler for bevisst KI-bruk som alltid gjelder: lære eller gjøre og risiko for hver del av planen, kontrollspørsmål, spør før full delegering. Hele rammeverket ligger i deliberate-ai-use-skillen",
       "filePath": "instructions/deliberate-ai-use.instructions.md",
-      "contentHash": "3161ac94c9860f2836d9f2448160aa64bd7c5d98d0e8cd71b1b1615504669629",
+      "contentHash": "302dc78b94ebac2720746ef75b66c40048e43dc347ef25afeb2751a9ed5aa5ef",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md"
     },
@@ -362,7 +362,7 @@
       "displayName": "Output Style",
       "description": "Felles skriveregler for output: lengde, tetthet, tegnsetting og presedens over bevisst KI-bruk. Ordlistene over KI-markører ligger i klarsprak-skillen.",
       "filePath": "instructions/output-style.instructions.md",
-      "contentHash": "792e5b8412cbbf2a176adc8e49794943b526c9fb22696613c4c1f28047b7b372",
+      "contentHash": "02de78cdde7bbc37ca09c1d64cd7620ccdd228ebf51bf69f501e9a390020d245",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/output-style.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/output-style.instructions.md"
     },
@@ -554,9 +554,9 @@
       "type": "skill",
       "name": "deliberate-ai-use",
       "displayName": "deliberate-ai-use",
-      "description": "Bevisst KI-bruk i Nav: grønn og rød sone, tre-forsøks-regelen, erfaringsnivå og generer-så-forstå, med forskningen bak. Bruk når utvikleren spør om KI bør gjøre en oppgave, vil lære, eller når en oppgave skal plasseres i grønn eller rød sone.",
+      "description": "Bevisst KI-bruk i Nav: lære eller gjøre, og hvor stor risikoen er, med tre-forsøks-regelen, erfaringsnivå og generer-så-forstå, og forskningen bak. Bruk når utvikleren spør om KI bør gjøre en oppgave, vil lære, eller når en oppgave skal plasseres.",
       "filePath": "skills/deliberate-ai-use/SKILL.md",
-      "contentHash": "627ea26369eee71392b4446f8a5055e2c3f44d1c7284208abfb6cdb255430673",
+      "contentHash": "b4842c5d433ba394ab1af095bb54c34a680d553b6b788dfc32b8b32fcc4ff87a",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/deliberate-ai-use/SKILL.md"
     },

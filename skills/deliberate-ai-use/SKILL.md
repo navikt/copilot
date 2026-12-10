@@ -1,12 +1,12 @@
 ---
 name: deliberate-ai-use
-description: "Bevisst KI-bruk i Nav: grønn og rød sone, tre-forsøks-regelen, erfaringsnivå og generer-så-forstå, med forskningen bak. Bruk når utvikleren spør om KI bør gjøre en oppgave, vil lære, eller når en oppgave skal plasseres i grønn eller rød sone."
+description: "Bevisst KI-bruk i Nav: lære eller gjøre, og hvor stor risikoen er, med tre-forsøks-regelen, erfaringsnivå og generer-så-forstå, og forskningen bak. Bruk når utvikleren spør om KI bør gjøre en oppgave, vil lære, eller når en oppgave skal plasseres."
 license: "MIT"
 ---
 
 # Deliberate AI Use
 
-The always-on rules (explain choices, mark red-zone code, ask before delegating fully) are in `deliberate-ai-use.instructions.md`. This skill holds the rest of the framework: why it exists, how to classify a task, and how a developer works with generated code.
+The always-on rules (the two axes, the declaration line, check questions) are in `deliberate-ai-use.instructions.md`, which holds the only copy of the lists. This skill holds the rest of the framework: why it exists, how to classify a task, and how a developer works with generated code.
 
 ## Why
 
@@ -25,7 +25,7 @@ The framework makes sure AI tools strengthen developers' skills instead of weake
 - [MIT/Microsoft: The Effects of Generative AI on High-Skilled Work](https://economics.mit.edu/sites/default/files/inline-files/draft_copilot_experiments.pdf) (2025)
 - Nav developer survey 2026: 59 % are worried about losing skills
 
-## Green and red zone
+## Learn or do, and the risk
 
 Classify a task before using AI on it.
 
@@ -35,7 +35,7 @@ Tasks where AI adds the most value without weakening understanding:
 
 - Boilerplate and repetitive code (Nais manifest, CRUD endpoints, Dockerfile)
 - Technology the developer already knows well
-- Configuration and infrastructure
+- Configuration and infrastructure (still Do, but high risk: small steps and human review)
 - Refactoring with a known goal (rename, extract, move)
 - Test data and fixtures
 
@@ -46,12 +46,15 @@ Tasks where coding by hand builds critical skill:
 - **Debugging**: the largest skill gap in Anthropic's trial was on debugging questions
 - **New concepts**: technology the developer has not used before (learn first, generate afterwards)
 - **Core business logic**: business rules, calculations, state machines
-- **Security-critical code**: authentication, authorization, input validation
 - **Architecture decisions**: system design, data models, API contracts
+
+### High risk: AI may write it, a human reviews it
+
+Risk is a separate question from learning: what happens if the code is wrong. The risk triggers (authentication, authorization, input validation, keys, secrets, configuration, infrastructure, migrations and more) are listed in the instruction. The agent writes high-risk code itself in small, verified steps, and a colleague reviews it before merge. Writing security code by hand is not a security control; review is. People who trust AI output more think less critically about it ([Lee et al., CHI 2025](https://doi.org/10.1145/3706598.3713778)), which is why the review is a separate step.
 
 **Three-attempt rule (Nav practice, not a research finding):** try at least three approaches yourself before asking AI for the answer; asking for a hint is fine at any time.
 
-**Experience level:** junior developers should keep more in the red zone. One lab study of 21 novices found that for students who struggled, generative AI could compound metacognitive difficulties and give an illusion of competence ([Prather et al., ICER 2024](https://arxiv.org/abs/2405.17739)). Experienced developers can have a wider green zone for technology they already know well.
+**Experience level:** junior developers should keep more in the red zone. One lab study of 21 novices found that for students who struggled, generative AI could compound metacognitive difficulties and give an illusion of competence ([Prather et al., ICER 2024](https://arxiv.org/abs/2405.17739)). Experienced developers can have a wider green zone for technology they already know well. Say it in the chat («jeg kan Kafka», «Kafka er nytt for meg»). The agent uses it for this session and stores nothing.
 
 ## Generate-then-understand
 
@@ -61,6 +64,10 @@ When AI generates code, do not just accept it. Use the generate-then-understand 
 2. **Understand**: ask *why* the code is written the way it is
 3. **Verify**: check that you can explain every part yourself
 4. **Adapt**: make deliberate changes, not just copy-paste
+
+### Check questions
+
+After the developer has written Learn code, or the agent implemented it on request, the agent asks one round of 2–3 concrete «Kontrollspørsmål» about that code instead of asking the developer to explain it back. Retrieving what you know strengthens learning more than rereading ([Roediger & Karpicke 2006](https://doi.org/10.1111/j.1467-9280.2006.01693.x); [Rowland 2014](https://doi.org/10.1037/a0037559)). At most one round per session, never after empty stubs or urgent fixes, no score, nothing stored. The developer turns them off for the session with «ingen kontrollspørsmål».
 
 ### Good follow-up questions
 

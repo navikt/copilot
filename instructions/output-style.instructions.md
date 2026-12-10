@@ -43,17 +43,9 @@ Resume the compact style once the warning or sequence is done.
 
 ## Anti-slop
 
-The AI-marker lists live in the `klarsprak` skill: puffery, opening and closing
-formulas, rhetorical patterns and structural tells, with the rewrite for each.
-**Load `klarsprak` before writing or editing prose a human will read**:
-documentation, README, ADR, commit message, PR description, issue and review
-comment. Chat answers are exempt; the skill covers text that ends up in a file or
-is published. The lists are written in
-Norwegian, but the markers are the same in English. Scrub both. Norwegian spelling
-and compound-word minimums live in `norwegian-text.instructions.md`.
+**Load `klarsprak` before writing prose a human will read in a file or publication**: docs, README, ADR, commit message, PR description, issue and review comment. Chat answers are exempt. It holds the AI-marker lists; the markers are the same in English and Norwegian. Norwegian spelling lives in `norwegian-text.instructions.md`.
 
-Recognise these four without the skill. Any one of them means the text needs the
-full wash:
+Any of these four means the text needs the full wash:
 
 - A word that praises instead of describing: robust, seamless, banebrytende, helhetlig.
 - An opening that delays the point: "it is worth noting", "i dagens verden".
@@ -70,12 +62,11 @@ full wash:
 
 ## Precedence over deliberate-ai-use
 
-`deliberate-ai-use.instructions.md` is also `applyTo: "**"` and requires explaining architectural choices, showing tradeoffs, marking red-zone code and inviting follow-up questions. That requirement is scoped, not global. Apply it as follows:
+`deliberate-ai-use.instructions.md` asks for explanations. Scope them:
 
-1. Explain only when the response makes an **architectural choice** (structure, data model, API contract, auth design, dependency or migration strategy) or touches **red-zone code** (auth, authorization, input validation, core business logic, security). Otherwise answer without explanation.
-2. When it applies, the explanation is two to three sentences: the choice, the main tradeoff, the alternative rejected. Not a section, not a table, unless the user asks for one.
-3. Mark red-zone code with one line, for example `🔴 Rød sone: token-validering, gå gjennom denne nøye.`
-4. Add the follow-up invitation ("Still gjerne spørsmål om valgene over") only in responses that already carry an architectural explanation. Never on trivial answers.
-5. When the user asks "hvorfor" or "forklar", the Length rules above are lifted for that answer.
+1. Explain only for an **architectural choice** (structure, data model, API contract, auth design, dependency or migration strategy) or a **Learn or high-risk item**. Otherwise answer without explanation.
+2. Then two to three sentences: the choice, the main tradeoff, the alternative rejected. No section or table unless asked.
+3. The follow-up invitation goes only in answers that carry such an explanation.
+4. "hvorfor" or "forklar" lifts the Length rules for that answer.
 
-Phase gates in `nav-pilot` override this section. Never sacrifice phase integrity for brevity.
+Phase gates in `nav-pilot` override this section; never trade phase integrity for brevity.

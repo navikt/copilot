@@ -837,10 +837,10 @@ func LocalDispatchPolicy(m local.Model, level string, sameResult, loopGuard int)
 	}
 	if m.Capabilities == nil {
 		// A manifest from before the capabilities block: the text every
-		// release before it shipped, unchanged to the byte.
+		// release before it shipped, plus the high-risk clause.
 		b.WriteString("Send it: lookups in the code, comments, log lines, a single test file, and mechanical changes that follow one pattern. A rename hits call sites in several files and still belongs there.\n")
 		b.WriteString(describeFully)
-		b.WriteString("Do not send it: changes needing a judgement per file, tasks needing many rounds, changes where a wrong edit is expensive.\n\n")
+		b.WriteString("Do not send it: " + keepHighRisk + "; changes needing a judgement per file, tasks needing many rounds, changes where a wrong edit is expensive.\n\n")
 	} else {
 		writeDispatchClasses(&b, m.Capabilities, level)
 	}
@@ -850,6 +850,10 @@ func LocalDispatchPolicy(m local.Model, level string, sameResult, loopGuard int)
 	fmt.Fprintf(&b, "- It can repeat the same tool call. nav-pilot ends the turn after %d identical calls in a row that got the same result back, or after %d identical calls whatever they return.\n", sameResult, loopGuard)
 	return b.String()
 }
+
+// keepHighRisk matches the persona's task-level ban: two prompt sources that
+// disagree are what made a model send high-risk stubs to a worker (sone s11).
+const keepHighRisk = "a task with any high-risk work in it (see the zone rules in deliberate-ai-use), not even its low-risk parts"
 
 const describeFully = "Describe the change fully when you send it: which file, which line, what it becomes. The model carries out a decision well and makes one badly, so if you doubt it can do the task, do it yourself. The measurements say you judge this correctly.\n"
 
@@ -975,7 +979,7 @@ func writeDispatchClasses(b *strings.Builder, c *local.Capabilities, level strin
 			b.WriteString(enforcedText(local.DispatchGateRules(level, c)))
 		}
 	}
-	b.WriteString("Do not send it: ")
+	b.WriteString("Do not send it: " + keepHighRisk + "; ")
 	for _, class := range keep {
 		b.WriteString(keepPhrase[class])
 		b.WriteString("; ")

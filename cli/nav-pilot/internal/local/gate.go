@@ -96,6 +96,19 @@ const GateCreateText = "nav-pilot (local_dispatch = aggressive): new files go to
 	"Once a file has been sent to `local-worker`, your own edits to it pass, so you can fix or finish what it returns. " +
 	"Keep any draft inside the project, not in /tmp."
 
+// GateHighRiskText is what the orchestrator reads when it would send
+// high-risk work to `local-worker`. Once a session has touched high-risk work,
+// the gate never pushes any of it to the worker (zone rules, deliberate-ai-use).
+const GateHighRiskText = "nav-pilot (local_dispatch): this task contains high-risk work (auth, access, secrets, crypto, migrations, CI or deploy config). " +
+	"High-risk work never goes to `local-worker`, not even its low-risk parts. Write it yourself and end with «Krever menneskelig review før merge»."
+
+// reHighRisk matches paths, briefs and commands that touch high-risk work.
+// It errs toward high risk: a false match keeps work with the orchestrator.
+var reHighRisk = regexp.MustCompile(`(?i)\bauth|\bsecur|sikkerhet|token|tilgang|access|\bsign|crypt|krypt|secret|hemmelig|passord|password|\bkeys?\b|migrat|migrer|\.sql\b|nais|\.github/|høy risiko|high[ -]risk|personopplysning|\bfnr\b|fødselsnummer`)
+
+// HighRisk reports whether s names high-risk work.
+func HighRisk(s string) bool { return reHighRisk.MatchString(s) }
+
 // GateVerifyText is appended to what `local-worker` returns, so the
 // orchestrator reads it at the moment it decides whether to accept the work.
 // Probe 6 (mlx-workspace §8.8): a grep passed a broken definition, and a new
@@ -248,6 +261,9 @@ type dispatchGate struct {
 	mu       sync.Mutex
 	rules    GateRules
 	sessions map[string]*gateTurn
+	// highRisk: orchestrator sessions that have touched high-risk work. From
+	// then on nothing in them is sent to, or pushed toward, `local-worker`.
+	highRisk map[string]bool
 	// workerWrote: worker sessions that created or edited a file, until the task
 	// that ran them returns. Reported before the write runs: a write that
 	// then fails still counts. ponytail: files the worker creates with a
@@ -265,6 +281,7 @@ func newDispatchGate(target string, rules GateRules) *dispatchGate {
 	return &dispatchGate{
 		rules:       rules,
 		sessions:    map[string]*gateTurn{},
+		highRisk:    map[string]bool{},
 		workerWrote: map[string]bool{},
 		counts:      map[string]int64{},
 		serverUp:    func() bool { return tcpUp(target) },
@@ -300,6 +317,25 @@ func (g *dispatchGate) decide(r GateRequest) (deny, outcome string) {
 	if g.outsideTemp(r) {
 		g.counts["deny_tmp"]++
 		return GateTmpText, "deny_tmp"
+	}
+
+	// Judged relative to the project: its own path must not make everything high risk.
+	inProject := func(s string) string {
+		if g.rules.Root == "" {
+			return s
+		}
+		return strings.ReplaceAll(s, filepath.Clean(g.rules.Root), "")
+	}
+	if r.Tool != "task" && (HighRisk(inProject(r.Command)) || slices.ContainsFunc(g.targets(r), func(t gateTarget) bool { return HighRisk(inProject(t.path)) })) {
+		g.highRisk[r.Session] = true
+	}
+	if r.Tool == "task" && r.Subagent == WorkerAgent && (g.highRisk[r.Session] || HighRisk(r.Prompt)) {
+		g.highRisk[r.Session] = true
+		g.counts["deny_high_risk"]++
+		return GateHighRiskText, "deny_high_risk"
+	}
+	if g.highRisk[r.Session] {
+		return "", ""
 	}
 
 	var edits []shellEdit

@@ -5,6 +5,8 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 ## 2026-12-10
 
 - **Eget Python-miljø for enkelte lokale modeller**: Noen lokale modeller trenger en annen versjon av mlx-lm enn den alle andre bruker. De får nå et eget Python-miljø. nav-pilot installerer det bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned, og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det. Eldre versjoner av nav-pilot viser ikke disse modellene.
+- Instruksjonen nav-pilot skriver for `local-worker` sier nå at en oppgave med høyrisikoarbeid aldri sendes dit, heller ikke de delene som har lav risiko. Den stemmer dermed med agentens regel.
+- Med `local_dispatch = aggressive` sender ikke lenger dispatch-porten høyrisikoarbeid til `local-worker`. Rører en økt auth, tilgang, hemmeligheter, kryptering, migreringer eller CI- og deploy-oppsett, nekter porten å sende oppgaver dit og slutter å be om at nye filer sendes dit.
 
 ## 2026-12-09
 
