@@ -1,0 +1,9 @@
+resultat (gemini-4-neon, low, 2 kjøringer per prompt):
+  credits totalt: 251.8
+  playwright-testing   nesten   falsk 0/10 (5 prompter)
+  playwright-testing   positiv  treff 10/10 (5 prompter)
+  security-owasp       nesten   falsk 0/10 (5 prompter)
+  security-owasp       positiv  treff 10/10 (5 prompter)
+  security-review      nesten   falsk 0/10 (5 prompter)
+  security-review      positiv  treff 4/4 (2 prompter)
+kontroll: tidevann fyrte 0 ganger, harnesset er gyldig

@@ -6,6 +6,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 - Navs standardinnstillinger for Copilot (managed settings) bruker nå `gpt-6.2-sol` som standardmodell, samme modell som `@nav-pilot` har brukt siden 7. desember. Modellen besto ikke kravet om ingen tilbakegang i golden-målingen (#3540), men GPT-6.1 Sol skal fases ut. ki-utvikling viser GPT-6.2 Sol som standard og anbefaling til daglig koding.
 - 30 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `nais`, `nav-troubleshoot` og `conventional-commit`.
+- `security-owasp`, `security-review` og `playwright-testing` har også fått en «Bruk når …»-beskrivelse. Teksten sier hva skillen ikke er for: `playwright-testing` lastes ikke for Cypress-tester, `security-owasp` ikke for oppgradering av npm-pakker, og `security-review` gjelder bare sjekk av endringer før merge (#3909).
 
 ## 2026-12-09
 

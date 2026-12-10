@@ -113,8 +113,7 @@ lint_skill() {
   fi
 
   # description says when to use the skill (docs/skill-authoring.md)
-  # Exempt until re-measured: their "when" wording failed the trigger eval (#3907), re-measured in #3909.
-  if [[ -n "$fm_desc" && "$name" != security-owasp && "$name" != playwright-testing && "$name" != security-review ]] && ! grep -qiE '(^|[^[:alpha:]])(når|when)([^[:alpha:]]|$)' <<< "$fm_desc"; then
+  if [[ -n "$fm_desc" ]] && ! grep -qiE '(^|[^[:alpha:]])(når|when)([^[:alpha:]]|$)' <<< "$fm_desc"; then
     warn "[$name] description has no \"when\" sentence — add \"Bruk når …\" so agents know when to load it."
   fi
 
