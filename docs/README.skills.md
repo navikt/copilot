@@ -22,7 +22,7 @@ Start `/security-triage` i Copilot-chatten, `@security-triage` i OpenCode 2 elle
 `/skill:security-triage` i Pi for å prioritere sikkerhetsarbeidet. Du kan velge
 ett repo, noen tjenester eller hele teamet. Arbeidsflyten kommer fra
 [Grillmester](https://github.com/navikt/grillmester/tree/6f89822a900af0a66c51086c0f6477d6b6ac916f/plugin/skills/security-triage).
-Se [et eksempel på en teamrapport](../skills/security-triage/references/example-report.md).
+Se [et eksempel på en teamrapport](../skills/security-triage/references/example-report.md). Eksemplet er på engelsk, men rapporten skrives på språket du bruker.
 
 ## Skriv en skill
 

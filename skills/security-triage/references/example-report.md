@@ -1,45 +1,45 @@
-# Sikkerhetstriage for team Merkeverk, 3. november 2026
+# Security triage for team Merkeverk, 3 November 2026
 
-Fiktivt eksempel. Alle navn, funn, kilde-ID-er og datoer er laget for å vise [rapportformatet](team-review-report.md).
+Fictional example. All names, findings, source IDs and dates are invented to show the [report format](team-review-report.md). Write a real report in the user's language.
 
-**Oppdater baseimaget som brukes av både `merkeverk-api` og `merkeverk-jobb`.** I produksjon har begge versjon 2.1 av `eksempel-lib`, berørt av varsel EX-1. Ett bytte i den felles byggfila kan rette begge. Utrulling og ny skann må bekreftes for hver av dem.
+**Update the base image used by both `merkeverk-api` and `merkeverk-jobb`.** In production, both have version 2.1 of `eksempel-lib`, affected by advisory EX-1. One change in the shared build file can fix both. Rollout and a fresh scan must be confirmed for each of them.
 
-Teamet ba om en gjennomgang av sine to repoer og produksjonsmiljøet. Teamets vedlikeholdsliste og Nais-oversikt stemte overens om repoene og de to arbeidslastene. Alle kildene nedenfor ble lest 3. november. Dette er første gjennomgang.
+The team asked for a review of its two repositories and the production environment. The team's maintenance list and Nais overview agreed on the repositories and the two workloads. All sources below were read on 3 November. This is the first review.
 
-## Forslag til teammøtet
+## Proposals for the team meeting
 
-| Prioritet | Foreslått tiltak og grunnlag | Foreslått ansvar og frist | Ferdig når |
+| Priority | Proposed action and basis | Proposed owner and deadline | Done when |
 |---|---|---|---|
-| 1 | Bytt baseimage i `merkeverk-tjenester`. Byggattestene for begge prod-imagene peker på samme base fra byggfila ved R1. Pakkelistene viser 2.1 i basen og i begge ferdige imager. Den nye basen har rettet versjon 2.2. | Byggansvarlig, 6. november | Begge kjører nye digester, og en fersk skann av hver viser at EX-1 er borte. |
-| 2 | Vurder eksisterende PR #8 i `merkeverk-format`. Den oppdaterer testverktøyet som utløste EX-2. Låsefila og pakkelista for utgivelsen viser at verktøyet bare brukes i test. | Bibliotekansvarlig, 10. november | Testene består med rettet versjon, og en ny kontroll viser at avhengighetsvarselet er lukket. |
-| 3 | Hent status for kodeskanning i `merkeverk-format`. GitHub ga tilgangsfeil. | Repoansvarlig, 5. november | Teamet har et datert, maskert utdrag med analysert revisjon, dekning og åpne funn. Vurder rekkefølgen på nytt hvis utdraget avdekker et mer alvorlig problem. |
+| 1 | Replace the base image in `merkeverk-tjenester`. The build attestations for both production images point to the same base from the build file at R1. The package lists show 2.1 in the base and in both final images. The new base has the fixed version 2.2. | Build owner, 6 November | Both run new digests, and a fresh scan of each shows that EX-1 is gone. |
+| 2 | Review the existing PR #8 in `merkeverk-format`. It updates the test tool that triggered EX-2. The lockfile and the release package list show that the tool is used only in tests. | Library owner, 10 November | Tests pass with the fixed version, and a new check shows that the dependency alert is closed. |
+| 3 | Get the code scanning status for `merkeverk-format`. GitHub returned an access error. | Repository owner, 5 November | The team has a dated, masked extract with the analyzed revision, coverage and open findings. Reconsider the order if the extract reveals a more serious problem. |
 
-Første tiltak har to bekreftede treff i produksjon. Om den berørte funksjonen kalles der, er uavklart. Testjobben for EX-2 har kun lesetilgang til repoet og ingen publiseringsnøkkel i arbeidsflyten ved R2. PR #8 og EX-2 gjelder samme oppdatering.
+The first action has two confirmed matches in production. Whether the affected function is called there is unresolved. The test job for EX-2 has read-only access to the repository and no publishing key in the workflow at R2. PR #8 and EX-2 concern the same update.
 
-| Tiltak | Teamets beslutning | Ansvarlig | Dato | Begrunnelse |
+| Action ID | Team decision | Owner | Date | Rationale |
 |---|---|---|---|---|
-| 1 · API | Uavklart | | | |
-| 1 · Jobb | Uavklart | | | |
-| 2 · Testverktøy | Uavklart | | | |
-| 3 · Kodeskanning | Uavklart | | | |
+| 1 · API | Undecided | | | |
+| 1 · Job | Undecided | | | |
+| 2 · Test tool | Undecided | | | |
+| 3 · Code scanning | Undecided | | | |
 
-## Dekning
+## Coverage
 
-GitHub-utdrag G1 omfatter alle sider med åpne varsler i de tilgjengelige køene. Et tidligere rettet avhengighetsvarsel i `merkeverk-format` er utelatt fra opptellingen. Avhengighetsgrafen og skanningen etter hemmeligheter var oppdatert for begge repoene. Siste kodeanalyse av `merkeverk-tjenester` fullførte ved R1 og omfattet begge arbeidslastene. PR-kolonnen teller åpne Dependabot-PR-er.
+GitHub extract G1 covers all pages of open alerts in the accessible queues. A previously fixed dependency alert in `merkeverk-format` is left out of the count. The dependency graph and secret scanning were up to date for both repositories. The latest code analysis of `merkeverk-tjenester` completed at R1 and covered both workloads. The PR column counts open Dependabot PRs.
 
-| Repo | Avhengighetsvarsler | Kodeskanning | Maskerte hemmelighetsvarsler | PR-er |
+| Repository | Dependency alerts | Code scanning | Masked secret alerts | PRs |
 |---|---:|---|---:|---:|
 | `merkeverk-tjenester` | 0 | 0 | 0 | 0 |
-| `merkeverk-format` | 1 (EX-2) | Mangler lesetilgang | 0 | 1 (#8) |
+| `merkeverk-format` | 1 (EX-2) | No read access | 0 | 1 (#8) |
 
-Nais-utdrag N1 viser fullførte skann av de to digestene som kjørte i prod. Digestene har korte navn i eksemplet.
+Nais extract N1 shows completed scans of the two digests running in production. The digests have short names in the example.
 
-| Repo | Arbeidslast | Digest | Åpne funn |
+| Repository | Workload | Digest | Open findings |
 |---|---|---|---|
 | `merkeverk-tjenester` | `merkeverk-api` | IMG-A | 1 (EX-1) |
 | `merkeverk-tjenester` | `merkeverk-jobb` | IMG-B | 1 (EX-1) |
-| `merkeverk-format` | Bibliotek uten egen utrulling | – | Ikke relevant |
+| `merkeverk-format` | Library without its own deployment | – | Not applicable |
 
-**Uavhengig kontroll.** I API-et ved R1 sjekker leseoperasjonen eierskap. Testen for den revisjonen viser avslag for en annen eier. For jobben omfattet gjennomgangen bygg og skann. Jobbkoden og bibliotekets øvrige kode venter på gjennomgang.
+**Independent check.** In the API at R1, the read operation checks ownership. The test for that revision shows a denial for a different owner. For the job, the review covered build and scan. The job code and the rest of the library code await review.
 
-**Eierskap å avklare.** Teamet har GitHub-tilgang til `merkeverk-lab`. Repoet står utenfor tallene over. Vedlikeholderen kan avklare hvem som har ansvaret.
+**Ownership to clarify.** The team has GitHub access to `merkeverk-lab`. The repository is outside the numbers above. The maintainer can clarify who is responsible.

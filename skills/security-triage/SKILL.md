@@ -11,11 +11,13 @@ metadata:
 # Prioritize security work
 
 Help the team decide what to fix first and how to tell when it is fixed.
-Start this review at the user's request. Read existing evidence and return
-the report to the user. Draft tasks in the report. Do not post issues, dismiss
-alerts, edit repositories or change deployments during triage. The team owns
-risk decisions. If evidence suggests an active exposure, flag it
-immediately with a safe reference and the team's incident contact or procedure.
+Start this review at the user's request. Read existing evidence and give
+the finished report as your answer. Draft tasks in the report. Do not post
+issues, dismiss alerts, edit repositories or change deployments during
+triage. End with the report itself, not a question or an offer to fix,
+commit or publish. The team owns risk decisions. If evidence suggests an
+active exposure, flag it immediately with a safe reference and the team's
+incident contact or procedure.
 
 ## Set the scope
 
