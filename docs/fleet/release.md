@@ -12,7 +12,7 @@ Release-admins er de som har rollen admin i `navikt/copilot`. Det er admin-rolle
 
 Workflowen bygger klienten fra kildekoden i `apps/fleet-ci/cmd/fleet-deploy-action` på sin egen commit (`job.workflow_sha`). Det finnes ikke noe image eller digest. Å gi ut en ny versjon er å flytte den tillatte workflow-SHA-en.
 
-`v1` er en annotert tagg. Den viser hvem som flyttet den og når. En signert tagg er enda bedre, men ikke et krav.
+`v1` er en lett tagg (lightweight), ikke en annotert. For en annotert tagg sender GitHub tagg-objektets SHA som `job_workflow_sha`, ikke commitens, og da avviser fleet-control kallet med `WorkflowNotAllowed` (sett 10. desember 2026). Hvem som flyttet taggen og når, står i [fleet-deploy-releases.md](fleet-deploy-releases.md).
 
 1. **Merge.** Endringen i workflowen eller i `apps/fleet-ci/cmd/fleet-deploy-action` merges til `main` etter review. Merge-commiten er C.
 2. **Tillat C.** En PR legger C til `FLEET_CI_WORKFLOW_SHAS` i fleet-controls dev-konfigurasjon. Merge og deploy.
@@ -23,9 +23,9 @@ Workflowen bygger klienten fra kildekoden i `apps/fleet-ci/cmd/fleet-deploy-acti
      - Den siste fullførte kjøringen av `fleet.yaml` i navikt/fleet-e2e-dev som brukte klient C, har en grønn `fleet / fleet`-jobb. Skriptet ser på de 100 siste kjøringene. Bare kjøringer fra `main` i navikt/fleet-e2e-dev teller (hendelse `push`, `workflow_dispatch` eller `schedule`). Kjøringer fra pull requests og forks teller ikke. En kjøring brukte klient C når `referenced_workflows` i kjøringen har `navikt/copilot/.github/workflows/fleet-deploy.yaml@…` med `sha` lik C. Det er den samme verdien som `job_workflow_sha`, og klienten bygges fra den commiten.
    - Hver klare fleet-control-pod i hvert åpent cluster har både C og P (nåværende `v1`, målet for tilbakerulling) i `FLEET_CI_WORKFLOW_SHAS`, uten utløpt dato: `kubectl --context dev-gcp -n copilot get pods -l app=fleet-control -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].env[?(@.name=="FLEET_CI_WORKFLOW_SHAS")].value}{"\n"}{end}'`. Legg til `--context prod-gcp` når prod åpner.
    - Noter gammel `v1`: `git ls-remote origin refs/tags/v1`.
-4. **Flytt taggen** som annotert tagg med compare-and-swap. `<gammel>` er tagg-objektet fra `git ls-remote`:
+4. **Flytt taggen** som lett tagg med compare-and-swap. `<gammel>` er SHA-en fra `git ls-remote`:
    ```sh
-   git tag -a -f -m "fleet-deploy v1: C" v1 C
+   git tag -f v1 C
    git push --force-with-lease=refs/tags/v1:<gammel> origin refs/tags/v1
    ```
 5. **Logg** flyttingen i [fleet-deploy-releases.md](fleet-deploy-releases.md).
@@ -36,7 +36,7 @@ Når en SHA blir erstattet, får den utløpsdato 30 dager fram: `FLEET_CI_WORKFL
 ## Tilbakerulling ved feil
 
 1. Sjekk at P står på hver pod i hvert åpent cluster (som steg 3).
-2. Flytt `v1` tilbake til P med compare-and-swap, som annotert tagg (steg 4).
+2. Flytt `v1` tilbake til P med compare-and-swap, som lett tagg (steg 4).
 3. Logg flyttingen i [fleet-deploy-releases.md](fleet-deploy-releases.md).
 4. Fjern C fra listen.
 
