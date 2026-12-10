@@ -277,7 +277,7 @@ function KeyPoints() {
           I en pilot 12. oktober 2026 la GPT-6.1 Sol to ganger fødselsnummer i en Kafka-melding uten å spørre om
           personvern først. 23. oktober fikk @nav-pilot en regel om å stoppe og spørre direkte før et nytt felt med
           personopplysninger. Med regelen stoppet GPT-6.1 Sol før endringen i fem av fem kjøringer og stilte spørsmålet
-          i fire. Eieren godtok det, og @nav-pilot bruker den nå.{" "}
+          i fire. Eieren godtok det, og @nav-pilot brukte den fra 23. oktober til 7. desember.{" "}
           <Link href={`${BASELINES_DIR}/2026-10-23-pin-gpt-6.1-sol`} target="_blank" rel="noopener noreferrer">
             Se målingen
           </Link>
@@ -846,7 +846,7 @@ function TeamGuidanceSection() {
         </Heading>
         <ol className="list-decimal" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
           <li>
-            Start med <code>GPT-6.1 Sol</code> på <code>low</code> til daglig koding, og gi agenten eksakte filer og ett
+            Start med <code>GPT-6.2 Sol</code> på <code>low</code> til daglig koding, og gi agenten eksakte filer og ett
             mål om gangen.
           </li>
           <li>
@@ -866,10 +866,9 @@ function TeamGuidanceSection() {
         <ReadMore header="Hvilken modell til hvilken jobb" size="small">
           <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
             <li>
-              <strong>Daglig koding og avgrensede endringer.</strong> Bruk <code>GPT-6.1 Sol</code> på <code>low</code>{" "}
-              som standard i <code>@nav-pilot</code>, eller <code>GPT-6.2 Sol</code> på <code>low</code> når du velger
-              filene selv. <code>MAI Code 2</code> og <code>Gemini 4 Neon</code> kan brukes på smale oppgaver med
-              navngitte filer.
+              <strong>Daglig koding og avgrensede endringer.</strong> Bruk <code>GPT-6.2 Sol</code> på <code>low</code>{" "}
+              som standard, både i <code>@nav-pilot</code> og når du velger filene selv. <code>MAI Code 2</code> og{" "}
+              <code>Gemini 4 Neon</code> kan brukes på smale oppgaver med navngitte filer.
             </li>
             <li>
               <strong>Kodegjennomgang og sikkerhet.</strong> Bruk en egen sesjon og en annen modellfamilie enn den som
@@ -973,15 +972,14 @@ export function ModellerContent({
                     Våre valg
                   </Heading>
                   <BodyLong>
-                    Bruk {RECOMMENDED_DAILY_MODEL.model} med lav innsats til daglig koding. Den besto alle sjekkene i
-                    koding, norsk og research 6. oktober. Den 12. oktober vurderte vi planleggingstesten og to av
-                    kodegjennomgangstestene på nytt med rettede sjekker (kjørt 11. oktober), og den besto fem av fem.
-                    @nav-pilot bruker også {NAV_PILOT_DEFAULT_MODEL} fra 23. oktober. Til kodegjennomgang og alt som
-                    gjelder sikkerhet og personopplysninger anbefaler vi likevel Claude Opus 5.5 med lav innsats:
-                    GPT-6.1 Sol fant sikkerhetsfeilene sjeldnere (7. oktober). Av modellene vi har målt, fant Opus
-                    oftest feilene i nais.yaml, SQL og tilgangskontroll, men den koster 1,6 til 2,8 ganger så mye. GPT-6
-                    Luna er billig og god til små, avgrensede rettinger og en rask førstegjennomgang av kode der
-                    sikkerhet ikke er tema, men ikke til sikkerhetsgjennomgang.
+                    Bruk {RECOMMENDED_DAILY_MODEL.model} med lav innsats til daglig koding. @nav-pilot og Navs
+                    standardinnstillinger for Copilot bruker {NAV_PILOT_DEFAULT_MODEL} fra 7. desember, fordi GPT-6.1
+                    Sol skal fases ut. GPT-6.2 Sol besto ikke kravet om ingen tilbakegang i golden-målingen. Til
+                    kodegjennomgang og alt som gjelder sikkerhet og personopplysninger anbefaler vi likevel Claude Opus
+                    5.5 med lav innsats: GPT-6.1 Sol fant sikkerhetsfeilene sjeldnere (7. oktober). Av modellene vi har
+                    målt, fant Opus oftest feilene i nais.yaml, SQL og tilgangskontroll, men den koster 1,6 til 2,8
+                    ganger så mye. GPT-6 Luna er billig og god til små, avgrensede rettinger og en rask
+                    førstegjennomgang av kode der sikkerhet ikke er tema, men ikke til sikkerhetsgjennomgang.
                   </BodyLong>
                   <BodyLong>
                     Tabellen viser hva agentene og promptene er pinnet til. Modellen står i fila til agenten eller
