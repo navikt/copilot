@@ -417,6 +417,59 @@
           "local_n": 9
         }
       }
+    },
+    {
+      "model": "mlx-community/Qwen4-35B-A3B-4bit",
+      "replaced_by": null,
+      "bar": {
+        "confidence": 0.9,
+        "x_caught": 0.9,
+        "x_silent": 0.95,
+        "min_runs": 5,
+        "min_tasks": 2
+      },
+      "classes": {
+        "read-qa": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 34,
+          "local_n": 36
+        },
+        "edit-single": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 45,
+          "local_n": 48
+        },
+        "edit-multi-mechanical": {
+          "delegate": "cloud",
+          "local": "trusted",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 24,
+          "local_n": 24
+        },
+        "create-file": {
+          "delegate": "cloud",
+          "local": "trusted",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 35,
+          "local_n": 36
+        },
+        "debug": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 0,
+          "local_n": 0
+        }
+      }
     }
   ],
   "reports": {

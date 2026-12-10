@@ -185,6 +185,35 @@ export default function LokaleModeller() {
         </BodyShort>
       </InsightSection>
 
+      <InsightSection id="qwen4" title="Qwen4 35B A3B som valg">
+        <BodyLong>
+          <code className={code}>mlx-community/Qwen4-35B-A3B-4bit</code> kan nå velges i nav-pilot, men blir aldri
+          standardmodellen (<Link href="https://github.com/navikt/mlx-workspace/pull/320">mlx-workspace#320</Link>
+          ). Den krever nav-pilot 2026.12.10-113753-c85f961 eller nyere og eget Python-miljø, som{" "}
+          <code className={code}>nav-pilot alpha local init</code> installerer når du velger den.
+        </BodyLong>
+        <Bullets>
+          <li>
+            Den er godkjent som hovedagent for nye filer, 35 av 36, og for mekaniske endringer i flere filer, 24 av 24.
+            Endringer i én fil er ikke godkjent ennå, med 45 av 48. Svar om kode blir i skyen, med 34 av 36. Feilsøking
+            er ikke målt (
+            <Link href="https://github.com/navikt/mlx-workspace/tree/main/reports/2026-12-10-qwen4-capabilities">
+              rapporten
+            </Link>
+            , <Link href={SOURCES.capabilities}>manifestet</Link>
+            ).
+          </li>
+          <li>
+            På de samme kvalitetsoppgavene står den likt med standardmodellen i OptiQ: 57 av 80 hver (
+            <Link href="https://github.com/navikt/mlx-workspace/blob/main/reports/2026-12-07-qwen4/report.md">
+              rapporten
+            </Link>
+            ).
+          </li>
+          <li>Minnebruk på det meste og lange prompter er ikke målt ennå.</li>
+        </Bullets>
+      </InsightSection>
+
       <Suspense fallback={<RejectedSection rejected={FALLBACK.rejected} />}>
         <LiveRejectedSection />
       </Suspense>
