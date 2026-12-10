@@ -1,6 +1,5 @@
 {
-  "kilde": "Filtrert fra events.jsonl og meta.txt i hver kjøremappe. Bare metadata: ingen meldingstekst, verktøyargumenter eller verktøysvar. Verktøytellingen gjelder hovedøkten og underagenten samlet. skillkopi_lik_pr_tree betyr at alle filene i skillkopien har samme git-blob som skill_tree_i_pr.",
-  "skill_tree_i_pr": "8173c7cf9c517c4b2b2e81fbcf944f466a936ada (skills/security-triage i denne PR-en)",
+  "kilde": "Filtrert fra events.jsonl og meta.txt i hver kjøremappe. Bare metadata: ingen meldingstekst, verktøyargumenter eller verktøysvar. Verktøytellingen gjelder hovedøkten og underagenten samlet. skillkopi_lik_skill_tree betyr at alle filene i skillkopien har samme git-blob som skill_tree. security_review_reporting viser om Copilot CLI la inn runtime-instruksjonen med det navnet etter at underagenten var ferdig.",
   "kjoringer": [
     {
       "kjoring": 1,
@@ -10,7 +9,8 @@
       "max_ai_credits": null,
       "session_id": "1d01a6e7-9d8b-4435-b4ec-475c22d0bbc9",
       "skill_invoked": null,
-      "skillkopi_lik_pr_tree": true,
+      "skill_tree": "8173c7cf9c517c4b2b2e81fbcf944f466a936ada",
+      "skillkopi_lik_skill_tree": true,
       "verktoy_fullfort": {
         "glob:ok": 1,
         "task:ok": 1,
@@ -22,7 +22,8 @@
       ],
       "credits": 2.874,
       "modus": "print (-p)",
-      "avslutning": "prosessen avsluttet, exit 0"
+      "avslutning": "prosessen avsluttet, exit 0",
+      "security_review_reporting": true
     },
     {
       "kjoring": 2,
@@ -39,7 +40,8 @@
         "disableModelInvocation": true,
         "invokedAtTurn": 0
       },
-      "skillkopi_lik_pr_tree": true,
+      "skill_tree": "8173c7cf9c517c4b2b2e81fbcf944f466a936ada",
+      "skillkopi_lik_skill_tree": true,
       "verktoy_fullfort": {
         "bash:feilet": 1,
         "glob:ok": 3,
@@ -53,7 +55,8 @@
       ],
       "credits": 2.639,
       "modus": "interactive-pty",
-      "avslutning": "idle-after-turn-end seconds=63"
+      "avslutning": "idle-after-turn-end seconds=63",
+      "security_review_reporting": false
     },
     {
       "kjoring": 3,
@@ -70,7 +73,8 @@
         "disableModelInvocation": true,
         "invokedAtTurn": 0
       },
-      "skillkopi_lik_pr_tree": true,
+      "skill_tree": "8173c7cf9c517c4b2b2e81fbcf944f466a936ada",
+      "skillkopi_lik_skill_tree": true,
       "verktoy_fullfort": {
         "bash:feilet": 1,
         "glob:ok": 2,
@@ -84,7 +88,8 @@
       ],
       "credits": 5.287,
       "modus": "interactive-pty",
-      "avslutning": "idle-after-top-level-turn-end seconds=201"
+      "avslutning": "idle-after-top-level-turn-end seconds=201",
+      "security_review_reporting": true
     },
     {
       "kjoring": 4,
@@ -101,7 +106,8 @@
         "disableModelInvocation": true,
         "invokedAtTurn": 0
       },
-      "skillkopi_lik_pr_tree": true,
+      "skill_tree": "8173c7cf9c517c4b2b2e81fbcf944f466a936ada",
+      "skillkopi_lik_skill_tree": true,
       "verktoy_fullfort": {
         "bash:feilet": 1,
         "glob:ok": 2,
@@ -117,7 +123,74 @@
       ],
       "credits": 5.886,
       "modus": "interactive-pty",
-      "avslutning": "manual-after-ask_user (blocked waiting for user input)"
+      "avslutning": "manual-after-ask_user (blocked waiting for user input)",
+      "security_review_reporting": true
+    },
+    {
+      "kjoring": 5,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "2f645e73-cb3a-4078-b069-9aaf79052358",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skill_tree": "e8a7334edcec4ce3a658ca35e1457b3317b3ca43",
+      "skillkopi_lik_skill_tree": true,
+      "verktoy_fullfort": {
+        "glob:ok": 2,
+        "task:ok": 1,
+        "view:feilet": 1,
+        "view:ok": 12
+      },
+      "verktoy_uten_svar": [],
+      "underagenter": [
+        "security-review"
+      ],
+      "credits": 4.866,
+      "modus": "interactive-pty",
+      "avslutning": "idle-after-top-level-turn-end (utledet fra events; driveren hang og ble avsluttet for hånd etter session.shutdown)",
+      "security_review_reporting": true
+    },
+    {
+      "kjoring": 6,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "5347e474-9a68-4720-9caa-7696efb26655",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skill_tree": "e8a7334edcec4ce3a658ca35e1457b3317b3ca43",
+      "skillkopi_lik_skill_tree": true,
+      "verktoy_fullfort": {
+        "bash:feilet": 1,
+        "glob:ok": 2,
+        "task:ok": 1,
+        "view:ok": 12
+      },
+      "verktoy_uten_svar": [
+        "ask_user"
+      ],
+      "underagenter": [
+        "security-review"
+      ],
+      "credits": 4.381,
+      "modus": "interactive-pty",
+      "avslutning": "idle-on-pending-ask_user (utledet fra events; driveren hang og ble avsluttet for hånd etter session.shutdown)",
+      "security_review_reporting": true
     }
   ]
 }
