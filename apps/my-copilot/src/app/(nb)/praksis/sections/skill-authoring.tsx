@@ -51,14 +51,17 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
         <Bullets>
           <li>
             Skriv i beskrivelsen både hva skillen gjør og når den skal brukes: «Bruk når …». Ta med de viktigste
-            nøkkelordene på både norsk og engelsk.
+            nøkkelordene på både norsk og engelsk. Skriv smalt, og si hva skillen ikke er for.
           </li>
           <li>
             Hold <code className={code}>SKILL.md</code> under 500 linjer og flytt detaljer til{" "}
             <code className={code}>references/</code>.
           </li>
           <li>Skriv det teamet gjør annerledes enn standarden. Det agenten kan fra før, trenger ikke stå der.</li>
-          <li>Prøv skillen med noen ekte forespørsler før teamet tar den i bruk.</li>
+          <li>
+            Test før og etter hver endring av beskrivelsen, med forespørsler som skal treffe og nesten-treff som ikke
+            skal.
+          </li>
         </Bullets>
       </VStack>
 
@@ -89,6 +92,27 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               bruk for å forklare, gjennomgå eller feilsøke …». I vår måling falt utløsning på grensetilfeller fra 7 av
               10 til 0 av 10 med sperre, mens de riktige forespørslene fortsatt traff 3 av 3 (
               <Src href={`${REPO}/pull/618`}>#618</Src>). Effekten varierte mye mellom modeller.
+            </li>
+            <li>
+              Et vidt nøkkelord trekker inn forespørsler skillen ikke er laget for. Da vi la «Bruk når …» til i 33
+              skills, ble <code className={code}>playwright-testing</code> lastet for en Cypress-test fordi beskrivelsen
+              nevnte ende-til-ende-tester (falsk utløsning 0 av 12 før, 3 av 12 etter på én modell).{" "}
+              <code className={code}>security-owasp</code> ble lastet for oppgradering av npm-avhengigheter fordi den
+              nevnte sårbarheter (<Src href={`${REPO}/pull/3907`}>#3907</Src>). Bind nøkkelordene til det skillen
+              faktisk dekker.
+            </li>
+            <li>
+              Skills som overlapper, konkurrerer om de samme forespørslene. I samme måling gikk generelle
+              sikkerhetsspørsmål til <code className={code}>security-review</code> i stedet for{" "}
+              <code className={code}>security-owasp</code>, og treffene på egne forespørsler falt fra 14 av 15 til 11 av
+              15 på én modell og fra 10 av 10 til 8 av 10 på den andre (<Src href={`${REPO}/pull/3907`}>#3907</Src>). Si
+              i hver beskrivelse hvordan agenten skiller dem.
+            </li>
+            <li>
+              Alle beskrivelsene deler én kontekst. Vi har et tak på 8000 tegn til sammen for Navs felles skills (
+              <Src href={`${REPO}/blob/main/scripts/check-harness-budget.py`}>check-harness-budget.py</Src>). Etter{" "}
+              <Src href={`${REPO}/pull/3907`}>#3907</Src> er beskrivelsene 7695 tegn til sammen. Hold hver beskrivelse
+              kort, og flytt detaljene til brødteksten.
             </li>
             <li>
               Maks 1024 tegn. Vår lint gir advarsel når beskrivelsen mangler «når» eller «when». Kilde:{" "}
@@ -211,7 +235,25 @@ description: Slik lager teamet Kafka-konsumenter med Rapids & Rivers (Kafka cons
               sammenligner to beskrivelser med samme forespørsler i et isolert oppsett. Bruk den som mal for en
               grundigere test.
             </li>
-            <li>Test med modellene teamet faktisk bruker. Resultatet varierer mye mellom modeller.</li>
+            <li>
+              Test med modellene teamet faktisk bruker, helst to modellfamilier. Resultatet varierer mye mellom
+              modeller.
+            </li>
+            <li>
+              Mål før og etter når du endrer beskrivelsen. En «når»-setning gir flere treff, men også flere falske
+              treff. I <Src href={`${REPO}/pull/3907`}>#3907</Src> ble tre av fem målte skills like gode eller bedre,
+              mens to ble lastet når de ikke skulle.
+            </li>
+            <li>
+              Nesten-treffene må være vanskelige. I vår første måling utløste ingen av dem skillen, trolig fordi de var
+              for lette, så vi lagde et nytt sett (
+              <Src href={`${REPO}/blob/main/docs/skill-evals/2026-12-09-baseline/README.md`}>første måling</Src>).
+            </li>
+            <li>
+              Sett kostnadsrammen ut fra en liten prøvekjøring, ikke et anslag. Vi måtte heve taket tre ganger.
+              Nesten-treffene kostet rundt 6 credits per kjøring på én modell, og 356 av 1756 credits gikk til kjøringer
+              som budsjettsperren stoppet før de var ferdige (<Src href={`${REPO}/pull/3907`}>#3907</Src>).
+            </li>
             <li>
               Vår <Src href={`${REPO}/blob/main/scripts/lint-skills.sh`}>lint-skills.sh</Src> sjekker navn, lengde,
               beskrivelse og lenker. Den er laget for oppsettet i navikt/copilot, men viser hvilke sjekker som er verdt

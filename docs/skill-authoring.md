@@ -6,6 +6,13 @@ The full guide, with reasons and sources, is at
 
 - `description` says what the skill does and when to use it ("Bruk når …").
   `scripts/lint-skills.sh` warns when it has no "når"/"when".
+- Keep `description` narrow: bind keywords to what the skill covers, say what
+  it is not for, and say how to tell it apart from overlapping skills. A broad
+  keyword made two skills fire on near-misses in #3907.
+- All descriptions together stay under 8000 characters
+  (`scripts/check-harness-budget.py`). Move detail to the body.
+- Changing a description: measure before and after with positive prompts and
+  hard near-misses on two model families (#3907). Budget from a small pilot run.
 - `description` is Norwegian (#179); repeat the key terms in English, for example
   in parentheses. Body text is English.
 - `metadata.json` has the same `description` as the `SKILL.md` frontmatter.
