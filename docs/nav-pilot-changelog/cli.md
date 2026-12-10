@@ -4,7 +4,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-10
 
-- Lokale modeller kan nå kjøre i et eget Python-miljø når modellen trenger en annen mlx-lm-versjon enn den felles. nav-pilot installerer miljøet bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det sammen med resten. Eldre versjoner av nav-pilot ser ikke disse modellene.
+- **Eget Python-miljø for enkelte lokale modeller**: Noen lokale modeller trenger en annen versjon av mlx-lm enn den alle andre bruker. De får nå et eget Python-miljø. nav-pilot installerer det bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned, og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det. Eldre versjoner av nav-pilot viser ikke disse modellene.
 
 ## 2026-12-09
 
