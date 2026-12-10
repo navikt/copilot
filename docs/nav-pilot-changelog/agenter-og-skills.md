@@ -4,7 +4,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 ## 2026-12-10
 
-- 33 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `security-review`, `security-owasp`, `playwright-testing`, `nais` og `conventional-commit`.
+- 31 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `security-review`, `nais` og `conventional-commit`.
 
 ## 2026-12-09
 

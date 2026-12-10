@@ -1,5 +1,5 @@
 {
-  "description": "Lag og kjør Playwright-tester med page objects, auth fixtures og tilgjengelighetstester. Bruk når du skriver, kjører eller fikser ende-til-ende-tester (E2E tests).",
+  "description": "Generer og kjør Playwright E2E-tester for webapplikasjoner med page objects, auth fixtures og tilgjengelighetstester",
   "domain": "testing",
   "tags": ["playwright", "e2e", "testing", "accessibility", "responsive"],
   "examples": [

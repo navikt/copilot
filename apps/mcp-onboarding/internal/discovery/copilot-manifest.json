@@ -954,9 +954,9 @@
       "type": "skill",
       "name": "playwright-testing",
       "displayName": "playwright-testing",
-      "description": "Lag og kjør Playwright-tester med page objects, auth fixtures og tilgjengelighetstester. Bruk når du skriver, kjører eller fikser ende-til-ende-tester (E2E tests).",
+      "description": "Generer og kjør Playwright E2E-tester for webapplikasjoner med page objects, auth fixtures og tilgjengelighetstester",
       "filePath": "skills/playwright-testing/SKILL.md",
-      "contentHash": "5a410652c747f1949f10401f89b230dcd40a0b6de818e48346ce0d6d630febcc",
+      "contentHash": "e943357fcf54863a0f2632104a2808eb2e7deb32bee7d89b6a954899d110f2eb",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/playwright-testing/SKILL.md"
     },
@@ -1050,9 +1050,9 @@
       "type": "skill",
       "name": "security-owasp",
       "displayName": "security-owasp",
-      "description": "OWASP Top 10:2025 på kodenivå i Kotlin, Go, Java og Node.js. Bruk når du skriver kode som håndterer input, tilgang eller avhengigheter (secure coding, vulnerabilities).",
+      "description": "OWASP Top 10:2025 kodenivå-mønstre for Kotlin, Go, Java og Node.js — tilgangskontroll, forsyningskjede, injeksjon og feilhåndtering",
       "filePath": "skills/security-owasp/SKILL.md",
-      "contentHash": "cb70a6da1768afc5ff3684d8a9a3740afdde1e9055c4ce1bd74a64b8981ba5ed",
+      "contentHash": "dc727b24938c846e6cabc2fedd107ca5eb4167278885e0ff35e1e23c19c42698",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-owasp/SKILL.md",
       "references": [
