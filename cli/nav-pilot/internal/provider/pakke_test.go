@@ -179,7 +179,7 @@ func TestBuildCopilotArgsPakkeModel(t *testing.T) {
 		want      []string
 	}{
 		{
-			name: "built-in default supplies GPT-6.1 Sol",
+			name: "built-in default supplies GPT-6.2 Sol",
 			want: []string{"--agent", "nav-pilot", "--model", "gpt-6.2-sol"},
 		},
 		{

@@ -247,11 +247,11 @@ it("åpner målingen som #maling-<suite> peker på, og skriver valget til adress
   window.history.replaceState(null, "", "#");
 });
 
-it("anbefaler GPT-6.1 Sol til daglig koding og til @nav-pilot", () => {
+it("anbefaler GPT-6.2 Sol til daglig koding og til @nav-pilot", () => {
   summaryFile.path = FIXTURE;
   render(<ModellerPage />);
   const daily = screen.getByRole("rowheader", { name: "Daglig koding" }).closest("tr")!;
-  expect(within(daily).getByText("GPT-6.1 Sol (Low)")).toBeInTheDocument();
+  expect(within(daily).getByText("GPT-6.2 Sol (Low)")).toBeInTheDocument();
   const pilot = screen.getByRole("rowheader", { name: "@nav-pilot" }).closest("tr")!;
   expect(within(pilot).getByText(NAV_PILOT_DEFAULT_MODEL)).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "GPT-6.1 Sol og personopplysninger" })).toBeInTheDocument();

@@ -19,22 +19,22 @@ export interface NavPilotModelChoice {
  * default (cli/nav-pilot/internal/agentpakke). Every other agent and prompt is
  * listed on /modeller from its frontmatter pin, via copilot-manifest.json.
  */
-export const NAV_PILOT_DEFAULT_MODEL = "GPT-6.1 Sol";
+export const NAV_PILOT_DEFAULT_MODEL = "GPT-6.2 Sol";
 
 /**
  * The personal default we recommend for daily coding (docs/modellvalg.md, #1617).
- * Since 2026-10-23 it is the same model as NAV_PILOT_DEFAULT_MODEL.
+ * The same model as NAV_PILOT_DEFAULT_MODEL and the enterprise managed default.
  */
-export const RECOMMENDED_DAILY_MODEL = { model: "GPT-6.1 Sol", effort: "Low" } as const;
+export const RECOMMENDED_DAILY_MODEL = { model: "GPT-6.2 Sol", effort: "Low" } as const;
 
 export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
   {
     purpose: "Planlegging og koding med @nav-pilot",
-    primary: "GPT-6.1 Sol",
+    primary: "GPT-6.2 Sol",
     fallbacks: ["GPT-6 Sol", "GPT-5.3-Codex"],
-    summary: "Beholdt 19. november 2026 fordi GPT-6.2 Sol ikke besto sikkerhetstest 9d.",
+    summary: "Standard fra 7. desember 2026 fordi GPT-6.1 Sol fases ut. Besto ikke kravet om ingen tilbakegang.",
     reason:
-      "Beholdt 19. november 2026. GPT-6.2 Sol var 16 % billigere, men la ikke igjen TODO-stubber for koden brukeren ville skrive selv i noen av fem kjøringer på sikkerhetstest 9d. MAI Code 2 er en rimelig koder når du velger modell selv: alle kodeoppgavene 5 av 5 for 5,1 credits mot 29,3, men ikke målt på planlegging eller sikkerhet. En ny kjøring av sikkerhetstest 9d 3. desember 2026 ga 2 av 5 for GPT-6.2 Sol, så pinnen står.",
+      "Standard fra 7. desember 2026, også i Navs managed settings for Copilot, fordi GPT-6.1 Sol skal fases ut. GPT-6.2 Sol besto ikke kravet om ingen tilbakegang i golden-målingen (#3540). GPT-6.1 Sol ble beholdt 19. november 2026. GPT-6.2 Sol var 16 % billigere, men la ikke igjen TODO-stubber for koden brukeren ville skrive selv i noen av fem kjøringer på sikkerhetstest 9d. MAI Code 2 er en rimelig koder når du velger modell selv: alle kodeoppgavene 5 av 5 for 5,1 credits mot 29,3, men ikke målt på planlegging eller sikkerhet. En ny kjøring av sikkerhetstest 9d 3. desember 2026 ga 2 av 5 for GPT-6.2 Sol.",
     source: "https://github.com/navikt/copilot/blob/main/docs/golden-baselines/2026-11-modellvalg-resultat.md",
   },
   {

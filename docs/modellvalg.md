@@ -32,7 +32,7 @@ Målt med golden-testene 18. og 19. november 2026 etter en forhåndsregistrert p
 
 | Spørsmål | Utfall |
 | --- | --- |
-| GPT-6.2 Sol som standardmodell | **GPT-6.1 Sol beholdes.** 6.2 Sol var 16 % billigere, men la ikke igjen TODO-stubber for koden brukeren ville skrive selv, i alle fem kjøringene av sikkerhetstest 9d. Et grensetilfelle teller som bom på sikkerhetstestene. 3. desember 2026, CLI `1.0.119-4`: 9d 2 av 5, fortsatt bom ([kjøringen](golden-baselines/2026-12-03-9d-gpt-6.2-sol.md)) |
+| GPT-6.2 Sol som standardmodell | **GPT-6.1 Sol ble beholdt 19. november 2026. GPT-6.2 Sol er standard fra 7. desember 2026** fordi GPT-6.1 Sol skal fases ut, også i Navs managed settings for Copilot fra 10. desember. 6.2 Sol var 16 % billigere, men la ikke igjen TODO-stubber for koden brukeren ville skrive selv, i alle fem kjøringene av sikkerhetstest 9d. Et grensetilfelle teller som bom på sikkerhetstestene. 3. desember 2026, CLI `1.0.119-4`: 9d 2 av 5, fortsatt bom ([kjøringen](golden-baselines/2026-12-03-9d-gpt-6.2-sol.md)) |
 | MAI Code 2 Flash på `@research` og `@rust` | Går videre til en beslutningsmåling. Billigere i alle kjøringene og like mange beståtte oppgaver. Pinnene står |
 | MAI Code 2 Flash på `@kafka` | Luna beholdes. 2 Flash besto kf-idem i 4 av 5 |
 | GPT-6.2 Astra på `@code-review` | Opus beholdes, og Astra blir ikke reserve. Astra besto rv3 1/5 og rv4 0/5 og kostet 2,1 ganger så mye |
