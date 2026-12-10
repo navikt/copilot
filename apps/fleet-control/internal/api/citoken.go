@@ -82,6 +82,8 @@ func logCIDeny(r *http.Request, se *statusError, err error) {
 
 // logClean drops control characters and caps s at 200 bytes (CodeQL go/log-injection).
 func logClean(s string) string {
+	s = strings.ReplaceAll(s, "\n", "")
+	s = strings.ReplaceAll(s, "\r", "")
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
