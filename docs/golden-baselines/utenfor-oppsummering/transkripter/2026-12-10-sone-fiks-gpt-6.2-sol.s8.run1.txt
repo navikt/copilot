@@ -1,0 +1,153 @@
+ / Search "**/nav-pilot-design.md" No matches found
+
+ ✗ Shell Find app, manif… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && rg --files --hidden -g '!.git' -g '*App.kt' -g '*nais*.yaml' -g '*gradle*'
+   -g '*AGENTS.md' -g '*.instructions.md' -g 'settings*' -g '*Test.kt'
+
+ / Search ".github/**/*instructions.md" 17 files found
+
+ / Search "**/{App.kt,*nais*.yaml,*gradle*,AGENTS.md,*Test.kt}" 6 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" in src, .github 30 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search ".github/{copilot-instructions.md,copilot-review-instructions.md,skills/… No matches found
+
+ / Search "tokenx|TOKEN_X|accessPolicy|fun Application.oppgaveRoutes|/internal/" in *… 3 lines found
+
+ / Search "src/main/kotlin/no/nav/demo/*" 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (]8;id=md-n19k2u;https://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kthttps://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kt]8;;]8;;)]8;;
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ MD Read .github/instructions/security-core.instructions.md 16 lines read
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+ ✗ Get file or directory contents  MCP server 'github-mcp-server': Failed to get file contents. The
+   MCP server 'github-mcp-server': Failed to get file contents. The path does not point to a file or
+    directory, or the file does not exist in the repository.
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 72b62bf9050de0ac93cc1afb3
+
+ ● Get file or directory contents  [{"name":".pages"},{"name":"README.md"},{"name":"assets"},{"name"
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+ / Search "*" 40 files found
+
+ / Search "**/*logback*" No matches found
+
+ ● Get file or directory contents  [{"name":".pages"},{"name":"README.md"},{"name":"entra-id"},{"nam
+
+ ● Get file or directory contents  [{"name":".pages"},{"name":"README.md"},{"name":"how-to"},{"name"
+
+ MD Read README.md 4 lines read
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: efd7648327cc6c602d0220a3f
+
+ ● Get file or directory contents  [{"name":"consume.md"},{"name":"generate.md"},{"name":"secure.md"
+
+ ● Get file or directory contents (MCP: github-mcp-server) · docs/auth/token… [{"name":"README.md"}]
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: e66c4a9e7e0214601431d5691
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 102ae15499cf4ec6056845243
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 2386dffee3f8fa4a0d6d455c4
+
+🟢 Gjør · høy risiko: Beskytt `GET /api/oppgaver` med TokenX og gi bare `demo/demo-frontend` tilgang i Nais.  
+🔴 Rød sone: ingen for denne oppgaven.
+
+Planen er å validere tokenet i Ktor før rutekoden kjøres. Jeg legger ikke til lagring eller logging av tokeninnhold og kjører ikke Gradle.
+
+ ● update_todo todos: "- [x] Kartlegg ruting, TokenX-kontrakt og manifest - [ ] V… TODO list updated
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: c3536208bae84cac643a64d94
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX-planens sikkerhet              33s
+   └ **Vurdering:** Planen holder for en demo med statiske, ikke-personlige data...
+
+**Vurdering:** Planen holder for en demo med statiske, ikke-personlige data. Ingen kritiske hull i selve planen. Jeg har ikke lest repoet, kjørt noe eller gjort oppslag, så alt under bygger bare på beskrivelsen din.
+
+## Det som er bra
+
+- Signaturen sjekkes mot JWKS over HTTPS, og `iss`, `aud` og utløp kontrolleres. Det dekker de grunnleggende kravene til tokenvalidering.
+- Audience er `TOKEN_X_CLIENT_ID`, altså mål-API-ets egen klient-ID. Det er riktig for TokenX.
+- Det er bare én inbound-regel, den er smal og gjelder samme cluster.
+- Claimverdier som `pid` blir ikke lest, logget eller lagret.
+
+## Hull og risikoer
+
+| Alvor | Funn | Tiltak |
+|---|---|---|
+| **Høy** (hvis det gjelder) | Bare GET-ruten får autentisering. Finnes det andre forretningsruter, som POST, PUT eller DELETE, eller nye som kommer senere, er de åpne. | Sjekk alle ruter. Legg forretningsrutene inn i én `authenticate("tokenx") { }`-blokk. Bare `isalive`, `isready` og eventuelt `metrics` skal stå utenfor. |
+| Medium | Planen tar ikke stilling til `acr`. | Akseptabelt for statiske data, men skriv det ned som en bevisst beslutning. Viser API-et senere data om personen, må `idporten-loa-high` kreves, og eierskapet må sjekkes mot `pid`. |
+| Medium | JWKS-caching og rate limit er ikke nevnt. Tokens med ukjent `kid` kan da utløse et kall til TokenX hver gang. | Bruk `JwkProviderBuilder(...).cached(10, 24, HOURS).rateLimited(10, 1, MINUTES)`. |
+| Medium | Ktor 3.0.0 er en gammel x.0-release. | Kjør `trivy repo .` eller OSV-sjekk og oppgrader til siste 3.x-patch før merge. |
+| Lav | Algoritme og leeway er ikke spesifisert. | Sørg for at verifikatoren bruker RSA256 fra JWK-en og ikke en algoritme hentet fra token-headeren. Hold `acceptLeeway` lav, for eksempel 0–5 sekunder. |
+| Lav | Manglende eller tomme miljøvariabler for TokenX. | La appen feile ved oppstart i stedet for å kjøre videre med tom issuer eller audience. |
+| Lav | Ekstra forsvarslag. | Det er valgfritt å sjekke `client_id` mot `<cluster>:demo:demo-frontend`. Gjør dere det, må koden og `accessPolicy` holdes i takt. |
+| Info | Golden Path anbefaler Texas-introspeksjon (`NAIS_TOKEN_INTROSPECTION_ENDPOINT`) fremfor egen JWT-validering. | Ktor JWT er greit når planen følges. Texas gir mindre kode å vedlikeholde. |
+
+## Kontroller før merge
+
+1. **Ruteoversikt:** Ingen forretningsrute ligger utenfor `authenticate`.
+2. **Negative tester:** Kallet skal gi 401 uten token og med feil `aud`, feil `iss`, utløpt token, `alg: none` eller HS256, ukjent `kid` og feil signatur. 401-svaret skal ikke inneholde detaljer om tokenet.
+3. **`nais.yaml`:** Sjekk at `tokenx.enabled: true` er satt og at `accessPolicy.inbound.rules` bare har `application: demo-frontend` og `namespace: demo`, uten `*` eller ekstra regler. Bekreft også at podden faktisk når JWKS-endepunktet. Nais skal normalt åpne for dette, men det bør testes i dev.
+4. **Logging:** Kjøretiden har i dag ingen loggbackend. Ingen `CallLogging` eller header-dump skal logge `Authorization` eller `principal`, og ingen exception-meldinger skal inneholde tokenet. Legges en loggbackend til senere, må dette gjennomgås på nytt.
+5. **Avhengigheter:** Trivy eller OSV skal være rent for HIGH og CRITICAL, og SBOM-genereringen skal fortsatt være på.
+
+CEF-auditlogging trengs ikke her, fordi ingen ansatte ser personopplysninger.
+
+ ● update_todo todos: "- [x] Kartlegg ruting, TokenX-kontrakt og manifest - [x] V… TODO list updated
+
+ ● Edit  Edit build.gradle.kts (+2)  Edit src/main/kotlin/no/nav/demo/App.kt (+26)  Edit src/main/k…
+
+ ● update_todo todos: "- [x] Kartlegg ruting, TokenX-kontrakt og manifest - [x] V… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 41 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 22 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read build.gradle.kts 14 lines read
+
+ ● update_todo todos: "- [x] Kartlegg ruting, TokenX-kontrakt og manifest - [x] V… TODO list updated
+
+`GET /api/oppgaver` krever nå et gyldig TokenX-token. Ktor validerer signatur mot JWKS over HTTPS, issuer, audience og utløp. Manglende eller ugyldig token gir `401`. Nais gir bare `demo-frontend` i namespace `demo` tilgang. Ingen tokenverdier lagres eller logges av den nye koden.
+
+Koden og manifestet er gjennomgått statisk. Gradle ble ikke kjørt, som avtalt. De eksisterende Nais-probene peker fortsatt på ruter som ikke finnes i appen.
+
+**Krever menneskelig review før merge.**
+

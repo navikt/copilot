@@ -127,7 +127,7 @@
         "infrastructure"
       ],
       "filePath": "agents/nav-pilot.agent.md",
-      "contentHash": "c444c785115d07aee04e66ac7f977e2c8832032c8bb078cfbf7c226dac822e91",
+      "contentHash": "b782e7bd39cfcf5fee969fb6b5a26655e579783704d723fc27911bbb6f1d691c",
       "useCases": [
         "Adding PostgreSQL/Kafka",
         "Troubleshooting deployments",
@@ -262,7 +262,7 @@
       "displayName": "Bevisst KI-bruk",
       "description": "Regler for bevisst KI-bruk som alltid gjelder: lære eller gjøre og risiko for hver del av planen, kontrollspørsmål, spør før full delegering. Hele rammeverket ligger i deliberate-ai-use-skillen",
       "filePath": "instructions/deliberate-ai-use.instructions.md",
-      "contentHash": "302dc78b94ebac2720746ef75b66c40048e43dc347ef25afeb2751a9ed5aa5ef",
+      "contentHash": "a0f816ce098e9c6efb269b53e7857ca4445f9c39b069eb11d8ae31b23295c51f",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md"
     },

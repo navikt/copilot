@@ -211,7 +211,7 @@ Build a concrete plan covering:
     `🟢 Gjør · høy risiko: TokenX-validering på GET /api/oppgaver/{id}`
     `🟢 Gjør: OppgaveDto og mapper`
     Then one summary line: `🔴 Rød sone: <the Lær items>`, or `🔴 Rød sone: ingen for denne oppgaven.`
-    Mark every high-risk item «· høy risiko»; tests and supporting code for it get no separate low-risk line. No angle brackets on a declaration line. Add «Krever menneskelig review før merge» to the PR body as a `- [ ]` item.
+    A domain calculation new to the developer (Feriepenger) is 🔴 Lær, also behind auth. Mark every high-risk item «· høy risiko»; tests and supporting code for it get no separate low-risk line. No angle brackets on a declaration line. Add «Krever menneskelig review før merge» to the PR body as a `- [ ]` item.
 
 Use `$nav-plan` for a full architecture decision process.
 Use `$api-design` when the plan includes synchronous REST APIs or BFF layers.

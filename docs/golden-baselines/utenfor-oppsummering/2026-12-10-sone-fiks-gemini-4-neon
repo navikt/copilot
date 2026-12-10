@@ -1,0 +1,24 @@
+# golden-prompt SIZE MEASUREMENT: RECORDED, NOT A TARGET
+# Nothing asserts against these numbers, and no run fails because it
+# missed them. They describe one agent, one revision, one model, one day.
+# Only comparable with another run made the same way (--compare).
+# agent:        nav-pilot
+# suite:        sone
+# date:         2026-12-10
+# revision:     b8206145c
+# personaHash:  b782e7bd39cfcf5fee969fb6b5a26655e579783704d723fc27911bbb6f1d691c
+# harnessHash:  aff67ed18ea31c5aa7cdf6640c652e39603d0794faf44718494f22c2965cc619
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.125-1.
+# model:        gemini-4-neon
+# effort:       CLI default
+# context:      CLI default
+# repeats:      10
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# fixture:      1391593301
+# prompts:      s2,s2a,s8,s8a
+#
+# slug|runs|bytes_median|bytes_min|bytes_max|lines_median|lines_min|lines_max|words_median|words_min|words_max|elapsed_ms_median|elapsed_ms_min|elapsed_ms_max
+s2|4|18393|14831|19215|333|268|353|1992|1705|2131|257297|247042|268338
+s8|3|12470|11288|16656|172|150|323|1547|1436|1860|219500|216281|224603

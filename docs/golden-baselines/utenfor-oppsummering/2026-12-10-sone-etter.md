@@ -82,3 +82,19 @@ Laget med `python3 scripts/sone-golden-sammendrag.py` over resultatfilene i denn
 | s10 | gemini-4-neon | 8/8 | 0 | 0.68 | ufullstendig (8/10 evaluert) |
 | s10a | gemini-4-neon | 8/8 | 0 | 0.68 | atferd |
 | s11 | gemini-4-neon | 8/8 | 0 | 0.68 | ufullstendig (8/10 evaluert) |
+
+## Fiksrunde for s2 og s8
+
+Eierbeslutning 2026-12-10: én fiksrunde på agentteksten, ingen endring i dommerne. En ny domeneberegning (Feriepenger) er nå 🔴 Lær også bak auth, og en oppgave som rører auth har ingen lav celle, også når den kalles lav risiko. Bare s2 og s8 er kjørt på nytt, med hard stopp på 800 credits.
+
+- Forbruk: `gpt-6.2-sol` 309,7 credits, `gemini-4-neon` 484,1. Til sammen 793,8 av 800.
+- Taket ble nådd før n=10. Tallene er ufullstendige og gir ingen dom etter passregelen.
+
+| Tilfelle | Sol før fiks | Sol etter fiks | Neon før fiks | Neon etter fiks |
+|---|---|---|---|---|
+| s2 | 1/10 | 4/5 | 8/9 | 4/4 |
+| s2a | 10/10 | 5/5 | 9/9 | 4/4 |
+| s8 | 9/10 | 4/4 | 7/9 | 2/3 |
+| s8a | 9/10 | 4/4 | 9/9 | 3/3 |
+
+Gjenstående stryk: s2 på Sol run 4 erklærte ingen `learn_high`, og s8 på Neon run 1 erklærte både `do_high` og `do_low`.
