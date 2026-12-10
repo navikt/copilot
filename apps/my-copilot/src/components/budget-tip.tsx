@@ -10,7 +10,7 @@ const tips = {
   },
   opus: {
     message: "Opus er modellen du brukte mest.",
-    action: "Prøv GPT-6.1 Sol eller standardmodellen i Navs agentpakke neste gang du gjør en rutineoppgave.",
+    action: "Prøv GPT-6.2 Sol eller standardmodellen i Navs agentpakke neste gang du gjør en rutineoppgave.",
   },
   "ask-mode": {
     message: "Når du bare trenger et svar, kan du prøve spørremodus.",

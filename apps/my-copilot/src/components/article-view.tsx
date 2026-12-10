@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import { ScrollRegion } from "@/components/scroll-region";
 import { ArticleChart } from "@/components/charts/ArticleChart";
 import { parseArticleChart } from "@/components/charts/article-chart-spec";
+import { GoldenArticleChart, parseGoldenChart } from "@/components/golden-article-chart";
 import { NewsReactions } from "@/components/news-reactions";
 
 const markdownComponents = (lang: NewsLang): Components => ({
@@ -42,6 +43,10 @@ const markdownComponents = (lang: NewsLang): Components => ({
       if (code.properties.className.includes("language-chart") && body?.type === "text") {
         const spec = parseArticleChart(body.value);
         if (spec) return <ArticleChart spec={spec} lang={lang} />;
+      }
+      if (code.properties.className.includes("language-golden-chart") && body?.type === "text") {
+        const spec = parseGoldenChart(body.value);
+        if (spec) return <GoldenArticleChart spec={spec} lang={lang} />;
       }
     }
     return <pre>{children}</pre>;

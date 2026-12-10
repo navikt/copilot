@@ -3,7 +3,7 @@ export interface ArticleChartSpec {
   title: string;
   unit?: string;
   labels: string[];
-  series: { label: string; data: number[] }[];
+  series: { label: string; data: number[]; color?: string }[];
   source?: string;
 }
 

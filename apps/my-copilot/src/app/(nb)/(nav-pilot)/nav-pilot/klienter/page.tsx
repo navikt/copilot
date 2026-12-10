@@ -569,7 +569,7 @@ export default function Klienter() {
           </li>
           <li>
             Velger du ikke modell selv, bruker nav-pilot standarden agentpakka oppgir. For agentpakka nav-pilot er det
-            GPT-6.1 Sol.
+            GPT-6.2 Sol.
           </li>
           <li>
             {c("nav-pilot export opencode")} skriver agentpakka til {c(".opencode/")} i repoet. Du trenger det ikke for

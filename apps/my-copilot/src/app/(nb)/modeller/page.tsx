@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getAllCustomizations } from "@/lib/customizations";
 import { loadGoldenSummary } from "@/lib/golden-summary-file";
+import { getNewsItems } from "@/lib/news";
 import { NAV_PILOT_DEFAULT_MODEL, NAV_PILOT_MODEL_CHOICES } from "@/lib/model-policy";
 import { CurrentModelPricingTables } from "../priser/current-model-pricing-tables";
 import { ModellerContent } from "./modeller-content";
@@ -33,6 +34,7 @@ export default function ModellerPage() {
     <ModellerContent
       summary={loadGoldenSummary()}
       users={users}
+      analyses={getNewsItems().filter((item) => item.tags.includes("modellanalyse"))}
       pricingTable={<CurrentModelPricingTables only={selected} />}
     />
   );

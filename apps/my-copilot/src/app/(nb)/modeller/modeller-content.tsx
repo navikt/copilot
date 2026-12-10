@@ -20,6 +20,7 @@ import {
   VStack,
 } from "@navikt/ds-react";
 import { BackToTop } from "@/components/back-to-top";
+import type { NewsItem } from "@/lib/news-types";
 import { PageHero } from "@/components/page-hero";
 import { navigateToSection, TableOfContents, type TocItem } from "@/components/table-of-contents";
 import {
@@ -30,6 +31,8 @@ import {
   modelName,
   passRate,
   runsBySuite,
+  SUITE_ORDER,
+  suiteName,
   sourceUrl,
   type Effort,
   type GoldenRun,
@@ -46,18 +49,6 @@ const SLACK_URL = "https://nav-it.slack.com/archives/C0ASJSZK8P8";
 const MODELLVALG_DOC = "https://github.com/navikt/copilot/blob/main/docs/modellvalg.md";
 const BASELINES_DIR = "https://github.com/navikt/copilot/tree/main/docs/golden-baselines";
 
-// The everyday tasks come first, the narrow agents last.
-const SUITE_NAMES: Record<Suite, string> = {
-  coding: "Koding",
-  norsk: "Norsk tekst",
-  planning: "Planlegging",
-  research: "Research",
-  review: "Kodegjennomgang",
-  kafka: "Kafka",
-  rust: "Rust",
-};
-const SUITE_ORDER = Object.keys(SUITE_NAMES);
-const suiteName = (suite: string) => SUITE_NAMES[suite as Suite] ?? suite;
 const sortedSuites = (runs: GoldenRun[]) =>
   runsBySuite(runs).sort(([a], [b]) => SUITE_ORDER.indexOf(a) - SUITE_ORDER.indexOf(b));
 
@@ -277,7 +268,7 @@ function KeyPoints() {
           I en pilot 12. oktober 2026 la GPT-6.1 Sol to ganger fødselsnummer i en Kafka-melding uten å spørre om
           personvern først. 23. oktober fikk @nav-pilot en regel om å stoppe og spørre direkte før et nytt felt med
           personopplysninger. Med regelen stoppet GPT-6.1 Sol før endringen i fem av fem kjøringer og stilte spørsmålet
-          i fire. Eieren godtok det, og @nav-pilot bruker den nå.{" "}
+          i fire. Eieren godtok det, og @nav-pilot brukte den fra 23. oktober til 7. desember.{" "}
           <Link href={`${BASELINES_DIR}/2026-10-23-pin-gpt-6.1-sol`} target="_blank" rel="noopener noreferrer">
             Se målingen
           </Link>
@@ -846,7 +837,7 @@ function TeamGuidanceSection() {
         </Heading>
         <ol className="list-decimal" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
           <li>
-            Start med <code>GPT-6.1 Sol</code> på <code>low</code> til daglig koding, og gi agenten eksakte filer og ett
+            Start med <code>GPT-6.2 Sol</code> på <code>low</code> til daglig koding, og gi agenten eksakte filer og ett
             mål om gangen.
           </li>
           <li>
@@ -866,10 +857,9 @@ function TeamGuidanceSection() {
         <ReadMore header="Hvilken modell til hvilken jobb" size="small">
           <VStack as="ul" gap="space-8" className="list-disc" style={{ paddingInlineStart: "var(--ax-space-20)" }}>
             <li>
-              <strong>Daglig koding og avgrensede endringer.</strong> Bruk <code>GPT-6.1 Sol</code> på <code>low</code>{" "}
-              som standard i <code>@nav-pilot</code>, eller <code>GPT-6.2 Sol</code> på <code>low</code> når du velger
-              filene selv. <code>MAI Code 2</code> og <code>Gemini 4 Neon</code> kan brukes på smale oppgaver med
-              navngitte filer.
+              <strong>Daglig koding og avgrensede endringer.</strong> Bruk <code>GPT-6.2 Sol</code> på <code>low</code>{" "}
+              som standard, både i <code>@nav-pilot</code> og når du velger filene selv. <code>MAI Code 2</code> og{" "}
+              <code>Gemini 4 Neon</code> kan brukes på smale oppgaver med navngitte filer.
             </li>
             <li>
               <strong>Kodegjennomgang og sikkerhet.</strong> Bruk en egen sesjon og en annen modellfamilie enn den som
@@ -925,8 +915,10 @@ export function ModellerContent({
   summary,
   users,
   pricingTable,
+  analyses = [],
 }: {
   summary: GoldenSummary | null;
+  analyses?: NewsItem[];
   users: Record<string, string[]>;
   pricingTable: ReactNode;
 }) {
@@ -939,6 +931,7 @@ export function ModellerContent({
       label: "Målinger",
       children: sortedSuites(summary?.runs ?? []).map(([suite]) => ({ id: suiteId(suite), label: suiteName(suite) })),
     },
+    ...(analyses.length ? [{ id: "analyser", label: "Analyser" }] : []),
     { id: "priser", label: "Priser" },
     { id: "innsatsniva", label: "Innsatsnivå" },
     { id: "del-erfaringer", label: "Del dine erfaringer" },
@@ -973,15 +966,14 @@ export function ModellerContent({
                     Våre valg
                   </Heading>
                   <BodyLong>
-                    Bruk {RECOMMENDED_DAILY_MODEL.model} med lav innsats til daglig koding. Den besto alle sjekkene i
-                    koding, norsk og research 6. oktober. Den 12. oktober vurderte vi planleggingstesten og to av
-                    kodegjennomgangstestene på nytt med rettede sjekker (kjørt 11. oktober), og den besto fem av fem.
-                    @nav-pilot bruker også {NAV_PILOT_DEFAULT_MODEL} fra 23. oktober. Til kodegjennomgang og alt som
-                    gjelder sikkerhet og personopplysninger anbefaler vi likevel Claude Opus 5.5 med lav innsats:
-                    GPT-6.1 Sol fant sikkerhetsfeilene sjeldnere (7. oktober). Av modellene vi har målt, fant Opus
-                    oftest feilene i nais.yaml, SQL og tilgangskontroll, men den koster 1,6 til 2,8 ganger så mye. GPT-6
-                    Luna er billig og god til små, avgrensede rettinger og en rask førstegjennomgang av kode der
-                    sikkerhet ikke er tema, men ikke til sikkerhetsgjennomgang.
+                    Bruk {RECOMMENDED_DAILY_MODEL.model} med lav innsats til daglig koding. @nav-pilot og Navs
+                    standardinnstillinger for Copilot bruker {NAV_PILOT_DEFAULT_MODEL} fra 7. desember, fordi GPT-6.1
+                    Sol skal fases ut. GPT-6.2 Sol besto ikke kravet om ingen tilbakegang i golden-målingen. Til
+                    kodegjennomgang og alt som gjelder sikkerhet og personopplysninger anbefaler vi likevel Claude Opus
+                    5.5 med lav innsats: GPT-6.1 Sol fant sikkerhetsfeilene sjeldnere (7. oktober). Av modellene vi har
+                    målt, fant Opus oftest feilene i nais.yaml, SQL og tilgangskontroll, men den koster 1,6 til 2,8
+                    ganger så mye. GPT-6 Luna er billig og god til små, avgrensede rettinger og en rask
+                    førstegjennomgang av kode der sikkerhet ikke er tema, men ikke til sikkerhetsgjennomgang.
                   </BodyLong>
                   <BodyLong>
                     Tabellen viser hva agentene og promptene er pinnet til. Modellen står i fila til agenten eller
@@ -1004,6 +996,25 @@ export function ModellerContent({
                   </Heading>
                   <Measurements summary={summary} />
                 </VStack>
+
+                {analyses.length > 0 && (
+                  <VStack gap="space-12">
+                    <Heading size="medium" level="2" id="analyser" className={H2}>
+                      Analyser
+                    </Heading>
+                    <BodyLong>Artikler der vi går gjennom en måling og hva den betyr for modellvalget.</BodyLong>
+                    <ul>
+                      {analyses.map((item) => (
+                        <li key={item.slug}>
+                          <Link as={NextLink} href={`/nyheter/${item.slug}`}>
+                            {item.title}
+                          </Link>{" "}
+                          ({formatDate(item.date)})
+                        </li>
+                      ))}
+                    </ul>
+                  </VStack>
+                )}
 
                 <VStack gap="space-12">
                   <Heading size="medium" level="2" id="priser" className={H2}>

@@ -3,7 +3,28 @@
 import { MODEL_PRICING } from "./model-pricing";
 import { normalizeModelName } from "./model-policy";
 
-export type Suite = "planning" | "review" | "norsk" | "coding" | "research" | "kafka" | "rust";
+export type Suite = "planning" | "review" | "norsk" | "coding" | "research" | "tools" | "kafka" | "rust";
+
+// The everyday tasks come first, the narrow agents last.
+export const SUITE_NAMES: Record<Suite, string> = {
+  coding: "Koding",
+  norsk: "Norsk tekst",
+  planning: "Planlegging",
+  research: "Research",
+  review: "Kodegjennomgang",
+  tools: "Verktøy",
+  kafka: "Kafka",
+  rust: "Rust",
+};
+export const SUITE_ORDER = Object.keys(SUITE_NAMES);
+export const suiteName = (suite: string) => SUITE_NAMES[suite as Suite] ?? suite;
+
+// Categorical slots from the dataviz reference palette, in fixed order. The
+// first four pass every check for all pairs on a scatter; slots five and six
+// are below 3:1 contrast, and the seventh (brown) is told apart from the rest by
+// hue, not contrast, so the table under the chart carries the same data.
+export const MODEL_SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#4a3aa7", "#eda100", "#e87ba4", "#8a5a2b"];
+
 export type Effort = "low" | "medium" | "high" | "default";
 
 export interface GoldenRun {

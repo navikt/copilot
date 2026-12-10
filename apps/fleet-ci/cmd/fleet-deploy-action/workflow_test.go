@@ -170,6 +170,9 @@ func TestDocsAnchorsExist(t *testing.T) {
 			all = append(all, r)
 		}
 	}
+	for _, r := range byReason422 {
+		all = append(all, r)
+	}
 	for _, r := range all {
 		if r.anchor != "" && !strings.Contains(string(b), `<a id="`+r.anchor+`"></a>`) {
 			t.Errorf("docs lack anchor %s", r.anchor)
