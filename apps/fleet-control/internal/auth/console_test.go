@@ -93,6 +93,30 @@ func TestConsoleTeams(t *testing.T) {
 	}
 }
 
+// Uncached asks Console on every call, so a removed member loses a decision route at once.
+func TestConsoleTeamsUncached(t *testing.T) {
+	ctx := context.Background()
+	var calls int
+	members := map[string][]string{"kari@nav.no": {"team-a"}}
+	ts := fakeConsole(t, members, &calls)
+	defer ts.Close()
+	c := newConsoleTeams(ts.URL, tokenFile(t))
+	u := Uncached(c)
+	if ok, err := u.IsMember(ctx, "team-a", "kari@nav.no"); err != nil || !ok {
+		t.Fatalf("member: got %v, %v", ok, err)
+	}
+	members["kari@nav.no"] = []string{}
+	if ok, err := u.IsMember(ctx, "team-a", "kari@nav.no"); err != nil || ok {
+		t.Fatalf("removed member: got %v, %v, want no access", ok, err)
+	}
+	if got, err := u.Teams(ctx, "kari@nav.no"); err != nil || len(got) != 0 || calls != 3 {
+		t.Fatalf("teams: got %v, %v after %d calls", got, err, calls)
+	}
+	if _, ok := Uncached(staticTeams{}).(staticTeams); !ok {
+		t.Fatal("a directory without a cache is returned as is")
+	}
+}
+
 func TestConsoleTeamsFailClosed(t *testing.T) {
 	ctx := context.Background()
 	var calls int
@@ -114,6 +138,10 @@ func TestConsoleTeamsFailClosed(t *testing.T) {
 	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":{"user":null}}`))
 	}))
+	noNodes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"user":{"teams":{}}}}`))
+	}))
+	defer noNodes.Close()
 	defer ts.Close()
 	defer down.Close()
 	defer empty.Close()
@@ -121,12 +149,13 @@ func TestConsoleTeamsFailClosed(t *testing.T) {
 	_ = os.WriteFile(badTok, []byte("expired"), 0o600)
 
 	for name, c := range map[string]*consoleTeams{
-		"api down":           newConsoleTeams(down.URL, tokenFile(t)),
-		"api unreachable":    newConsoleTeams("http://127.0.0.1:1", tokenFile(t)),
-		"token file missing": newConsoleTeams(open.URL, filepath.Join(t.TempDir(), "missing")),
-		"token rejected":     newConsoleTeams(ts.URL, badTok),
-		"empty answer":       newConsoleTeams(empty.URL, tokenFile(t)),
-		"schema error":       newConsoleTeams(partial.URL, tokenFile(t)),
+		"api down":            newConsoleTeams(down.URL, tokenFile(t)),
+		"api unreachable":     newConsoleTeams("http://127.0.0.1:1", tokenFile(t)),
+		"token file missing":  newConsoleTeams(open.URL, filepath.Join(t.TempDir(), "missing")),
+		"token rejected":      newConsoleTeams(ts.URL, badTok),
+		"empty answer":        newConsoleTeams(empty.URL, tokenFile(t)),
+		"schema error":        newConsoleTeams(partial.URL, tokenFile(t)),
+		"teams without nodes": newConsoleTeams(noNodes.URL, tokenFile(t)),
 	} {
 		if ok, err := c.IsMember(ctx, "team-a", "kari@nav.no"); err == nil || ok {
 			t.Errorf("%s: got %v, %v, want error", name, ok, err)

@@ -118,6 +118,10 @@ func API(config *config.Config, bqHandlers *copilot.Handlers, adminHandlers *adm
 	mux.HandleFunc("GET /api/v1/copilot/seats/{username}", gh(perUser(httpx.NilSafe(ghHandlers, func(h *copilot.GitHubHandlers) http.HandlerFunc { return h.HandleGetSeat }))))
 	mux.HandleFunc("POST /api/v1/copilot/seats", gh(perUser(httpx.NilSafe(ghHandlers, func(h *copilot.GitHubHandlers) http.HandlerFunc { return h.HandleAssignSeat }))))
 	mux.HandleFunc("DELETE /api/v1/copilot/seats/{username}", gh(perUser(httpx.NilSafe(ghHandlers, func(h *copilot.GitHubHandlers) http.HandlerFunc { return h.HandleUnassignSeat }))))
+	fleetRepo := httpx.NilSafe(ghHandlers, func(h *copilot.GitHubHandlers) http.HandlerFunc { return h.HandleGetFleetRepository })
+	mux.HandleFunc("GET /api/v1/fleet/repos/{owner}/{name}", requireMyCopilotDelegatedToken(config.MyCopilotClientID, gh(fleetRepo)))
+	fleetRepoByID := httpx.NilSafe(ghHandlers, func(h *copilot.GitHubHandlers) http.HandlerFunc { return h.HandleGetFleetRepositoryByID })
+	mux.HandleFunc("GET /api/v1/fleet/repos/by-id/{id}", requireMyCopilotDelegatedToken(config.MyCopilotClientID, gh(fleetRepoByID)))
 	mux.HandleFunc("GET /api/v1/copilot/saml/{identity}", gh(httpx.NilSafe(ghHandlers, func(h *copilot.GitHubHandlers) http.HandlerFunc { return h.HandleGetUsernameBySAML })))
 
 	// Enterprise budget endpoints

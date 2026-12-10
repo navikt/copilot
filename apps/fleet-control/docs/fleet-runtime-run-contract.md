@@ -67,7 +67,7 @@ When a network break stops renewal, the run dies with its lease. The sweeper end
 {"run_uid":"0b0c0d0e-0000-4000-8000-000000000042","lease_id":"72f128bf-b0e6-4337-8fa5-14a2a796768a","reason":"Completed","message":"short status line"}
 ```
 
-`reason` matches `[A-Za-z]{1,64}`; `message` is optional, at most 500 bytes, a status line and never content. Both answer `204 No Content` after ending the lease, deleting the run's person token and settling its budget. A retry after that gets `410`.
+`reason` matches `[A-Za-z]{1,64}`; `message` is optional, at most 500 characters, a status line and never content. Both answer `204 No Content` after ending the lease, deleting the run's person token and settling its budget. A retry after that gets `410`.
 
 | Route | Reasons the worker may send | Result |
 | --- | --- | --- |

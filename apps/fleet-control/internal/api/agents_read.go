@@ -132,13 +132,17 @@ func (d *DB) grantStatus(ctx context.Context, g profileGen) ([]GrantStatus, erro
 				st.Reason = "AccessRevoked"
 			}
 			// A server revoked after the grant stops it; republishing does not bring it back.
-			var revokedSince bool
-			if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM server_versions WHERE namespace = $1 AND name = $2 AND revoked_at > $3)`,
-				gr.ServerRef.Namespace, gr.ServerRef.Name, row.At).Scan(&revokedSince); err != nil {
+			st.revokedAt = row.RevokedAt
+			var serverRevokedAt *time.Time
+			if err := d.pool.QueryRow(ctx, `SELECT min(revoked_at) FROM server_versions WHERE namespace = $1 AND name = $2 AND revoked_at >= $3`,
+				gr.ServerRef.Namespace, gr.ServerRef.Name, row.At).Scan(&serverRevokedAt); err != nil {
 				return nil, err
 			}
-			if revokedSince {
+			if serverRevokedAt != nil {
 				st.Granted, st.Reason = false, "ServerRevoked"
+				if st.revokedAt == nil || serverRevokedAt.Before(*st.revokedAt) {
+					st.revokedAt = serverRevokedAt
+				}
 			}
 		}
 		if i := slices.IndexFunc(servers, func(s model.Server) bool { return s.Key() == key }); i >= 0 && servers[i].Route != nil {
@@ -263,6 +267,14 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 			st.OperatorApprovedBy = newActor(ctx, "User", *opBy, deref(opOid), deref(opName), operatorTeamOf(ctx))
 		}
 	}
+	// Readiness is about the published generation, whose grants differ from a pending one's.
+	pubGrants := st.Grants
+	if pub != nil && pend != nil {
+		var err error
+		if pubGrants, err = d.grantStatus(ctx, *pub); err != nil {
+			return obj, err
+		}
+	}
 	ev, err := lastEvents(ctx, d.pool, "AgentProfile", row.NS, row.Name)
 	if err != nil {
 		return obj, err
@@ -300,9 +312,12 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		readyReason = "Revoked"
 	case expired:
 		readyReason = "ApprovalExpired"
+	// A revoked grant on the published generation refuses runs, so the profile is not ready.
+	case published && slices.ContainsFunc(pubGrants, func(g GrantStatus) bool { return !g.Granted }):
+		readyReason = "GrantRevoked"
 	case published:
 		ready, readyReason = true, "Serving"
-		if pend == nil && slices.ContainsFunc(st.Grants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {
+		if slices.ContainsFunc(pubGrants, func(g GrantStatus) bool { return len(g.MissingTools) > 0 }) {
 			readyReason = "ToolsMissing"
 		}
 	}
@@ -311,6 +326,20 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		expReason = "ApprovalExpired"
 	}
 	pubAt := at("agent_profile_published", "agent_profile_revoked")
+	readyAt := pubAt
+	if readyReason == "GrantRevoked" {
+		readyAt = at("agent_profile_published", "agent_profile_revoked")
+		// Ready turned False at the first revocation of a published grant or its server; a later one changes nothing.
+		var first *time.Time
+		for _, g := range pubGrants {
+			if g.revokedAt != nil && g.revokedAt.After(readyAt) && (first == nil || g.revokedAt.Before(*first)) {
+				first = g.revokedAt
+			}
+		}
+		if first != nil {
+			readyAt = *first
+		}
+	}
 	resubmitReason := "SubmittedByPerson"
 	if st.needsResubmit {
 		resubmitReason = "SubmitterNotPerson"
@@ -321,7 +350,7 @@ func (d *DB) buildProfile(ctx context.Context, row profileRow) (AgentProfileV1, 
 		cond("PendingApproval", pend != nil, pendReason, gen, at("agent_profile_submitted", "agent_profile_published")),
 		cond("Revoked", row.Revoked, revReason, gen, at("agent_profile_revoked", "agent_profile_published")),
 		cond("Expired", expired, expReason, gen, pubAt),
-		cond("Ready", ready, readyReason, gen, pubAt),
+		cond("Ready", ready, readyReason, gen, readyAt),
 	}
 	return obj, nil
 }

@@ -27,7 +27,7 @@ func sessEnv(t *testing.T) *runEnv {
 
 func sessionJSON(name, profile, extra string) string {
 	return `{"apiVersion":"fleet.nav.no/v1alpha1","kind":"AgentSession","metadata":{"name":"` + name + `","namespace":"team-a"},
-		"spec":{"agentProfile":{"kind":"AgentProfile","name":"` + profile + `"},"title":"hemmelig tittel","message":{"text":"hemmelig melding"}}` + extra + `}`
+		"spec":{"agentProfile":{"kind":"AgentProfile","name":"` + profile + `"},"title":"hemmelig tittel` + strings.Repeat("ø", 185) + `","message":{"text":"hemmelig melding"}}` + extra + `}`
 }
 
 func (e *runEnv) create(tok, name, profile string) {
@@ -83,7 +83,7 @@ func (e *runEnv) pendingRequest(name, policy string) string {
 }
 
 func decide(e *runEnv, tok, name, id, hash string) *httptest.ResponseRecorder {
-	return do(e.t, e.h, http.MethodPost, sessBase+"/"+name+"/inputrequests/"+id+"/decision", tok, `{"decision":"Approve","argumentsHash":"`+hash+`"}`)
+	return do(e.t, e.h, http.MethodPost, sessBase+"/"+name+"/inputrequests/"+id+"/decision", tok, `{"decision":"Approve","reason":"`+strings.Repeat("ø", 500)+`","argumentsHash":"`+hash+`"}`)
 }
 
 // Purpose is fleet-control's alone: Production at create, never from the client. Guard: the insert's
@@ -415,7 +415,7 @@ func TestRealPostgresSessionTermination(t *testing.T) {
 	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("C333333"), `{"mode":"Cancel"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("other team = %d, want 404", rec.Code)
 	}
-	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("A222222"), `{"mode":"Cancel","reason":"stopp"}`); rec.Code != 200 {
+	if rec := do(t, e.h, http.MethodPost, sessBase+"/k1/termination", userTok("A222222"), `{"mode":"Cancel","reason":"`+strings.Repeat("ø", 500)+`"}`); rec.Code != 200 {
 		t.Fatalf("team member = %d %s", rec.Code, rec.Body)
 	}
 	if got := e.scalar(`SELECT s.closed_reason || '/' || r.state || '/' || r.reason || '/' || (r.stopped_by IS NOT NULL)::text FROM agent_sessions s JOIN agent_runs r ON r.session_uid = s.uid WHERE s.name = 'k1'`); got != "Cancelled/Failed/Interrupted/true" {

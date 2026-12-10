@@ -43,8 +43,11 @@ type serverIdempotency struct {
 	// replay that caller's own earlier answer.
 	requestHash string
 	replayOnly  bool
-	response    idempotencyResponse
-	replayed    bool
+	// shortcut: MCPServer keys lock without azp, the lock pods from before azp was in their key take;
+	// drop once no such pod runs.
+	lockWithoutAzp bool
+	response       idempotencyResponse
+	replayed       bool
 }
 
 type idempotencyResponse struct {
@@ -88,9 +91,10 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	}
 	request, _ := r.Context().Value(apisRequestKey{}).(apisRequest)
 	i := &serverIdempotency{
-		scope:      [6]string{request.environment, c.Oid, "", r.Method, r.URL.Path, idempotencyShape + keys[0]},
-		replayOnly: replayOnly,
-		response:   idempotencyResponse{status: status},
+		scope:          [6]string{request.environment, c.Oid, c.Azp, r.Method, r.URL.Path, idempotencyShape + keys[0]},
+		replayOnly:     replayOnly,
+		lockWithoutAzp: true,
+		response:       idempotencyResponse{status: status},
 	}
 	if hashed {
 		i.requestHash = hashes[0]
@@ -98,14 +102,18 @@ func readIdempotency(r *http.Request, c caller, status int) (*serverIdempotency,
 	return i, nil
 }
 
-func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
-	// PostgreSQL text cannot contain NUL separators. Without an azp the lock is the one older versions take.
+// lockKey is the advisory lock's key. PostgreSQL text cannot contain NUL separators.
+// Without an azp the lock is the one older versions take.
+func (i *serverIdempotency) lockKey() string {
 	parts := i.scope[:]
-	if parts[2] == "" {
+	if parts[2] == "" || i.lockWithoutAzp {
 		parts = append([]string{parts[0], parts[1]}, parts[3:]...)
 	}
-	scope := hex.EncodeToString([]byte(strings.Join(parts, "\x00")))
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, scope); err != nil {
+	return hex.EncodeToString([]byte(strings.Join(parts, "\x00")))
+}
+
+func (i *serverIdempotency) lock(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, i.lockKey()); err != nil {
 		return errIdempotencyDB
 	}
 	return nil
@@ -278,8 +286,7 @@ func readWriteIdempotency(r *http.Request, c caller, status int, in any) (*serve
 		// The key is scoped per person and app; without both there is no scope to keep it in (fail closed).
 		return nil, badIdempotencyKey("Idempotency-Key needs a person token")
 	}
-	// MCPServer keys keep azp '' so rows and locks match older replicas during a rolling deploy.
-	i.scope[2] = c.Azp
+	i.lockWithoutAzp = false
 	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, err

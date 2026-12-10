@@ -43,6 +43,57 @@ type GitHubAPI interface {
 	GetUsernameBySamlIdentity(ctx context.Context, identity string) (string, error)
 	GetPremiumRequestUsage(ctx context.Context, org string, year, month int) (*github.PremiumRequestUsage, error)
 	GetRepositoryContributors(ctx context.Context, owner, repo string, paths []string) ([]github.Contributor, error)
+	GetRepository(ctx context.Context, owner, name string) (*github.Repository, error)
+	GetRepositoryByID(ctx context.Context, owner string, id int64) (*github.Repository, error)
+}
+
+// FleetRepoOwner is the only owner GET /api/v1/fleet/repos/{owner}/{name} looks up.
+const FleetRepoOwner = "navikt"
+
+// HandleGetFleetRepository handles GET /api/v1/fleet/repos/{owner}/{name} for
+// my-copilot's Repo-tilgang page. Not found and not visible give the same 404,
+// so the route never says more about a private repo than its absence.
+func (h *GitHubHandlers) HandleGetFleetRepository(w http.ResponseWriter, r *http.Request) {
+	owner, name := r.PathValue("owner"), r.PathValue("name")
+	if !strings.EqualFold(owner, FleetRepoOwner) {
+		problem.Respond(w, "invalid_parameter", "Only navikt repositories can be looked up", http.StatusBadRequest)
+		return
+	}
+	if !validRepoName.MatchString(name) || name == "." || name == ".." {
+		problem.Respond(w, "invalid_parameter", "Invalid repository name", http.StatusBadRequest)
+		return
+	}
+	h.respondRepo(w, r, func(ctx context.Context) (*github.Repository, error) {
+		return h.githubClient.GetRepository(ctx, FleetRepoOwner, name)
+	})
+}
+
+// HandleGetFleetRepositoryByID handles GET /api/v1/fleet/repos/by-id/{id}: the
+// name for a binding's stored repository id. Repos outside navikt are 404.
+func (h *GitHubHandlers) HandleGetFleetRepositoryByID(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != r.PathValue("id") {
+		problem.Respond(w, "invalid_parameter", "Invalid repository id", http.StatusBadRequest)
+		return
+	}
+	h.respondRepo(w, r, func(ctx context.Context) (*github.Repository, error) {
+		return h.githubClient.GetRepositoryByID(ctx, FleetRepoOwner, id)
+	})
+}
+
+func (h *GitHubHandlers) respondRepo(w http.ResponseWriter, r *http.Request, get func(context.Context) (*github.Repository, error)) {
+	repo, err := get(r.Context())
+	if errors.Is(err, github.ErrRepoNotFound) {
+		problem.Respond(w, "not_found", "Repository not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("Failed to look up repository", "error", err)
+		problem.Respond(w, "github_unavailable", "GitHub is unavailable, try again later", http.StatusServiceUnavailable)
+		return
+	}
+	httpx.CacheControl(w, 300, false)
+	httpx.RespondJSON(w, repo, http.StatusOK)
 }
 
 // GitHubHandlers wraps handlers that use GitHub API

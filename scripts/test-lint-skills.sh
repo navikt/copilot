@@ -329,6 +329,87 @@ assert_exit_code 0 "$exit_code" "exits 0 when only gitignored junk exists"
 assert_output_contains "references in sync" "$output" "reports sync status despite gitignored files"
 rm -rf "$repo"
 
+# ── Test 11: description without a "when" sentence warns ──────────────
+echo ""
+echo "Test 11: Description without a when sentence (warning)"
+repo=$(setup_test_repo)
+create_skill "$repo" "nowhen-skill" \
+'---
+name: nowhen-skill
+description: Kafka-mønstre for Nav
+---
+# Test
+' \
+'{"description": "Kafka-mønstre for Nav"}'
+create_skill "$repo" "when-skill" \
+'---
+name: when-skill
+description: Kafka-mønstre for Nav. Bruk når du lager en consumer (Kafka consumer).
+---
+# Test
+' \
+'{"description": "Kafka-mønstre for Nav. Bruk når du lager en consumer (Kafka consumer)."}'
+create_skill "$repo" "en-when-skill" \
+'---
+name: en-when-skill
+description: Kafka patterns. Use when writing a consumer.
+---
+# Test
+' \
+'{"description": "Kafka patterns. Use when writing a consumer."}'
+
+exit_code=0
+output=$(cd "$repo" && bash scripts/lint-skills.sh nowhen-skill 2>&1) || exit_code=$?
+assert_exit_code 0 "$exit_code" "missing when sentence is a warning, not an error"
+assert_output_contains "no \"when\" sentence" "$output" "warns about missing when sentence"
+output=$(cd "$repo" && bash scripts/lint-skills.sh when-skill en-when-skill 2>&1) || true
+assert_output_not_contains "no \"when\" sentence" "$output" "accepts Norwegian and English when sentences"
+rm -rf "$repo"
+
+# ── Test 12: metadata.json description differs from frontmatter ───────
+echo ""
+echo "Test 12: metadata.json description differs from SKILL.md (error)"
+repo=$(setup_test_repo)
+create_skill "$repo" "split-skill" \
+'---
+name: split-skill
+description: Ny tekst. Bruk når noe.
+---
+# Test
+' \
+'{"description": "Gammel tekst"}'
+
+exit_code=0
+output=$(cd "$repo" && bash scripts/lint-skills.sh split-skill 2>&1) || exit_code=$?
+assert_exit_code 1 "$exit_code" "exits 1 when descriptions differ"
+assert_output_contains "differs from SKILL.md frontmatter" "$output" "names the description drift"
+rm -rf "$repo"
+
+# ── Test 13: long reference file without a table of contents ──────────
+echo ""
+echo "Test 13: Reference over 300 lines without table of contents (warning)"
+repo=$(setup_test_repo)
+create_skill "$repo" "long-skill" \
+'---
+name: long-skill
+description: Test. Use when testing.
+---
+# Test
+
+See [long](references/long.md) and [toc](references/toc.md).
+' \
+'{"description": "Test. Use when testing.", "references": ["references/long.md", "references/toc.md"]}'
+mkdir -p "$repo/skills/long-skill/references"
+{ echo "# Long"; for i in $(seq 1 301); do echo "line $i"; done; } > "$repo/skills/long-skill/references/long.md"
+{ echo "# Toc"; echo "## Contents"; for i in $(seq 1 301); do echo "line $i"; done; } > "$repo/skills/long-skill/references/toc.md"
+
+exit_code=0
+output=$(cd "$repo" && bash scripts/lint-skills.sh long-skill 2>&1) || exit_code=$?
+assert_exit_code 0 "$exit_code" "missing table of contents is a warning, not an error"
+assert_output_contains "long.md is over 300 lines without a table of contents" "$output" "warns about long reference"
+assert_output_not_contains "toc.md is over" "$output" "accepts a reference with a Contents heading"
+rm -rf "$repo"
+
 # ── Summary ───────────────────────────────────────────────────────────
 echo ""
 echo "─────────────────────────────────────────────"

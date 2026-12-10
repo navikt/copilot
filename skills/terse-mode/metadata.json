@@ -1,5 +1,5 @@
 {
-  "description": "Kompakt output-stil som kutter fyllord og beholder teknisk substans — spar output-tokens uten å miste nøyaktighet",
+  "description": "Kompakt output-stil som kutter fyllord og beholder teknisk substans — spar output-tokens uten å miste nøyaktighet.",
   "domain": "general",
   "tags": ["token-optimization", "output", "conciseness", "communication-style"],
   "examples": [

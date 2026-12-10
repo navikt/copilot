@@ -18,6 +18,10 @@ Sammenlign med `security-review` på samme commit og samme scope. Kontroller
 funn, falske positiver og uavklarte spørsmål mot teamets fasit før dere sier
 at den nye skillen gir bedre resultater.
 
+## Skriv en skill
+
+Se [Skriv en skill for teamet](https://ki-utvikling.nav.no/praksis/guide/skrive-skills) for hvordan du skriver og tester en skill. Kortversjonen for agenter står i [skill-authoring.md](skill-authoring.md).
+
 ## Tilgjengelige skills
 
 <!-- BEGIN GENERATED TABLE -->

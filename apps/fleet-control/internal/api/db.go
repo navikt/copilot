@@ -25,6 +25,9 @@ type DB struct {
 	maxRuntime time.Duration
 }
 
+// inTx is d reading through tx, so reads see the transaction's own writes.
+func (d *DB) inTx(tx pgx.Tx) *DB { return &DB{Store: d.Store, pool: tx, maxRuntime: d.maxRuntime} }
+
 type dbConn interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)

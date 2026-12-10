@@ -15,11 +15,13 @@ import (
 	"github.com/navikt/copilot/fleet-control/internal/canon"
 )
 
-func (d *DB) submitProfile(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool) error {
-	return d.insertProfileGeneration(ctx, c, m, spec, create)
+// submitProfile runs read, when non-nil, in the same transaction after the write, so the
+// caller answers with its own generation and not a concurrent one.
+func (d *DB) submitProfile(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool, read func(*DB) error) error {
+	return d.insertProfileGeneration(ctx, c, m, spec, create, read)
 }
 
-func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool) error {
+func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta, spec AgentProfileSpec, create bool, read func(*DB) error) error {
 	hashes, err := canon.Hashes(spec)
 	if err != nil {
 		return err
@@ -32,7 +34,7 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 		}
 	}
 	ns, name := m.Namespace, m.Name
-	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+	write := func(tx pgx.Tx) error {
 		// Kill-switch lock before the profile row: a publish or revoke may end runs (killProfileRuns), and
 		// session starts take this lock before the profile (the lock order in runs.go).
 		if err := lockSwitchShared(ctx, tx); err != nil {
@@ -133,6 +135,12 @@ func (d *DB) insertProfileGeneration(ctx context.Context, c caller, m ObjectMeta
 			return gerr
 		}
 		return publishIfComplete(ctx, tx, c, ns, name, gen, g, "team-self")
+	}
+	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if err := write(tx); err != nil || read == nil {
+			return err
+		}
+		return read(d.inTx(tx))
 	})
 }
 
@@ -535,7 +543,7 @@ func (d *DB) seedProfileV1(ctx context.Context, p AgentProfile) error {
 	if err != nil {
 		return err
 	}
-	err = d.insertProfileGeneration(ctx, caller{Ident: "seed", Kind: "System"}, ObjectMeta{Namespace: p.Namespace, Name: p.Name}, spec, true)
+	err = d.insertProfileGeneration(ctx, caller{Ident: "seed", Kind: "System"}, ObjectMeta{Namespace: p.Namespace, Name: p.Name}, spec, true, nil)
 	if se, ok := errors.AsType[*statusError](err); ok && se.reason == "AlreadyExists" {
 		return nil
 	}

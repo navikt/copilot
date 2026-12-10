@@ -210,6 +210,13 @@ export type WorkloadBinding = {
   };
 };
 
+/** Repo-tilgang (fleet-control bindings.go, #3596): a GitHub repository, by id, locked to a team's namespace. */
+export type RepositoryBinding = {
+  metadata: Metadata & { creationTimestamp?: string };
+  spec: { repositoryID: number; repositoryOwnerID: number; namespace: string; defaultBranch: string };
+  status: { conditions?: Condition[]; declarationVerifiedAt?: string | null; revokedAt?: string };
+};
+
 /** What a page shows instead of data: no access, or fleet-control is unavailable. */
 export type FleetProblem = "forbidden" | "conflict" | "unavailable";
 
@@ -363,11 +370,24 @@ const wbBody = (namespace: string, name: string, spec: WorkloadBindingSpec, reso
   spec,
 });
 const agentList = decodeList(decodeAgentProfile);
+const rb = (namespace: string) => `${ns(namespace)}/repositorybindings`;
 // Lists with no item decoder yet: the envelope is checked, the items are taken as they are.
 const anyList = <T>() => decodeList<T>((v) => (v === null ? null : (v as T)));
 
 // Only /apis: the old /admin/v1 routes are never a fallback (#2748).
 export const fleetApi = {
+  repoBindings: (namespace: string) => fleetPaged(rb(namespace), anyList<RepositoryBinding>()),
+  repoBindingHistory: (namespace: string, name: string) =>
+    fleetPaged(`${rb(namespace)}/${seg(name)}/history`, anyList<AuditEvent>()),
+  createRepoBinding: (namespace: string, name: string, spec: RepositoryBinding["spec"]) =>
+    fleetGet<RepositoryBinding>(rb(namespace), "POST", {
+      apiVersion: "fleet.nav.no/v1alpha1",
+      kind: "RepositoryBinding",
+      metadata: { namespace: seg(namespace), name: seg(name) },
+      spec,
+    }),
+  revokeRepoBinding: (namespace: string, name: string, reason: string) =>
+    fleetGet<RepositoryBinding>(`${rb(namespace)}/${seg(name)}/revocation`, "POST", { reason }),
   whoami: () => fleetGet<Me>(`${API}/whoami`),
   apps: (namespace: string) => fleetPaged(`${ns(namespace)}/apps`, anyList<TeamApp>()),
   // The caller's teams' servers; for the platform team also every namespace with a pending version (#3071).

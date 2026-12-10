@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/navikt/copilot/fleet-control/internal/auth"
 )
 
 func roJSON(name, regName, ros string, remotes ...string) string {
@@ -126,4 +128,24 @@ func TestRealPostgresDropUpstreamNeedsRos(t *testing.T) {
 	e.publish("team-a", "svc", "A111111", "t1")
 	cur := decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
 	e.wantReason(422, ReasonRosRequired, "PUT", nsBase+"team-a/mcpservers/svc", person("A111111"), withRV(roJSON("svc", "no.nav.team-a/svc", ""), cur.Metadata.ResourceVersion))
+}
+
+// staleTeams answers from a cache that still has a removed member; Uncached gives the fresh answer.
+type staleTeams struct {
+	staticTeams
+	fresh staticTeams
+}
+
+func (s staleTeams) Uncached() auth.TeamDirectory { return s.fresh }
+
+// Approval and revocation decide on fresh membership; reads may use the cache.
+func TestRealPostgresDecisionsUseFreshTeams(t *testing.T) {
+	fresh := staticTeams{"team-a": {"A111111"}, "platform": {}}
+	e := newApisEnvTeams(t, staleTeams{apisTeams, fresh})
+	base := nsBase + "team-a/mcpservers"
+	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), roJSON("svc", "no.nav.team-a/svc", ros)))
+	e.want(200, "GET", base+"/svc", person("A222222"), "")
+	// A non-member is told the object does not exist, as on any route.
+	e.want(404, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash))
+	e.want(404, "POST", base+"/svc/revocation", person("A222222"), `{"reason":"x","generation":1}`)
 }

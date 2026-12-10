@@ -2,6 +2,7 @@
 // only gate in front of them. A request with no session or token must not
 // reach the page or the data.
 import { unstable_doesMiddlewareMatch } from "next/dist/experimental/testing/server/middleware-testing-utils";
+import { mightBeServerReferenceId } from "next/dist/shared/lib/server-reference-info";
 import { NextRequest } from "next/server";
 import { globSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -235,5 +236,46 @@ describe("PUBLIC_API_PATHS", () => {
     } finally {
       PUBLIC_API_PATHS.pop();
     }
+  });
+});
+
+describe("malformed Server Action IDs", () => {
+  const post = (path: string, headers: Record<string, string> = {}) =>
+    new NextRequest(`https://ki-utvikling.nav.no${path}`, { method: "POST", headers });
+
+  it("matcher sees a Next-Action request on a public page", () => {
+    expect(unstable_doesMiddlewareMatch({ config, url: "/", headers: { "next-action": "x" } })).toBe(true);
+    expect(matchesProxy("/")).toBe(false);
+  });
+
+  it("rejects a malformed id with 400 before Next handles it", async () => {
+    const res = await proxy(post("/", { "next-action": "x" }));
+    expect(res.status).toBe(400);
+    expect(res.headers.get("x-middleware-next")).toBeNull();
+  });
+
+  it("follows Next's own id check for lengths 41, 42 and 43", async () => {
+    for (const n of [41, 42, 43]) {
+      const id = "a".repeat(n);
+      const res = await proxy(post("/", { "next-action": id }));
+      expect(res.status === 400, `length ${n}`).toBe(!mightBeServerReferenceId(id));
+    }
+    expect(mightBeServerReferenceId("a".repeat(42))).toBe(true);
+  });
+
+  it("lets a GET with a malformed id through", async () => {
+    const res = await proxy(request("/", { "next-action": "x" }));
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("leaves /api/feedback to its own handler", () => {
+    for (const url of ["/api/feedback", "/api/feedback/"]) {
+      expect(unstable_doesMiddlewareMatch({ config, url, headers: { "next-action": "x" } }), url).toBe(false);
+    }
+  });
+
+  it("lets a POST without Next-Action through", async () => {
+    const res = await proxy(post("/"));
+    expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 });

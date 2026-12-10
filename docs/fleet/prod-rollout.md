@@ -1,0 +1,14 @@
+# fleet-control prod rollout (#2754)
+
+Done. fleet-control deploys to prod-gcp (#2855, 2026-11-25), `/fleet` runs in prod against it (#3045, 2026-11-25), and prod fleet-gateway reads routes only from it (#3059, 2026-11-26). The gateway's `pilot-routes.<env>.yaml` files and the `routes_source` switch are removed; routes change only through fleet-control. The steps below are kept as the record of how it was rolled out.
+
+Merging the PR that adds `prod-gcp` to `nais-clusters` in [`.github/workflows/fleet-control.yaml`](../../.github/workflows/fleet-control.yaml) is the deploy. The owner did the steps below in order.
+
+1. **Deploy.** Merge. The deploy creates Postgres (`apps/fleet-control/.nais/postgres.yaml`; Nais takes a nightly base backup plus archived WAL, with a 7-day point-in-time recovery window set by `spec.pitr.windowDays`) together with the app. Check that the pod is ready. `/ready` answers 200 with "team lookups unavailable: no Console service account bound" until step 3.
+2. **Verify the seed.** The first start imported the gateway routes from `pilot-routes.prod.yaml` (2026-11-25, 4 servers). Route seeding and the file are removed since. Check the log for the seed import and no `snapshot rebuild failed`, and that `fleet_control_snapshot_last_success_timestamp_seconds` exists for `routes`. No static teams and no agent seed exist in prod.
+3. **Service account.** In Nais Console, team `copilot`, create a service account that may read team membership and bind it to the workload `fleet-control` in `prod-gcp`. The binding needs the deployed app. Nais then sets `NAIS_SERVICE_ACCOUNT_TOKEN_PATH`; restart the pod if it does not pick it up. Check that `/ready` no longer mentions the service account and that `fleet_control_console_lookups_total{outcome!="ok"}` stays flat.
+4. **Shadow.** fleet-gateway prod ran with `routes_shadow_source: fleet-control` and compared the Git routes with the fleet-control snapshot until the switch. Shadow mode is removed (#3609).
+5. **my-copilot.** `/fleet` stays hidden in prod until `FLEET_CONTROL_URL` is set for my-copilot in prod. Set it once steps 1 to 4 hold, then check the page as a member of a team. Since 2026-11-26 every team may submit in its own namespace (membership per Nais Console); only `copilot` approves (#2634). Writes answer 503 until the service account from step 3 is bound. Check after deploy: a member of another team submits a server (pending, 201), tries to approve it (403), a `copilot` member approves it (200), and `audit_events` shows both rows.
+6. **Switch.** Done 2026-11-26 (#2760, #3059). The gateway now reads routes only from fleet-control, and `ROUTES_SOURCE` and `ROUTES_SHADOW_SOURCE` are removed: a pod with either set refuses to start, so there is no rollback to Git routes (#3609).
+
+Caller client ids need no manual step: they come from `AZURE_APP_PRE_AUTHORIZED_APPS`.

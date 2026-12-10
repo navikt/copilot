@@ -340,6 +340,10 @@
     ],
     "anchors": {}
   },
+  "/fleet/repo-tilgang": {
+    "sources": ["apps/my-copilot/src/app/(nb)/fleet/repo-tilgang/page.tsx"],
+    "anchors": {}
+  },
   "/fleet/runtime": {
     "sources": [
       "apps/my-copilot/src/app/(nb)/fleet/admin/page.tsx",
@@ -898,6 +902,7 @@
       "apps/my-copilot/src/app/(nb)/nav-pilot/page.tsx",
       "apps/my-copilot/src/app/(nb)/ordliste/terms.ts",
       "apps/my-copilot/src/app/(nb)/praksis/sections/resources.tsx",
+      "apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx",
       "apps/my-copilot/src/app/(nb)/retningslinjer/page.tsx",
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/navigation/site-nav.tsx",
@@ -3298,7 +3303,19 @@
       "docs/news/articles/copilot-bruk-hosten-2026.md",
       "docs/news/articles/kvalitet-foran-fart.md"
     ],
-    "anchors": {}
+    "anchors": {
+      "beskrivelse": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "bidra-til-navs-skills": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "eksempler": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "en-kilde": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "gjor-dette": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "kort-fortalt": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "lengde": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "les-ogsa": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "sprak": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "testing": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"],
+      "versjoner-og-klienter": ["apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx"]
+    }
   },
   "/praksis/eierskap": {
     "sources": [
@@ -3360,6 +3377,7 @@
     "sources": [
       "apps/my-copilot/src/app/(nb)/ordliste/terms.ts",
       "apps/my-copilot/src/app/(nb)/praksis/guide/[slug]/page.tsx",
+      "apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx",
       "apps/my-copilot/src/components/weekly-tip.tsx"
     ],
     "anchors": {}
@@ -3376,6 +3394,15 @@
       "apps/my-copilot/src/app/(nb)/ordliste/terms.ts",
       "apps/my-copilot/src/app/(nb)/praksis/guide/[slug]/page.tsx",
       "apps/my-copilot/src/components/weekly-tip.tsx"
+    ],
+    "anchors": {}
+  },
+  "/praksis/guide/skrive-skills": {
+    "sources": [
+      "apps/my-copilot/src/app/(nb)/praksis/guide/[slug]/page.tsx",
+      "apps/my-copilot/src/app/(nb)/praksis/sections/effective-customizations.tsx",
+      "docs/README.skills.md",
+      "docs/skill-authoring.md"
     ],
     "anchors": {}
   },
@@ -3560,6 +3587,7 @@
       "apps/my-copilot/src/app/(nb)/praksis/sections/prompt-engineering.tsx",
       "apps/my-copilot/src/app/(nb)/praksis/sections/resources.tsx",
       "apps/my-copilot/src/app/(nb)/praksis/sections/review-copilot-work.tsx",
+      "apps/my-copilot/src/app/(nb)/praksis/sections/skill-authoring.tsx",
       "apps/my-copilot/src/app/(nb)/praksis/sections/tools-and-modes.tsx",
       "apps/my-copilot/src/app/(nb)/retningslinjer/page.tsx",
       "apps/my-copilot/src/app/(nb)/verktoy/page.tsx",

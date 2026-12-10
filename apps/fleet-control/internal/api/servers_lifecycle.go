@@ -60,10 +60,11 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 }
 
 // submitServer is POST (create) and PUT. It returns the changed fields
-// (non-nil) when the generation auto-published.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool, idem *serverIdempotency) ([]string, error) {
+// (non-nil) when the generation auto-published. read, when non-nil, runs in
+// the same transaction after the write, so the caller answers with its own generation.
+func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool, idem *serverIdempotency, read func(*DB) error) ([]string, error) {
 	var auto []string
-	write := func(tx pgx.Tx) error {
+	submit := func(tx pgx.Tx) error {
 		if create {
 			tag, err := tx.Exec(ctx, `INSERT INTO servers (namespace, name, status, labels, annotations) VALUES ($1, $2, 'draft', $3::jsonb, $4::jsonb) ON CONFLICT DO NOTHING`,
 				sv.Namespace, sv.Name, jsonText(m.Labels), jsonText(m.Annotations))
@@ -88,6 +89,12 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 			auto = append([]string{}, res.Changed...)
 		}
 		return err
+	}
+	write := func(tx pgx.Tx) error {
+		if err := submit(tx); err != nil || read == nil {
+			return err
+		}
+		return read(d.inTx(tx))
 	}
 	if idem != nil {
 		err := d.submitIdempotent(ctx, idem, sv.Namespace, sv.Name, write)
@@ -579,6 +586,10 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 			return err
 		}
 		if err := validateConsumerAccess(v.Spec); err != nil {
+			return err
+		}
+		// A generation an older pod accepted with case-variant keys is refused here, as in approval.
+		if err := registryKeyCase(v.Spec.Registry); err != nil {
 			return err
 		}
 		prev, _, perr := publishedServerSpec(ctx, tx, ns, name)

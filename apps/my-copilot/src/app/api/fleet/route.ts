@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getUser, getUserToken } from "@/lib/auth";
 import { FleetControlError, fleetApi, requireFleet, type MCPServerSpec, type RegistryEntry } from "@/lib/fleet-control";
+import { checkReason } from "@/lib/fleet/reason";
 import {
   MAX_TOOLS,
   REGISTRY_REQUIRED,
@@ -173,13 +174,6 @@ function parseRegistry(
   };
 }
 
-// fleet-control counts bytes: æ, ø and å count twice.
-const REASON_TOO_LONG = "Skriv en begrunnelse på høyst 500 tegn. Æ, ø og å teller som to.";
-const reasonOf = (b: Body) => {
-  const reason = str(b, "reason");
-  return reason && new TextEncoder().encode(reason).length <= 500 ? reason : null;
-};
-
 /** The kill switch. namespace "" is the global switch, or with scope "ci" the Git deploy switch. fleet-control checks the operator group again. */
 async function killSwitch(b: Body, verb: "engage" | "release") {
   // Only the literal "" is global: a missing or garbled team must never widen a stop to every team.
@@ -188,8 +182,9 @@ async function killSwitch(b: Body, verb: "engage" | "release") {
   // Only the literal "ci", and only without a team: anything else is refused, never read as another switch.
   const ci = b.scope === "ci";
   if ((b.scope !== undefined && !ci) || (ci && team !== "")) return fail(BAD_FORM, 400);
-  const reason = reasonOf(b);
-  if (!reason) return fail(REASON_TOO_LONG, 400);
+  const reason = str(b, "reason");
+  const tooLong = checkReason(reason);
+  if (tooLong) return fail(tooLong, 400);
   try {
     await fleetApi.setKillSwitch(team || null, verb, reason, ci);
   } catch (err) {
@@ -278,8 +273,9 @@ async function workloadBinding(b: Body, ns: string, name: string) {
         return NextResponse.json({ href: "/fleet/app-tilgang" });
       }
       default: {
-        const reason = reasonOf(b);
-        if (!reason) return fail(REASON_TOO_LONG, 400);
+        const reason = str(b, "reason");
+        const tooLong = checkReason(reason);
+        if (tooLong) return fail(tooLong, 400);
         await fleetApi.revokeBinding(ns, name, reason);
         return NextResponse.json({ href });
       }
@@ -347,8 +343,9 @@ export async function POST(request: Request) {
         break;
       }
       case "revoke": {
-        const reason = reasonOf(b);
-        if (!reason) return fail(REASON_TOO_LONG, 400);
+        const reason = str(b, "reason");
+        const tooLong = checkReason(reason);
+        if (tooLong) return fail(tooLong, 400);
         // Empty when the page had no published generation. Anything else that is not a version number
         // is refused: dropping it would turn a conditional revoke into an unconditional one.
         const raw: unknown = b.generation;
@@ -364,8 +361,9 @@ export async function POST(request: Request) {
         const [from, to] = [generationOf(b.fromGeneration), generationOf(b.generation)];
         if (!(Number.isSafeInteger(from) && from > 0) || !(Number.isSafeInteger(to) && to > 0))
           return fail(BAD_FORM, 400);
-        const reason = reasonOf(b);
-        if (!reason) return fail(REASON_TOO_LONG, 400);
+        const reason = str(b, "reason");
+        const tooLong = checkReason(reason);
+        if (tooLong) return fail(tooLong, 400);
         await fleetApi.rollbackServer(ns, name, from, to, reason);
         break;
       }

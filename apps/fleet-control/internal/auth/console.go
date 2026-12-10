@@ -75,6 +75,10 @@ func (c *consoleTeams) IsMember(ctx context.Context, team, email string) (bool, 
 }
 
 func (c *consoleTeams) Teams(ctx context.Context, email string) ([]string, error) {
+	return c.teams(ctx, email, true)
+}
+
+func (c *consoleTeams) teams(ctx context.Context, email string, cached bool) ([]string, error) {
 	email = normEmail(email)
 	if email == "" {
 		return []string{}, nil
@@ -82,7 +86,7 @@ func (c *consoleTeams) Teams(ctx context.Context, email string) ([]string, error
 	c.mu.Lock()
 	hit, ok := c.cache[email]
 	c.mu.Unlock()
-	if ok && c.now().Sub(hit.at) < consoleTeamsTTL {
+	if cached && ok && c.now().Sub(hit.at) < consoleTeamsTTL {
 		return slices.Clone(hit.teams), nil
 	}
 	teams := []string{}
@@ -110,6 +114,37 @@ func (c *consoleTeams) Teams(ctx context.Context, email string) ([]string, error
 	}
 	return nil, errors.New("nais console: too many team pages")
 }
+
+// uncachedTeams asks Nais Console on every call and refreshes the cache with the answer.
+type uncachedTeams struct{ *consoleTeams }
+
+func (u uncachedTeams) IsMember(ctx context.Context, team, email string) (bool, error) {
+	if normEmail(email) == "" {
+		return false, nil
+	}
+	teams, err := u.teams(ctx, email, false)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(teams, team), nil
+}
+
+func (u uncachedTeams) Teams(ctx context.Context, email string) ([]string, error) {
+	return u.teams(ctx, email, false)
+}
+
+// Uncached returns a directory that skips the membership cache, for decisions such as approval and
+// revocation: a member removed from a team loses them at once, not after consoleTeamsTTL.
+// A directory without a cache is returned as is.
+func Uncached(t TeamDirectory) TeamDirectory {
+	if c, ok := t.(interface{ Uncached() TeamDirectory }); ok {
+		return c.Uncached()
+	}
+	return t
+}
+
+// Uncached implements the hook Uncached looks for.
+func (c *consoleTeams) Uncached() TeamDirectory { return uncachedTeams{c} }
 
 func (c *consoleTeams) store(email string, teams []string) {
 	c.mu.Lock()
@@ -201,7 +236,8 @@ func (c *consoleTeams) page(ctx context.Context, email string, after *string) (_
 	if len(out.Errors) > 0 {
 		return nil, fmt.Errorf("nais console: %d graphql errors", len(out.Errors))
 	}
-	if out.Data == nil || out.Data.User == nil || out.Data.User.Teams == nil {
+	// "teams":{} or "nodes":null is not an answer: read as no teams, it would be cached as one.
+	if out.Data == nil || out.Data.User == nil || out.Data.User.Teams == nil || out.Data.User.Teams.Nodes == nil {
 		return nil, errors.New("nais console: empty answer")
 	}
 	return out.Data.User.Teams, nil

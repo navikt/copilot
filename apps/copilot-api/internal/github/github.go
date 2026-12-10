@@ -35,6 +35,7 @@ type Client struct {
 	tokenMu        sync.Mutex
 	samlCache      *cache.Cache // email→GitHub username cache
 	memberCache    *cache.Cache // lower-cased login→active org member (bool)
+	repoCache      *cache.Cache // lower-cased owner/name→*Repository, or repoNotFound
 }
 
 // New returns a client authenticated as the GitHub App installation.
@@ -71,6 +72,7 @@ func New(org, appID, privateKey, installationID string) (*Client, error) {
 		installationID: installationID,
 		samlCache:      cache.New(10 * time.Minute),
 		memberCache:    cache.New(time.Minute),
+		repoCache:      cache.New(repoTTL),
 	}, nil
 }
 
@@ -859,4 +861,109 @@ func (g *Client) ListCopilotSeats(ctx context.Context) ([]SeatListing, error) {
 			return seats, nil
 		}
 	}
+}
+
+// Repository is the part of GET /repos/{owner}/{repo} the Fleet repo lookup needs.
+type Repository struct {
+	ID            int64  `json:"id"`
+	OwnerID       int64  `json:"owner_id"`
+	FullName      string `json:"full_name"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+// ErrRepoNotFound means GitHub did not show the repository to the App: it does
+// not exist, was renamed, or the App cannot see it. GitHub does not tell these apart.
+var ErrRepoNotFound = errors.New("repository not found")
+
+type repoNotFound struct{}
+
+const (
+	repoTTL         = 5 * time.Minute
+	repoNotFoundTTL = time.Minute
+)
+
+// GetRepository looks up one repository with the App's installation token.
+// Found and not found are cached (5 and 1 minute); other errors are not.
+func (g *Client) GetRepository(ctx context.Context, owner, name string) (*Repository, error) {
+	return g.repository(ctx, strings.ToLower(owner+"/"+name), "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name), owner)
+}
+
+// GetRepositoryByID looks up a repository by its GitHub id, with the same
+// cache and 404 policy as GetRepository. A repo outside owner is not found.
+func (g *Client) GetRepositoryByID(ctx context.Context, owner string, id int64) (*Repository, error) {
+	// ':' cannot occur in an owner or repo name, so this never meets a name key.
+	key := "id:" + strings.ToLower(owner) + "/" + strconv.FormatInt(id, 10)
+	r, err := g.repository(ctx, key, "/repositories/"+strconv.FormatInt(id, 10), owner)
+	if errors.Is(err, errOwnerMismatch) {
+		// Cached like a 404, so a repo outside owner costs and looks the same as an unknown id.
+		if g.repoCache != nil {
+			g.repoCache.SetWithTTL(key, repoNotFound{}, repoNotFoundTTL)
+		}
+		return nil, ErrRepoNotFound
+	}
+	return r, err
+}
+
+var errOwnerMismatch = errors.New("unexpected repository response")
+
+func (g *Client) repository(ctx context.Context, key, path, owner string) (*Repository, error) {
+	if g.repoCache != nil {
+		if v, ok := g.repoCache.Get(key); ok {
+			if r, ok := v.(*Repository); ok {
+				return r, nil
+			}
+			return nil, ErrRepoNotFound
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://api.github.com"+path, nil)
+	if err != nil {
+		return nil, errors.New("building repository request")
+	}
+	if err := g.setAuthHeaders(req); err != nil {
+		return nil, err
+	}
+	// A renamed repo answers 301; only the name asked for counts.
+	client := *g.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("calling GitHub repos: %T", err) // *url.Error names the repo
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusNotFound, resp.StatusCode >= 300 && resp.StatusCode < 400:
+		if g.repoCache != nil {
+			g.repoCache.SetWithTTL(key, repoNotFound{}, repoNotFoundTTL)
+		}
+		return nil, ErrRepoNotFound
+	default:
+		return nil, fmt.Errorf("GitHub API returned %d", resp.StatusCode)
+	}
+	var d struct {
+		ID            int64  `json:"id"`
+		FullName      string `json:"full_name"`
+		Private       bool   `json:"private"`
+		DefaultBranch string `json:"default_branch"`
+		Owner         struct {
+			ID    int64  `json:"id"`
+			Login string `json:"login"`
+		} `json:"owner"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&d); err != nil {
+		return nil, errors.New("decode repository response")
+	}
+	if d.ID <= 0 || d.Owner.ID <= 0 || d.FullName == "" || d.DefaultBranch == "" {
+		return nil, errors.New("unexpected repository response")
+	}
+	if !strings.EqualFold(d.Owner.Login, owner) {
+		return nil, errOwnerMismatch
+	}
+	r := &Repository{ID: d.ID, OwnerID: d.Owner.ID, FullName: d.FullName, Private: d.Private, DefaultBranch: d.DefaultBranch}
+	if g.repoCache != nil {
+		g.repoCache.Set(key, r)
+	}
+	return r, nil
 }

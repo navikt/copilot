@@ -57,7 +57,7 @@ export const REASONS = {
   ApproverNoOid: {
     text: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
     workload: () => "Fleet kjenner ikke igjen innloggingen din. Logg ut, logg inn og prøv igjen.",
-    binding: "Innloggingen din mangler objekt-ID, som trengs for å sjekke at to personer er med. Logg ut og inn igjen.",
+    binding: "Innloggingen din mangler objekt-ID, som trengs for å sjekke hvem som godkjenner. Logg ut og inn igjen.",
     v1: [403, "forbidden"],
   },
   AutonomousNoMCP: {
@@ -68,7 +68,7 @@ export const REASONS = {
   BindingNarrowed: {},
   BindingNotReady: {
     text: () =>
-      "Agentprofilen til workloaden er ikke publisert med aktive tilganger. Be teamet få agentprofilen godkjent før appen bestiller jobber.",
+      "Agentprofilen til workloaden er ikke publisert med aktive tilganger. Be teamet få agentprofilen godkjent før appen starter agentøkter.",
   },
   BindingRevoked: {},
   BranchNotProtected: { v1: [403, "forbidden"] },
