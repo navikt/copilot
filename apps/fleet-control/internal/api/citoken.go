@@ -75,7 +75,7 @@ func logCIDeny(r *http.Request, se *statusError, err error) {
 	if c := CIClaimsOf(r.Context()); c != nil {
 		repo, ref, event, wfRef, wfSHA = strconv.FormatInt(c.RepositoryID, 10), c.Ref, c.EventName, c.JobWorkflowRef, c.JobWorkflowSHA
 	}
-	slog.Warn("fleet-ci request refused", "request_id", requestID(r), "status", se.code, "reason", se.reason, "check", logClean(check),
+	slog.Warn("fleet-ci request refused", "request_id", logClean(requestID(r)), "status", se.code, "reason", logClean(se.reason), "check", logClean(check),
 		"repository_id", logClean(repo), "ref", logClean(ref), "event_name", logClean(event),
 		"job_workflow_ref", logClean(wfRef), "job_workflow_sha", logClean(wfSHA))
 }
