@@ -118,10 +118,11 @@ new, changed, still open and verified resolved items. Before handing over
 the report, check that its first recommendation matches the top-ranked
 action and every selected asset appears in coverage. Every CRITICAL or HIGH
 finding for a production workload belongs to an action or has a stated
-reason for leaving it out. This covers its image, Dependabot alerts with
-runtime or unknown scope, and code scanning of its source repository. Each
-grouped action names the direct dependency or image layer that brings the
-package in, or says that it is unknown. Record any earlier team decision
-separately from verification of the fix. When you update the report in the
-same triage, replace outdated sections instead of adding new ones beside
-them.
+reason for leaving it out. Within the sources in scope, this covers its
+image, Dependabot alerts with runtime or unknown scope, and code scanning
+of its source repository. Mark sources outside the scope as excluded, not
+as checked. Each grouped action names the direct dependency or image layer
+that brings the package in, or says that it is unknown. Record any earlier
+team decision separately from verification of the fix. When you update the
+report in the same triage, replace outdated sections instead of adding new
+ones beside them.

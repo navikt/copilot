@@ -1084,7 +1084,7 @@
       "displayName": "security-triage",
       "description": "Bruk når teamet vil prioritere sikkerhetsfunn i GitHub og Nais for sine repoer og tjenester (security triage).",
       "filePath": "skills/security-triage/SKILL.md",
-      "contentHash": "bf1645603ca53308c3d01e31107ebc86b073fcbe17b3e1652e9c81d50f8e58f5",
+      "contentHash": "6232ffa715178ca6d55131f2d42044be34c0adc07fddd1474a419f95f950c06d",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/SKILL.md",
       "references": [

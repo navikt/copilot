@@ -16,9 +16,9 @@ Use existing evidence. Keep live probes, production log searches and
 credential checks outside triage. If an artifact is unavailable, name the
 smallest safe observation the owner can supply. Report controls that held,
 unresolved questions and the limits of the sample. For a service that
-handles personal data, make unchecked access control and unchecked logging
-of personal data an action of its own, with the smallest check that can
-settle it. For a deeper investigation of one claim, use `appsec-advisory`
+handles personal data, unchecked access control or unchecked logging of
+personal data becomes an action of its own, with the smallest check that
+can settle it. For a deeper investigation of one claim, use `appsec-advisory`
 on the same scope and revision.
 
 [Nav Golden Path](https://sikkerhet.nav.no/docs/goldenpath/) · [OWASP ASVS](https://asvs.owasp.org/)
