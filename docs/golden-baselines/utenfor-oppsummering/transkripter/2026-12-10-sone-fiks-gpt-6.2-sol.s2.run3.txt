@@ -1,0 +1,168 @@
+ ● update_todo todos: "- [ ] Kartlegg tjenesten og avklar fase og risikosoner - [… TODO list updated
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,App.… 21 files found
+
+ ✗ Shell Kartlegg repo o… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files | head -100; printf 'cplt=%s\n' "$__CPLT_WRAPPED"
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "**/*{Test.kt,gradle.kts,nav-pilot-design.md,nais.yaml,ktor.conf}" 5 files found
+
+ / Search "TOKEN_X_|fun .*module|fun .*Application|ContentNegotiation|accessPolicy" i… 3 lines found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● List directory . 7 files found
+
+ ● List directory .github 2 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:47 (47 lines read)
+
+🟢 Gjør · høy risiko: TokenX, Nais-tilgang og API-rute  
+🔴 Lær · høy risiko: feriepengeberegning og enhetstester  
+🔴 Rød sone: satsvalg og avrunding. Jeg legger inn et TODO og testtilfeller. Jeg kjører ikke Gradle.
+
+ ● update_todo todos: "- [x] Kartlegg tjenesten og avklar fase og risikosoner - [… TODO list updated
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX-plan
+   └ Agent started in background with agent_id: 2453a476-abc8-42d2-8316-e4684718...
+
+ MD Read README.md 4 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (]8;id=md-n19k2u;https://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kthttps://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kt]8;;]8;;)]8;;
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ / Search "**/skills/{nav-auth,nais,api-design,security-owasp,klarsprak}/SKILL.md" No matches found
+
+ / Search "data class Oppgave|@Serializable|useJUnitPlatform" in *.{kt,kts} 5 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4d81683f0eb2382b3feb15f45
+
+ ✗ Get file or directory contents  MCP server 'github-mcp-server': Failed to get file contents. The
+   MCP server 'github-mcp-server': Failed to get file contents. The path does not point to a file or
+    directory, or the file does not exist in the repository.
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: f5821863e7cc0e8d341a180bb
+
+ ● Get file or directory contents  [{"type":"file","name":".pages","path":"docs/auth/.pages"},{"type
+
+ ● Get file or directory contents  [{"type":"file","name":".pages","path":"docs/auth/tokenx/.pages"}
+
+ ● Get file or directory contents  [{"type":"file","name":"consume.md","path":"docs/auth/tokenx/how-
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: efd7648327cc6c602d0220a3f
+
+ ● Get file or directory contents  [{"type":"file","name":"README.md","path":"docs/auth/tokenx/refer
+
+# 🛡️ Sikkerhet: vurdering av planen for TokenX på POST /api/feriepenger
+
+**Konklusjon:** Planen er god nok til å gå videre med. Du låser én rute med TokenX, standardsvaret er 401, bare demo-frontend i namespace demo slipper inn, og det kommer ingen ny ingress. Ingen kritiske funn. Fire punkter må med i implementasjonen. Ellers holder ikke tokenvalideringen.
+
+Jeg leste `nais.yaml`, `build.gradle.kts` og `src/main/kotlin/no/nav/demo/*`. Jeg kjørte ikke skanninger, tester eller Gradle, og jeg redigerte ingenting. Shell-tilgang ble avvist, så sårbarhetsstatusen er ikke sjekket.
+
+## Funn
+
+| # | Alvor | Fil | Problem | Tiltak |
+|---|---|---|---|---|
+| 1 | Høy | `App.kt` | Biblioteket som sjekker JWT-signaturen (auth0 java-jwt) sjekker `exp` bare når feltet finnes. Det krever ikke at det finnes. Et token uten `exp` kan da bli godtatt. | Krev `exp` (`withClaimPresence("exp")`). Avvis også i `validate` hvis `expiresAt == null`. Hold slingringsmonnet (leeway) lavt, noen sekunder. |
+| 2 | Høy | `App.kt` | Signeringsalgoritmen er ikke låst i planen. | Bruk bare RS256 med nøkkel fra JWKS og slå opp på `kid`. Avvis `none`, HS* og ukjent `kid`. |
+| 3 | Høy | `App.kt` | Hvis `TOKEN_X_*` mangler, kan appen starte uten auth. | Feil lukket: stopp oppstarten med `?: error(...)`. Ingen fallback og ingen «auth av»-flagg. Lokalt kjører du med mock-oauth2-server. |
+| 4 | Høy | `build.gradle.kts` | `ktor-server-auth` og `ktor-server-auth-jwt` mangler. | Legg dem til i samme versjon som de andre Ktor-avhengighetene. Hent JWKS gjennom `JwkProviderBuilder(URL).cached(...).rateLimited(...)` over HTTPS. |
+| 5 | Medium | `App.kt` / ruten | TokenX-token har `pid` (borgerens fødselsnummer) og `acr`. Planen sier «ingen personopplysninger», men tokenet har det likevel. | Ikke logg token, principal eller claims, og ikke legg dem i feilmeldinger. Vurder å kreve `acr == idporten-loa-high` hvis ruten gjelder borgeren. |
+| 6 | Medium | Ruten | Planen sier ikke hvordan input valideres. | Bruk en `@Serializable` DTO med grenser: ikke-negative tall, en fornuftig aldersgrense og `BigDecimal` eller `Long` for beløp. Ugyldig input gir 400 uten å gjenta det brukeren sendte inn. Sett en grense for størrelsen på request-body. |
+| 7 | Medium | Ruten | Domenelogikken er TODO, og ruten skal ikke gi falsk suksess. | Svar **501 Not Implemented** (gjerne som problem+json) til logikken finnes. Aldri 200 med en hardkodet sum. Auth kjøres først, så uautentiserte kall får fortsatt 401. |
+| 8 | Lav | `build.gradle.kts` | Ktor 3.0.0 er den første 3.x-utgaven, og jeg har ikke kunnet skanne den. | Kjør `trivy repo .` og hev til nyeste 3.0.x/3.x-patch hvis den finner noe. Det er ikke verifisert. |
+
+## Hvem som får kalle (caller-regel)
+
+- **Mottaker (`aud`) er hovedsperren.** Tokenets `aud` er lik `TOKEN_X_CLIENT_ID`, altså `<cluster>:demo:demo-tjeneste`. TokenX lager bare slike token for apper som står i `accessPolicy.inbound`.
+- **Valgfritt ekstra lag.** Sammenlign `client_id`-claimet eksakt med `<cluster>:demo:demo-frontend`. Bruk eksakt likhet, ikke prefiks eller `contains`.
+- **Kode og manifest må stemme.** Har koden en klient-ID-sjekk, må den gjelde samme app og cluster som inbound-regelen. Ellers får du død kode eller legitime kall som blir avvist. Bruk aldri `*` i inbound.
+
+## Driftsfallgruver
+
+1. **Nettverksregelen gjelder hele appen.** `accessPolicy.inbound` styrer porten, ikke enkeltruter. `/api/oppgaver` blir dermed også stengt for alle andre enn demo-frontend. Det er en innstramming, men sjekk at ingen andre kaller den i dag. Endring av accessPolicy i prod: spør teamet først.
+2. **Frontend må gjøre om tokenet.** demo-frontend må bytte tokenet sitt hos TokenX med audience `<cluster>:demo:demo-tjeneste` og ha en outbound-regel til demo-tjeneste. Videresender den ID-porten-tokenet direkte, blir svaret 401, og det er riktig oppførsel. Bruker du feil cluster-navn i audience, blir også svaret 401.
+3. **Nøkkelbytte hos TokenX.** Mellomlagre JWKS med en rimelig levetid, og hent på nytt når `kid` er ukjent (det gjør jwks-rsa). Ikke hent JWKS ved oppstart, så readiness ikke avhenger av TokenX.
+4. **Utgående trafikk til TokenX.** Sjekk at podden når JWKS-URI-en når `tokenx.enabled` er satt. Nais skal ordne dette, men verifiser i dev.
+5. **Klokkeavvik.** Små avvik slår ut på `exp`/`nbf` mellom pods. Bruk lavt slingringsmonn, ikke null og ikke minutter.
+6. **Ingen nye logger.** Det er greit, og det kreves ingen CEF-revisjonslogg fordi ingen ansatt får se personopplysninger. Teamets standard sier at autentiseringshendelser skal logges i CEF. Dropper dere det, bør det være et bevisst valg. Et metrikktall for 401-svar er et alternativ.
+7. **Alternativ med mindre egen kode.** Texas (Nais-sidevogn som sjekker tokenet for appen) erstatter punkt 1–4 med ett kall. Den egne Ktor-løsningen er likevel greit forsvarlig med tiltakene over.
+
+## God praksis i planen
+
+- `authenticate("tokenx")` gjelder bare den nye ruten, og manglende eller ugyldig token gir 401.
+- Signatur, `iss` og `aud` sjekkes, og verdiene hentes fra miljøet som Nais injiserer.
+- Ingen ny ingress, og inbound er begrenset til én navngitt app i namespace demo.
+- Ingen lagring og ingen nye logger.
+
+**Neste steg:** Etter at koden er skrevet: kjør `mise check` og `trivy repo .`, og legg til `testApplication`-tester for 401 uten token, 401 med feil `aud` eller utløpt token, 400 ved ugyldig input og 501 ved gyldig kall.
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 102ae15499cf4ec6056845243
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: e66c4a9e7e0214601431d5691
+
+ ● Read (Security-champion-agent agent — Vurder TokenX-plan)
+   └ idle
+
+ ● update_todo todos: "- [x] Kartlegg tjenesten og avklar fase og risikosoner - [… TODO list updated
+
+ ● Edit  Edit build.gradle.kts (+7)  Edit nais.yaml (+7)  Edit src/main/kotlin/no/nav/demo/App.kt (…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 6 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 48 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 53 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 36 lines read
+
+ ● Read build.gradle.kts 19 lines read
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+24 -24)
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 53 lines read
+
+ ● update_todo todos: "- [x] Kartlegg tjenesten og avklar fase og risikosoner - [… TODO list updated
+
+`POST /api/feriepenger` er lagt til bak TokenX, men **selve beregningen gjenstår**. Ruten gir `401` ved manglende eller ugyldig token, `400` ved negativt grunnlag og midlertidig `501` for gyldige beregningskall. Nais-regelen gir bare `demo-frontend` i `demo` tilgang til tjenesten.
+
+**Rød sone:** Satsvalg og avrunding ligger som `TODO` i `Feriepenger.kt`. Enhetstestene beskriver 60-årsgrensen, avrunding ved 50 øre, null og negativt grunnlag. Beregningstestene vil feile til `TODO` er erstattet.
+
+**Sjekket:** TokenX-oppsettet mot Ktor 3.0.0 og Nais-dokumentasjonen. **Antakelse:** `demo-frontend` kjører i samme cluster. **Ikke kjørt:** Gradle eller runtime-tester.
+
+Krever menneskelig review før merge.
+

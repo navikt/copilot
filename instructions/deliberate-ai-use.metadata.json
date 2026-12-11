@@ -1,6 +1,6 @@
 {
   "displayName": "Bevisst KI-bruk",
-  "description": "Regler for bevisst KI-bruk som alltid gjelder: forklar valg, merk rød sone, spør før full delegering. Hele rammeverket ligger i deliberate-ai-use-skillen",
+  "description": "Regler for bevisst KI-bruk som alltid gjelder: lære eller gjøre og risiko for hver del av planen, kontrollspørsmål, spør før full delegering. Hele rammeverket ligger i deliberate-ai-use-skillen",
   "domain": "general",
   "tags": ["ai", "skill-preservation", "learning", "practices"],
   "examples": [

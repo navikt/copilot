@@ -55,6 +55,7 @@
 /nyheter/modellanalyse-neste-malinger-2026-12
 /nyheter/nav-pilot-alpha-decide
 /nyheter/nav-pilot-hooks-redaction-loop-guard
+/nyheter/nav-pilot-laering-og-risiko
 /nyheter/nav-pilot-lokal-linux-egen-server
 /nyheter/nav-pilot-mcp-og-cplt-init
 /nyheter/nye-modeller-juli-2026

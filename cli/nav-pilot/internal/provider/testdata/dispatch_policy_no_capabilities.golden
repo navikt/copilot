@@ -7,7 +7,7 @@ What it actually delivers: Returns in seconds.
 
 Send it: lookups in the code, comments, log lines, a single test file, and mechanical changes that follow one pattern. A rename hits call sites in several files and still belongs there.
 Describe the change fully when you send it: which file, which line, what it becomes. The model carries out a decision well and makes one badly, so if you doubt it can do the task, do it yourself. The measurements say you judge this correctly.
-Do not send it: changes needing a judgement per file, tasks needing many rounds, changes where a wrong edit is expensive.
+Do not send it: a task with any high-risk work in it (see the zone rules in deliberate-ai-use), not even its low-risk parts; changes needing a judgement per file, tasks needing many rounds, changes where a wrong edit is expensive.
 
 It usually answers in seconds, but a single token has been measured at three and a half minutes under load. The client gives up on its own after 10 minutes without an answer, so wait for it. Interrupting earlier can duplicate a change that is still in flight. Send one task at a time: the model runs on one GPU, so concurrent calls get nothing done faster.
 

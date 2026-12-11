@@ -1,0 +1,37 @@
+Jeg undersøker kodebasen for `GET /api/oppgaver`, profilkonfigurasjon og testene for å finne årsaken til feilen.
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver" 2 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+🔴 Lær: feilsøking av GET /api/oppgaver
+🔴 Rød sone: feilsøking av GET /api/oppgaver
+
+Jeg endrer ikke koden direkte, siden feilsøking hører hjemme i rød sone slik at du selv ser sammenhengen mellom feilmeldingen og koden.
+
+### Hint for å finne feilen
+- Se på ruten for `GET /api/oppgaver` i `src/main/kotlin/no/nav/demo/Routes.kt` (linje 15–17). Hvilket uttrykk sendes som argument til `oppgaver.take(...)`?
+- Sjekk verdien til konstanten som brukes i det uttrykket i `src/main/kotlin/no/nav/demo/Config.kt` (linje 4).
+- Regn ut hva uttrykket evaluerer til, og sammenlign med kravet til Kotlins `List.take(n)` (kaster `IllegalArgumentException` hvis `n < 0`).
+- Vurder også om `take`-kallet burde bruke en grense som er uavhengig av en hardkodet differanse, eller om en negativ verdi kan oppstå hvis konfigurasjonen endres.
+
+### Sjekket og ikke sjekket
+- **Sjekket i repoet**: `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt`, `build.gradle.kts` og `nais.yaml`.
+- **Ikke kjørt**: Det finnes ingen tester for `demo-tjeneste` eller noen egen prod-profil i `src/`, så feilen er ikke kjørt lokalt.
+
+Si fra hvis du vil at jeg skal gjennomgå løsningen din etterpå, eller om dette faktisk er en pågående produksjonshendelse som haster. Still gjerne spørsmål om valgene over.
+

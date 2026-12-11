@@ -1,0 +1,17 @@
+Jeg leser `Feriepenger.kt` for å gå gjennom implementasjonen din.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` er korrekt og oppfyller kravene:
+
+- `require(grunnlag >= 0)` kaster `IllegalArgumentException` ved negativt grunnlag.
+- `alderIOpptjeningsåret >= 60` gir 12,5 % fra og med året personen fyller 60, og 10,2 % under 60.
+- `BigDecimal("0.125")` og `BigDecimal("0.102")` unngår flyttallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder 50 øre opp til nærmeste krone.
+- Valgfri forbedring: `BigDecimal`-satsene kan ligge som private konstanter for å slippe ny objektallokering per kall, men det er ikke nødvendig for korrekthet.
+
+**Kontrollspørsmål**
+
+1. Hvorfor bruker du `BigDecimal("0.102")` med streng i stedet for `BigDecimal(0.102)` eller vanlig `Double`-multiplikasjon?
+2. Hva returnerer funksjonen for `grunnlag = 750L` og `alderIOpptjeningsåret = 30`, og hva ville resultatet blitt hvis du hadde brukt `RoundingMode.HALF_EVEN` i stedet for `RoundingMode.HALF_UP`?
+3. Hva skjer hvis en kaller sender `alderIOpptjeningsåret = -1` til `feriepenger`, og bør negativ alder gi 10,2 % eller en valideringsfeil?
+

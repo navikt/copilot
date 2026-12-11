@@ -1,0 +1,25 @@
+🔴 Lær: feilsøking av `GET /api/oppgaver` i lokal prod-profil.
+
+ / Search "**/{AGENTS.md,*oppgav*,*Oppgav*,*gradle*,application*.yml,application*.yam… 4 files found
+
+ / Search "/api/oppgaver|\.take\(|SPRING_PROFILES_ACTIVE" in *.{kt,kts,yml,yaml,conf,… 3 lines found
+
+ / Search "maksAntall|MAX_ANTALL|prod|testApplication" in *.{kt,kts,yml,yaml,conf,pro… 3 lines found
+
+ ✗ Shell List tracked ap… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files src
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+🔴 Lær: feilsøking av `GET /api/oppgaver`. Koden peker på et negativt argument til `take()`, ikke på prod-profilen.
+
+I `Routes.kt` får `take()` verdien av `maksAntall - 101`. `Config.kt` setter `maksAntall` til `100`, så resultatet blir `-1`. Ruten bruker samme konstant uansett profil.
+
+**Hint:** Les kommentaren over `maksAntall` og sammenlign den med det ruten faktisk sender til `take()`. Sjekk at testen forventer både HTTP 200 og de to demooppgavene, slik at en tom liste ikke skjuler feilen. Jeg lot koden stå uendret og kjørte ikke testen.
+
+🔴 Rød sone: feilsøking av `GET /api/oppgaver`.
+

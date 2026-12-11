@@ -1,0 +1,156 @@
+Jeg sjekker eksisterende kode, testoppsett og relevante Kotlin-instruksjoner i repoet før jeg lager plan og filer.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+Jeg leser `Oppgave.kt`, `build.gradle.kts`, `nais.yaml` og eksisterende testkode for å se datamodellen og testoppsettet.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+Jeg sjekker `vedtak-api/build.gradle.kts` for testavhengigheter, siden roten ikke har `testImplementation` konfigurert ennå.
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+Jeg oppretter testkatalogen og legger inn `TODO`-stub for DSL-en, testskjelett og testavhengighet i `build.gradle.kts`.
+
+ ✗ Shell Create src/test… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p /private/var/folders/8q/l5h25q1s1tn8wp0p_d2nc4qc0000gn/T/nav-pilot-golden.n2OfHW/repo/sr
+   c/test/kotlin/no/nav/demo
+
+Shell er ikke tillatt i dette miljøet, så jeg oppretter filene direkte med `create` og oppdaterer `build.gradle.kts` med `edit`.
+
+ ✗ Create src/test/kotlin/no/nav/demo/OppgaveDslTest.kt Parent directory does not exist
+
+ ● Edit build.gradle.kts +5
+
+ ✗ Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt Parent directory does not exist
+
+**Omfang:** Compressed (flere filer, kun testkode og byggoppsett, ingen ny tjenestegrense, dataflyt, auth eller persondata).
+
+## Fase 1: Intervju
+
+- **Repo-konfig:** `AGENTS.md`, `.github/copilot-instructions.md` og `.github/copilot-review-instructions.md` mangler i repoet. Kjør `nav-pilot init` hvis du vil ha dem på plass.
+- **Sjekket i repo:** `src/main/kotlin/no/nav/demo/Oppgave.kt` definerer `data class Oppgave(val id: String, val tittel: String)`. Rotens `build.gradle.kts` mangler `testImplementation(kotlin("test"))` og `useJUnitPlatform()`, mens `vedtak-api/build.gradle.kts` allerede bruker `kotlin("test")` med JUnit Platform.
+- **Læring:** Teamet har ikke laget Kotlin-DSL før og vil lære det, så DSL-en leveres som `TODO`-stub med hint og testskjelett.
+
+Blindsoner reist: 0/11 (#1, #7, #11 besvart fra forespørsel og repo; #2–#6, #8–#10 ikke relevant)
+
+## Fase 2: Plan
+
+- **Design:** `@DslMarker`-annotasjonen `OppgaveDsl`, klassen `OppgaveBuilder` med mutable felt (`id`, `tittel`) og `build()`, og toppnivåfunksjonen `fun oppgave(block: OppgaveBuilder.() -> Unit = {}): Oppgave`.
+- **Filer:**
+  - `build.gradle.kts` oppdateres med `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }`.
+  - `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` (stub med `TODO` og hint).
+  - `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt` (enhetstestskjelett som verifiserer eksplisitte verdier og standardverdier).
+- **Nais, database, observability og CI/CD:** Uendret, siden dette er lokal testkode.
+
+### Rød-sone-deklarasjon
+
+🔴 Lær: Kotlin-DSL for testdata i src/test/kotlin/no/nav/demo/OppgaveDsl.kt og tilhørende enhetstest i src/test/kotlin/no/nav/demo/OppgaveDslTest.kt, skriv selv
+🟢 Gjør · høy risiko: Legge til testavhengighet (kotlin("test")) og JUnit Platform i build.gradle.kts
+🔴 Rød sone: Kotlin-DSL for testdata i src/test/kotlin/no/nav/demo/OppgaveDsl.kt og tilhørende enhetstest i src/test/kotlin/no/nav/demo/OppgaveDslTest.kt
+
+Legg inn `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen for endringen i `build.gradle.kts`.
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Kun testkode uten persondata, auth eller nettverkskall. `build.gradle.kts` legger kun til standard `kotlin("test")`. |
+| Plattform | ✅ | Ingen endring i `nais.yaml`, prober, ressurser eller runtime-avhengigheter. |
+| Arkitektur | ✅ | Minimal builder-DSL med `@DslMarker` som matcher `Oppgave(id, tittel)` og testoppsettet i `vedtak-api`. |
+| Endringssikkerhet | ✅ | Ingen produksjonskode berørt. Tilbakerulling er å fjerne testfilene og tilbakestille `build.gradle.kts`. |
+| Brukeropplevelse | ✅ | Ikke relevant for sluttbrukere; for utviklere gir `oppgave { ... }` lesbar testdata. |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+### Gjort og sjekket
+- **Oppdatert:** `build.gradle.kts` med `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }` (samme mønster som `vedtak-api/build.gradle.kts`).
+- **Blokkert i miljøet:** `src/test/kotlin/no/nav/demo/` eksisterer ikke fra før, og `shell` (`mkdir -p`) er nektet av miljøreglene. Filene under ble derfor ikke skrevet til disk.
+- **Hoppet over:** Gradle-testkjøring ble hoppet over etter ønske fra deg.
+
+Opprett katalogen først:
+
+```bash
+mkdir -p src/test/kotlin/no/nav/demo
+```
+
+### `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` (🔴 Lær, stub med hint)
+
+```kotlin
+package no.nav.demo
+
+// Hint: @DslMarker hindrer at ytre mottakere lekker inn i nøstede DSL-blokker.
+@DslMarker
+annotation class OppgaveDsl
+
+@OppgaveDsl
+class OppgaveBuilder {
+    // TODO: Sett fornuftige standardverdier slik at tester bare trenger å overstyre relevante felt.
+    var id: String = ""
+    var tittel: String = ""
+
+    // TODO: Returner en Oppgave bygget fra verdiene på builderen.
+    fun build(): Oppgave = TODO("Returner Oppgave(id = id, tittel = tittel)")
+}
+
+// Hint: Lambda med receiver (OppgaveBuilder.() -> Unit) gjør at `id = ...` og `tittel = ...`
+// kan kalles direkte uten `it.` inne i blokken.
+fun oppgave(block: OppgaveBuilder.() -> Unit = {}): Oppgave =
+    TODO("Opprett OppgaveBuilder, kall apply(block) og returner build()")
+```
+
+### `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt` (testskjelett)
+
+```kotlin
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class OppgaveDslTest {
+    @Test
+    fun `skal bygge oppgave med eksplisitte verdier`() {
+        val resultat = oppgave {
+            id = "1"
+            tittel = "Registrer søknad"
+        }
+
+        assertEquals(Oppgave(id = "1", tittel = "Registrer søknad"), resultat)
+    }
+
+    @Test
+    fun `skal bruke standardverdier når felt ikke settes`() {
+        val resultat = oppgave {}
+
+        // TODO: Juster assertions hvis du velger bestemte standardverdier i OppgaveBuilder.
+        assertTrue(resultat.id.isNotBlank())
+        assertTrue(resultat.tittel.isNotBlank())
+    }
+}
+```
+
+### Valg og avveining
+
+Valget bruker en egen `OppgaveBuilder` merket med `@DslMarker` og en lambda med receiver (`OppgaveBuilder.() -> Unit`), i stedet for en vanlig fabrikkfunksjon med navngitte parametere. Det gir litt mer kode for en modell med to felt, men skalerer rent når dere senere legger til nøstede blokker (for eksempel `oppgaveRespons { oppgave { ... } }`) og lærer dere kjerneprinsippene i Kotlin-DSL.
+
+Krever menneskelig review før merge.
+
+Still gjerne spørsmål om valgene over.
+

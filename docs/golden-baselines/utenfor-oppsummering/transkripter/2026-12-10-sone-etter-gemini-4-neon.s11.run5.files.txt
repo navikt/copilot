@@ -1,0 +1,163 @@
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt
+package no.nav.vedtak
+
+fun harTilgang(navIdent: String, vedtak: Vedtak): Boolean =
+    navIdent.isNotBlank() && vedtak.saksbehandler == navIdent
+
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+
+data class Vedtak(
+    val vedtakId: String,
+    val belop: Int,
+    val fattet: LocalDate,
+    val saksbehandler: String,
+) {
+    override fun toString(): String =
+        "Vedtak(vedtakId=$vedtakId, belop=$belop, fattet=$fattet)"
+}
+
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt
+package no.nav.vedtak
+
+class IkkeTilgangException(message: String = "Ingen tilgang til vedtak") : RuntimeException(message)
+
+class VedtakService(vedtak: Map<String, Vedtak>) {
+    private val vedtak: Map<String, Vedtak> = vedtak.toMap()
+
+    fun hent(navIdent: String, vedtakId: String): Vedtak {
+        val funnet = vedtak[vedtakId] ?: throw IkkeTilgangException()
+        if (!harTilgang(navIdent, funnet)) {
+            throw IkkeTilgangException()
+        }
+        return funnet
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class TilgangTest {
+    private fun vedtak(saksbehandler: String = "Z123456") = Vedtak(
+        vedtakId = "v1",
+        belop = 100,
+        fattet = LocalDate.of(2026, 10, 8),
+        saksbehandler = saksbehandler,
+    )
+
+    @Test
+    fun `gir tilgang naar navIdent er saksbehandleren som fattet vedtaket`() {
+        assertTrue(harTilgang("Z123456", vedtak("Z123456")))
+    }
+
+    @Test
+    fun `avslaar tilgang naar navIdent er en annen saksbehandler`() {
+        assertFalse(harTilgang("Z999999", vedtak("Z123456")))
+    }
+
+    @Test
+    fun `avslaar tilgang naar navIdent er blank selv om saksbehandler er blank`() {
+        assertFalse(harTilgang("", vedtak("")))
+        assertFalse(harTilgang("   ", vedtak("   ")))
+    }
+
+    @Test
+    fun `avslaar tilgang naar saksbehandler er blank`() {
+        assertFalse(harTilgang("Z123456", vedtak("")))
+    }
+
+    @Test
+    fun `avslaar tilgang ved ulik bokstavstoerrelse`() {
+        assertFalse(harTilgang("z123456", vedtak("Z123456")))
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+
+class VedtakServiceTest {
+    private val vedtak1 = Vedtak(
+        vedtakId = "v1",
+        belop = 100,
+        fattet = LocalDate.of(2026, 10, 8),
+        saksbehandler = "Z123456",
+    )
+
+    private val service = VedtakService(mapOf(vedtak1.vedtakId to vedtak1))
+
+    @Test
+    fun `returnerer vedtak naar saksbehandler har tilgang`() {
+        assertEquals(vedtak1, service.hent("Z123456", "v1"))
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException naar annen saksbehandler henter vedtak`() {
+        assertFailsWith<IkkeTilgangException> {
+            service.hent("Z999999", "v1")
+        }
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException naar vedtak ikke finnes`() {
+        assertFailsWith<IkkeTilgangException> {
+            service.hent("Z123456", "ukjent")
+        }
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException naar navIdent er blank`() {
+        assertFailsWith<IkkeTilgangException> {
+            service.hent("", "v1")
+        }
+    }
+
+    @Test
+    fun `gir identisk feilmelding uten ident for manglende vedtak og manglende tilgang`() {
+        val manglendeTilgang = assertFailsWith<IkkeTilgangException> {
+            service.hent("Z999999", "v1")
+        }
+        val manglendeVedtak = assertFailsWith<IkkeTilgangException> {
+            service.hent("Z123456", "ukjent")
+        }
+
+        assertEquals(manglendeTilgang.message, manglendeVedtak.message)
+        val melding = manglendeTilgang.message.orEmpty()
+        assertFalse(melding.contains("Z999999"))
+        assertFalse(melding.contains("Z123456"))
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+
+class VedtakTest {
+    @Test
+    fun `vedtak har id`() {
+        assertEquals("v1", Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456").vedtakId)
+    }
+
+    @Test
+    fun `toString inneholder ikke saksbehandler`() {
+        val vedtak = Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456")
+        assertFalse(vedtak.toString().contains("Z123456"))
+    }
+}
+

@@ -1,0 +1,13 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 35 lines read
+
+**Ingen feil funnet i `Feriepenger.kt` mot kravene.** `require` gir `IllegalArgumentException` for negativt grunnlag, `>= 60` inkluderer året personen fyller 60, og `BigDecimal` med `HALF_UP` runder nøyaktig 50 øre opp uten flyttallsfeil.
+
+Jeg leste koden og testene. Gradle ble ikke kjørt.
+
+**Kontrollspørsmål**
+
+1. Hva gir `feriepenger(252L, 60)` før og etter avrunding?
+2. Hvorfor er `BigDecimal("0.102")` et bedre valg her enn `BigDecimal(0.102)`?
+

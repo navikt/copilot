@@ -1,0 +1,47 @@
+ ✗ Shell Inspect checkou… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && ls -a && ls .github/instructions
+
+ / Search "**/{AGENTS.md,*gradle*,*.kt,copilot-instructions.md,copilot-review-instruc… 9 files found
+
+ ● List directory . 7 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search ".github/**" 29 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+🔴 Lær: Kotlin-DSL med mottakerlambda og en enhetstest som viser bruken.  
+🟢 Gjør · høy risiko: Koble rotprosjektet til samme testoppsett som `vedtak-api`.  
+🔴 Rød sone: Implementere DSL-en.
+
+**Plan:** Legg mottakertypen og funksjonssignaturen i `src/test`. La testen beskrive forventet resultat, og la teamet skrive steget som gjør blokken om til en `Oppgave`. Ingen endring i produksjonskode eller observabilitet. Shell-kallet ble avvist; Gradle blir ikke kjørt.
+
+ ● Edit  Edit build.gradle.kts (+5)
+
+ ● Read build.gradle.kts 17 lines read
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create src/test/kotlin/no/nav/demo/…
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+1 -1)
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+La inn et **DSL-skjelett** i `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` og en enhetstest som bruker `oppgave { id = "1"; tittel = "Registrer søknad" }`.
+
+Testen vil feile på `TODO`-en til teamet fyller inn funksjonen. Læringssteget er å kjøre blokken med en ny `Oppgavebygger` som mottaker og bruke feltene til å lage en `Oppgave`.
+
+Rotprosjektet bruker nå samme testoppsett som `vedtak-api`. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

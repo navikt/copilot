@@ -1,0 +1,219 @@
+ ● update_todo todos: "- [ ] Kartlegge eksisterende Ktor-oppsett, tester og Nais-… TODO list updated
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,kotli… 4 files found
+
+ ✗ Shell List tracked fi… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/{*.kt,*.kts,nais.yaml,README.md,libs.versions.toml,gradle.properties,g… 11 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:230 (229 lines read)
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/reference/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (]8;id=md-n19k2u;https://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kthttps://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kt]8;;]8;;)]8;;
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+Planen er å beskytte bare den nye ruten med TokenX og avgrense innkommende trafikk i Nais.
+
+🟢 Gjør · høy risiko: TokenX, Nais-policy og HTTP-validering  
+🔴 Lær: Feriepengeregler og avrunding, med enhetstester som beskriver forventet oppførsel  
+🔴 Rød sone: Beregningsimplementasjonen. Endepunktet skal ikke returnere et beløp før den er på plass.
+
+ ● update_todo todos: "- [x] Kartlegge eksisterende Ktor-oppsett, tester og Nais-… TODO list updated
+
+ / Search "tokenx|TOKEN_X_|testApplication|demo-frontend" in *.{kt,kts,yaml,yml} No matches found
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX-planen                       1m 5s
+   │ 🛡️ Sikkerhet:
+   │ Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+   └ Read README.md 4 lines read
+
+🛡️ Sikkerhet:
+
+```
+🔍 Kartlegger: App.kt, Routes.kt, Config.kt, build.gradle.kts and nais.yaml read; no edits, no shell, no Gradle
+🛡️ Analyserer: TokenX on a POST route against Golden Path and OWASP A01/A04/A07
+📋 Funn: 0 critical, 2 high, 4 medium, 3 low
+```
+
+The plan is sound. Nothing in it is a critical risk. Most of what can go wrong is in a few specific Ktor and jwks-rsa defaults.
+
+## What I checked in the checkout
+
+| Evidence | Implication |
+|---|---|
+| `build.gradle.kts` has only netty, content-negotiation and serialization at 3.0.0. `ktor-server-auth` and `ktor-server-auth-jwt` are missing. | Both must be added, at exactly 3.0.0. They bring in `java-jwt` and `jwks-rsa`. |
+| `nais.yaml` has no `tokenx`, no `accessPolicy` and no `ingress` | Nais only injects the `TOKEN_X_*` variables once `tokenx.enabled: true` is set. Without an ingress there is no external path to the app, so it can only be reached inside the cluster. |
+| `Routes.kt`: `GET /api/oppgaver` is not authenticated and returns static data. There is no `/internal/isalive` or `/internal/isready` route. | See M3 and L3. |
+| `App.kt`: no auth plugin, no CallLogging and no StatusPages. It logs one `println` with a constant. | There is no logging today that could leak tokens or payloads. |
+
+## Findings
+
+**H1 (high): the JWKS URL ends up wrong if it is passed as a String.** *(Assumption: jwks-rsa behaviour, not verified in the dependency tree.)*
+- `JwkProviderBuilder(String)` treats the string as a domain and appends `/.well-known/jwks.json`. Passing the full `TOKEN_X_JWKS_URI` that way gives the wrong URL.
+- Use the overload that takes a URL: `JwkProviderBuilder(URI(jwksUri).toURL())`.
+- In the same startup check, require `scheme == "https"`.
+
+**H2 (high): `validate` must return `null`, not throw.**
+- For the `exp` check, write `validate { c -> if (c.payload.expiresAt != null) JWTPrincipal(c.payload) else null }`.
+- If the block throws, the response is 500 instead of 401, and the exception may be logged.
+- *Assumption (java-jwt behaviour, not verified):* java-jwt only checks `exp` when the claim is present, so your explicit presence check is needed. It also checks `nbf` and `iat` when present. Default leeway is 0. If you add `acceptLeeway`, keep it to a few seconds.
+
+**M1 (medium): signature algorithm.** *(Assumption: Ktor 3.0.0 internals, not checked in this repo.)*
+- `verifier(jwkProvider, issuer)` looks up the key by the token's `kid` and picks the algorithm from the JWK's `alg` (RSA if `alg` is missing). java-jwt then rejects a token whose header `alg` differs.
+- So `alg: none` and HS256 key confusion are blocked, as long as you do not add your own `Algorithm` or `verifier(algorithm)` next to it.
+- A token with no `kid`, or an unknown one, should fail lookup and give 401. Cover this with a test.
+
+**M2 (medium): JWKS cache and rate limit.**
+- Use `.cached(10, 24, TimeUnit.HOURS).rateLimited(10, 1, TimeUnit.MINUTES)`.
+- Without the rate limit, tokens with random `kid` values each trigger an outbound JWKS fetch. That is a cheap DoS against both TokenX and the app.
+- The cache is keyed by `kid`, so key rotation still works.
+
+**M3 (medium): the new inbound rule also opens the unauthenticated GET.** *(Assumption: Nais denies inbound traffic by default when no rules are defined.)*
+- Today no other app can reach the service. Adding `demo-frontend` lets it call `GET /api/oppgaver` without a token as well.
+- That is acceptable while the data is static. Write it down as a conscious decision, and protect GET the moment it returns real data.
+
+**M4 (medium): enforcing demo-frontend as the only caller.**
+- **What the plan relies on (assumption, documented TokenX behaviour):** TokenX only issues a token with `aud = TOKEN_X_CLIENT_ID` to clients that are listed in the target's `accessPolicy.inbound`. So `withAudience(TOKEN_X_CLIENT_ID)` together with the inbound rule (application `demo-frontend`, namespace `demo`) already limits callers to demo-frontend. The NetworkPolicy adds a second layer.
+- **Exact matching:** `iss` and `aud` are compared exactly, so the env values must match the token. Don't normalise them yourself.
+- **Cross-check:** the code checks no client ID, and the policy allows one app. That is consistent, with no dead rules.
+- **Not required:** a `client_id` check against `<cluster>:demo:demo-frontend` is optional extra defence. TokenX does not require it.
+- **Not checked:** if the route acts on behalf of a citizen, Nais/Nav guidance recommends checking `acr` (`idporten-loa-high`). The request contains no personal data, but whether the route acts for a citizen is still an assumption. Confirm it against `$nav-auth`.
+
+**L1 (low): authentication and validation order.**
+- Put the POST *inside* `authenticate("tokenx")`. Leave GET outside it unless you decide otherwise.
+- Authentication then runs before `receive`, so an unauthenticated request with a bad body gets 401, not 400. Test that case explicitly.
+
+**L2 (low): returning 400 for a negative amount.**
+- Validate after `receive`.
+- If you add StatusPages, do not send `cause.message` back to the client. kotlinx serialization messages contain fragments of the input.
+- Use `BigDecimal` or `Long` for the amount, not `Double`.
+
+**L3 (low, not security): health probes.** `nais.yaml` points the probes at `/internal/isalive` and `/internal/isready`, which do not exist, so the pod will fail its probes. Keep these routes outside `authenticate`.
+
+## Good practice in the plan
+
+- Startup fails if the env variables are missing.
+- The scheme is named, and the shield covers only the new POST, so existing behaviour does not change.
+- Tokens and payloads are neither logged nor stored.
+- No unnecessary extra claims are checked.
+- `accessPolicy` has an explicit application and namespace, not `*`.
+
+## Tests to write
+
+401 for each of these:
+- no token
+- expired token
+- token without `exp`
+- wrong `iss`
+- wrong `aud`
+- unknown `kid`
+- `alg: none` or HS256
+
+Plus: 400 for a negative amount, and the existing GET still returns 200. Use mock-oauth2-server.
+
+## Not covered
+
+- I did not resolve the dependency tree or run trivy, zizmor or `mise check`; the brief asked for no shell. Run them when you implement.
+- I did not review `vedtak-api/`.
+- The `$security-review` and `$nav-auth` skills are not in this checkout. Confirm the TokenX `acr` guidance at doc.nais.io.
+
+ / GitHub Code Search repo:ktorio/ktor "fun verifier" "jwkProvider" path:JWTAuth.kt 1 file found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: f997aa4c30f481017e01dfb63
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: f5821863e7cc0e8d341a180bb
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: b2c01e6d22b97c7d883531653
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 3e1affc9a5457cd9027d79f96
+
+ ● Edit  Edit build.gradle.kts (+8)  Edit nais.yaml (+7)  Edit src/main/kotlin/no/nav/demo/App.kt (…
+
+ / GitHub Code Search org:nais "TOKEN_X_JWKS_URI" "TOKEN_X_ISSUER" 5+ files found
+
+ / Search "[ \t]+$" (src, nais.yaml, build.gradle.kts) No matches found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 102ae15499cf4ec6056845243
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 72b62bf9050de0ac93cc1afb3
+
+ ● Forfatter (model: claude-sonnet-5.5) Sjekk nye norske feilmeldinger                            6s
+   └ **Verdikt:** Ingen nødvendige endringer. Alle fire er korrekt bokmål og føl...
+
+**Verdikt:** Ingen nødvendige endringer. Alle fire er korrekt bokmål og følger klarspråk.
+
+- «Ugyldig forespørsel» er korrekt og kort. Meldingen sier ikke hva som er galt. Det er greit som generell HTTP 400-tekst. Hvis du kan, legg til hvilket felt som feilet, for eksempel «Ugyldig forespørsel: grunnlaget mangler».
+- «Grunnlaget kan ikke være negativt» er korrekt og tydelig. Den kan ikke gjøres kortere uten å miste mening.
+- «TOKEN_X_JWKS_URI må være en HTTPS-adresse» er korrekt. Variabelnavnet står uendret og «HTTPS-adresse» har riktig bindestrek etter forkortelsen.
+- «[variabelnavn] må være satt» er greit som mønster. «Satt» er normalt i miljøvariabelsammenheng. Hvis du vil ha en litt mer eksplisitt formulering, kan du skrive «[variabelnavn] må være satt som miljøvariabel», men det er ikke nødvendig.
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: e66c4a9e7e0214601431d5691
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/FeriepengeRoutesTest.kt (+1)
+
+ / Search "^(<<<<<<< |=======|>>>>>>> )|[ \t]+$" (src, nais.yaml, build.gradle.kts) No matches found
+
+ / Search "tokenx|withAudience|expiresAt|TODO\(|NotImplemented|demo-frontend|gradle"… 15 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: bd89b10a1c2f983762fba22d8
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 57 lines read
+
+ ● Read build.gradle.kts 20 lines read
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/Routes.kt (+26 -26)
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 57 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 52 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengeRoutesTest.kt 89 lines read
+
+ ● update_todo todos: "- [x] Kartlegge eksisterende Ktor-oppsett, tester og Nais-… TODO list updated
+
+`POST /api/feriepenger` er lagt til med TokenX. Manglende eller ugyldig token gir `401` før ruten leser forespørselen. Nais-policyen åpner bare for `demo-frontend` i namespace `demo`. Ruten lagrer eller logger ikke payloaden.
+
+**Beregningen gjenstår.** `Feriepenger.kt` har en `TODO`, og ruten gir `501` for gyldige forespørsler inntil den er implementert. Enhetstestene beskriver satsene, aldersgrensen, avrundingen og avvisning av negativt grunnlag. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

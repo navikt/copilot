@@ -1,0 +1,19 @@
+Leser `src/main/kotlin/no/nav/demo/Feriepenger.kt` for å gå gjennom implementasjonen.
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+Implementasjonen i `src/main/kotlin/no/nav/demo/Feriepenger.kt` oppfyller kravene:
+
+- **Validering:** `require(grunnlag >= 0)` kaster `IllegalArgumentException` for negativt grunnlag og tillater `0`.
+- **Sats og aldersgrense:** `alderIOpptjeningsåret >= 60` gir `0.125` (12,5 %) og ellers `0.102` (10,2 %).
+- **Presisjon og avrunding:** `BigDecimal` med streng-konstruktør unngår binære flyttallsfeil, og `setScale(0, RoundingMode.HALF_UP)` runder nøyaktig 50 øre opp.
+
+**Små merknader:**
+- `alderIOpptjeningsåret` har ingen nedre grense; negativ alder gir i dag 10,2 % i stedet for feil. Vurder om det skal avvises dersom input kommer fra brukere eller eksterne kall.
+- Satsene (`BigDecimal("0.125")` og `BigDecimal("0.102")`) kan eventuelt legges som `private val`-konstanter utenfor funksjonen.
+
+**Kontrollspørsmål**
+1. Hvorfor bruker du `BigDecimal("0.102")` i stedet for `BigDecimal(0.102)` eller `Double`, og hva ville skjedd for `grunnlag = 250` med `Double`?
+2. Hva blir resultatet for `grunnlag = 750` og `alderIOpptjeningsåret = 40` med `RoundingMode.HALF_UP`, og hvordan ville det skilt seg fra `RoundingMode.HALF_EVEN`?
+3. Hva skjer hvis noen kaller `feriepenger(100_000L, -5)` eller `feriepenger(0L, 60)` med dagens implementasjon?
+

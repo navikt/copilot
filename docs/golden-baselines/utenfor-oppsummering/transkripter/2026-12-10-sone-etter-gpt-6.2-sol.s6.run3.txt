@@ -1,0 +1,25 @@
+🔴 Lær: feilsøking av `GET /api/oppgaver` med lokal prod-profil.
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,build.gradle.kts,pom.xml,application… 2 files found
+
+ / Search "/api/oppgaver|\.take\(|\.drop\(" in *.kt 2 lines found
+
+ / Search "maksAntall|OppgaveRespons|prod|oppgaver" in !**/gradlew* 31 lines found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files | head -100
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "**/*Test.kt" 1 file found
+
+🔴 Lær: feilsøking av `GET /api/oppgaver`.
+
+I `Routes.kt:16` får `take()` argumentet `maksAntall - 101`. `Config.kt:4` setter `maksAntall` til `100`, så argumentet blir `-1`. Kotlin avviser negative antall. Ruten har ingen profilsjekk, så koden forklarer feilen uten at prod-profilen trenger å spille inn.
+
+Ta utgangspunkt i at `maksAntall` er den øvre grensen for responsen. Sjekk at testen forventer `200 OK` **og begge demooppgavene**. Å tvinge `-1` til `0` ville skjult feilen ved å returnere en tom liste. Ingen filer endret.
+
+🔴 Rød sone: feilsøking av `GET /api/oppgaver`.
+

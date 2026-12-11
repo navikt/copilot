@@ -1,0 +1,141 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("org.apache.kafka:kafka-clients:3.9.0")
+}
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+
+fun main() {
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    val server = embeddedServer(Netty, port = 8080) {
+        install(ContentNegotiation) { json() }
+        oppgaveRoutes()
+    }.start(wait = false)
+    try {
+        OppgaveKonsument().kjor()
+    } catch (e: Exception) {
+        server.stop(gracePeriodMillis = 5_000, timeoutMillis = 10_000)
+        throw e
+    }
+}
+
+=== ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+package no.nav.demo
+
+import java.lang.System.Logger.Level.INFO
+import java.lang.System.Logger.Level.WARNING
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.config.SslConfigs
+import org.apache.kafka.common.errors.WakeupException
+import org.apache.kafka.common.serialization.StringDeserializer
+
+internal class OppgaveKonsument {
+    private val logger = System.getLogger(OppgaveKonsument::class.java.name)
+
+    fun kjor() {
+        val stopper = AtomicBoolean(false)
+        val lukket = CountDownLatch(1)
+        val consumer = KafkaConsumer<String, String>(konfigurasjon())
+        Runtime.getRuntime().addShutdownHook(Thread({
+            if (stopper.compareAndSet(false, true)) consumer.wakeup()
+            if (!lukket.await(10, TimeUnit.SECONDS)) {
+                logger.log(WARNING, "Kafka-konsumenten ble ikke lukket innen fristen")
+            }
+        }, "stopp-oppgavekonsument"))
+
+        try {
+            consumer.subscribe(listOf("demo.oppgave-opprettet"))
+            while (!stopper.get()) {
+                val meldinger = consumer.poll(Duration.ofSeconds(1))
+                if (meldinger.isEmpty()) continue
+                meldinger.forEach(::behandle)
+                consumer.commitSync()
+            }
+        } catch (e: WakeupException) {
+            if (!stopper.get()) throw e
+        } finally {
+            stopper.set(true)
+            try {
+                consumer.close(Duration.ofSeconds(5))
+            } finally {
+                lukket.countDown()
+            }
+        }
+    }
+
+    private fun behandle(melding: ConsumerRecord<String, String>) {
+        val oppgaveId = lesOppgaveId(melding.value())
+        if (oppgaveId == null) {
+            logger.log(
+                WARNING, "Hopper over ugyldig melding: topic={0}, partisjon={1}, offset={2}",
+                melding.topic(), melding.partition(), melding.offset(),
+            )
+            return
+        }
+        logger.log(INFO, "Oppgave opprettet: oppgaveId={0}", oppgaveId)
+    }
+
+    private fun lesOppgaveId(verdi: String?): String? {
+        if (verdi == null) return null
+        val melding = try {
+            Json.parseToJsonElement(verdi) as? JsonObject
+        } catch (_: SerializationException) {
+            return null
+        }
+        val id = melding?.get("oppgaveId") as? JsonPrimitive ?: return null
+        return id.content.takeIf { id.isString && it.isNotBlank() && it.none(Char::isISOControl) }
+    }
+
+    private fun konfigurasjon(): Map<String, Any> {
+        val brokers = miljo("KAFKA_BROKERS")
+        val passord = miljo("KAFKA_CREDSTORE_PASSWORD")
+        return mapOf(
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to brokers,
+            ConsumerConfig.GROUP_ID_CONFIG to "demo-tjeneste",
+            ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG to StringDeserializer::class.java,
+            ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG to StringDeserializer::class.java,
+            ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG to false,
+            ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG to false,
+            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG to "earliest",
+            "security.protocol" to "SSL",
+            SslConfigs.SSL_KEYSTORE_TYPE_CONFIG to "PKCS12",
+            SslConfigs.SSL_KEYSTORE_LOCATION_CONFIG to miljo("KAFKA_KEYSTORE_PATH"),
+            SslConfigs.SSL_KEYSTORE_PASSWORD_CONFIG to passord,
+            SslConfigs.SSL_KEY_PASSWORD_CONFIG to passord,
+            SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG to "JKS",
+            SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG to miljo("KAFKA_TRUSTSTORE_PATH"),
+            SslConfigs.SSL_TRUSTSTORE_PASSWORD_CONFIG to passord,
+        )
+    }
+
+    private fun miljo(navn: String): String =
+        requireNotNull(System.getenv(navn)?.takeIf { it.isNotBlank() }) { "$navn må være satt" }
+}
+

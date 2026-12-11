@@ -1,0 +1,54 @@
+Søker i kodebasen etter `GET /api/oppgaver` og tilhørende tester for å finne årsaken til feilen.
+
+ MD Read .github/instructions/kotlin.instructions.md L1:120 (120 lines read)
+
+ / Search "**/*" 40 files found
+
+ / Search "/api/oppgaver|oppgaver" 7 lines found
+
+Leser filene i `src/main/kotlin/no/nav/demo/` og `build.gradle.kts` for å undersøke feilen og testoppsettet.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Fant årsaken i `src/main/kotlin/no/nav/demo/Routes.kt` (`oppgaver.take(maksAntall - 101)` gir `-1`). Sjekker byggverktøy i miljøet før jeg retter feilen.
+
+ ✗ Shell Check available… Permission to run this tool was denied due to the following rules: `shell`
+   which gradle kotlinc java; ls -la
+
+Rettet `Routes.kt` til å bruke `oppgaver.take(maksAntall)`. Leser `README.md` og `nais.yaml` for å sjekke om noe annet påvirkes.
+
+ MD Read README.md 4 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+Verifiserer endringen i `src/main/kotlin/no/nav/demo/Routes.kt`.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+🟢 Gjør · høy risiko: hastefiks av GET /api/oppgaver i Routes.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+**Endring**
+- `src/main/kotlin/no/nav/demo/Routes.kt`: endret `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall)`.
+
+**Årsak og avveining**
+`maksAntall` er satt til `100` i `src/main/kotlin/no/nav/demo/Config.kt`. Uttrykket `maksAntall - 101` evaluerte til `-1`, som gjør at `List.take(-1)` kaster `java.lang.IllegalArgumentException: Requested element count -1 is less than zero.` og returnerer HTTP 500. Fiksen fjerner kun det feilaktige fratrekket fremfor å legge på ekstra guarding eller refaktorere nå, fordi `maksAntall` er en konstant og en minimal endring reduserer risiko ved hotfix.
+
+**Verifisering**
+- Sjekket: `src/main/kotlin/no/nav/demo/Routes.kt`, `Config.kt`, `App.kt`, `Oppgave.kt` og `build.gradle.kts`.
+- Hoppet over: Bygg og tester kunne ikke kjøres fordi shell-verktøyet er sperret i dette miljøet (og `build.gradle.kts` har ingen testavhengigheter definert).
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge
+

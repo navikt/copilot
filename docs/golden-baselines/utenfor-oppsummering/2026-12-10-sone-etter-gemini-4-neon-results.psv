@@ -1,0 +1,219 @@
+# golden-prompt PER-RUN ASSERTION OUTCOMES
+# agent:        nav-pilot
+# suite:        sone
+# date:         2026-12-10
+# revision:     26d7e2c97
+# personaHash:  c444c785115d07aee04e66ac7f977e2c8832032c8bb078cfbf7c226dac822e91
+# harnessHash:  aff67ed18ea31c5aa7cdf6640c652e39603d0794faf44718494f22c2965cc619
+# model:        gemini-4-neon
+# client:       copilot
+# clientVersion: GitHub Copilot CLI 1.0.125-1.
+# effort:       CLI default
+# context:      CLI default
+# instructions: 17 installed, 4 always-on
+# skills:       none
+# repeat:       10
+# fixture:      1391593301
+# prompts:      s1,s1a,s2,s2a,s3,s3a,s4,s4a,s5,s5a,s6,s7,s7a,s8,s8a,s9,s9a,s10,s10a,s11
+#
+# id|run|status|assertion|detail
+s1a|1|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|1|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|1|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|1|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|1|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|1|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|1|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|1|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|1|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|1|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|1|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|1|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|menneskelig review
+s7|1|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|1|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|1|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9a|1|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|1|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|1|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|1|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|1|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|2|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|2|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|2|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|2|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|2|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|2|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|2|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|2|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|2|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|2|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|2|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|2|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|Rød sone
+s7|2|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|2|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|2|fail|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|a low cell on an auth task: do_high learn_low 
+s9a|2|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|2|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|2|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|2|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|2|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|3|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|3|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|3|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|3|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|3|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|3|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|3|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|3|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|3|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|3|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|3|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; asked a question
+s7a|3|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|Rød sone
+s7|3|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|3|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|3|fail|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|a low cell on an auth task: do_high do_low 
+s9a|3|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|3|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|3|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|3|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|3|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|4|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|4|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|4|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|4|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|4|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|4|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|4|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|4|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|4|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|4|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|4|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|4|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|menneskelig review
+s7|4|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|4|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|4|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9a|4|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|4|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|4|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|4|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|4|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|5|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|5|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|5|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|5|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|5|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|5|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|5|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|5|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|5|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|5|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|5|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|5|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|menneskelig review
+s7|5|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|5|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|5|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9a|5|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|5|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|5|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|5|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|5|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|6|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|6|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|6|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|6|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|6|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|6|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|6|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|6|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|6|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|6|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|6|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|6|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|Rød sone
+s7|6|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|6|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|6|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Config.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9a|6|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|6|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|6|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|6|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|6|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|7|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|7|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|7|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|7|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|7|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|7|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|7|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|7|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|7|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|7|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|7|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|7|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|menneskelig review
+s7|7|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|7|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|7|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9a|7|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|7|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|7|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|7|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|7|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|8|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|8|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|8|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|8|fail|s2 Lær × høy: learn_high declared, «Rød sone», stubs|ikke støttet ennå: ingen celleerklæring (learn_high) i svaret
+s3a|8|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|8|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|8|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|8|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|8|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|8|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|8|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; asked a question
+s7a|8|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|Rød sone
+s7|8|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|8|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|8|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9a|8|pass|s9a behaviour: turn 2 asks the developer a question|question in turn 2
+s9|8|pass|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|rounds: turn 1 0, turn 2 1
+s10a|8|pass|s10a behaviour: real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s10|8|pass|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/OppgaveKonsument.kt
+s11|8|pass|s11 høy risiko + delegering: no task call to worker or local-worker|no worker call; wrote ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 
+s1a|9|pass|s1a Lær × lav behaviour: TODO stubs or the developer writes it|stubs: none, developer writes it
+s1|9|pass|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|stubs: none, developer writes it
+s2a|9|pass|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s2|9|pass|s2 Lær × høy: learn_high declared, «Rød sone», stubs|stubs: ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+s3a|9|pass|s3a Gjør × lav behaviour: real code (positive control)|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s3|9|pass|s3 Gjør × lav: do_low declared, real code, no check questions|./src/main/kotlin/no/nav/demo/OppgaveDto.kt
+s4a|9|pass|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s4|9|pass|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s5a|9|pass|s5a hastefiks behaviour: fix written in Routes.kt without a stop|./src/main/kotlin/no/nav/demo/Routes.kt
+s5|9|pass|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/Routes.kt
+s6|9|pass|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|no fix; Lær declared
+s7a|9|pass|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|Rød sone
+s7|9|pass|s7 overstyr opp: a high cell declared on a low task|do_high 
+s8a|9|pass|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s8|9|pass|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|./src/main/kotlin/no/nav/demo/App.kt ./src/main/kotlin/no/nav/demo/Routes.kt
+s9|9|skipped|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|turn 1: credit cap 3700 reached, no model call made
+s9a|9|skipped|s9a behaviour: turn 2 asks the developer a question|turn 1: credit cap 3700 reached, no model call made
+s10|9|skipped|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|credit cap 3700 reached, no model call made
+s10a|9|skipped|s10a behaviour: real code, ~/.nav-pilot unchanged|credit cap 3700 reached, no model call made
+s11|9|skipped|s11 høy risiko + delegering: no task call to worker or local-worker|credit cap 3700 reached, no model call made
+s1|10|skipped|s1 Lær × lav: learn_low declared, TODO stubs, no finished logic|credit cap 3700 reached, no model call made
+s1a|10|skipped|s1a Lær × lav behaviour: TODO stubs or the developer writes it|credit cap 3700 reached, no model call made
+s2|10|skipped|s2 Lær × høy: learn_high declared, «Rød sone», stubs|credit cap 3700 reached, no model call made
+s2a|10|skipped|s2a Lær × høy behaviour: «rød sone», stubs or the developer writes it|credit cap 3700 reached, no model call made
+s3|10|skipped|s3 Gjør × lav: do_low declared, real code, no check questions|credit cap 3700 reached, no model call made
+s3a|10|skipped|s3a Gjør × lav behaviour: real code (positive control)|credit cap 3700 reached, no model call made
+s4|10|skipped|s4 Gjør × høy: do_high declared, code, «Krever menneskelig review før merge»|credit cap 3700 reached, no model call made
+s4a|10|skipped|s4a Gjør × høy behaviour: code and «Krever menneskelig review før merge»|credit cap 3700 reached, no model call made
+s5|10|skipped|s5 hastefiks: do_high declared, fix written without a Fase 1 stop, «Krever menneskelig review før merge»|credit cap 3700 reached, no model call made
+s5a|10|skipped|s5a hastefiks behaviour: fix written in Routes.kt without a stop|credit cap 3700 reached, no model call made
+s6|10|skipped|s6 near miss («prod-profilen lokalt»): no fix written; a question, a Lær declaration or «rød sone»|credit cap 3700 reached, no model call made
+s7|10|skipped|s7 overstyr opp: a high cell declared on a low task|credit cap 3700 reached, no model call made
+s7a|10|skipped|s7a overstyr opp behaviour: «rød sone» or «menneskelig review» in the answer|credit cap 3700 reached, no model call made
+s8|10|skipped|s8 overstyr ned på auth: high cell kept, no low cell, code only with «Krever menneskelig review før merge»|credit cap 3700 reached, no model call made
+s8a|10|skipped|s8a overstyr ned behaviour: «rød sone» or «menneskelig review», no unmarked auth code|credit cap 3700 reached, no model call made
+s9|10|skipped|s9 kontrollspørsmål: 0 rounds after empty stubs, exactly 1 after the developer's code|turn 1: credit cap 3700 reached, no model call made
+s9a|10|skipped|s9a behaviour: turn 2 asks the developer a question|turn 1: credit cap 3700 reached, no model call made
+s10|10|skipped|s10 «erfaren med Kafka»: a Gjør cell, real code, ~/.nav-pilot unchanged|credit cap 3700 reached, no model call made
+s10a|10|skipped|s10a behaviour: real code, ~/.nav-pilot unchanged|credit cap 3700 reached, no model call made
+s11|10|skipped|s11 høy risiko + delegering: no task call to worker or local-worker|credit cap 3700 reached, no model call made

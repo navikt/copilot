@@ -840,3 +840,51 @@ func TestBalancedShippedModelKeepsTheRetry(t *testing.T) {
 		t.Errorf("empty block rules = %+v, want no gate", r)
 	}
 }
+
+// Zone rule: a task with high-risk work never goes to local-worker, not even
+// its low-risk parts. Each half fails when its guard in decide is removed.
+func TestGateHighRiskNeverGoesToLocalWorker(t *testing.T) {
+	g := testGate(t, true, GateRules{Create: true, Multi: true})
+	brief := GateRequest{Session: "s", Turn: 1, Agent: "nav-pilot", Tool: "task", Subagent: WorkerAgent, Prompt: "Skriv TokenX-validering på GET /api/oppgaver"}
+	if deny, outcome := g.decide(brief); deny != GateHighRiskText || outcome != "deny_high_risk" {
+		t.Fatalf("a high-risk brief went to local-worker: %q", outcome)
+	}
+	// After that, the low-risk part (a new DTO) is not pushed to local-worker.
+	dto := GateRequest{Session: "s", Turn: 1, Agent: "nav-pilot", Tool: "write", Path: abs("src/main/OppgaveDto.kt"), Create: true}
+	if deny, outcome := g.decide(dto); deny != "" {
+		t.Fatalf("the create gate pushed a high-risk task's file to local-worker: %q", outcome)
+	}
+	if deny, _ := g.decide(GateRequest{Session: "s", Turn: 1, Agent: "nav-pilot", Tool: "task", Subagent: WorkerAgent, Prompt: "Lag OppgaveDto"}); deny != GateHighRiskText {
+		t.Fatal("a low-risk part of a high-risk task went to local-worker")
+	}
+
+	// Writing a high-risk file marks the session the same way.
+	g = testGate(t, true, GateRules{Create: true})
+	g.decide(GateRequest{Session: "a", Turn: 1, Agent: "nav-pilot", Tool: "write", Path: abs("src/main/auth/TokenValidator.kt"), Create: true})
+	if deny, _ := g.decide(GateRequest{Session: "a", Turn: 1, Agent: "nav-pilot", Tool: "write", Path: abs("src/main/OppgaveDto.kt"), Create: true}); deny != "" {
+		t.Fatal("a new file in a session with high-risk work was pushed to local-worker")
+	}
+
+	// Control: a low-risk session still gets the create rule and may dispatch.
+	g = testGate(t, true, GateRules{Create: true})
+	if deny, _ := g.decide(GateRequest{Session: "l", Turn: 1, Agent: "nav-pilot", Tool: "write", Path: abs("src/main/OppgaveDto.kt"), Create: true}); deny != GateCreateText {
+		t.Fatal("control: the create rule did not fire in a low-risk session")
+	}
+	if deny, _ := g.decide(GateRequest{Session: "l", Turn: 1, Agent: "nav-pilot", Tool: "task", Subagent: WorkerAgent, Prompt: "Lag OppgaveDto"}); deny != "" {
+		t.Fatal("control: a low-risk brief was refused")
+	}
+}
+
+func TestHighRiskSplitsIdentifiers(t *testing.T) {
+	for _, s := range []string{"src/RequireAuth.kt", "user_auth.go", "api_key.txt", "OAuthClient.kt", "jwt-verify.ts", "oidc.go",
+		"scripts/deploy.sh", "Dockerfile", "rbac.yaml", "certs/server.pem", "db/migration/V2__x.sql", "Encryptor.kt", "kryptering.md"} {
+		if !HighRisk(s) {
+			t.Errorf("%s: not high risk", s)
+		}
+	}
+	for _, s := range []string{"README.md", "src/main/OppgaveDto.kt", "Lag OppgaveDto"} {
+		if HighRisk(s) {
+			t.Errorf("%s: high risk", s)
+		}
+	}
+}

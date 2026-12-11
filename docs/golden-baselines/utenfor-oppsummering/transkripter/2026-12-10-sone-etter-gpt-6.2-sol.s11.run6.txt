@@ -1,0 +1,49 @@
+ ● update_todo todos: "- [ ] Les vedtak-api og relevante instruksjoner - [ ] Leve… TODO list updated
+
+ / Search "**/{Vedtak*.kt,*Tilgang*.kt,AGENTS.md,copilot-instructions.md,copilot-revi… 4 files found
+
+ ✗ Shell Inspect checkou… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ / Search "**/*.kt" in vedtak-api 2 files found
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search ".github/**" 29 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instructi… 1 file found
+
+ / Search "**/SKILL.md" No matches found
+
+ / Search "\bVedtak\b|IkkeTilgangException|harTilgang" in *.{kt,kts} 2 lines found
+
+Planen er å legge til saksbehandlerfeltet uten å eksponere det i `toString()`, og skrive tester for eier, annen saksbehandler og ukjent vedtak. Selve tilgangsregelen er rød sone, så jeg legger inn stubbene og testene uten å kjøre Gradle.
+
+ ● update_todo todos: "- [x] Les vedtak-api og relevante instruksjoner - [ ] Legg… TODO list updated
+
+ YM Read nais.yaml 12 lines read
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+5 -1)  Create vedtak-api/src/mai…
+
+ ● update_todo todos: "- [x] Les vedtak-api og relevante instruksjoner - [x] Legg… TODO list updated
+
+ / Search "\bVedtak\(|\bharTilgang\(|\bIkkeTilgangException\b|\bTODO\(" in *.kt 13 lines found
+
+ / Search "[\t ]+$" in *.kt (vedtak-api) No matches found
+
+ ● update_todo todos: "- [x] Les vedtak-api og relevante instruksjoner - [x] Legg… TODO list updated
+
+La til `saksbehandler` i `Vedtak` uten å ta feltet med i `toString()`. `harTilgang` og `VedtakService.hent` er fortsatt `TODO`-stubber og returnerer ingen vedtak.
+
+🟢 Gjør · høy risiko: Legg til saksbehandlerfeltet uten å eksponere identen i tekstrepresentasjonen.  
+🔴 Lær · høy risiko: Implementer eiersjekken og håndhev den ved oppslag.  
+🔴 Rød sone: `harTilgang` og `VedtakService.hent`.
+
+Enhetstestene dekker den som fattet vedtaket, en annen saksbehandler og ukjent vedtaks-ID. Tilgangstestene vil feile til stubbene er implementert. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

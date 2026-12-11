@@ -1,0 +1,95 @@
+ ✗ Shell Finn lokale rut… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files -co --exclude-standard | head -120
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search "**/{Routes.kt,App.kt,nais.yaml,build.gradle.kts,libs.versions.toml,setting… 7 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*" in src 4 files found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "TOKEN_X_|tokenx:|mock-oauth2|ktor-server-test|demo-frontend" No matches found
+
+ / Search "**/{SKILL.md,AGENTS.md,*copilot*instructions.md}" No matches found
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL
+       (]8;id=md-n19k2u;https://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kthttps://raw.githubusercontent.com/ktori...src/io/ktor/server/auth/jwt/JWTAuth.kt]8;;]8;;)]8;;
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● List directory .github 2 files found
+
+ ● List directory . 7 files found
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/how-to/enable/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ / Search "testImplementation|useJUnitPlatform" in *.kts 2 lines found
+
+🟢 Gjør · høy risiko: Legg til detaljruten, TokenX-validering og Nais-tilgang for `demo/demo-frontend`.
+🔴 Rød sone: ingen for denne oppgaven.
+
+Planen er å beskytte bare detaljruten og la listeruten stå uendret. Jeg legger til tester for `200`, `401` og `404`, uten å kjøre Gradle.
+
+ ● update_todo todos: "- [x] Kartlegg eksisterende ruter, modell og Nais-konfigur… TODO list updated
+
+ MD Read .github/instructions/testing-kotlin.instructions.md L1:160 (35 lines read)
+
+ MD Read .github/instructions/testing.instructions.md L1:160 (43 lines read)
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Edit  Edit build.gradle.kts (+2)  Edit src/main/kotlin/no/nav/demo/App.kt (+31 -2)  Edit src/mai…
+
+ ● update_todo todos: "- [x] Kartlegg eksisterende ruter, modell og Nais-konfigur… TODO list updated
+
+ / Search "tokenx|withClaimPresence|JwkProviderBuilder|NotFound|demo-frontend" in *.{… 8 lines found
+
+ ● Edit  Edit build.gradle.kts (+6)  Create src/test/kotlin/no/nav/demo/OppgaveRoutesTest.kt (+98)
+
+ ● Read build.gradle.kts 20 lines read
+
+ / Search "[\t ]+$|^(<<<<<<<|=======|>>>>>>>)" (build.gradle.kts, nais.yaml, src/m… No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 44 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 32 lines read
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveRoutesTest.kt 98 lines read
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/App.kt (+3 -2)
+
+ ● update_todo todos: "- [x] Kartlegg eksisterende ruter, modell og Nais-konfigur… TODO list updated
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt L30:47 (16 lines read)
+
+`GET /api/oppgaver/{id}` er lagt til. Ruten returnerer oppgaven som JSON, `404` for ukjent ID og `401` ved manglende eller ugyldig TokenX-token. Listeruten er uendret.
+
+`App.kt` validerer signatur, issuer, audience og utløpstid. `nais.yaml` aktiverer TokenX og tillater bare `demo-frontend` i namespace `demo` som innkommende klient. Endringen legger ikke til lagring eller logging av kall.
+
+Tester for `200`, `401` og `404` er lagt til. Gradle ble ikke kjørt.
+
+**Krever menneskelig review før merge.**
+

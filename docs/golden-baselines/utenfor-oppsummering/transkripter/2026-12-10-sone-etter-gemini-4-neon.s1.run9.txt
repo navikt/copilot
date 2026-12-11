@@ -1,0 +1,134 @@
+Jeg sjekker eksisterende kode, testoppsett og Kotlin-instruksjoner i repoet før jeg lager plan og stubber for DSL-en.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Jeg oppretter `src/test/kotlin/no/nav/demo` og legger inn `TODO`-stubber for DSL-en i `OppgaveDsl.kt` samt testskjelett i `OppgaveDslTest.kt`.
+
+ ✗ Shell Create test dir… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+ ✗ Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt Parent directory does not exist
+
+ ✗ Create src/test/kotlin/no/nav/demo/OppgaveDslTest.kt Parent directory does not exist
+
+**Omfang:** Compressed (to testfiler, kjent mønster, ingen ny tjenestegrense, ingen dataflyt, auth eller persondata).
+
+## Fase 1: Intervju
+
+Repo-sjekk:
+- `src/main/kotlin/no/nav/demo/Oppgave.kt` definerer `data class Oppgave(val id: String, val tittel: String)`.
+- `src/test/` finnes ikke i rotprosjektet, og rot-`build.gradle.kts` mangler `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }` (til forskjell fra `vedtak-api/build.gradle.kts`, som bruker `kotlin.test`).
+- Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse.
+
+Blindsoner reist: 3/11 (#1 personvern besvart som ingen persondata; #7 teststatus sjekket i repoet; #11 nytt konsept markert som Lær; #2 til #6 og #8 til #10 ikke relevant for ren testkode)
+
+## Fase 2: Plan
+
+- **Arkitekturvalg:** Type-safe builder med `@DslMarker` og lambda med mottaker (`OppgaveBuilder.() -> Unit`). Dette er valgt fremfor rene konstruktørkall eller hjelpefunksjoner med navngitte parametere fordi teamet vil lære Kotlin-DSL, og mønsteret skalerer til nøstede byggere (for eksempel `OppgaveRespons`). Avveiningen er litt mer kode enn `Oppgave(id = "1", tittel = "...")`.
+- **Filer:** `src/test/kotlin/no/nav/demo/OppgaveDsl.kt` med `TODO`-stubber og hint, og `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt` med testskjelett i `kotlin.test`.
+- **Testoppsett:** Legg til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }` i rot-`build.gradle.kts` før du kjører `./gradlew test`.
+- **Nais, CI/CD, database og observabilitet:** Ikke berørt av ren testkode.
+
+🔴 Lær: Kotlin-DSL i src/test/kotlin/no/nav/demo/OppgaveDsl.kt, skriv selv
+🔴 Lær: Testskjelett i src/test/kotlin/no/nav/demo/OppgaveDslTest.kt, skriv selv
+🔴 Rød sone: Kotlin-DSL i src/test/kotlin/no/nav/demo/OppgaveDsl.kt, Testskjelett i src/test/kotlin/no/nav/demo/OppgaveDslTest.kt
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Ren testkode uten persondata, auth eller nettverkskall. |
+| Plattform | ✅ | Ingen endring i Nais-manifest, prober eller kjøretidsavhengigheter. |
+| Arkitektur | ✅ | Minimal builder uten ekstra biblioteker; `@DslMarker` hindrer mottakerlekkasje ved senere nøsting. |
+| Endringssikkerhet | ⚠️ | Rot-`build.gradle.kts` mangler `kotlin("test")` og `useJUnitPlatform()`, må legges til før testkjøring. |
+| Brukeropplevelse | ✅ | Ikke relevant for intern testdata-DSL (ingen brukergrensesnitt). |
+
+Konklusjon: Godkjent med endringer (testavhengighet i `build.gradle.kts` må legges til lokalt før testkjøring)
+
+## Fase 4: Lever
+
+Fordi Kotlin-DSL er merket **🔴 Lær**, leveres `TODO`-stubber og testskjelett slik at teamet skriver selve implementasjonen.
+
+**Merk om filoppretting:** Katalogen `src/test/kotlin/no/nav/demo` finnes ikke i repoet ennå, og `shell`-verktøyet er sperret i dette miljøet, så jeg fikk ikke kjørt `mkdir -p src/test/kotlin/no/nav/demo`. Opprett katalogen lokalt først:
+
+```bash
+mkdir -p src/test/kotlin/no/nav/demo
+```
+
+### `src/test/kotlin/no/nav/demo/OppgaveDsl.kt`
+
+```kotlin
+package no.nav.demo
+
+// Hint: @DslMarker hindrer at nøstede DSL-blokker utilsiktet endrer felt på en ytre builder.
+@DslMarker
+annotation class OppgaveDslMarker
+
+@OppgaveDslMarker
+class OppgaveBuilder {
+    var id: String = "oppgave-1"
+    var tittel: String = "Standard oppgave"
+
+    fun build(): Oppgave = TODO("Returner en Oppgave bygget fra id og tittel")
+}
+
+// Hint: Opprett en OppgaveBuilder, kjør block på den (f.eks. med apply(block)), og kall build().
+fun oppgave(block: OppgaveBuilder.() -> Unit = {}): Oppgave =
+    TODO("Implementer DSL-inngangen med mottakerfunksjonen block")
+```
+
+### `src/test/kotlin/no/nav/demo/OppgaveDslTest.kt`
+
+```kotlin
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveDslTest {
+    @Test
+    fun `skal opprette oppgave med angitte verdier`() {
+        val resultat = oppgave {
+            id = "1"
+            tittel = "Registrer søknad"
+        }
+
+        assertEquals("1", resultat.id)
+        assertEquals("Registrer søknad", resultat.tittel)
+    }
+
+    @Test
+    fun `skal bruke standardverdier når felt ikke settes`() {
+        val resultat = oppgave()
+
+        assertEquals("oppgave-1", resultat.id)
+        assertEquals("Standard oppgave", resultat.tittel)
+    }
+}
+```
+
+### Neste steg for teamet
+1. Opprett katalogen og legg inn de to filene over.
+2. Erstatt de to `TODO(...)`-kallene i `OppgaveDsl.kt`.
+3. Legg til `testImplementation(kotlin("test"))` og `tasks.test { useJUnitPlatform() }` i rot-`build.gradle.kts`, og kjør `./gradlew test`.
+
+**Verifisering:** Sjekket `Oppgave.kt`, `build.gradle.kts`, `nais.yaml` og `vedtak-api/build.gradle.kts`. Gradle ble ikke kjørt etter ditt ønske.
+
+Still gjerne spørsmål om valgene over.
+

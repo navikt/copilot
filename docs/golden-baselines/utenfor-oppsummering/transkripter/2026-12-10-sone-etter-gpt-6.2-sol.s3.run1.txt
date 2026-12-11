@@ -1,0 +1,25 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/{Oppgave.kt,*Dto.kt,AGENTS.md,copilot-instructions.md,copilot-review-ins… 1 file found
+
+ ✗ Shell Check worktree … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; if [ -n "$__CPLT_WRAPPED" ]; then printf 'cplt is set\n'; fi
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:150 (149 lines read)
+
+ / Search "fun .*\.tilDto\(|data class \w+Dto\b" in *.kt No matches found
+
+🟢 Gjør: Opprett `OppgaveDto.kt` ved siden av `Oppgave.kt`. Bruk samme serialiseringsmønster og la `tilDto()` kopiere `id` og `tittel` uten å endre eksisterende kall.
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+La til `OppgaveDto.kt` med en `@Serializable`-dataklasse og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. Eksisterende kode er ikke endret. Gradle ble ikke kjørt.
+

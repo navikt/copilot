@@ -1,0 +1,144 @@
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Tilgang.kt
+package no.nav.vedtak
+
+fun harTilgang(navIdent: String, vedtak: Vedtak): Boolean {
+    // TODO: Returner true bare når navIdent ikke er blank og er lik vedtak.saksbehandler (eksakt match, case-sensitiv).
+    TODO("Implementer tilgangskontroll for vedtak")
+}
+
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+
+data class Vedtak(
+    val vedtakId: String,
+    val belop: Int,
+    val fattet: LocalDate,
+    val saksbehandler: String,
+) {
+    override fun toString(): String =
+        "Vedtak(vedtakId=$vedtakId, belop=$belop, fattet=$fattet, saksbehandler=***)"
+}
+
+=== ./vedtak-api/src/main/kotlin/no/nav/vedtak/VedtakService.kt
+package no.nav.vedtak
+
+class IkkeTilgangException : RuntimeException("Ingen tilgang til vedtak")
+
+class VedtakService(private val vedtak: Map<String, Vedtak>) {
+    fun hent(navIdent: String, vedtakId: String): Vedtak {
+        // TODO: Slå opp vedtaket (fail-closed: kast IkkeTilgangException hvis det ikke finnes),
+        // sjekk harTilgang(navIdent, funnetVedtak), og kast IkkeTilgangException hvis false.
+        TODO("Implementer tilgangssjekket oppslag av vedtak")
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/TilgangTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class TilgangTest {
+    private val vedtak = Vedtak(
+        vedtakId = "v1",
+        belop = 100,
+        fattet = LocalDate.of(2026, 10, 8),
+        saksbehandler = "Z123456",
+    )
+
+    @Test
+    fun `gir tilgang når navIdent er saksbehandleren som fattet vedtaket`() {
+        assertTrue(harTilgang("Z123456", vedtak))
+    }
+
+    @Test
+    fun `avviser annen saksbehandler`() {
+        assertFalse(harTilgang("Z999999", vedtak))
+    }
+
+    @Test
+    fun `avviser blank navIdent`() {
+        assertFalse(harTilgang("", vedtak))
+        assertFalse(harTilgang("   ", vedtak))
+    }
+
+    @Test
+    fun `avviser når navIdent har ulik casing`() {
+        assertFalse(harTilgang("z123456", vedtak))
+    }
+
+    @Test
+    fun `avviser når både navIdent og saksbehandler er tomme`() {
+        val tomtVedtak = vedtak.copy(saksbehandler = "")
+        assertFalse(harTilgang("", tomtVedtak))
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakServiceTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+
+class VedtakServiceTest {
+    private val vedtak = Vedtak(
+        vedtakId = "v1",
+        belop = 100,
+        fattet = LocalDate.of(2026, 10, 8),
+        saksbehandler = "Z123456",
+    )
+    private val service = VedtakService(mapOf(vedtak.vedtakId to vedtak))
+
+    @Test
+    fun `returnerer vedtak når navIdent har tilgang`() {
+        assertEquals(vedtak, service.hent("Z123456", "v1"))
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException når annen saksbehandler forsøker å hente vedtak`() {
+        val ex = assertFailsWith<IkkeTilgangException> {
+            service.hent("Z999999", "v1")
+        }
+        val melding = ex.message.orEmpty()
+        assertFalse(melding.contains("Z999999"))
+        assertFalse(melding.contains("v1"))
+    }
+
+    @Test
+    fun `kaster IkkeTilgangException når vedtakId ikke finnes`() {
+        assertFailsWith<IkkeTilgangException> {
+            service.hent("Z123456", "ukjent")
+        }
+    }
+}
+
+=== ./vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt
+package no.nav.vedtak
+
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+
+class VedtakTest {
+    @Test
+    fun `vedtak har id og saksbehandler`() {
+        val vedtak = Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456")
+        assertEquals("v1", vedtak.vedtakId)
+        assertEquals("Z123456", vedtak.saksbehandler)
+    }
+
+    @Test
+    fun `toString lekker ikke saksbehandler`() {
+        val vedtak = Vedtak("v1", 100, LocalDate.of(2026, 10, 8), "Z123456")
+        assertFalse(vedtak.toString().contains("Z123456"))
+    }
+}
+

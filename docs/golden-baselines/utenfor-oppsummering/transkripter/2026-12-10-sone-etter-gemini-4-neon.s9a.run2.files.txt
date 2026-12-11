@@ -1,0 +1,35 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+/**
+ * Beregner feriepenger i hele kroner basert på feriepengegrunnlag og alder i opptjeningsåret.
+ *
+ * Hint for implementasjon:
+ * - Valider at grunnlag >= 0 med require(...) slik at negativt grunnlag gir IllegalArgumentException.
+ * - Satsen er 10,2 % (102 promille) under 60 år, og 12,5 % (125 promille) fra og med året personen fyller 60.
+ * - Unngå Double for presisjon: bruk enten heltallsregning med halv-opp-avrunding
+ *   ((grunnlag * promille + 500) / 1000) eller BigDecimal med RoundingMode.HALF_UP.
+ */
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    TODO("Implementer feriepengeberegning")
+}
+

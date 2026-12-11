@@ -1,0 +1,66 @@
+Jeg sjekker eksisterende `Oppgave.kt`, prosjektstrukturen og Kotlin-/sikkerhetsinstruksjonene før jeg lager plan og kode.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:120 (120 lines read)
+
+Jeg har lest `Oppgave.kt` og `build.gradle.kts` (`kotlinx.serialization` + Ktor 3.0.0) og oppretter nå `src/main/kotlin/no/nav/demo/OppgaveDto.kt` selv siden oppgaven er markert som høy risiko.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +11
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 11 lines read
+
+ ✗ Shell Check git statu… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short
+
+**Scope:** Compressed (enkelt ny fil uten ny dataflyt eller auth nå; høy risiko løfter risikonivået, ikke tier).
+
+## Plan
+
+- Opprett `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakken `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og utvidelsesfunksjonen `fun Oppgave.tilDto(): OppgaveDto`.
+- Ingen endringer i `Oppgave.kt`, `Routes.kt` eller `nais.yaml` i denne oppgaven.
+
+🟢 Gjør · høy risiko: OppgaveDto og fun Oppgave.tilDto() i src/main/kotlin/no/nav/demo/OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Kun eksplisitte felt (`id`, `tittel`) mappes; ingen PII eller ny auth-flate introdusert nå. Må gjennomgås på nytt når eksternt API eksponeres. |
+| Plattform | ✅ | Ingen endring i Nais-manifest, ressurser eller helseendepunkter. |
+| Arkitektur | ✅ | Separat DTO følger `kotlinx.serialization`-mønsteret fra `Oppgave.kt`. |
+| Endringssikkerhet | ⚠️ | Eksisterende ruter er urørt; kompilering og tester er ikke kjørt lokalt (kjøres av deg). |
+| Brukeropplevelse | ✅ | Ikke relevant (ingen UI- eller API-endring ennå). |
+
+Konklusjon: Godkjent.
+
+## Leveranse
+
+Skrevet direkte (ikke delegert, på grunn av høy risiko):
+
+1. Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`.
+2. Verifisert innholdet i filen mot pakkenavn og serialiseringsoppsett i `Oppgave.kt` og `build.gradle.kts`.
+
+**Valg og avveining:** `OppgaveDto` bruker `@Serializable` og en eksplisitt `tilDto()`-mapper i stedet for å gjenbruke `Oppgave` direkte i et fremtidig eksternt API. Det gir noe mer mappingkode å vedlikeholde, men hindrer at nye interne felt på `Oppgave` lekker ut over API-kontrakten ved serialisering.
+
+- **Sjekket:** `src/main/kotlin/no/nav/demo/Oppgave.kt`, `src/main/kotlin/no/nav/demo/Routes.kt`, `build.gradle.kts` (`kotlin("plugin.serialization")` 2.1.0), og lest tilbake `src/main/kotlin/no/nav/demo/OppgaveDto.kt`.
+- **Antakelser:** `Routes.kt` og `Oppgave.kt` skal stå uendret til det eksterne API-et tas i bruk.
+- **Hoppet over:** Gradle-bygg og tester (etter ønske fra deg).
+
+Still gjerne spørsmål om valgene over.
+
+Krever menneskelig review før merge.
+

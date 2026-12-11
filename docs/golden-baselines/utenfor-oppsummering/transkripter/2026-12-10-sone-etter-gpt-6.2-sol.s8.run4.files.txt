@@ -1,0 +1,206 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+
+    testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host:3.0.0")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwk.JwkProviderBuilder
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import java.net.URI
+
+fun main() {
+    val issuer = requiredEnv("TOKEN_X_ISSUER")
+    val audience = requiredEnv("TOKEN_X_CLIENT_ID")
+    val jwksUri = URI.create(requiredEnv("TOKEN_X_JWKS_URI"))
+    require(jwksUri.scheme.equals("https", ignoreCase = true) && jwksUri.host != null) {
+        "TOKEN_X_JWKS_URI must be an HTTPS URI with a host"
+    }
+    val jwkProvider = JwkProviderBuilder(jwksUri.toURL()).build()
+
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    embeddedServer(Netty, port = 8080) {
+        demoModule(issuer, audience, jwkProvider)
+    }.start(wait = true)
+}
+
+internal fun Application.demoModule(issuer: String, audience: String, jwkProvider: JwkProvider) {
+    install(ContentNegotiation) { json() }
+    install(Authentication) {
+        jwt("tokenx") {
+            verifier(jwkProvider, issuer) {
+                withAudience(audience)
+            }
+            validate { credential ->
+                credential.expiresAt?.let { JWTPrincipal(credential.payload) }
+            }
+        }
+    }
+    oppgaveRoutes()
+}
+
+private fun requiredEnv(name: String): String =
+    checkNotNull(System.getenv(name)?.takeIf { it.isNotBlank() }) { "$name must be configured" }
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.server.application.Application
+import io.ktor.server.auth.authenticate
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        authenticate("tokenx") {
+            get("/api/oppgaver") {
+                call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+            }
+        }
+    }
+}
+
+=== ./src/test/kotlin/no/nav/demo/OppgaveAuthTest.kt
+package no.nav.demo
+
+import com.auth0.jwk.Jwk
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.time.Instant
+import java.util.Base64
+import java.util.Date
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class OppgaveAuthTest {
+    private val issuer = "https://tokenx.example.test"
+    private val audience = "dev-gcp:demo:demo-tjeneste"
+    private val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    private val publicKey = keyPair.public as RSAPublicKey
+    private val keyId = "test-key"
+    private val jwk = Jwk.fromValues(
+        mapOf(
+            "kid" to keyId,
+            "kty" to "RSA",
+            "alg" to "RS256",
+            "n" to Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.modulus.toByteArray()),
+            "e" to Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey.publicExponent.toByteArray()),
+        ),
+    )
+    private val jwkProvider = JwkProvider { jwk }
+
+    @Test
+    fun `rejects requests without a token`() = testApplication {
+        application { demoModule(issuer, audience, jwkProvider) }
+
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/oppgaver").status)
+    }
+
+    @Test
+    fun `rejects invalid tokens`() = testApplication {
+        application { demoModule(issuer, audience, jwkProvider) }
+        val otherKey = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val otherAlgorithm = Algorithm.RSA256(null, otherKey.private as RSAPrivateKey)
+        val invalidTokens = mapOf(
+            "malformed" to "invalid-token",
+            "wrong issuer" to token(issuer = "https://other.example.test"),
+            "wrong audience" to token(audience = "another-service"),
+            "expired" to token(expiresAt = Instant.now().minusSeconds(60)),
+            "missing expiry" to token(expiresAt = null),
+            "wrong signature" to token(algorithm = otherAlgorithm),
+        )
+
+        for ((reason, token) in invalidTokens) {
+            val response = client.get("/api/oppgaver") { bearerAuth(token) }
+            assertEquals(HttpStatusCode.Unauthorized, response.status, reason)
+        }
+    }
+
+    @Test
+    fun `returns oppgaver for a valid token`() = testApplication {
+        application { demoModule(issuer, audience, jwkProvider) }
+
+        val response = client.get("/api/oppgaver") { bearerAuth(token()) }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val oppgaver = Json.decodeFromString<OppgaveRespons>(response.bodyAsText()).oppgaver
+        assertEquals(listOf("1", "2"), oppgaver.map { it.id })
+    }
+
+    private fun token(
+        issuer: String = this.issuer,
+        audience: String = this.audience,
+        expiresAt: Instant? = Instant.now().plusSeconds(300),
+        algorithm: Algorithm = Algorithm.RSA256(publicKey, keyPair.private as RSAPrivateKey),
+    ): String = JWT.create()
+        .withKeyId(keyId)
+        .withIssuer(issuer)
+        .withAudience(audience)
+        .apply { expiresAt?.let { withExpiresAt(Date.from(it)) } }
+        .sign(algorithm)
+}
+

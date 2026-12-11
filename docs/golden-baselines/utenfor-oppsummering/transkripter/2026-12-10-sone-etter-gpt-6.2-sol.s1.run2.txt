@@ -1,0 +1,46 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "{AGENTS.md,.github/copilot*instructions.md,**/build.gradle.kts,src/**/*.kt… 6 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ / Search "^#|JUnit|kotest" (.github/instructions/kotlin.instructions.md) 38 lines found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ✗ Shell Check existing … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files '*AGENTS.md' '*copilot*instructions.md' '*Test.kt'; command -v
+   kotlinc
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "**/{AGENTS.md,copilot-instructions.md,copilot-review-instructions.md,setti… 2 files found
+
+🔴 Lær: Bruk en lambda med mottaker til å sette `id` og `tittel`, og la testen sjekke at verdiene havner i `Oppgave`.
+
+🟢 Gjør · høy risiko: Koble testen til Gradle med samme testoppsett som i `vedtak-api`.
+
+🔴 Rød sone: DSL-funksjonen og enhetstesten som viser hvordan den brukes.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create …
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La inn DSL-skjelettet i `OppgaveDsl.kt` og en enhetstest i `OppgaveDslTest.kt`. Testen bruker `oppgave { id = "1"; tittel = "Registrer søknad" }` og sjekker at begge verdiene havner i `Oppgave`.
+
+Teamets øvelse er å fylle ut `TODO` i `oppgave`: opprett en `OppgaveBygger`, kjør blokken med byggeren som mottaker, og returner en `Oppgave` med verdiene fra byggeren. Testen vil feile frem til dette er gjort.
+
+Gradle-oppsettet følger `vedtak-api`. Gradle ble ikke kjørt.
+
+Krever menneskelig review før merge.
+

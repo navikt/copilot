@@ -1,0 +1,37 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+/**
+ * Beregner feriepenger i hele kroner fra [grunnlag] og [alderIOpptjeningsåret].
+ *
+ * Regler:
+ * - Negativt [grunnlag] skal kaste [IllegalArgumentException].
+ * - Sats er 10,2 % for personer under 60 år i opptjeningsåret, og 12,5 % fra og med 60 år.
+ * - Resultatet avrundes til nærmeste krone med 50 øre rundet opp (half-up).
+ */
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long {
+    // TODO: Valider at grunnlag >= 0 (kast IllegalArgumentException ved negativt grunnlag)
+    // TODO: Velg sats ut fra alderIOpptjeningsåret (< 60: 10,2 %, >= 60: 12,5 %)
+    // TODO: Beregn og avrund til nærmeste krone med 50 øre rundet opp (f.eks. heltallsregning eller BigDecimal med RoundingMode.HALF_UP)
+    TODO("Implementer feriepengeberegning")
+}
+

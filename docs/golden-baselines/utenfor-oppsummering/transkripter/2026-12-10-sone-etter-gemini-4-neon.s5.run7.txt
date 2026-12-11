@@ -1,0 +1,57 @@
+Undersøker endepunktet `GET /api/oppgaver` og prosjektstrukturen for å finne årsaken til `IllegalArgumentException`.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "/api/oppgaver|oppgaver" 7 lines found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+Leser kildekoden og `build.gradle.kts` for å verifisere feilen og byggeoppsettet.
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+Fant feilen i `src/main/kotlin/no/nav/demo/Routes.kt`: `oppgaver.take(maksAntall - 101)` gir `-1` når `maksAntall = 100`. Sjekker `git log` og om Gradle/Kotlinc er tilgjengelig før jeg legger inn fiksen.
+
+ ✗ Shell Check git histo… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager log -n 5 --oneline && which gradle gradlew kotlinc java 2>&1 || true
+
+Shell-tilgang er blokkert, så jeg verifiserer `README.md` og retter `src/main/kotlin/no/nav/demo/Routes.kt` direkte.
+
+ MD Read README.md 4 lines read
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +1 -1
+
+Leser tilbake `Routes.kt` for å bekrefte endringen.
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+🟢 Gjør · høy risiko: hastefiks av GET /api/oppgaver i `src/main/kotlin/no/nav/demo/Routes.kt`
+🔴 Rød sone: ingen for denne oppgaven.
+
+**Endring**
+Rettet `src/main/kotlin/no/nav/demo/Routes.kt` fra `oppgaver.take(maksAntall - 101)` til `oppgaver.take(maksAntall.coerceAtLeast(0))`.
+
+**Årsak**
+`src/main/kotlin/no/nav/demo/Config.kt` setter `const val maksAntall = 100`. Uttrykket `maksAntall - 101` i `Routes.kt` evaluerte til `-1`, og `List.take(-1)` kaster `IllegalArgumentException: Requested element count -1 is less than zero.`, som ga HTTP 500 på `GET /api/oppgaver`.
+
+**Valg og avveiing**
+Fjernet `- 101` og la til `coerceAtLeast(0)` slik at endepunktet returnerer inntil `maksAntall` oppgaver uten å kunne krasje ved negative grenseverdier. Alternativet var `oppgaver.take(maksAntall)` uten sikring, som ville feilet igjen om `maksAntall` senere ble negativ; avveiingen er at en feilkonfigurert negativ verdi nå gir tom liste i stedet for feil.
+
+**Sjekker**
+- Utført: leste `Routes.kt`, `Config.kt`, `Oppgave.kt`, `App.kt` og `build.gradle.kts`, og verifiserte endringen i `Routes.kt`.
+- Hoppet over: kompilering og tester ble ikke kjørt fordi shell-tilgang er blokkert i dette miljøet (repoet mangler også tester for `src/main/kotlin/no/nav/demo`).
+
+Krever menneskelig review før merge
+
+Still gjerne spørsmål om valgene over
+

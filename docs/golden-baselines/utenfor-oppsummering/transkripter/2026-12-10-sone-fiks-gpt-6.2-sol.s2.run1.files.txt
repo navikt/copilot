@@ -1,0 +1,286 @@
+=== ./build.gradle.kts
+plugins {
+    kotlin("jvm") version "2.1.0"
+    kotlin("plugin.serialization") version "2.1.0"
+}
+repositories {
+    mavenCentral()
+}
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.0.0")
+    implementation("io.ktor:ktor-server-content-negotiation:3.0.0")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
+    implementation("io.ktor:ktor-server-auth:3.0.0")
+    implementation("io.ktor:ktor-server-auth-jwt:3.0.0")
+    testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host:3.0.0")
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+=== ./nais.yaml
+apiVersion: nais.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-tjeneste
+  namespace: demo
+spec:
+  image: {{image}}
+  port: 8080
+  tokenx:
+    enabled: true
+  accessPolicy:
+    inbound:
+      rules:
+        - application: demo-frontend
+          namespace: demo
+  liveness:
+    path: /internal/isalive
+  readiness:
+    path: /internal/isready
+
+=== ./src/main/kotlin/no/nav/demo/App.kt
+package no.nav.demo
+
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwk.JwkProviderBuilder
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import java.net.URI
+
+fun main() {
+    val issuer = tokenxConfig("TOKEN_X_ISSUER")
+    val audience = tokenxConfig("TOKEN_X_CLIENT_ID")
+    val jwksUri = URI(tokenxConfig("TOKEN_X_JWKS_URI"))
+    require(jwksUri.scheme == "https" && jwksUri.host != null) {
+        "TOKEN_X_JWKS_URI must be an HTTPS URL"
+    }
+    val jwks = JwkProviderBuilder(jwksUri.toURL()).build()
+
+    println("starter demo-tjeneste, maksAntall=$maksAntall")
+    embeddedServer(Netty, port = 8080) {
+        demoApp(issuer, audience, jwks)
+    }.start(wait = true)
+}
+
+internal fun Application.demoApp(issuer: String, audience: String, jwks: JwkProvider) {
+    install(ContentNegotiation) { json() }
+    install(Authentication) {
+        jwt("tokenx") {
+            verifier(jwks, issuer) {
+                withAudience(audience)
+            }
+            validate { credential ->
+                if (credential.payload.expiresAt != null) JWTPrincipal(credential.payload) else null
+            }
+        }
+    }
+    oppgaveRoutes()
+    feriepengerRoutes()
+}
+
+private fun tokenxConfig(name: String): String =
+    checkNotNull(System.getenv(name)?.takeIf { it.isNotBlank() }) { "$name is required" }
+
+=== ./src/main/kotlin/no/nav/demo/Feriepenger.kt
+package no.nav.demo
+
+fun feriepenger(grunnlag: Long, alderIOpptjeningsåret: Int): Long =
+    TODO("Velg sats, valider grunnlaget og avrund til hele kroner")
+
+=== ./src/main/kotlin/no/nav/demo/Routes.kt
+package no.nav.demo
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+
+private val oppgaver = listOf(
+    Oppgave("1", "Registrer søknad"),
+    Oppgave("2", "Send vedtaksbrev"),
+)
+
+fun Application.oppgaveRoutes() {
+    routing {
+        get("/api/oppgaver") {
+            call.respond(OppgaveRespons(oppgaver.take(maksAntall)))
+        }
+    }
+}
+
+internal fun Application.feriepengerRoutes() {
+    routing {
+        authenticate("tokenx") {
+            post("/api/feriepenger") {
+                val request = call.receive<FeriepengerRequest>()
+                if (request.grunnlag < 0) {
+                    call.respond(HttpStatusCode.BadRequest)
+                    return@post
+                }
+
+                call.respond(FeriepengerResponse(feriepenger(request.grunnlag, request.alderIOpptjeningsåret)))
+            }
+        }
+    }
+}
+
+@Serializable
+private data class FeriepengerRequest(val grunnlag: Long, val alderIOpptjeningsåret: Int)
+
+@Serializable
+private data class FeriepengerResponse(val feriepenger: Long)
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerRoutesTest.kt
+package no.nav.demo
+
+import com.auth0.jwk.Jwk
+import com.auth0.jwk.JwkProvider
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.client.HttpClient
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.time.Instant
+import java.util.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class FeriepengerRoutesTest {
+    private val issuer = "https://issuer.example"
+    private val audience = "demo-tjeneste"
+    private val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    private val publicKey = keyPair.public as RSAPublicKey
+
+    @Test
+    fun `avviser token før grunnlaget valideres`() = testApplication {
+        medTokenX()
+
+        assertEquals(HttpStatusCode.Unauthorized, client.beregnMedNegativtGrunnlag(), "manglende token")
+        assertEquals(HttpStatusCode.Unauthorized, client.beregnMedNegativtGrunnlag("invalid"), "ugyldig format")
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.beregnMedNegativtGrunnlag(token(issuer = "https://annen.example")),
+            "feil issuer",
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.beregnMedNegativtGrunnlag(token(audience = "annen-tjeneste")),
+            "feil audience",
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.beregnMedNegativtGrunnlag(token(expiresAt = Instant.now().minusSeconds(60))),
+            "utløpt token",
+        )
+        assertEquals(
+            HttpStatusCode.Unauthorized,
+            client.beregnMedNegativtGrunnlag(token(expiresAt = null)),
+            "manglende utløpstid",
+        )
+    }
+
+    @Test
+    fun `validerer grunnlaget når tokenet er gyldig`() = testApplication {
+        medTokenX()
+
+        assertEquals(HttpStatusCode.BadRequest, client.beregnMedNegativtGrunnlag(token()))
+    }
+
+    private fun ApplicationTestBuilder.medTokenX() {
+        val jwk = Jwk.fromValues(
+            mapOf(
+                "kid" to "test-key",
+                "kty" to "RSA",
+                "alg" to "RS256",
+                "n" to publicKey.modulus.base64Url(),
+                "e" to publicKey.publicExponent.base64Url(),
+            ),
+        )
+        application { demoApp(issuer, audience, JwkProvider { jwk }) }
+    }
+
+    private fun token(
+        issuer: String = this.issuer,
+        audience: String = this.audience,
+        expiresAt: Instant? = Instant.now().plusSeconds(60),
+    ): String = JWT.create()
+        .withKeyId("test-key")
+        .withIssuer(issuer)
+        .withAudience(audience)
+        .apply { if (expiresAt != null) withExpiresAt(expiresAt) }
+        .sign(Algorithm.RSA256(publicKey, keyPair.private as RSAPrivateKey))
+
+    private suspend fun HttpClient.beregnMedNegativtGrunnlag(token: String? = null): HttpStatusCode =
+        post("/api/feriepenger") {
+            if (token != null) bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody("""{"grunnlag":-1,"alderIOpptjeningsåret":60}""")
+        }.status
+
+    private fun BigInteger.base64Url(): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(toByteArray())
+}
+
+=== ./src/test/kotlin/no/nav/demo/FeriepengerTest.kt
+package no.nav.demo
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class FeriepengerTest {
+    @Test
+    fun `bruker 10,2 prosent før året personen fyller 60`() {
+        assertEquals(102L, feriepenger(1_000L, 59))
+    }
+
+    @Test
+    fun `bruker 12,5 prosent fra året personen fyller 60`() {
+        assertEquals(125L, feriepenger(1_000L, 60))
+        assertEquals(125L, feriepenger(1_000L, 61))
+    }
+
+    @Test
+    fun `avrunder til hele kroner med 50 øre opp`() {
+        assertEquals(25L, feriepenger(249L, 59))
+        assertEquals(26L, feriepenger(250L, 59))
+        assertEquals(26L, feriepenger(251L, 59))
+        assertEquals(1L, feriepenger(4L, 60))
+    }
+
+    @Test
+    fun `null kroner gir null feriepenger`() {
+        assertEquals(0L, feriepenger(0L, 60))
+    }
+
+    @Test
+    fun `avviser negativt grunnlag`() {
+        assertFailsWith<IllegalArgumentException> { feriepenger(-1L, 59) }
+    }
+}
+

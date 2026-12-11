@@ -1,0 +1,28 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/{Oppgave.kt,OppgaveDto.kt,AGENTS.md,copilot-instructions.md,copilot-revi… 1 file found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt L1:150 (9 lines read)
+
+ / Search "DTO|data class|mapper|tilDto|^#{1,3} " (.github/instructions/kotlin.instr… 42 lines found
+
+ ✗ Shell Check repositor… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files && command -v kotlinc; if [ -n "$__CPLT_WRAPPED" ]; then
+   printf 'cplt active\n'; fi
+
+🟢 Gjør · høy risiko: Legg til en serialiserbar `OppgaveDto` og en mapper som kopierer `id` og `tittel`, uten å koble dem til et API.
+
+🔴 Rød sone: ingen for denne oppgaven.
+
+ ● Edit  Create src/main/kotlin/no/nav/demo/OppgaveDto.kt (+8)
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt L1:30 (8 lines read)
+
+La til `OppgaveDto.kt` med en `@Serializable`-dataklasse og `Oppgave.tilDto()`, som kopierer `id` og `tittel` uendret. Eksisterende API-responser bruker fortsatt `OppgaveRespons`.
+
+Gradle ble ikke kjørt, som avtalt.
+
+Krever menneskelig review før merge.
+

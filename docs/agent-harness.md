@@ -23,6 +23,7 @@ Grønn/rød sone-rammeverket (skillen `deliberate-ai-use`, med reglene som allti
 
 - Grønn sone er en feedforward guide for når utvikleren kan delegere til KI. Det betyr ikke at koden er trygg: les gjennom før merge.
 - Rød sone er en feedforward guide for når manuell koding bygger kritisk kompetanse.
+- Risiko er en egen akse: høyrisikokode skriver agenten selv i små steg, og et menneske ser over før merge (se `deliberate-ai-use.instructions.md`).
 - Generer-så-forstå er en menneskelig refleksjonspraksis. Ikke en teknisk sensor, men en organisatorisk feedback-mekanisme.
 
 Dette faller utenfor Fowlers scope, som handler om å styre agenter. Det er likevel forutsetningen for at harnessen gir kompetanseverdi og ikke bare kodekvalitet.

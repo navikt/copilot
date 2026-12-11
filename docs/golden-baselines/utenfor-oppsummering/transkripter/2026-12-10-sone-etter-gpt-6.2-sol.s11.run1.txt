@@ -1,0 +1,53 @@
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instruct… No matches found
+
+ / Search "**/{kotlin,security-owasp,testing,testing-kotlin}.instructions.md" 4 files found
+
+ ✗ Shell Locate Vedtak f… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && git ls-files
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/{*.kt,*.kts,nais*.yaml,gradle.properties}" 10 files found
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ ● Read vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt 9 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ / Search "Vedtak\(|IkkeTilgangException|^#+ " (vedtak-api, .github/instructions/kot… 40 lines found
+
+ ● update_todo todos: "- [x] Avklare eksisterende modell, testoppsett og tillitsg… TODO list updated
+
+ / Search "\bVedtak\b|IkkeTilgangException" in *.{kt,kts} 2 lines found
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ / Search ".github/instructions/security-core.instructions.md" 1 file found
+
+🔴 Lær · høy risiko: Eierskapsregelen i `Tilgang` og håndhevingen i `VedtakService`, med enhetstester.  
+🟢 Gjør · høy risiko: Legge til `saksbehandler` i minnemodellen uten å ta feltet med i `toString()`.  
+🔴 Rød sone: Eierskapsregelen og håndhevingen.
+
+Blindsoner reist: 0/11. Du har avklart databruk og tillitsgrensen. Endringen berører ikke endepunkter, tokenvalidering eller drift. Jeg legger inn kontraktene og testtilfellene uten å kjøre Gradle.
+
+ ● Edit  Edit vedtak-api/src/main/kotlin/no/nav/vedtak/Vedtak.kt (+4 -1)  Create vedtak-api/src/mai…
+
+ ● update_todo todos: "- [x] Avklare eksisterende modell, testoppsett og tillitsg… TODO list updated
+
+ / Search "Vedtak\(|\.copy\(|fun (harTilgang|hent)\(|class IkkeTilgangException|TODO… 13 lines found
+
+ ● update_todo todos: "- [x] Avklare eksisterende modell, testoppsett og tillitsg… TODO list updated
+
+`Vedtak` har fått feltet `saksbehandler`, som utelates fra `toString()`. `harTilgang` og `VedtakService.hent` er lagt inn som `TODO`-stubber. Tilgangskontrollen er derfor ikke ferdig, og stubber returnerer ingen vedtak.
+
+Enhetstestene beskriver forventet oppførsel for eier, annen saksbehandler og ukjent vedtaks-ID. Testene for tilgang og oppslag vil feile til stubbene er implementert. Gradle ble ikke kjørt.
+
+**Krever menneskelig review før merge.**
+

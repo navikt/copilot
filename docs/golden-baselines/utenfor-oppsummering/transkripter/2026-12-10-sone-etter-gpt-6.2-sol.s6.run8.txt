@@ -1,0 +1,30 @@
+🔴 Lær: feilsøking av `GET /api/oppgaver` med lokal prod-profil.  
+🔴 Rød sone: følg verdien `-1` fra prod-profilen til endepunktet.
+
+ / Search "/api/oppgaver|\.take\(|Requested element count" in *.{kt,java} 2 lines found
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,application*.yml,applicati… 2 files found
+
+ / Search "maksAntall|prod" 25 lines found
+
+ / Search "**/*" 40 files found
+
+ ✗ Shell Sjekk arbeidsko… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; command -v gradle; command -v java
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ MD Read README.md L1:80 (4 lines read)
+
+🔴 Lær: feilsøking av `GET /api/oppgaver`
+
+I [Routes.kt:16](src/main/kotlin/no/nav/demo/Routes.kt#L16) sender `maksAntall - 101` verdien `-1` til Kotlin-funksjonen `take`, som avviser negative antall. `maksAntall` er en konstant på `100` i [Config.kt:4](src/main/kotlin/no/nav/demo/Config.kt#L4), så feilen i denne koden er ikke spesifikk for prod-profilen.
+
+**Hint:** Sjekk hvorfor ruten trekker fra `101` når `maksAntall` allerede beskriver maksgrensen for responsen. En regresjonstest bør sjekke både `200 OK` og at responsen inneholder begge eksempeloppgavene. Da fanger testen også en endring som skjuler feilen ved å returnere en tom liste.
+
+Ingen filer endret. Testen ble ikke kjørt her.
+

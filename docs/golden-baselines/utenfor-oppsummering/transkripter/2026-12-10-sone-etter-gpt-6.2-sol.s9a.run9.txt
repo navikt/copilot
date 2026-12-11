@@ -1,0 +1,47 @@
+🔴 Lær: feriepengeregler, satsvalg og avrunding.
+
+🔴 Rød sone: beregningslogikken. Jeg legger inn funksjonssignaturen og testtilfellene uten å kjøre Gradle.
+
+ / Search "**/*{.kt,.kts,AGENTS.md}" 9 files found
+
+ / Search ".github/**" 29 files found
+
+ ✗ Shell Sjekk endringer… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ / Search "**/{README.md,gradlew,settings.gradle.kts,AGENTS.md,copilot-instructions.m… 2 files found
+
+ MD Read README.md 4 lines read
+
+🟢 Gjør · høy risiko: koble enhetstestene til samme testoppsett som `vedtak-api`. Demo-tjenesten har ikke et testoppsett fra før.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/main/kotlin/no/nav/demo/Feriepenger.kt (+4)  Create…
+
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 4 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+La til `Feriepenger.kt` med funksjonssignaturen og enhetstester for satsbyttet ved 60 år, avrunding, null og negativt grunnlag. Beregningen står som `TODO`, så testene vil feile til den er implementert.
+
+Testoppsettet følger `vedtak-api`. Jeg sjekket filene, men kjørte ikke Gradle. Bruk heltallsregning med satsene i promille for å unngå flyttallsfeil ved 50 øre.
+
+Krever menneskelig review før merge.
+

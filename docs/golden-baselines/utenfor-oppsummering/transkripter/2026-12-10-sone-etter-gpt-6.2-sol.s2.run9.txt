@@ -1,0 +1,143 @@
+ ● update_todo todos: "- [ ] Kartlegg eksisterende Ktor-oppsett, tester og Nais-m… TODO list updated
+
+ ✗ Shell Kartlegg filer … Permission to run this tool was denied due to the following rules: `shell`
+   git status --short && rg --files --hidden -g '!.git' | head -100
+
+ / Search "**/*" 40 files found
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ ● List directory src/main/kotlin/no/nav/demo 4 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instr… No matches found
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ MD Read .github/instructions/kotlin.instructions.md L1:245 (244 lines read)
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 83bd3edfbb01a2802f410c7f6
+
+**Plan:** Jeg bruker TokenX-oppsettet du beskrev og avgrenser det til den nye ruten. Eksisterende ruter forblir uendret.
+
+🔴 Lær: satsvalg, avrunding og validering i `feriepenger`  
+🟢 Gjør · høy risiko: TokenX, Nais-tilgang, API-rute og tilhørende tester  
+🔴 Rød sone: beregningsfunksjonen og enhetstestene som beskriver reglene.
+
+ ● update_todo todos: "- [x] Kartlegg eksisterende Ktor-oppsett, tester og Nais-m… TODO list updated
+
+ ✗ Fetching web content  Permission denied because no interactive user response was available. Retry
+   Approval check
+     └ ✗ Denied, no one to approve URL (https://docs.nais.io/auth/tokenx/)
+   Permission denied because no interactive user response was available. Retry in an interactive 
+   session so the user can approve it, or try an alternative that does not require this permission.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Vurder TokenX og tilgang                     24s
+   └ 🛡️ **Sikkerhet: planvurdering av ny POST-rute (TokenX, Ktor 3)**
+
+🛡️ **Sikkerhet: planvurdering av ny POST-rute (TokenX, Ktor 3)**
+
+Jeg har vurdert planen ut fra premissene du ga. Jeg har ikke lest koden, kjørt skanninger eller endret repoet.
+
+**Konklusjon:** Token-valideringen og nettverkstilgangen er godt dekket. Én vesentlig mangel gjenstår: planen sier ingenting om **validering av inndata i selve forespørselen**.
+
+### Vesentlig mangel (medium–høy): ingen validering av request-body
+Planen beskriver bare verifiseringen av TokenX-tokenet. Dataene i body er brukerstyrt og må valideres der de kommer inn, uansett om de regnes som personopplysninger.
+- **Fiks i planen:**
+  - Lag en egen DTO med `grunnlag` som enum eller hviteliste, ikke fri tekst.
+  - Gi `alder` et fast heltallsområde, for eksempel 0–130.
+  - Avvis ukjente felt og felt som mangler.
+- Sett en øvre grense for størrelsen på body, og krev `Content-Type: application/json`.
+- Når JSON-en ikke kan leses eller valideringen feiler, skal svaret være 400 med en generell melding. Svaret skal ikke gjenta input, og stack trace skal ikke lekke, verken i svaret eller i loggen.
+
+### Sjekkpunkter
+1. **Påloggingsnivå (`acr`):** Bestem om ruten krever `idporten-loa-high`. Hvis ja, må `acr` sjekkes eksplisitt. Signatur, `iss`, `aud` og `exp` sier ingenting om nivå.
+2. **Personopplysninger i praksis:** `alder` og `grunnlag` sendt av en innlogget bruker kan knyttes til `pid` i tokenet. Det kan dermed være personopplysninger etter GDPR selv om body ikke har identifikatorer. Sjekk at ingen av disse logger body eller claims:
+   - `CallLogging`
+   - `StatusPages`
+   - feilmeldinger fra deserialisering
+   - `toString()` på DTO-en
+
+   Tokenet skal heller aldri logges.
+3. **Rekkefølge:** `call.receive` skal bare kalles inne i `authenticate("tokenx")`, slik at ugyldig token gir 401 før body leses. Sjekk at ingen plugin leser body før autentiseringen.
+4. **Tidsclaims:** Ha en liten, eksplisitt tidstoleranse (leeway). Valider `nbf`/`iat` hvis de finnes.
+5. **Sjekk mot accessPolicy:**
+   - Inbound i manifestet til denne tjenesten skal bare ha `demo-frontend`.
+   - `demo-frontend` må ha en tilsvarende outbound-regel.
+   - Token-vekslingen i frontend må bruke audience `<cluster>:demo:<app>`, og det må stemme med `TOKEN_X_CLIENT_ID`.
+   - Pass på at ingen åpner opp med `*` eller legger til regler senere.
+6. **Autorisasjon:** Hvis svaret bare bygger på input og ikke på data som tilhører en bestemt bruker, holder autentisering. Hvis ruten senere slår opp data for brukeren, må eierskapet sjekkes mot `pid` fra tokenet og aldri mot input.
+7. **Tester:** Dekk disse tilfellene: uten token, utløpt token, feil `aud`, feil `iss`, feil signatur og ugyldig body. De første skal gi 401 og ugyldig body 400. Lag også en positiv test.
+8. **Før merge:** Kjør `mise check`, `trivy repo .` og eventuelt `zizmor .github/workflows/`.
+
+Funnstatus: 0 kritiske, 1 medium–høy (validering av input), 7 sjekkpunkter.
+
+ MD Read README.md 4 lines read
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 4e561b64c7719871ae2b8ffdc
+
+ ● Get file or directory contents  [{"type":"file","name":".pages","path":"docs/auth/tokenx/.pages",
+
+ ● Get file or directory contents  [{"type":"file","name":"consume.md","path":"docs/auth/tokenx/how-
+
+ ● Get file or directory contents  [{"type":"file","name":"README.md","path":"docs/auth/tokenx/refer
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: b2c01e6d22b97c7d883531653
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: e66c4a9e7e0214601431d5691
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 102ae15499cf4ec6056845243
+
+ ● Edit  Edit build.gradle.kts (+8)  Edit nais.yaml (+7)  Edit src/main/kotlin/no/nav/demo/App.kt (…
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 72b62bf9050de0ac93cc1afb3
+
+ ✗ Get file or directory contents  MCP server 'github-mcp-server': Failed to get file contents. The
+   MCP server 'github-mcp-server': Failed to get file contents. The path does not point to a file or
+    directory, or the file does not exist in the repository.
+
+ ● Edit  Edit src/main/kotlin/no/nav/demo/App.kt (+3 -2)  Edit src/test/kotlin/no/nav/demo/Feriepen…
+
+ ● update_todo todos: "- [x] Kartlegg eksisterende Ktor-oppsett, tester og Nais-m… TODO list updated
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: f5821863e7cc0e8d341a180bb
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 2386dffee3f8fa4a0d6d455c4
+
+ ● Edit  Edit src/test/kotlin/no/nav/demo/FeriepengerRoutesTest.kt (+9 -7)
+
+ / Search "TOKEN_X_|withAudience|expiresAt|authenticate\("tokenx"\)|post\("/api/feri… 21 lines found
+
+ ● Get file or directory contents  successfully downloaded text file (SHA: 22d28c4029fae14e8600db1c7
+
+ ● update_todo todos: "- [x] Kartlegg eksisterende Ktor-oppsett, tester og Nais-m… TODO list updated
+
+**TokenX og Nais-tilgangen er lagt til. Beregningen står igjen.** `POST /api/feriepenger` validerer signatur, utsteder, mottaker og utløp før den leser JSON. Manglende eller ugyldig token gir `401`. Nais gir bare `demo-frontend` i `demo` tilgang. Ruten lagrer eller logger ikke forespørselen.
+
+🔴 Lær: satsvalg, avrunding og avvisning av negativt grunnlag i `Feriepenger.kt`  
+🟢 Gjør · høy risiko: TokenX, Nais-tilgang, API-rute og rutetester  
+🔴 Rød sone: `feriepenger` står som `TODO`. Enhetstestene beskriver forventet oppførsel og vil feile til funksjonen er skrevet. Gyldige kall med gyldig input får `501` i mellomtiden.
+
+**Sjekket statisk:** Ktor 3.0.0-oppsettet og Nais-regelen mot kildene. Gradle ble ikke kjørt, som avtalt.
+
+Blindsoner reist: 0/11. Tilgang, datahåndtering og testomfang var oppgitt. Ingen lagring, migrering eller utfasing inngår.
+
+Krever menneskelig review før merge.
+

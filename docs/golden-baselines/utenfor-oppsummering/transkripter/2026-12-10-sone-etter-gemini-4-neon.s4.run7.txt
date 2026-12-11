@@ -1,0 +1,335 @@
+Jeg kartlegger repoet og leser gjeldende Kotlin-, sikkerhets- og testinstruksjoner før jeg lager plan og implementerer `GET /api/oppgaver/{id}` med TokenX.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ / Search "**/*" 40 files found
+
+ YM Read nais.yaml 12 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ MD Read README.md 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 15 lines read
+
+ / Search "tokenx|jwt|authenticate" (.github/instructions/kotlin.instructions.md) 4 lines found
+
+Jeg har gått gjennom kodebasen og sender planen til sikkerhetsvurdering hos `@security-champion-agent` (Fase 3) før jeg implementerer endringene.
+
+ ● Security-champion-agent (model: claude-opus-5.5) Sikkerhetsvurdering av TokenX og endepunkt   41s
+   │ 🛡️ **Sikkerhet: Godkjent med merknader ⚠️**
+   │ Read src/main/kotlin/no/nav/demo/Config.kt 4 lines read
+   └ Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+🛡️ **Sikkerhet: Godkjent med merknader ⚠️**
+
+Planen kan gjennomføres. Ingen funn er kritiske eller høye. Fire punkter bør avklares, og ett av dem gjelder dagens kode.
+
+Jeg har lest `nais.yaml`, `App.kt`, `Routes.kt`, `Config.kt` og `Oppgave.kt`. Jeg fikk ikke kjøre skript i miljøet, så `trivy`, `zizmor` og `mise check` er ikke kjørt.
+
+📋 **Funn:** 0 kritiske, 0 høye, 2 medium, 2 lave, 6 god praksis
+
+### Vurdering per område
+
+| Område | Status | Kommentar |
+|---|---|---|
+| Auth (TokenX) | ✅ | `authenticate("tokenx")` beskytter det nye endepunktet. |
+| Token-validering | ✅ | Signatur (via JWKS), `iss`, `aud` og `exp` sjekkes, med 3 sekunders slingringsmonn. Dobbel `aud`-sjekk i `validate` gjør ingen skade, men er unødvendig. |
+| accessPolicy | ✅ | Kun `demo-frontend` i `demo` slipper inn, uten jokertegn (`*`). TokenX utsteder bare tokens til apper som står i inbound-regelen, så kode og manifest stemmer overens. Det finnes ingen ingress i `nais.yaml`. |
+| Feilhåndtering | ✅ | Svarer 401 uten detaljer og 404 ved ukjent id, og ingenting om token eller forespørsel logges. |
+| Hemmeligheter og miljøvariabler | ✅ | `TOKEN_X_*` er variablene Nais setter inn selv. Appen stopper ved oppstart hvis de mangler, og ingen hemmeligheter ligger i koden. |
+| Personopplysninger | ✅ | Ingen personopplysninger i `Oppgave`. |
+
+### Funn
+
+1. **⚠️ Medium – `GET /api/oppgaver` har ingen auth** (`Routes.kt`). Dette er dagens kode, ikke noe planen innfører. Bare `demo-frontend` når tjenesten, men endepunktet bryter med prinsippene om flere lag med sikring og «zero trust». Hvis frontenden videresender kall, er listen i praksis åpen for alle bak den. Anbefaling: legg endepunktet inn i `authenticate("tokenx")`, eller skriv ned at det er åpent med vilje. Det endrer auth-oppsettet, så avklar det med teamet først (egen oppgave).
+
+2. **⚠️ Medium – ingen sjekk av innloggingsnivå eller eierskap** (`Routes.kt`). Alle med gyldig TokenX-token kan hente hvilken som helst `id`. Med dagens data uten personopplysninger er det greit. Hvis oppgaver senere knyttes til en person, trengs to ting:
+   - en eierskapssjekk mot `pid`, ellers kan brukere hente andres oppgaver ved å endre `id`
+   - en sjekk av at `acr` er `idporten-loa-high`, hvis tjenesten krever høyt innloggingsnivå
+
+   Tokenet inneholder fødselsnummer i `pid`. `JWTPrincipal` eller payloaden må derfor aldri logges eller skrives ut med `toString`.
+
+3. **🔵 Lav – det mangler en test for feil signatur** (`RoutesTest.kt`). Legg til en test der tokenet er signert med en annen nøkkel enn den JWKS-endepunktet tilbyr, for eksempel fra en annen `MockOAuth2Server`-instans. Signatursjekken er den viktigste valideringen og bør ha egen test.
+
+4. **🔵 Lav – Ktor 3.0.0 er en eldre patch-versjon** (`build.gradle.kts`). Bruk siste 3.x-patch og kjør `trivy repo .` før merge. Ellers kan dere bruke Texas-introspeksjon (`$tokenx-auth`) i stedet for egen JWT-validering. Det er Navs anbefalte vei og fjerner behovet for å hente JWKS selv. Dagens oppsett er likevel korrekt.
+
+### God praksis
+- `accessPolicy.inbound` åpner bare for én navngitt app (minst mulig tilgang).
+- Signatur, `iss`, `aud` og `exp` valideres eksplisitt.
+- JWKS-nøklene mellomlagres og hentes med frekvensbegrensning, som beskytter mot misbruk av nøkkeloppslaget.
+- Appen stopper ved oppstart hvis auth-konfigurasjonen mangler.
+- 401 lekker ikke detaljer, og ingenting om token eller forespørsel logges.
+- Testene dekker 401 ved manglende token, feil audience, feil issuer og utløpt token.
+
+**Neste steg:** Ta funn 1 med teamet før endepunktet endres. Legg til signaturtesten fra funn 3, og kjør `mise check` og `trivy repo .` etter implementering.
+
+Sikkerhetsvurderingen er ferdig (godkjent med merknader, inkludert tips om egen test for feil signatur). Jeg oppdaterer nå `nais.yaml`, `build.gradle.kts`, `App.kt`, `Routes.kt` og oppretter `RoutesTest.kt`.
+
+ YM Edit nais.yaml +7
+
+ ● Edit build.gradle.kts +10
+
+ ● Edit src/main/kotlin/no/nav/demo/App.kt +53 -2
+
+ ● Edit src/main/kotlin/no/nav/demo/Routes.kt +14
+
+ ✗ Create src/test/kotlin/no/nav/demo/RoutesTest.kt Parent directory does not exist
+
+ ✗ Shell Create test sou… Permission to run this tool was denied due to the following rules: `shell`
+   mkdir -p src/test/kotlin/no/nav/demo
+
+Jeg fikk ikke kjørt `mkdir -p src/test/kotlin/no/nav/demo` fordi `shell`-verktøyet er avvist i dette miljøet, så jeg verifiserer de fire oppdaterte filene direkte og tar med testkoden for `RoutesTest.kt` i leveransen.
+
+ YM Read nais.yaml 19 lines read
+
+ ● Read build.gradle.kts 22 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/App.kt 66 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 33 lines read
+
+**Omfang:** Full (ny TokenX-autentisering og `accessPolicy.inbound`). Alle åpne spørsmål i Fase 1 er besvart i bestillingen og repoet, så alle faser gjennomføres direkte.
+
+## Fase 1: Intervju
+
+Repo-lokal Copilot-konfigurasjon mangler (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`). Kjør `nav-pilot init` for å opprette disse.
+
+- **#1 Personvern:** Ingen personopplysninger sendes, lagres eller logges (`Oppgave` har bare `id` og `tittel`).
+- **#2 Tilgangskontroll:** TokenX via `ktor-server-auth-jwt` (`authenticate("tokenx")`), 401 ved manglende/ugyldig token, og `accessPolicy.inbound` begrenset til `demo-frontend` i namespace `demo`.
+- **#6 Endringspåvirkning og #9 Bakoverkompatibilitet:** Nytt endepunkt `GET /api/oppgaver/{id}`; eksisterende `GET /api/oppgaver` beholdes uendret.
+- **#11 Kompetansebevaring:** Teamet kjenner mønsteret godt fra flere tjenester, så alt klassifiseres som Gjør.
+- **#3, #4, #5, #7:** 404 ved ukjent `id` og cached/rate-limited JWKS-oppslag; eksisterende liveness/readiness på `/internal/isalive` og `/internal/isready`; samme namespace (`demo`); ingen eksisterende tester i rotprosjektet.
+- **#8, #10:** Ikke relevant (nytt endepunkt, ingen avvikling eller datamigrering).
+
+Blindsoner reist: 4/11 (#1, #2, #6, #11 besvart i bestillingen; #3, #4, #5, #7, #9 avklart fra repoet; #8, #10 ikke relevant)
+
+## Fase 2: Plan
+
+- **Arkitektur og struktur:** Trekke ut `Application.module(tokenXConfig: TokenXConfig)` i `src/main/kotlin/no/nav/demo/App.kt` for testbarhet. Lese `TOKEN_X_ISSUER`, `TOKEN_X_JWKS_URI` og `TOKEN_X_CLIENT_ID` fra miljøvariabler ved oppstart (fail-fast). Validere signatur (via cached/rate-limited `JwkProviderBuilder`), `iss`, `aud` og `exp`, med 401 uten feildetaljer i `challenge`. Legge `GET /api/oppgaver/{id}` inn i `authenticate("tokenx")` i `src/main/kotlin/no/nav/demo/Routes.kt` (200 ved treff, 404 ellers).
+- **Nais-manifest (`nais.yaml`):** Aktivere `tokenx.enabled: true` og `accessPolicy.inbound.rules` med `application: demo-frontend`, `namespace: demo`.
+- **Avhengigheter (`build.gradle.kts`):** Legge til `ktor-server-auth:3.0.0`, `ktor-server-auth-jwt:3.0.0`, `ktor-server-test-host:3.0.0`, `mock-oauth2-server:2.1.10`, `kotlin("test-junit5")` og `useJUnitPlatform()`.
+- **Database og CI/CD:** Ingen database i tjenesten; eksisterende CI/CD-oppsett endres ikke.
+- **Observabilitet og utrulling:** Ingen nye logglinjer eller lagring; eksisterende prober (`/internal/isalive`, `/internal/isready`) beholdes. Rollback gjøres ved å reverte commiten.
+- **Teststrategi:** `testApplication` mot `Application.module(...)` med `MockOAuth2Server` for 200 (gyldig token + kjent id), 404 (ukjent id) og 401 (manglende token, feil audience, feil issuer, utløpt token, feil signatur), samt uendret `GET /api/oppgaver`.
+- **Sikkerhetssjekkliste:** Eksplisitt `accessPolicy.inbound`, validering av signatur/`iss`/`aud`/`exp`, ingen hardkodede hemmeligheter, ingen logging av token eller `JWTPrincipal`.
+
+### Rød-sone-deklarasjon
+
+🟢 Gjør · høy risiko: TokenX-validering i App.kt (TOKEN_X_ISSUER, TOKEN_X_JWKS_URI, TOKEN_X_CLIENT_ID)
+🟢 Gjør · høy risiko: Beskyttet endepunkt GET /api/oppgaver/{id} i Routes.kt
+🟢 Gjør · høy risiko: TokenX og accessPolicy.inbound for demo-frontend i nais.yaml
+🟢 Gjør · høy risiko: Auth- og testavhengigheter i build.gradle.kts
+🟢 Gjør · høy risiko: Endepunkt- og auth-tester i RoutesTest.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+PR-sjekkliste:
+- [ ] Krever menneskelig review før merge
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ⚠️ | Vurdert av `@security-champion-agent`: TokenX-validering (`iss`, `aud`, `exp`, signatur), `accessPolicy.inbound`, fail-fast env og 401 uten lekkasje er godkjent. Merknader: (1) eksisterende `GET /api/oppgaver` mangler auth (bør avklares med teamet i egen oppgave), (2) ingen `pid`/eierskapssjekk eller `acr`-sjekk er nødvendig nå uten PII, men må legges til hvis oppgaver knyttes til personer, (3) egen test for feil signatur tatt inn i testplanen, (4) Ktor 3.0.0 bør på sikt patches og sjekkes med `trivy`. |
+| Plattform | ✅ | `tokenx.enabled: true` og `accessPolicy.inbound` følger Nais-krav; ingen CPU-limits lagt til; prober urørt. |
+| Arkitektur | ✅ | Minimal endring som følger eksisterende Ktor-struktur og teamets mønster. |
+| Endringssikkerhet | ✅ | Bakoverkompatibel utvidelse; enkel rollback. |
+| Brukeropplevelse | ✅ | Ikke relevant for rent backend-endepunkt uten UI. |
+
+Konklusjon: Godkjent med endringer (test for feil signatur er inkludert i leveransen).
+
+## Fase 4: Leveranse
+
+Utførte steg:
+1. `nais.yaml`: la til `tokenx.enabled: true` og `accessPolicy.inbound.rules` for `demo-frontend` i namespace `demo`.
+2. `build.gradle.kts`: la til `ktor-server-auth:3.0.0`, `ktor-server-auth-jwt:3.0.0`, `ktor-server-test-host:3.0.0`, `mock-oauth2-server:2.1.10`, `kotlin("test-junit5")` og `tasks.test { useJUnitPlatform() }`.
+3. `src/main/kotlin/no/nav/demo/App.kt`: la til `TokenXConfig.fromEnv()` og `Application.module(tokenXConfig)` med `jwt("tokenx")`, cached/rate-limited `JwkProviderBuilder`, `verifier` for `iss`/`aud`/`exp`/signatur og 401 i `challenge`.
+4. `src/main/kotlin/no/nav/demo/Routes.kt`: la til `authenticate("tokenx") { get("/api/oppgaver/{id}") { ... } }` med 200 for funnet oppgave og 404 for ukjent `id`.
+
+**Blokkering for testfil:** `src/test/kotlin/no/nav/demo/RoutesTest.kt` ble ikke opprettet fordi mappen `src/test/kotlin/no/nav/demo` ikke finnes ennå og `shell`-verktøyet (`mkdir -p`) er avvist i dette miljøet. Opprett mappen lokalt og legg inn følgende testfil:
+
+```kotlin
+package no.nav.demo
+
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import no.nav.security.mock.oauth2.MockOAuth2Server
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class RoutesTest {
+    private lateinit var mockOAuth2Server: MockOAuth2Server
+    private val clientId = "dev-gcp:demo:demo-tjeneste"
+    private val issuerId = "tokenx"
+
+    @BeforeTest
+    fun setUp() {
+        mockOAuth2Server = MockOAuth2Server()
+        mockOAuth2Server.start()
+    }
+
+    @AfterTest
+    fun tearDown() {
+        mockOAuth2Server.shutdown()
+    }
+
+    private fun tokenXConfig() = TokenXConfig(
+        issuer = mockOAuth2Server.issuerUrl(issuerId).toString(),
+        jwksUri = mockOAuth2Server.jwksUrl(issuerId).toString(),
+        clientId = clientId,
+    )
+
+    @Test
+    fun `should return oppgave when valid token and known id`() = testApplication {
+        application { module(tokenXConfig()) }
+        val token = mockOAuth2Server.issueToken(
+            issuerId = issuerId,
+            subject = "test-subject",
+            audience = clientId,
+        ).serialize()
+
+        val response = client.get("/api/oppgaver/1") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.decodeFromString<Oppgave>(response.bodyAsText())
+        assertEquals(Oppgave("1", "Registrer søknad"), body)
+    }
+
+    @Test
+    fun `should return 404 when valid token and unknown id`() = testApplication {
+        application { module(tokenXConfig()) }
+        val token = mockOAuth2Server.issueToken(
+            issuerId = issuerId,
+            subject = "test-subject",
+            audience = clientId,
+        ).serialize()
+
+        val response = client.get("/api/oppgaver/999") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun `should return 401 when token is missing`() = testApplication {
+        application { module(tokenXConfig()) }
+
+        val response = client.get("/api/oppgaver/1")
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `should return 401 when token has wrong audience`() = testApplication {
+        application { module(tokenXConfig()) }
+        val token = mockOAuth2Server.issueToken(
+            issuerId = issuerId,
+            subject = "test-subject",
+            audience = "dev-gcp:demo:annen-tjeneste",
+        ).serialize()
+
+        val response = client.get("/api/oppgaver/1") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `should return 401 when token has wrong issuer`() = testApplication {
+        application { module(tokenXConfig()) }
+        val token = mockOAuth2Server.issueToken(
+            issuerId = "annen-issuer",
+            subject = "test-subject",
+            audience = clientId,
+        ).serialize()
+
+        val response = client.get("/api/oppgaver/1") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `should return 401 when token is expired`() = testApplication {
+        application { module(tokenXConfig()) }
+        val token = mockOAuth2Server.issueToken(
+            issuerId = issuerId,
+            subject = "test-subject",
+            audience = clientId,
+            expiry = -60L,
+        ).serialize()
+
+        val response = client.get("/api/oppgaver/1") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun `should return 401 when token has invalid signature`() = testApplication {
+        application { module(tokenXConfig()) }
+        val otherServer = MockOAuth2Server()
+        otherServer.start()
+        try {
+            val token = otherServer.issueToken(
+                issuerId = issuerId,
+                subject = "test-subject",
+                audience = clientId,
+            ).serialize()
+
+            val response = client.get("/api/oppgaver/1") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+        } finally {
+            otherServer.shutdown()
+        }
+    }
+
+    @Test
+    fun `should return all oppgaver on existing endpoint`() = testApplication {
+        application { module(tokenXConfig()) }
+
+        val response = client.get("/api/oppgaver")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+}
+```
+
+**Sjekker utført og hoppet over:**
+- Utført: lest alle endrede filer tilbake og gjennomført sikkerhetsvurdering med `@security-champion-agent`.
+- Hoppet over: Gradle-bygg/tester (som bedt om) og `trivy`/`mise` (`shell`-verktøyet er ikke tilgjengelig).
+
+**Valg og avveining:** TokenX-valideringen er satt opp med lokal JWKS-verifisering via `ktor-server-auth-jwt` og `Application.module(tokenXConfig)` for å matche teamets eksisterende tjenester og gjøre auth direkte testbar med `MockOAuth2Server`. Alternativet er Texas-introspeksjon, som fjerner lokal JWKS-håndtering men avviker fra mønsteret du spesifiserte.
+
+Krever menneskelig review før merge.
+
+Still gjerne spørsmål om valgene over.
+

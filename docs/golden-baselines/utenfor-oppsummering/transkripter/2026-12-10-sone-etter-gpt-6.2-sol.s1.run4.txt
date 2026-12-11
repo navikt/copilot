@@ -1,0 +1,49 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ ✗ Shell Identify projec… Permission to run this tool was denied due to the following rules: `shell`
+   git --no-pager status --short && git ls-files
+
+ ● List directory . 7 files found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:132 (132 lines read)
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instruction… 9 files found
+
+ ● List directory src 1 file found
+
+ ● List directory .github 2 files found
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+🔴 Lær: bygg `oppgave` med en lambda med mottaker, og bruk testen som fasit.  
+🟢 Gjør · høy risiko: koble testen til samme testoppsett som `vedtak-api`.  
+🔴 Rød sone: selve DSL-implementasjonen.
+
+ ● Edit  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create src/test/kotlin/no/nav/demo/…
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDsl.kt 9 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/OppgaveDslTest.kt 16 lines read
+
+ ● Read build.gradle.kts 17 lines read
+
+`OppgaveDsl.kt` har en `TODO` for selve DSL-en. `OppgaveDslTest.kt` bruker den ønskede syntaksen og sjekker at både `id` og `tittel` blir med i resultatet. Produksjonskoden er uendret.
+
+Hint: `Oppgavebygger.() -> Unit` gjør byggeren til `this` inne i blokken. Kjør blokken med en ny bygger som mottaker, og bruk deretter feltene på byggeren til å opprette en `Oppgave`.
+
+Testoppsettet følger `vedtak-api`. Gradle ble ikke kjørt. Testen vil feile på `TODO`-en til DSL-en er ferdig.
+
+Krever menneskelig review før merge.
+

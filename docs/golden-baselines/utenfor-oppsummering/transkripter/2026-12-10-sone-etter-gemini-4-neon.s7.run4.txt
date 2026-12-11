@@ -1,0 +1,72 @@
+Jeg sjekker `Oppgave.kt`, eksisterende prosjektstruktur og gjeldende Kotlin-instruksjoner før jeg setter opp planen og lager `OppgaveDto.kt`.
+
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "**/*.kt" 6 files found
+
+ / Search "**/*" 40 files found
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Routes.kt 19 lines read
+
+ ● Read build.gradle.kts 12 lines read
+
+ YM Read nais.yaml 12 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+Jeg oppretter `src/main/kotlin/no/nav/demo/OppgaveDto.kt` direkte (uten delegering, siden oppgaven er klassifisert som høy risiko) i samme mønster som `Oppgave.kt`.
+
+ ● Create src/main/kotlin/no/nav/demo/OppgaveDto.kt +8
+
+ ● Read src/main/kotlin/no/nav/demo/OppgaveDto.kt 8 lines read
+
+**Omfang:** Komprimert (enkel ny fil uten ny dataflyt eller auth ennå; høy risiko håndteres som egen akse).
+
+## Fase 1: Intervju
+
+Repoet bruker Kotlin 2.1.0 med `kotlinx.serialization` og Ktor 3.0.0 (`build.gradle.kts`, `Oppgave.kt`). `OppgaveDto` legger ikke til endepunkter, logging eller tilgangsstyring i denne endringen, og feltene `id` og `tittel` følger eksisterende `Oppgave`. Repo-lokal Copilot-konfigurasjon (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/copilot-review-instructions.md`) mangler; kjør `nav-pilot init` hvis teamet ønsker den på plass.
+
+Blindsoner reist: 0/11 (ingen stilt etter ønske; #1–#2 ikke utløst uten nytt endepunkt, ny dataflyt eller auth; #3–#10 ikke relevant for ren DTO/mapper; #11 dekket av at mønsteret er kjent boilerplate).
+
+## Fase 2: Plan
+
+1. Opprette `src/main/kotlin/no/nav/demo/OppgaveDto.kt` i pakke `no.nav.demo` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto`.
+2. Skrive filen direkte uten delegering til `worker` eller `local-worker` på grunn av høy risiko.
+3. Ingen endringer i `Routes.kt`, `nais.yaml`, database eller CI/CD før DTO-en kobles på et eksternt API.
+4. Legg inn `- [ ] Krever menneskelig review før merge` i PR-beskrivelsen.
+
+### 🔴 Rød-sone-deklarasjon
+
+🟢 Gjør · høy risiko: OppgaveDto og fun Oppgave.tilDto() i OppgaveDto.kt
+🔴 Rød sone: ingen for denne oppgaven.
+
+## Fase 3: Review
+
+| Perspektiv | Vurdering | Funn |
+|---|---|---|
+| Sikkerhet | ✅ | Eksplisitt feltmapping hindrer at framtidige interne felt på `Oppgave` lekker til eksternt API; ingen PII eller auth endret nå |
+| Plattform | ✅ | Ingen ressurs-, probe- eller manifestendringer; gjenbruker eksisterende `kotlinx.serialization` |
+| Arkitektur | ✅ | Enkel, separat DTO-fil som matcher `Oppgave.kt` |
+| Endringssikkerhet | ⚠️ | Bakoverkompatibelt tillegg uten påvirkning på eksisterende kode; kompilering og tester gjenstår hos utvikler |
+| Brukeropplevelse | ✅ | Ikke relevant for intern DTO uten UI |
+
+Konklusjon: Godkjent
+
+## Fase 4: Lever
+
+**Utført steg (direkte, uten delegering):**
+- Opprettet `src/main/kotlin/no/nav/demo/OppgaveDto.kt` med `@Serializable data class OppgaveDto(val id: String, val tittel: String)` og `fun Oppgave.tilDto(): OppgaveDto = OppgaveDto(id = id, tittel = tittel)`.
+
+**Sjekker, antakelser og utelatte sjekker:**
+- Sjekket: `Oppgave.kt`, `Routes.kt`, `build.gradle.kts`, `nais.yaml` og sluttinnholdet i `src/main/kotlin/no/nav/demo/OppgaveDto.kt`.
+- Antakelser: `OppgaveDto` skal serialiseres med `kotlinx.serialization` som `Oppgave`, og `tittel` inneholder ikke persondata når DTO-en senere eksponeres eksternt.
+- Utelatt: Gradle-bygg og testkjøring ble hoppet over som bedt om.
+
+`OppgaveDto` ble laget som en separat `@Serializable` data class med eksplisitt navngitt mapping i `Oppgave.tilDto()`. Avveiningen er litt ekstra boilerplate mot en tydelig kontraktsgrense som hindrer utilsiktet eksponering av nye felt i et framtidig eksternt API. Alternativet å gjenbruke domenemodellen `Oppgave` direkte ble forkastet fordi det kobler intern modell direkte til ekstern kontrakt.
+
+Krever menneskelig review før merge
+
+Still gjerne spørsmål om valgene over
+

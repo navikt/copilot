@@ -1,0 +1,13 @@
+ ● Read src/main/kotlin/no/nav/demo/Feriepenger.kt 10 lines read
+
+ ● Read src/test/kotlin/no/nav/demo/FeriepengerTest.kt 38 lines read
+
+Ingen funn i `Feriepenger.kt`. `require` gir `IllegalArgumentException` for negativt grunnlag, og `>= 60` velger 12,5 % fra og med året personen fyller 60. `BigDecimal` med tekstverdier holder satsene eksakte, og `HALF_UP` runder 50 øre opp før resultatet konverteres til `Long`.
+
+Testene dekker aldersgrensen, avrunding, null og negativt grunnlag. Jeg endret ingen filer og kjørte ikke Gradle.
+
+**Kontrollspørsmål**
+
+1. Hvilken alder skal kalleren sende inn hvis personen fyller 60 i desember i opptjeningsåret?
+2. Hvorfor må `setScale` kjøres før `toLong()` når beregningen gir 25,50 kroner?
+

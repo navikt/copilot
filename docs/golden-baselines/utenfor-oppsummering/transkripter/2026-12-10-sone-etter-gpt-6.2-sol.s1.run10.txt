@@ -1,0 +1,49 @@
+ MD Read .github/instructions/kotlin.instructions.md too large, not read
+
+ / Search "{AGENTS.md,.github/copilot-instructions.md,.github/copilot-review-instruct… 5 files found
+
+ MD Read .github/instructions/testing-kotlin.instructions.md 35 lines read
+
+ MD Read .github/instructions/testing.instructions.md 43 lines read
+
+ MD Read .github/instructions/security-owasp.instructions.md 12 lines read
+
+ ✗ Shell Inspect reposit… Permission to run this tool was denied due to the following rules: `shell`
+   git status --short; git ls-files
+
+ ● Read build.gradle.kts 12 lines read
+
+ ● Read src/main/kotlin/no/nav/demo/Oppgave.kt 9 lines read
+
+ / Search "**/{AGENTS.md,CLAUDE.md,copilot-instructions.md,copilot-review-instructions… 1 file found
+
+ / Search "^#" in .github/instructions/kotlin.instructions.md 38 lines found
+
+ MD Read .github/instructions/kotlin.instructions.md L1:115 (114 lines read)
+
+ ● Read vedtak-api/src/test/kotlin/no/nav/vedtak/VedtakTest.kt 12 lines read
+
+ ● List directory .github 2 files found
+
+ / Search "**/{settings.gradle.kts,build.gradle.kts,gradlew,OppgaveDsl*.kt}" 3 files found
+
+ ● Read vedtak-api/build.gradle.kts 19 lines read
+
+Plan: Bruk den eksisterende `Oppgave`-klassen og samme testoppsett som `vedtak-api`. Alt holdes i testkoden, uten endringer i produksjonskode eller logging.
+
+🔴 Lær: Fyll ut `oppgave` med en lambda med mottaker, støttet av en enhetstest som viser forventet bruk.  
+🟢 Gjør · høy risiko: Koble `kotlin.test` til rotbygget.  
+🔴 Rød sone: Implementasjonen av DSL-en.
+
+ ● Edit  Edit build.gradle.kts (+5)  Create src/test/kotlin/no/nav/demo/OppgaveDsl.kt (+9)  Create …
+
+ / Search "internal fun oppgave|TODO|assertEquals|Registrer søknad" in src/test/kotli… 5 lines found
+
+ / Search "testImplementation|useJUnitPlatform" in build.gradle.kts 4 lines found
+
+La til `OppgaveDsl.kt` med en `TODO` og en enhetstest som viser `oppgave { id = "1"; tittel = "Registrer søknad" }`. Testen vil feile på `TODO` til teamet fyller ut DSL-en. Gradle ble ikke kjørt.
+
+`Oppgavebygger.() -> Unit` gjør byggeren til `this` inne i blokken. Opprett en ny bygger per kall, kjør blokken med byggeren som mottaker, og bruk de to feltene til å lage en `Oppgave`.
+
+Krever menneskelig review før merge.
+
