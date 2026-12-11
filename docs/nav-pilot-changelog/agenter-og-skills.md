@@ -2,6 +2,10 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-11
+
+- Start `/security-triage` i Copilot for å prioritere sikkerhetsarbeidet i teamets repoer og Nais-tjenester. Rapporten viser hvilke tiltak som løser flere funn, hva teamet mangler innsyn i, og hvordan dere kan bekrefte at et tiltak har virket.
+
 ## 2026-12-10
 
 - Skillen `mcp-server-authoring` har en sjekkliste for Git-utrulling av fleet-filer i `.nais/fleet/`: hvor filene ligger, hvilke YAML-regler CI avviser, workflow-linjen og når en endring må godkjennes i /fleet.
@@ -17,7 +21,6 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 - Kjent begrensning: med `gemini-4-neon` deler agenten iblant en auth-oppgave i en høy og en lav celle. Med standardmodellen `gpt-6.2-sol` skjedde det ikke i testene.
 
 - 30 skills har fått en beskrivelse som sier både hva skillen gjør og når agenten skal bruke den («Bruk når …»). Viktige nøkkelord står også på engelsk, slik at agenten finner riktig skill også når du skriver engelsk. Det gjelder blant annet `nais`, `nav-troubleshoot` og `conventional-commit`.
-- Start `/security-triage` i Copilot for å prioritere sikkerhetsarbeidet i teamets repoer og Nais-tjenester. Rapporten viser hvilke tiltak som løser flere funn, hva teamet mangler innsyn i, og hvordan dere kan bekrefte at et tiltak har virket.
 - `security-owasp`, `security-review` og `playwright-testing` har også fått en «Bruk når …»-beskrivelse. Teksten sier hva skillen ikke er for: `playwright-testing` lastes ikke for Cypress-tester, `security-owasp` ikke for oppgradering av npm-pakker, og `security-review` gjelder bare sjekk av endringer før merge (#3909).
 
 ## 2026-12-09

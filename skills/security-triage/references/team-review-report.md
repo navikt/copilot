@@ -1,6 +1,6 @@
 # Team review report
 
-Write in the team's language. Put the recommended decision on the first screen. A short report can use the same table for evidence and coverage. The [worked example](example-report.md) shows one way to do this.
+Write in the user's language. Put the recommended decision on the first screen. A short report can use the same table for evidence and coverage. The [worked example](example-report.md) shows one way to do this.
 
 ## Scope and priorities
 

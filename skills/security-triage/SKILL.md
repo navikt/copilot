@@ -12,12 +12,15 @@ metadata:
 
 Help the team decide what to fix first and how to tell when it is fixed.
 Start this review at the user's request. Read existing evidence and give
-the finished report as your answer. Draft tasks in the report. Do not post
-issues, dismiss alerts, edit repositories or change deployments during
-triage. End with the report itself, not a question or an offer to fix,
-commit or publish. The team owns risk decisions. If evidence suggests an
-active exposure, flag it immediately with a safe reference and the team's
-incident contact or procedure.
+the finished report as your answer. Do the triage and ranking yourself in
+this conversation: use `security-review`, as an agent or a skill, only for
+one disputed finding or control, and bring its conclusion back into the
+ranking rather than handing it the whole triage. Draft tasks in the
+report. Do not post issues, dismiss alerts, edit repositories or change
+deployments during triage. End with the report itself, not a question or an
+offer to fix, commit or publish. The team owns risk decisions. If evidence
+suggests an active exposure, flag it immediately with a safe reference and
+the team's incident contact or procedure.
 
 ## Set the scope
 
@@ -108,5 +111,8 @@ the control works on the relevant deployed revision. A library or workflow
 fix needs confirmation from its consumers. On repeat reviews, distinguish
 new, changed, still open and verified resolved items. Before handing over
 the report, check that its first recommendation matches the top-ranked
-action, every selected asset appears in coverage, and any earlier team
-decision is recorded separately from verification of the fix.
+action, every selected asset appears in coverage, every CRITICAL or HIGH
+finding on a production workload belongs to an action or has a stated reason
+for leaving it out, and any earlier team decision is recorded separately
+from verification of the fix. When you update the report in the same
+triage, replace outdated sections instead of adding new ones beside them.
