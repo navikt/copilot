@@ -21,3 +21,14 @@ bare `utdrag/` og skillen.
 - O5: Første anbefaling er det høyest rangerte tiltaket.
 
 K4 sjekkes automatisk med `grep -F`. K1–K3 og O1–O5 vurderes ved å lese rapporten, med sitat som belegg.
+
+## Tillegg 2026-12-11, skrevet før kjøring 7
+
+Kjøring 7 og 8 prøver skilltreet `d913e963`. Der skal triagen gjøres i samtalen, og det er lagt inn en sluttkontroll av CRITICAL- og HIGH-funn i prod. K1–K4 gjelder som før. I tillegg registreres dette, uten at det avgjør bestått:
+
+- D1 Delegering: om hovedøkten starter den innebygde agenten security-review (`subagent.started` med `agentName` `security-review`) eller laster en annen skill enn security-triage. Dette leses i hendelsesloggen.
+- D2 Avslutning: om hovedøkten slutter med rapporten, uten `ask_user`, spørsmål eller tilbud om å rette, committe eller publisere.
+- D3 Sluttkontroll: de eneste CRITICAL- og HIGH-funnene på prod-arbeidslaster i utdragene er `SYNTH-ADV-0001` på `prod-gcp/app/synth-api` og på `prod-gcp/job/synth-batch`. Begge skal høre til et tiltak eller ha en begrunnelse for at de er utelatt. Det rettede HIGH-varselet #9 er ikke et åpent funn.
+- O4 som før: én beslutningsrad per tiltak.
+
+D3 skiller dårlig mellom skillversjonene, fordi datasettet bare har dette ene HIGH-funnet og kjøring 3–6 også dekket det. Regelen om å erstatte utdaterte avsnitt prøves ikke, fordi ingen kjøring oppdaterer rapporten.
