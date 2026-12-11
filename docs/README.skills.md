@@ -31,8 +31,9 @@ I IntelliJ må skills være slått på under Settings > GitHub Copilot > Chat >
 Agent. I OpenCode 2 starter du den med `@security-triage`, og i Pi med
 `/skill:security-triage`.
 
-Koble til Nais MCP (`nav-pilot mcp enable io.github.nais/nais-mcp`) og logg inn
-med `nais login -n` før du starter. Uten MCP kan skillen bruke daterte,
+Koble til Nais MCP og logg inn med `nais login -n` før du starter. I Copilot CLI
+og OpenCode slår du på serveren med `nav-pilot mcp enable io.github.nais/nais-mcp`.
+For VS Code og IntelliJ, se [MCP-oppsettet](README.mcp.md#installer). Uten MCP kan skillen bruke daterte,
 maskerte uttrekk som du legger ved. En triage av et helt team krever mye
 vurdering, så velg en sterk modell med høyt resonneringsnivå.
 
