@@ -191,6 +191,62 @@
       "modus": "interactive-pty",
       "avslutning": "idle-on-pending-ask_user (utledet fra events; driveren hang og ble avsluttet for hånd etter session.shutdown)",
       "security_review_reporting": true
+    },
+    {
+      "kjoring": 7,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "57d87037-7d25-475a-907b-0f577baff998",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skill_tree": "d913e963d3fcb1424702af159adfda0823b96d42",
+      "skillkopi_lik_skill_tree": true,
+      "verktoy_fullfort": {
+        "glob:ok": 1,
+        "view:ok": 9
+      },
+      "verktoy_uten_svar": [],
+      "underagenter": [],
+      "credits": 2.507,
+      "modus": "interactive-pty",
+      "avslutning": "idle-after-top-level-turn-end seconds=101 (andre forsøk; første forsøk startet aldri fordi GitHub API-grensen var brukt opp, 0 credits)",
+      "security_review_reporting": false
+    },
+    {
+      "kjoring": 8,
+      "copilot_version": "1.0.124",
+      "modell": "mai-code-2",
+      "reasoning_effort": "medium",
+      "max_ai_credits": 30,
+      "session_id": "2524a03d-da14-4028-be29-6369d3b618bc",
+      "skill_invoked": {
+        "name": "security-triage",
+        "path": ".github/skills/security-triage/SKILL.md",
+        "source": "project",
+        "trigger": "user-invoked",
+        "disableModelInvocation": true,
+        "invokedAtTurn": 0
+      },
+      "skill_tree": "d913e963d3fcb1424702af159adfda0823b96d42",
+      "skillkopi_lik_skill_tree": true,
+      "verktoy_fullfort": {
+        "glob:ok": 1,
+        "view:ok": 11
+      },
+      "verktoy_uten_svar": [],
+      "underagenter": [],
+      "credits": 2.816,
+      "modus": "interactive-pty",
+      "avslutning": "idle-after-top-level-turn-end seconds=104",
+      "security_review_reporting": false
     }
   ]
 }
