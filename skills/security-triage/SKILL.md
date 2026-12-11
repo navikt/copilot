@@ -53,7 +53,9 @@ if an inventory ends early.
   lack a specific queue or workload. Keep the asset in the review, name the gap
   and continue with available evidence. Ask for an existing dated, prefiltered
   extract when needed. Keep raw alerts, secrets and personal data out of
-  the model input as well as the report.
+  the model input as well as the report. Read access does not decide which
+  data may reach a model or a delegated agent. Follow the reading rules here
+  and the repository's and Nav's policy for approved models.
 - Record the source, date, environment and revision or digest behind each
   claim. Distinguish current complete results, partial or stale results,
   inaccessible sources and inapplicable checks. Report zero only after
@@ -61,10 +63,12 @@ if an inventory ends early.
 - In a general review, use the [manual checks](references/manual-checks.md)
   to examine controls even where scanners are quiet. Spend the deeper review
   on paths that could change the priorities. Mark assets that received only
-  a queue check. For one disputed control, use the approach in
-  `appsec-advisory` if available. Give it the claim, revision and safe evidence.
-  Bring its conclusion and limits back into this ranking. If it is unavailable,
-  inspect the cited artifacts directly or record what the owner needs to verify.
+  a queue check. Delegate only when the answer could change the order, and
+  send one narrow question about one finding or control to `security-review`
+  or `appsec-advisory`. Give it the claim, revision and safe evidence. Ask for
+  a short conclusion with the evidence it rests on, and bring that and its
+  limits back into this ranking. If neither is available, inspect the cited
+  artifacts directly or record what the owner needs to verify.
 
 ## Rank fixes
 
@@ -76,10 +80,11 @@ if an inventory ends early.
    common cause to the base layer, lockfile, shared workflow or control in
    each affected asset. If compilers, bundlers or test packages are in a
    production image, the likely fix is to remove them from the runtime
-   layer, not to upgrade each package. For a migration, check which paths
-   it would remove and which would remain. Derive counts from the matching
-   rows. Keep alerts, PRs, image findings and affected workloads in separate
-   totals.
+   layer, not to upgrade each package. Name each such package for each
+   digest, and keep packages that need an upgrade in a separate action. For
+   a migration, check which paths it would remove and which would remain.
+   Derive counts from the matching rows. Keep alerts, PRs, image findings
+   and affected workloads in separate totals.
 3. Weigh impact, exposure, observed controls and available fixes. Try to
    disprove the leading claim against the resolved version, a relevant test
    or the deployed configuration. KEV lists vulnerabilities known to have
@@ -102,7 +107,8 @@ owner and date, and a verifiable acceptance criterion. Link existing work.
 If the fix is unknown, propose the smallest check that would settle it.
 If a fix is unavailable, propose containment or a dated reassessment.
 In a team report, include a row for each proposal so the team can record its
-decision in the meeting. Translate the headings and status. Start new rows as:
+decision in the meeting. Translate every heading, column and status, for
+example `Undecided` to `Ikke besluttet` in Norwegian. Start new rows as:
 
 ```text
 | Action ID | Team decision | Owner | Date | Rationale |
@@ -117,12 +123,13 @@ fix needs confirmation from its consumers. On repeat reviews, distinguish
 new, changed, still open and verified resolved items. Before handing over
 the report, check that its first recommendation matches the top-ranked
 action and every selected asset appears in coverage. Every CRITICAL or HIGH
-finding for a production workload belongs to an action or has a stated
-reason for leaving it out. Within the sources in scope, this covers its
-image, Dependabot alerts with runtime or unknown scope, and code scanning
-of its source repository. Mark sources outside the scope as excluded, not
-as checked. Each grouped action names the direct dependency or image layer
-that brings the package in, or says that it is unknown. Record any earlier
-team decision separately from verification of the fix. When you update the
-report in the same triage, replace outdated sections instead of adding new
-ones beside them.
+finding for a production workload has a row in the report's reconciliation,
+with an action or a stated reason for leaving it out. Within the sources in
+scope, this covers its image and the Dependabot and code scanning alerts of
+its source repository, including development, test and mock code. Mark
+sources outside the scope as excluded, not as checked. Each grouped action
+names the direct dependency or image layer that brings the package in, or
+says that it is unknown. Every control item that is unchecked or does not
+hold belongs to an action. Record any earlier team decision separately from
+verification of the fix. When you update the report in the same triage,
+replace outdated sections instead of adding new ones beside them.

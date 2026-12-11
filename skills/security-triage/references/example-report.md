@@ -2,7 +2,7 @@
 
 Fictional example. All names, findings, source IDs and dates are invented to show the [report format](team-review-report.md). Write a real report in the user's language.
 
-**Update the base image used by both `merkeverk-api` and `merkeverk-jobb`.** In production, both have version 2.1 of `eksempel-lib`, affected by advisory EX-1. One change in the shared build file can fix both. Rollout and a fresh scan must be confirmed for each of them.
+**Update the base image used by both `merkeverk-api` and `merkeverk-jobb`.** In production, both have version 2.1 of `eksempel-lib`, affected by the HIGH advisory EX-1. One change in the shared build file can fix both. Rollout and a fresh scan must be confirmed for each of them.
 
 The team asked for a review of its two repositories and the production environment. The team's maintenance list and Nais overview agreed on the repositories and the two workloads. Both workloads process personal data. All sources below were read on 3 November. This is the first review.
 
@@ -25,13 +25,26 @@ The first action has two confirmed matches in production. Whether the affected f
 | 3 · Test tool | Undecided | | | |
 | 4 · Code scanning | Undecided | | | |
 
+## CRITICAL and HIGH reconciliation
+
+All rows come from `merkeverk-tjenester`, which builds both production workloads.
+
+| Finding | Source | Workload and digest | Severity | Bucket | Evidence | Action or reason for omission |
+|---|---|---|---|---|---|---|
+| EX-1 | Nais N1 | `merkeverk-api`, IMG-A | HIGH | In production | The scan and package list of IMG-A show version 2.1. | Action 1 |
+| EX-1 | Nais N1 | `merkeverk-jobb`, IMG-B | HIGH | In production | The scan and package list of IMG-B show version 2.1. | Action 1 |
+| CS-3 | Code scanning, G1 | `merkeverk-api`, IMG-A | HIGH | Not in production or development scope | The alert is in a test helper. The build file at R1 leaves test sources out of the runtime artifact. | Omitted: test code. Reopen if the build starts packaging test sources. |
+| CS-3 | Code scanning, G1 | `merkeverk-jobb`, IMG-B | HIGH | Not in production or development scope | As for IMG-A. | As for IMG-A. |
+
+Four rows, from advisory EX-1 in two image scans and one code scanning alert: two in production, two not in production or development scope and none unknown. `merkeverk-format` builds no production workload, so its alert EX-2 is not in this table. Action 3 covers it.
+
 ## Coverage
 
-GitHub extract G1 covers all pages of open alerts in the accessible queues. A previously fixed dependency alert in `merkeverk-format` is left out of the count. The dependency graph and secret scanning were up to date for both repositories. The latest code analysis of `merkeverk-tjenester` completed at R1 and covered both workloads. The PR column counts open Dependabot PRs.
+GitHub extract G1 covers all pages of open alerts in the accessible queues. A previously fixed dependency alert in `merkeverk-format` is left out of the count. The dependency graph and secret scanning were up to date for both repositories. The latest code analysis of `merkeverk-tjenester` completed at R1 and covered both workloads. The PR column counts open Dependabot PRs. For `merkeverk-tjenester`, a weekly scheduled workflow rebuilds both images, and both were last rolled out on 1 November. Whether Dependabot security updates are enabled is unknown, because reading the setting needs admin access.
 
 | Repository | Dependency alerts | Code scanning | Masked secret alerts | PRs |
 |---|---:|---|---:|---:|
-| `merkeverk-tjenester` | 0 | 0 | 0 | 0 |
+| `merkeverk-tjenester` | 0 | 1 (CS-3, test code) | 0 | 0 |
 | `merkeverk-format` | 1 (EX-2) | No read access | 0 | 1 (#8) |
 
 Nais extract N1 shows completed scans of the two digests running in production. The digests have short names in the example.
@@ -42,6 +55,13 @@ Nais extract N1 shows completed scans of the two digests running in production. 
 | `merkeverk-tjenester` | `merkeverk-jobb` | IMG-B | 1 (EX-1) |
 | `merkeverk-format` | Library without its own deployment | – | Not applicable |
 
-**Independent check.** In the API at R1, the read operation checks ownership. The test for that revision shows a denial for a different owner. For the job, the review covered build and scan only. Action 2 covers the controls not checked in the API and the job. The rest of the library code awaits review.
+**Independent checks.** Each workload has one check item for access control and one for logging of personal data. For the job, the review covered build and scan only. The rest of the library code awaits review.
+
+| Workload | Control | Result | Evidence or next check |
+|---|---|---|---|
+| `merkeverk-api` | Access control | Held | At R1, the read operation checks ownership. The test for that revision shows a denial for a different owner. |
+| `merkeverk-api` | Logging of personal data | Unchecked | Action 2: a test or log configuration showing that personal data fields stay out of the log output. |
+| `merkeverk-jobb` | Access control | Unchecked | Action 2: a test showing a denial for a different owner's record. |
+| `merkeverk-jobb` | Logging of personal data | Unchecked | Action 2: as for the API. |
 
 **Ownership to clarify.** The team has GitHub access to `merkeverk-lab`. The repository is outside the numbers above. The maintainer can clarify who is responsible.

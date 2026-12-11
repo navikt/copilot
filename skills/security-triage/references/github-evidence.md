@@ -44,9 +44,9 @@ unknown. Use historical states separately when following up earlier decisions.
 
 | Source | Evidence to keep |
 |---|---|
-| Dependabot alerts | Advisory ID or alias, ecosystem, package, manifest, affected range and available fix. Record `dependency.scope` (`runtime`, `development` or missing) and `dependency.relationship`. Treat a missing scope as possibly runtime. Look up the resolved version and dependency path in the lockfile, dependency graph or build records. Separate application, build and test uses. |
+| Dependabot alerts | Advisory ID or alias, ecosystem, package, manifest, affected range and available fix. Record `dependency.scope` (`runtime`, `development` or missing) and `dependency.relationship`. Treat a missing scope as possibly runtime. A `development` scope counts as development unless a package list puts the affected version in the image. Look up the resolved version and dependency path in the lockfile, dependency graph or build records. Separate application, build and test uses. |
 | Open Dependabot PRs | Count open PRs by the Dependabot app once per repository. Keep PR numbers, creation dates and proposed updates. A grouped PR can address several alerts. Match the package, manifest and fixed version before linking them. Routine updates also appear here. |
-| Code scanning | Record the rule, tool, affected path and revision. Rank by `rule.security_severity_level` (`critical`, `high`, `medium`, `low`). `rule.severity` (`error`, `warning`, `note`) describes the rule, not the security risk, so do not use it to select or rank alerts. In a list request, `severity=critical` and `severity=high` filter on security severity. Check the last successful applicable analysis, configuration and language coverage. An uploaded image scan can repeat a Nais finding. |
+| Code scanning | Record the rule, tool, affected path and revision. Rank by `rule.security_severity_level` (`critical`, `high`, `medium`, `low`). `rule.severity` (`error`, `warning`, `note`) describes the rule, not the security risk, so do not use it to select or rank alerts. List every open `critical` and `high` alert, including those in test, mock and fixture paths. In a list request, `severity=critical` and `severity=high` filter on security severity. Check the last successful applicable analysis, configuration and language coverage. An uploaded image scan can repeat a Nais finding. |
 | Secret scanning | Read only masked metadata. The GitHub REST endpoints support `hide_secret=true`. Require masking before retrieval on every list, pagination and detail request. If the reader cannot guarantee this, leave the queue unread or use an already masked extract. Before the result reaches the model, select only alert ID, type, state and GitHub’s `validity` (`active`, `inactive` or `unknown`). Treat missing validity as `unknown`. |
 
 Use successful, current, fully paginated reads for exact counts. If retrieval
@@ -66,13 +66,15 @@ incident route. For unknown validity, ask the owner to assess the exposure.
 Use GitHub's recorded validity throughout. Never test a credential.
 
 For each repository that builds a production workload, check its build
-hygiene: when its production images were last rebuilt and rolled out,
-whether Dependabot security updates are enabled, and the age of the oldest
-open Dependabot PR. A Nais deployment records the rollout time. The build
-time comes from build records. Reading the security update setting
+hygiene: how often its production images are rebuilt and when they were
+last rolled out, whether Dependabot security updates are enabled, and the
+age of the oldest open Dependabot PR. A scheduled workflow trigger or the
+build history shows the rebuild cadence. A Nais deployment records the
+rollout time. Reading the security update setting
 (`GET /repos/{owner}/{repo}/automated-security-fixes`) needs admin read
-access. Record an unavailable fact as a gap. Propose an action when stale
-images, disabled updates or an old PR queue explain findings or gaps.
+access. Report each fact for each such repository, and write unknown for
+one you could not read. Propose an action when stale images, disabled
+updates or an old PR queue explain findings or gaps.
 
 [Dependabot alerts](https://docs.github.com/en/rest/dependabot/alerts)
 · [Code scanning](https://docs.github.com/en/rest/code-scanning/code-scanning)
