@@ -68,9 +68,9 @@ Use GitHub's recorded validity throughout. Never test a credential.
 For each repository that builds a production workload, check its build
 hygiene: how often its production images are rebuilt and when they were
 last rolled out, whether Dependabot security updates are enabled, and the
-age of the oldest open Dependabot PR. A scheduled workflow trigger or the
-build history shows the rebuild cadence. A Nais deployment records the
-rollout time. Reading the security update setting
+age of the oldest open Dependabot PR. A scheduled workflow trigger shows
+the planned rebuild cadence, and successful build records show the observed
+one. Report them separately. A Nais deployment records the rollout time. Reading the security update setting
 (`GET /repos/{owner}/{repo}/automated-security-fixes`) needs admin read
 access. Report each fact for each such repository, and write unknown for
 one you could not read. Propose an action when stale images, disabled

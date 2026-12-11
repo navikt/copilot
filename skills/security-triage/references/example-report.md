@@ -36,11 +36,11 @@ All rows come from `merkeverk-tjenester`, which builds both production workloads
 | CS-3 | Code scanning, G1 | `merkeverk-api`, IMG-A | HIGH | Not in production or development scope | The alert is in a test helper. The build file at R1 leaves test sources out of the runtime artifact. | Omitted: test code. Reopen if the build starts packaging test sources. |
 | CS-3 | Code scanning, G1 | `merkeverk-jobb`, IMG-B | HIGH | Not in production or development scope | As for IMG-A. | As for IMG-A. |
 
-Four rows, from advisory EX-1 in two image scans and one code scanning alert: two in production, two not in production or development scope and none unknown. `merkeverk-format` builds no production workload, so its alert EX-2 is not in this table. Action 3 covers it.
+Four rows: two in production, two not in production or development scope and none unknown. Behind them are two image findings of EX-1, one per digest, and one code scanning alert. `merkeverk-format` builds no production workload, so its alert EX-2 has no row. Action 3 covers it.
 
 ## Coverage
 
-GitHub extract G1 covers all pages of open alerts in the accessible queues. A previously fixed dependency alert in `merkeverk-format` is left out of the count. The dependency graph and secret scanning were up to date for both repositories. The latest code analysis of `merkeverk-tjenester` completed at R1 and covered both workloads. The PR column counts open Dependabot PRs. For `merkeverk-tjenester`, a weekly scheduled workflow rebuilds both images, and both were last rolled out on 1 November. Whether Dependabot security updates are enabled is unknown, because reading the setting needs admin access.
+GitHub extract G1 covers all pages of open alerts in the accessible queues. A previously fixed dependency alert in `merkeverk-format` is left out of the count. The dependency graph and secret scanning were up to date for both repositories. The latest code analysis of `merkeverk-tjenester` completed at R1 and covered both workloads. The PR column counts open Dependabot PRs. For `merkeverk-tjenester`, a weekly scheduled workflow is set to rebuild both images, and the build records show successful weekly rebuilds. Both images were last rolled out on 1 November. The repository has no open Dependabot PRs, so the age of the oldest does not apply. Whether Dependabot security updates are enabled is unknown, because reading the setting needs admin access.
 
 | Repository | Dependency alerts | Code scanning | Masked secret alerts | PRs |
 |---|---:|---|---:|---:|
@@ -60,8 +60,8 @@ Nais extract N1 shows completed scans of the two digests running in production. 
 | Workload | Control | Result | Evidence or next check |
 |---|---|---|---|
 | `merkeverk-api` | Access control | Held | At R1, the read operation checks ownership. The test for that revision shows a denial for a different owner. |
-| `merkeverk-api` | Logging of personal data | Unchecked | Action 2: a test or log configuration showing that personal data fields stay out of the log output. |
-| `merkeverk-jobb` | Access control | Unchecked | Action 2: a test showing a denial for a different owner's record. |
-| `merkeverk-jobb` | Logging of personal data | Unchecked | Action 2: as for the API. |
+| `merkeverk-api` | Logging of personal data | Unchecked | Action 2: a test that sends a synthetic record through the read operation and shows that the configured log output leaves out its personal data fields. |
+| `merkeverk-jobb` | Access control | Unchecked | Action 2: a test showing that the job's record lookup denies a record belonging to a different owner. |
+| `merkeverk-jobb` | Logging of personal data | Unchecked | Action 2: a test that runs the job on a synthetic record and shows that the configured log output leaves out its personal data fields. |
 
 **Ownership to clarify.** The team has GitHub access to `merkeverk-lab`. The repository is outside the numbers above. The maintainer can clarify who is responsible.
