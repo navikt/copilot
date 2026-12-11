@@ -32,10 +32,13 @@ Agent. I OpenCode 2 starter du den med `@security-triage`, og i Pi med
 `/skill:security-triage`.
 
 Koble til Nais MCP og logg inn med `nais login -n` før du starter. I Copilot CLI
-og OpenCode slår du på serveren med `nav-pilot mcp enable io.github.nais/nais-mcp`.
-For VS Code og IntelliJ, se [MCP-oppsettet](README.mcp.md#installer). Uten MCP kan skillen bruke daterte,
-maskerte uttrekk som du legger ved. En triage av et helt team krever mye
-vurdering, så velg en sterk modell med høyt resonneringsnivå.
+og OpenCode slår du på serveren med `nav-pilot mcp enable io.github.nais/nais-mcp`
+og starter en ny sesjon. Det krever cplt, se
+[MCP gjennom cplt](https://ki-utvikling.nav.no/nav-pilot/guider/mcp-gjennom-cplt).
+Vi beskriver ikke oppsett av Nais MCP i VS Code og IntelliJ. Der, og ellers
+uten MCP, kan skillen bruke daterte, maskerte uttrekk som du legger ved. En
+triage av et helt team krever mye vurdering, så velg en sterk modell med høyt
+resonneringsnivå.
 
 Arbeidsflyten kommer fra
 [Grillmester](https://github.com/navikt/grillmester/tree/6f89822a900af0a66c51086c0f6477d6b6ac916f/plugin/skills/security-triage).
