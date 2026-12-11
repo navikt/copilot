@@ -2,6 +2,10 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-11
+
+- Start `/security-triage` i Copilot for å prioritere sikkerhetsarbeidet i teamets repoer og Nais-tjenester. Rapporten viser hvilke tiltak som løser flere funn, hva teamet mangler innsyn i, og hvordan dere kan bekrefte at et tiltak har virket.
+
 ## 2026-12-10
 
 - Skillen `mcp-server-authoring` har en sjekkliste for Git-utrulling av fleet-filer i `.nais/fleet/`: hvor filene ligger, hvilke YAML-regler CI avviser, workflow-linjen og når en endring må godkjennes i /fleet.

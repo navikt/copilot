@@ -18,6 +18,33 @@ Sammenlign med `security-review` på samme commit og samme scope. Kontroller
 funn, falske positiver og uavklarte spørsmål mot teamets fasit før dere sier
 at den nye skillen gir bedre resultater.
 
+Med `security-triage` prioriterer du sikkerhetsarbeidet i ett repo, noen
+tjenester eller hele teamet. Skillen starter bare når du ber om den. Skriv
+`/security-triage` i Copilot CLI eller i Copilot-chatten i VS Code eller
+IntelliJ, for eksempel:
+
+```text
+/security-triage Hjelp meg å analysere sårbarheter i alle appene og jobbene til <teamslug>. Hva bør vi fikse først?
+```
+
+I IntelliJ må skills være slått på under Settings > GitHub Copilot > Chat >
+Agent. I OpenCode 2 starter du den med `@security-triage`, og i Pi med
+`/skill:security-triage`.
+
+Koble til Nais MCP og logg inn med `nais login -n` før du starter. I Copilot CLI
+og OpenCode slår du på serveren med `nav-pilot mcp enable io.github.nais/nais-mcp`
+og starter en ny sesjon. Det krever cplt, se
+[MCP gjennom cplt](https://ki-utvikling.nav.no/nav-pilot/guider/mcp-gjennom-cplt).
+Vi beskriver ikke oppsett av Nais MCP i VS Code og IntelliJ. Der, og ellers
+uten MCP, kan skillen bruke daterte, maskerte uttrekk som du legger ved. En
+triage av et helt team krever mye vurdering, så velg en sterk modell med høyt
+resonneringsnivå.
+
+Arbeidsflyten kommer fra
+[Grillmester](https://github.com/navikt/grillmester/tree/6f89822a900af0a66c51086c0f6477d6b6ac916f/plugin/skills/security-triage).
+Se [et eksempel på en teamrapport](../skills/security-triage/references/example-report.md).
+Eksemplet er på engelsk, men rapporten skrives på språket du bruker.
+
 ## Skriv en skill
 
 Se [Skriv en skill for teamet](https://ki-utvikling.nav.no/praksis/guide/skrive-skills) for hvordan du skriver og tester en skill. Kortversjonen for agenter står i [skill-authoring.md](skill-authoring.md).
@@ -57,11 +84,12 @@ Se [Skriv en skill for teamet](https://ki-utvikling.nav.no/praksis/guide/skrive-
 | **playwright-testing** | Bruk når du skriver eller kjører Playwright E2E-tester for webapper, med page objects, auth fixtures og tilgjengelighetstester. Ikke for Cypress, Jest, React Testing Library eller lasttester. | [`skills/playwright-testing/`](../skills/playwright-testing/SKILL.md) |
 | **postgresql-review** | Gjennomgang og optimalisering av PostgreSQL-spørringer for Nav-apper. Bruk når en spørring er treg eller du vurderer indekser (query review, performance). | [`skills/postgresql-review/`](../skills/postgresql-review/SKILL.md) |
 | **readme-review** | Gå gjennom eller skriv README-er for tjeneste, bibliotek, monorepo eller naisjob. Bruk når en README skal lages eller vurderes (README review). | [`skills/readme-review/`](../skills/readme-review/SKILL.md) |
-| **repo-baseline-audit** | Sjekk om et GitHub-repo i navikt følger grunnkravene og beste praksis fra navikt/offentlig, Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no), og vanlig GitHub-hygiene som .gitignore og innsjekkede env-filer. Bruk når teamet vil vite hva som mangler i oppsettet av et repo, ikke for å lete etter sårbarheter i koden (bruk appsec-advisory) eller sjekke en endring før commit (bruk security-review) | [`skills/repo-baseline-audit/`](../skills/repo-baseline-audit/SKILL.md) |
+| **repo-baseline-audit** | Bruk når du sjekker oppsettet av et GitHub-repo i navikt mot krav i navikt/offentlig, anbefalinger i Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no) samt GitHub-hygiene (.gitignore, innsjekkede env-filer). Bruk appsec-advisory for sårbarheter i kode og security-review for endringer før commit. | [`skills/repo-baseline-audit/`](../skills/repo-baseline-audit/SKILL.md) |
 | **repo-pii-audit** | Finn personopplysninger i repo og Git-historikk, og planlegg trygg opprydding. Bruk når du gjør PII-audit eller finner fødselsnummer i testdata (BFG, git-filter-repo). | [`skills/repo-pii-audit/`](../skills/repo-pii-audit/SKILL.md) |
 | **rust-development** | Idiomatisk Rust med cargo, clippy, feilhåndtering, async og testing. Bruk når du skriver eller går gjennom Rust-kode. | [`skills/rust-development/`](../skills/rust-development/SKILL.md) |
 | **security-owasp** | Bruk når du skriver eller sjekker Kotlin-, Go-, Java- eller Node.js-kode mot OWASP Top 10:2025 (tilgangskontroll, injeksjon, supply chain, feilhåndtering). Ikke for pakkeoppgradering (npm audit, Dependabot) eller sjekk av diff før merge. | [`skills/security-owasp/`](../skills/security-owasp/SKILL.md) |
 | **security-review** | Bruk når endringene dine (diff, commit, push, PR) skal sikkerhetssjekkes før merge (pre-merge security check). Ikke for OWASP-mønstre i eksisterende kode (security-owasp) eller kodestil. | [`skills/security-review/`](../skills/security-review/SKILL.md) |
+| **security-triage** | Bruk når teamet vil prioritere sikkerhetsfunn i GitHub og Nais for sine repoer og tjenester (security triage). | [`skills/security-triage/`](../skills/security-triage/SKILL.md) |
 | **spring-boot-scaffold** | Nytt Spring Boot-prosjekt i Kotlin med Nais-konfigurasjon, Flyway og Nav-mønstre. Bruk når du starter en ny Spring Boot-tjeneste (scaffold Spring Boot app). | [`skills/spring-boot-scaffold/`](../skills/spring-boot-scaffold/SKILL.md) |
 | **terse-mode** | Kompakt svarstil som kutter fyllord og beholder teknisk innhold. Bruk når brukeren ber om korte svar (terse, concise, fewer tokens). | [`skills/terse-mode/`](../skills/terse-mode/SKILL.md) |
 | **threat-model** | STRIDE-A-trusselmodellering for Nais-tjenester: dataflyt, tillitsgrenser og risiko. Bruk når du lager en trusselmodell (threat model). | [`skills/threat-model/`](../skills/threat-model/SKILL.md) |

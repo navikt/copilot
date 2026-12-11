@@ -1,6 +1,6 @@
 ---
 name: repo-baseline-audit
-description: Sjekk om et GitHub-repo i navikt følger grunnkravene og beste praksis fra navikt/offentlig, Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no), og vanlig GitHub-hygiene som .gitignore og innsjekkede env-filer. Bruk når teamet vil vite hva som mangler i oppsettet av et repo, ikke for å lete etter sårbarheter i koden (bruk appsec-advisory) eller sjekke en endring før commit (bruk security-review)
+description: Bruk når du sjekker oppsettet av et GitHub-repo i navikt mot krav i navikt/offentlig, anbefalinger i Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no) samt GitHub-hygiene (.gitignore, innsjekkede env-filer). Bruk appsec-advisory for sårbarheter i kode og security-review for endringer før commit.
 license: MIT
 metadata:
   domain: general

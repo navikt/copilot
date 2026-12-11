@@ -59,6 +59,7 @@ skill:repo-pii-audit
 skill:rust-development
 skill:security-owasp
 skill:security-review
+skill:security-triage
 skill:spring-boot-scaffold
 skill:terse-mode
 skill:threat-model

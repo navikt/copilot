@@ -1010,9 +1010,9 @@
       "type": "skill",
       "name": "repo-baseline-audit",
       "displayName": "repo-baseline-audit",
-      "description": "Sjekk om et GitHub-repo i navikt følger grunnkravene og beste praksis fra navikt/offentlig, Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no), og vanlig GitHub-hygiene som .gitignore og innsjekkede env-filer. Bruk når teamet vil vite hva som mangler i oppsettet av et repo, ikke for å lete etter sårbarheter i koden (bruk appsec-advisory) eller sjekke en endring før commit (bruk security-review)",
+      "description": "Bruk når du sjekker oppsettet av et GitHub-repo i navikt mot krav i navikt/offentlig, anbefalinger i Golden Path og sikkerhetsplaybooken (sikkerhet.nav.no) samt GitHub-hygiene (.gitignore, innsjekkede env-filer). Bruk appsec-advisory for sårbarheter i kode og security-review for endringer før commit.",
       "filePath": "skills/repo-baseline-audit/SKILL.md",
-      "contentHash": "f14cdce7b12b4969fc54b5060b06d7f58eab8e77fbef3bf11928b18e3c9be1a8",
+      "contentHash": "ece456eaee805101ace4c53a8b378d36377fad1b9c4e129090261beb27590638",
       "installUrl": "",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/repo-baseline-audit/SKILL.md",
       "references": [
@@ -1075,6 +1075,38 @@
         {
           "path": "references/nav-security-reference.md",
           "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-review/references/nav-security-reference.md"
+        }
+      ]
+    },
+    {
+      "type": "skill",
+      "name": "security-triage",
+      "displayName": "security-triage",
+      "description": "Bruk når teamet vil prioritere sikkerhetsfunn i GitHub og Nais for sine repoer og tjenester (security triage).",
+      "filePath": "skills/security-triage/SKILL.md",
+      "contentHash": "3e14a34d7c8b0c5507f9a2e36ed45a85e46fe4a578d340efa867ca368369cd95",
+      "installUrl": "",
+      "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/SKILL.md",
+      "references": [
+        {
+          "path": "references/github-evidence.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/github-evidence.md"
+        },
+        {
+          "path": "references/nav-evidence.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/nav-evidence.md"
+        },
+        {
+          "path": "references/manual-checks.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/manual-checks.md"
+        },
+        {
+          "path": "references/team-review-report.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/team-review-report.md"
+        },
+        {
+          "path": "references/example-report.md",
+          "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/references/example-report.md"
         }
       ]
     },
