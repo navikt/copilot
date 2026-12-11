@@ -2,10 +2,14 @@
 
 ## Resolve the team and workload inventory
 
-Use the requested team, repositories or workloads. For “my team”, reuse a
-team the user selected for this review. Otherwise read only the user's Nais
-team memberships. Use the sole membership, or a user-selected default among
-multiple memberships. Ask for the slug if the choice remains ambiguous.
+A team named in the request is the scope. Never replace it with the user's
+own memberships, and do not treat a GitHub team and a Nais team with
+different names as the same team unless the user confirms it. Use requested
+repositories or workloads the same way. Read the user's Nais team
+memberships only when no team is named, for example for “my team” without a
+team selected earlier in this review. Use the sole membership, or a
+user-selected default among multiple memberships. Ask for the slug if the
+choice remains ambiguous.
 Prefer a read-only GraphQL selection of membership slugs
 (`me → User → teams → nodes → team → slug`). Page through the memberships
 before assuming there is only one. Use `get_nais_context` only if the reader

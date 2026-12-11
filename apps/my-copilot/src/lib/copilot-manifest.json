@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-11T05:04:55.927Z",
+  "generatedAt": "2026-12-11T07:43:40.675Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -1854,7 +1854,7 @@
       "filePath": "skills/security-triage/SKILL.md",
       "repoPath": "skills/security-triage/SKILL.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/skills/security-triage/SKILL.md",
-      "contentHash": "ed0ff59838e97f8720aaac823898ccc9b8725640c28ac4f3909b4f6e9b9381a9",
+      "contentHash": "bf1645603ca53308c3d01e31107ebc86b073fcbe17b3e1652e9c81d50f8e58f5",
       "installUrl": null,
       "insidersInstallUrl": null,
       "tags": ["security", "triage", "github", "nais", "dependabot", "sbom"],

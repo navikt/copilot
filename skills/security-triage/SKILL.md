@@ -24,9 +24,10 @@ the team's incident contact or procedure.
 
 ## Set the scope
 
-Honor a named team, repository, workload, environment or alert queue. For a
-bare invocation in Nav, use the team the user already selected or resolve
-their Nais team as described in [Nav and Nais evidence](references/nav-evidence.md).
+Honor a named team, repository, workload, environment or alert queue. Never
+swap a named team for the user's own memberships. For a bare invocation in
+Nav, use the team the user already selected or resolve their Nais team as
+described in [Nav and Nais evidence](references/nav-evidence.md).
 Ask which team only if the choice is still ambiguous. Start with inventories,
 previous reports and dated, masked extracts the user supplied. Use these as
 evidence within the requested scope. Refresh what is stale or missing through
@@ -43,7 +44,8 @@ if an inventory ends early.
 ## Gather evidence
 
 - For each repository, follow [GitHub evidence](references/github-evidence.md)
-  for dependency, code and secret scanning, and for open Dependabot PRs.
+  for dependency, code and secret scanning, open Dependabot PRs and build
+  hygiene.
   For deployed workloads, follow [Nav and Nais evidence](references/nav-evidence.md)
   for scan coverage, installed packages and findings on the production digest.
   Limit collection to the sources requested for a narrower review.
@@ -72,9 +74,12 @@ if an inventory ends early.
    being used. Consider build privileges even if the package never ships.
 2. Group findings by a change one maintainer can deliver. Trace a suspected
    common cause to the base layer, lockfile, shared workflow or control in
-   each affected asset. For a migration, check which paths it would remove
-   and which would remain. Derive counts from the matching rows. Keep alerts,
-   PRs, image findings and affected workloads in separate totals.
+   each affected asset. If compilers, bundlers or test packages are in a
+   production image, the likely fix is to remove them from the runtime
+   layer, not to upgrade each package. For a migration, check which paths
+   it would remove and which would remain. Derive counts from the matching
+   rows. Keep alerts, PRs, image findings and affected workloads in separate
+   totals.
 3. Weigh impact, exposure, observed controls and available fixes. Try to
    disprove the leading claim against the resolved version, a relevant test
    or the deployed configuration. KEV lists vulnerabilities known to have
@@ -111,8 +116,12 @@ the control works on the relevant deployed revision. A library or workflow
 fix needs confirmation from its consumers. On repeat reviews, distinguish
 new, changed, still open and verified resolved items. Before handing over
 the report, check that its first recommendation matches the top-ranked
-action, every selected asset appears in coverage, every CRITICAL or HIGH
-finding on a production workload belongs to an action or has a stated reason
-for leaving it out, and any earlier team decision is recorded separately
-from verification of the fix. When you update the report in the same
-triage, replace outdated sections instead of adding new ones beside them.
+action and every selected asset appears in coverage. Every CRITICAL or HIGH
+finding for a production workload belongs to an action or has a stated
+reason for leaving it out. This covers its image, Dependabot alerts with
+runtime or unknown scope, and code scanning of its source repository. Each
+grouped action names the direct dependency or image layer that brings the
+package in, or says that it is unknown. Record any earlier team decision
+separately from verification of the fix. When you update the report in the
+same triage, replace outdated sections instead of adding new ones beside
+them.
