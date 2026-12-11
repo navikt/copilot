@@ -77,8 +77,8 @@ if an inventory ends early.
 
 ## Rank fixes
 
-1. Match duplicate observations by advisory or documented alias, component
-   and installed version. Trace the dependency path into the deployed image,
+1. Match duplicate observations by advisory or documented alias, component,
+   installed version and digest. Trace the dependency path into the deployed image,
    build or tests. A package can be present without the affected function
    being used. Consider build privileges even if the package never ships.
 2. Group findings by a change one maintainer can deliver. Trace a suspected

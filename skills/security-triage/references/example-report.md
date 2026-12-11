@@ -11,7 +11,7 @@ The team asked for a review of its two repositories and the production environme
 | Priority | Proposed action and basis | Proposed owner and deadline | Done when |
 |---|---|---|---|
 | 1 | Replace the base image in `merkeverk-tjenester`. The build attestations for both production images point to the same base from the build file at R1. The package lists show 2.1 in the base and in both final images. The new base has the fixed version 2.2. | Build owner, 6 November | Both run new digests, and a fresh scan of each shows that EX-1 is gone. |
-| 2 | Check the controls this review did not cover: logging of personal data in `merkeverk-api`, and access control and logging of personal data in `merkeverk-jobb`. | API and job owners, 12 November | For the deployed revisions, the owners point to a test or configuration showing that the job denies access to another owner's record and that neither service writes personal data fields to its logs. |
+| 2 | Check the controls this review did not cover: logging of personal data in `merkeverk-api`, and access control and logging of personal data in `merkeverk-jobb`. | API and job owners, 12 November | Each of the three check items has a recorded result for the deployed revision, with the test or configuration behind it. A control that does not hold gets its own fix action. |
 | 3 | Review the existing PR #8 in `merkeverk-format`. It updates the test tool that triggered EX-2. The lockfile and the release package list show that the tool is used only in tests. | Library owner, 10 November | Tests pass with the fixed version, and a new check shows that the dependency alert is closed. |
 | 4 | Get the code scanning status for `merkeverk-format`. GitHub returned an access error. | Repository owner, 5 November | The team has a dated, masked extract with the analyzed revision, coverage and open findings. Reconsider the order if the extract reveals a more serious problem. |
 
@@ -57,11 +57,11 @@ Nais extract N1 shows completed scans of the two digests running in production. 
 
 **Independent checks.** Each workload has one check item for access control and one for logging of personal data. For the job, the review covered build and scan only. The rest of the library code awaits review.
 
-| Workload | Control | Result | Evidence or next check |
-|---|---|---|---|
-| `merkeverk-api` | Access control | Held | At R1, the read operation checks ownership. The test for that revision shows a denial for a different owner. |
-| `merkeverk-api` | Logging of personal data | Unchecked | Action 2: a test that sends a synthetic record through the read operation and shows that the configured log output leaves out its personal data fields. |
-| `merkeverk-jobb` | Access control | Unchecked | Action 2: a test showing that the job's record lookup denies a record belonging to a different owner. |
-| `merkeverk-jobb` | Logging of personal data | Unchecked | Action 2: a test that runs the job on a synthetic record and shows that the configured log output leaves out its personal data fields. |
+| Workload | Control | Result | Evidence | Next check |
+|---|---|---|---|---|
+| `merkeverk-api` | Access control | Held | At R1, the read operation checks ownership. The test for that revision shows a denial for a different owner. | None |
+| `merkeverk-api` | Logging of personal data | Unchecked | Not inspected in this review. | Action 2: a test that sends a synthetic record through the read operation and shows that the configured log output leaves out its personal data fields. |
+| `merkeverk-jobb` | Access control | Unchecked | The review covered build and scan only. | Action 2: a test showing that the job's record lookup denies a record belonging to a different owner. |
+| `merkeverk-jobb` | Logging of personal data | Unchecked | The review covered build and scan only. | Action 2: a test that runs the job on a synthetic record and shows that the configured log output leaves out its personal data fields. |
 
 **Ownership to clarify.** The team has GitHub access to `merkeverk-lab`. The repository is outside the numbers above. The maintainer can clarify who is responsible.
