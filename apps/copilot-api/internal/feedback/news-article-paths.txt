@@ -62,6 +62,7 @@
 /nyheter/nye-tilpasninger-mars-2026
 /nyheter/opencode-2-pa-mac
 /nyheter/personlige-tilpasninger
+/nyheter/qwen4-som-valg-i-nav-pilot
 /nyheter/sandboxing-er-pakrevd-pa-nav-utstyr
 /nyheter/security-reviews-copilot-app
 /nyheter/stabile-agentpakker
