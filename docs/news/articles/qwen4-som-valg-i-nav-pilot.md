@@ -3,6 +3,7 @@ title: "Qwen4 35B A3B kan velges som lokal modell i nav-pilot"
 date: 2026-12-12
 author: starefossen
 category: nav-pilot
+cli: true
 excerpt: "Du kan nå velge Qwen4 35B A3B som lokal modell i nav-pilot. Den løser like mange av kvalitetsoppgavene våre som standardmodellen, men den blir ikke standard. Du må velge den selv."
 tags:
   - nav-pilot
