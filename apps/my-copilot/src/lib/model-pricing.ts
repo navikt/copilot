@@ -1,7 +1,7 @@
 /**
  * GitHub Copilot model pricing data.
  * Source: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
- * Last updated: 2026-12-03
+ * Last updated: 2026-12-12
  *
  * All prices are per 1 million tokens in USD.
  * 1 AI credit = $0.01 USD.
@@ -228,6 +228,26 @@ export const MODEL_PRICING: ModelPrice[] = [
     cacheWrite: 5,
     output: 15,
   },
+  {
+    model: "GPT-6.3 Astra (Default, ≤ 272K)",
+    provider: "OpenAI",
+    category: "Powerful",
+    status: "GA",
+    input: 8,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    output: 40,
+  },
+  {
+    model: "GPT-6.3 Astra (Long context, 272K)",
+    provider: "OpenAI",
+    category: "Powerful",
+    status: "GA",
+    input: 16,
+    cachedInput: 0.8,
+    cacheWrite: 20,
+    output: 60,
+  },
   // Anthropic
   {
     model: "Claude Haiku 4.5 (Default)",
@@ -452,4 +472,4 @@ export const MODEL_PRICING: ModelPrice[] = [
 ];
 
 export const PRICING_SOURCE_URL = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing";
-export const PRICING_LAST_UPDATED = "2026-12-03";
+export const PRICING_LAST_UPDATED = "2026-12-12";
