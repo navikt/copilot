@@ -48,6 +48,11 @@ describe("buildTable", () => {
     expect(t.rejected).toEqual([]);
   });
 
+  it("refuses a runtime_models entry marked default", () => {
+    const manifest = { models: [entry()], runtime_models: [entry({ key: "rt", model: "org/RT", default: true })] };
+    expect(() => buildTable(manifest, caps())).toThrow(/runtime_models/);
+  });
+
   it("lists measured models the manifest dropped as rejected, with their successor", () => {
     const { rejected } = buildTable(
       { models: [entry()], replaced: { "org/Old": "m" } },
