@@ -36,6 +36,18 @@ describe("buildTable", () => {
     expect(m.bar).toMatchObject({ min_runs: 5, min_tasks: 2, confidence: 0.9 });
   });
 
+  it("lists runtime_models as opt-in models, not as rejected", () => {
+    const t = buildTable(
+      { models: [entry()], runtime_models: [entry({ key: "rt", model: "org/RT", default: false })] },
+      caps({ "org/RT": block })
+    );
+    expect(t.models.map((m) => [m.id, m.default])).toEqual([
+      ["m", true],
+      ["rt", false],
+    ]);
+    expect(t.rejected).toEqual([]);
+  });
+
   it("lists measured models the manifest dropped as rejected, with their successor", () => {
     const { rejected } = buildTable(
       { models: [entry()], replaced: { "org/Old": "m" } },

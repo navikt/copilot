@@ -13,13 +13,15 @@ import { ScrollRegion } from "@/components/scroll-region";
 // shows the manifest's English role with a visible note.
 const LOCAL_MODEL_TEXT: Record<string, string> = {
   "qwen3.6-35b-a3b-optiq":
-    "Rask og forutsigbar, og svarer på sekunder. Hovedagenten kan delegere endringer i én fil og nye filer hit. Mekaniske endringer i flere filer blir i skyen.",
+    "Rask og forutsigbar, og svarer på sekunder. Hovedagenten kan delegere endringer i én fil og nye filer hit. Som hovedagent selv er den godkjent for svar om kode, endringer i én fil og mekaniske endringer i flere filer.",
   "qwen3.8-27b-optiq-4bit":
     "Mye tregere enn standardmodellen. Bruker 8 bit på de mest følsomme lagene og 4 bit på resten. I siste måling nådde ingen oppgaver tidsgrensen. Det gjorde den vanlige 4-bit-versjonen den erstatter.",
   "qwen3.8-27b-8bit-mlx":
     "Den tregeste. Løste litt flere oppgaver enn standardmodellen i siste måling, men bruker mange ganger så lang tid. Leser lange prompter i små steg for å bruke mindre minne, og det steget kjenner bare nyere nav-pilot til.",
   "qwen3.6-35b-a3b-8bit":
     "Standardmodellen i 8 bit, for Macer med 64 GB minne eller mer. Du må velge den selv. Hovedagenten delegerer ingenting til den, men den kan selv være hovedagent for svar om kode og endringer i én fil.",
+  "qwen4-35b-a3b-4bit":
+    "Etterfølgeren til standardmodellen, for Macer med 64 GB minne. Du må velge den selv, og den kjører i et eget kjøremiljø. Som hovedagent selv er den godkjent for nye filer og mekaniske endringer i flere filer.",
 };
 
 const TASK_CLASS_LABEL: Record<string, string> = {
