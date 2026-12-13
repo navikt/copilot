@@ -31,6 +31,7 @@ var KnownCopilotModels = []ModelChoice{
 	{ID: "gpt-6.1-terra", Label: "GPT-6.1 Terra"},
 	{ID: "gpt-6.2-astra", Label: "GPT-6.2 Astra"},
 	{ID: "gpt-6.2-sol", Label: "GPT-6.2 Sol"},
+	{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra"},
 	{ID: "kimi-k3", Label: "Kimi K3"},
 	{ID: "mai-code-1.1-flash", Label: "MAI-Code-1.1-Flash"},
 	{ID: "mai-code-2", Label: "MAI Code 2"},
