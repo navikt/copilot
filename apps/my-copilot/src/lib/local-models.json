@@ -66,134 +66,6 @@
       }
     },
     {
-      "id": "qwen3.8-27b-optiq-4bit",
-      "name": "Qwen 3.8 27B OptiQ 4bit (mixed 4/8-bit)",
-      "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
-      "default": false,
-      "role": "Opt-in alternative, slower, the more robust 4-bit build",
-      "weights_gb": 19,
-      "min_ram_gb": 48,
-      "min_nav_pilot": null,
-      "context": 65536,
-      "output": 8192,
-      "temperature": 0.6,
-      "top_p": 0.95,
-      "prefill_step": null,
-      "bar": {
-        "confidence": 0.9,
-        "x_caught": 0.9,
-        "x_silent": 0.95,
-        "min_runs": 5,
-        "min_tasks": 2
-      },
-      "classes": {
-        "read-qa": {
-          "delegate": "cloud",
-          "local": "trusted",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 33,
-          "local_n": 33
-        },
-        "edit-single": {
-          "delegate": "cloud",
-          "local": "not-yet",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 18,
-          "local_n": 19
-        },
-        "edit-multi-mechanical": {
-          "delegate": "cloud",
-          "local": "cloud",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 15,
-          "local_n": 22
-        },
-        "create-file": {
-          "delegate": "cloud",
-          "local": "cloud",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 6,
-          "local_n": 22
-        },
-        "debug": {
-          "delegate": "cloud",
-          "local": "cloud",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 17,
-          "local_n": 25
-        }
-      }
-    },
-    {
-      "id": "qwen3.8-27b-8bit-mlx",
-      "name": "Qwen 3.8 27B 8bit (mlx-lm)",
-      "model": "mlx-community/Qwen3.8-27B-8bit",
-      "default": false,
-      "role": "Opt-in alternative, the 8-bit build, slowest here",
-      "weights_gb": 30,
-      "min_ram_gb": 48,
-      "min_nav_pilot": "2026.09.24-110317-3596754",
-      "context": 49152,
-      "output": 4096,
-      "temperature": 0.6,
-      "top_p": 0.95,
-      "prefill_step": 512,
-      "bar": {
-        "confidence": 0.9,
-        "x_caught": 0.9,
-        "x_silent": 0.95,
-        "min_runs": 5,
-        "min_tasks": 2
-      },
-      "classes": {
-        "read-qa": {
-          "delegate": "cloud",
-          "local": "not-yet",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 12,
-          "local_n": 12
-        },
-        "edit-single": {
-          "delegate": "cloud",
-          "local": "not-yet",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 4,
-          "local_n": 4
-        },
-        "edit-multi-mechanical": {
-          "delegate": "cloud",
-          "local": "not-yet",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 4,
-          "local_n": 4
-        },
-        "create-file": {
-          "delegate": "cloud",
-          "local": "not-yet",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 4,
-          "local_n": 4
-        },
-        "debug": {
-          "delegate": "cloud",
-          "local": "cloud",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 19,
-          "local_n": 30
-        }
-      }
-    },
-    {
       "id": "qwen3.6-35b-a3b-8bit",
       "name": "Qwen 3.6 35B A3B 8bit, 64 GB machines, 48 GB wired",
       "model": "mlx-community/Qwen3.6-35B-A3B-8bit",
@@ -431,7 +303,7 @@
     },
     {
       "model": "mlx-community/Qwen3.8-27B-4bit",
-      "replaced_by": "qwen3.8-27b-optiq-4bit",
+      "replaced_by": null,
       "bar": {
         "confidence": 0.9,
         "x_caught": 0.9,
@@ -479,6 +351,112 @@
           "delegate_n": 0,
           "local_k": 7,
           "local_n": 9
+        }
+      }
+    },
+    {
+      "model": "mlx-community/Qwen3.8-27B-8bit",
+      "replaced_by": null,
+      "bar": {
+        "confidence": 0.9,
+        "x_caught": 0.9,
+        "x_silent": 0.95,
+        "min_runs": 5,
+        "min_tasks": 2
+      },
+      "classes": {
+        "read-qa": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 12,
+          "local_n": 12
+        },
+        "edit-single": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 4,
+          "local_n": 4
+        },
+        "edit-multi-mechanical": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 4,
+          "local_n": 4
+        },
+        "create-file": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 4,
+          "local_n": 4
+        },
+        "debug": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 19,
+          "local_n": 30
+        }
+      }
+    },
+    {
+      "model": "mlx-community/Qwen3.8-27B-OptiQ-4bit",
+      "replaced_by": null,
+      "bar": {
+        "confidence": 0.9,
+        "x_caught": 0.9,
+        "x_silent": 0.95,
+        "min_runs": 5,
+        "min_tasks": 2
+      },
+      "classes": {
+        "read-qa": {
+          "delegate": "cloud",
+          "local": "trusted",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 33,
+          "local_n": 33
+        },
+        "edit-single": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 18,
+          "local_n": 19
+        },
+        "edit-multi-mechanical": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 15,
+          "local_n": 22
+        },
+        "create-file": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 6,
+          "local_n": 22
+        },
+        "debug": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 17,
+          "local_n": 25
         }
       }
     }
