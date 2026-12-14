@@ -129,13 +129,18 @@ new, changed, still open and verified resolved items. Before handing over
 the report, check that its first recommendation matches the top-ranked
 action and every selected asset appears in coverage. Every CRITICAL or HIGH
 finding for a production workload has a row in the report's reconciliation,
-with an action or a stated reason for leaving it out. Within the sources in
-scope, this covers its image and the Dependabot and code scanning alerts of
-its source repository, including development, test and mock code. Every
-other known CRITICAL or HIGH alert in scope also has an action or a stated
-reason. Mark sources outside the scope as excluded, not as checked. Each grouped action
-names the direct dependency or image layer that brings the package in, or
-says that it is unknown. Every control item that is unchecked or does not
-hold belongs to an action. Record any earlier team decision separately from
-verification of the fix. When you update the report in the same triage,
-replace outdated sections instead of adding new ones beside them.
+with an action or a stated reason for leaving it out. The only exception is
+a Nais image finding with an assessment when the user explicitly requests
+`EXCLUDE`; apply that filter to the image finding counts and rows. Keep
+matching in-scope GitHub alerts in the reconciliation and alert count.
+State the effective suppression scope in coverage, or mark it as unknown.
+Within the sources in scope, reconcile included image findings and the
+Dependabot and code scanning alerts of the source repository, including
+development, test and mock code. Every other known CRITICAL or HIGH alert in
+scope also has an action or a stated reason. Mark sources outside the scope as
+excluded, not as checked. Each grouped action names the direct dependency or
+image layer that brings the package in, or says that it is unknown. Every
+control item that is unchecked or does not hold belongs to an action. Record
+any earlier team decision separately from verification of the fix. When you
+update the report in the same triage, replace outdated sections instead of
+adding new ones beside them.

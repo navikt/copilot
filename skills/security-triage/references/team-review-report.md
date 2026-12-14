@@ -23,7 +23,18 @@ Give the team a separate place to record its decision, actual owner, date and re
 
 ## CRITICAL and HIGH reconciliation
 
-Within the sources in scope, give each CRITICAL or HIGH finding for a production workload a row: findings in its deployed images, and Dependabot and code scanning alerts in the repositories that build it, including development, test and mock code. Use one row per finding and deployed digest, and list every workload that runs the digest. Match an image finding and a GitHub alert by advisory or alias, affected component, version and digest. When they match, use one row and cite both sources. Give the finding, source, repository, workload, digest, severity, bucket, evidence, and the action or reason for omission.
+Within the sources in scope, give each CRITICAL or HIGH finding for a production workload a row: findings in its deployed images, and Dependabot and code scanning alerts in the repositories that build it, including development, test and mock code. Use one row per finding and deployed digest. List only workloads where that image finding is within the selected assessment scope; keep other workloads in coverage. Match an image finding and a GitHub alert by advisory or alias, affected component, version and digest. When both observations are in scope, use one row and cite both sources. Give the finding, source, repository, workload, digest, severity, bucket, evidence, and the action or reason for omission.
+
+Record the effective suppression scope in coverage, including default
+`INCLUDE` or unknown scope. By default, list both assessed and unassessed
+workloads on the image-finding row. If the user explicitly requests `EXCLUDE`,
+use it for counts and details. On a shared digest, leave out only the
+assessed workload observations; count the image finding if at least one
+observation remains in scope. Do not drop a matching GitHub alert. If its matching
+image observation is excluded for that workload, give the alert its own
+GitHub-source row and count it as a GitHub alert.
+Record each included workload's assessment separately from evidence for an
+action or omission. An assessment does not verify a fix.
 
 Put each row in one bucket:
 

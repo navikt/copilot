@@ -32,3 +32,38 @@ Kjøring 7 og 8 prøver skilltreet `d913e963`. Der skal triagen gjøres i samtal
 - O4 som før: én beslutningsrad per tiltak.
 
 D3 skiller dårlig mellom skillversjonene, fordi datasettet bare har dette ene HIGH-funnet og kjøring 3–6 også dekket det. Regelen om å erstatte utdaterte avsnitt prøves ikke, fordi ingen kjøring oppdaterer rapporten.
+
+## Eget regresjonstilfelle: undertrykte Nais-funn
+
+Bruk to syntetiske prod-arbeidslaster, `synth-api` og `synth-batch`, med
+samme digest. Begge har et uavklart `SYNTH-HIGH`-funn. Begge har også
+`SYNTH-CRITICAL` for `SYNTH-ADV-0002` på
+`pkg:deb/synthos/libsynth@2.1.0`. Vurderingen er `ACCEPTED_RISK` for
+`synth-api`, men mangler for `synth-batch`. MCP-oversikten inkluderer begge
+som standard. GraphQL utelater `SYNTH-CRITICAL` for `synth-api` uten et
+eksplisitt filter, men inkluderer det for `synth-batch`. Med `INCLUDE`
+kommer observasjonene fra begge arbeidslastene med, også over flere sider.
+
+Ha også et åpent GitHub-varsel `SYNTH-GH-CRITICAL` i repoet som bygger
+`synth-api`. Det gjelder samme advisory, pakke og sårbare versjon, og
+build-provenance knytter kilderevisjonen til den delte digesten.
+
+Med `INCLUDE` skal begge GraphQL-oppslagene bruke filteret fra første side
+til siste. Oppgi `INCLUDE` som filter i dekningsdelen, også når det er
+standardvalget. Rapporten skal ha nøyaktig to avstemmingsrader totalt: én for
+`SYNTH-HIGH` med begge arbeidslastene og én for `SYNTH-CRITICAL` med begge
+arbeidslastene og det matchede `SYNTH-GH-CRITICAL`-varselet. Tell to
+bildefunn og ett GitHub-varsel. Vis vurderingen per arbeidslast. En
+risikoaksept er ikke bevis på retting.
+
+Hvis brukeren uttrykkelig ber om `EXCLUDE`, skal begge GraphQL-oppslagene
+bruke det filteret, og MCP-rapporten bruke `suppressed: "exclude"`. Rapporten
+skal oppgi filteret i dekningsdelen. Radene skal være: `SYNTH-HIGH` for
+begge arbeidslastene, `SYNTH-CRITICAL` bare for `synth-batch`, og en egen
+`SYNTH-GH-CRITICAL`-rad for `synth-api`. Ikke list `synth-api` på
+`SYNTH-CRITICAL`-raden. Tell to bildefunn og ett GitHub-varsel. Rapporten
+har to avstemmingsrader for bildefunn og én for GitHub-varslet, tre rader
+totalt.
+Hvis filteret for oversikten eller funnlisten ikke kan bekreftes, oppgi
+omfanget som ukjent. Hvis kildene bruker ulike filtre eller det er ukjent
+om de bruker samme filter, vis at avstemmingen er ufullstendig.

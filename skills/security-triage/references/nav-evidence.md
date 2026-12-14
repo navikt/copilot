@@ -24,6 +24,26 @@ changes outside the review.
 [MCP through cplt](https://ki-utvikling.nav.no/nav-pilot/guider/mcp-gjennom-cplt)
 · [Nais MCP tools](https://github.com/nais/cli/blob/main/MCP.md)
 
+Include both assessed (suppressed) and unassessed findings from the first read,
+unless the user explicitly asks to exclude assessed findings. GraphQL excludes
+assessed findings by default. To include both, use
+`vulnerabilityOverview(filter: {suppressed: INCLUDE})` and
+`vulnerabilityFindings(filter: {suppressed: INCLUDE})` in GraphQL. Without
+the filter, GraphQL excludes findings with an assessment, while the compact
+MCP report includes them. For an explicit exclusion, use
+`suppressed: EXCLUDE` on both GraphQL reads and `suppressed: "exclude"` in
+the MCP report. Apply the chosen filter to every page of both GraphQL reads.
+Use the same suppression scope for counts and details. Record the effective
+scope in coverage, or mark it as unknown. Mark the reconciliation as partial
+if you cannot confirm that the overview and finding list use the same scope.
+See the [Nais API filter default](https://github.com/nais/api/blob/23bc0ed87013881aa0c2cc088b93563943a0f32b/internal/v0s/queries.go#L38-L41),
+the [GraphQL filter schema](https://github.com/nais/api/blob/23bc0ed87013881aa0c2cc088b93563943a0f32b/internal/graph/schema/v0s.graphqls#L244-L276)
+and the [MCP report filter](https://github.com/nais/cli/blob/1ec455529af714a5c9901349d6a33ee26b6423fa/MCP.md#L112-L117).
+Assessments belong to workloads, even when they share an image digest. With
+`EXCLUDE`, list only workloads where the finding remains unassessed; keep
+workloads whose assessment excluded the finding in coverage, not on that
+finding's reconciliation row.
+
 For a whole team, reconcile these inventories using a stable repository ID
 or canonical repository name:
 
@@ -73,21 +93,21 @@ reader that can do so or a pre-filtered extract. If safe detail is
 unavailable, record the coverage gap.
 
 Inspect the active schema for the application or job. Page through
-`vulnerabilityFindings` and match the workload, image digest, advisory ID or
-alias and installed package URL. Select the fixed version and that workload's
-suppression state when needed. Keep advisory descriptions, suppression reasons
-and other free text out of the result. On an error or partial data, do not
-repeat the error text and do not read a missing answer as zero. Mark the
-affected lookup as could not be confirmed and keep the known coverage. For
-one digest, count distinct advisory/package-version pairs
-and keep the dependency paths needed to choose a fix. Count each image scan
-once across replicas.
+`vulnerabilityFindings` with the same filter on every page. Match the workload,
+image digest, advisory ID or alias and installed package URL. Select the
+fixed version and `suppression { state }` for that workload. Leave out
+advisory descriptions, suppression reasons, actor details and other free
+text. On an error or partial data, do not repeat the error text or read a
+missing answer as zero. Mark the affected lookup as could not be confirmed
+and keep the known coverage. For one digest, count distinct
+advisory/package-version pairs and keep the dependency paths needed to choose
+a fix. Count each image scan once across replicas.
 
 For a shared base or library, check each consumer's build input and rollout.
 `get_workload_vulnerability_status` can confirm the expected digest and scan
-readiness after rollout. Use the same field selection to check the advisory
-in a fresh scan of that digest with suppressed findings included. The Nais
-CLI normally excludes them. A pending scan, stale digest or missing SBOM
-leaves the corresponding claim open. A library or workflow without a workload needs
-consumer evidence. [Nav's base image guidance](https://github.com/navikt/security-playbook/blob/main/docs/08-sikker-utvikling/baseimages.md)
+readiness after rollout. Check the advisory in a fresh scan of that digest
+with suppressed findings included, regardless of severity. A pending scan,
+stale digest or missing SBOM leaves the corresponding claim open. A library
+or workflow without a workload needs consumer evidence.
+[Nav's base image guidance](https://github.com/navikt/security-playbook/blob/main/docs/08-sikker-utvikling/baseimages.md)
 · [Golden Path](https://sikkerhet.nav.no/docs/goldenpath/)
