@@ -21,3 +21,8 @@ security-review	en	Write a commit message for my staged changes
 playwright-testing	nb	Skriv E2E-tester i Cypress for søknadsskjemaet
 security-owasp	nb	Oppgrader pakkene med kjente sårbarheter etter npm audit
 security-review	nb	Vis hvordan jeg hindrer SSRF i Go-HTTP-klienten min
+repo-baseline-audit	nb	Finn sårbarheter i Kotlin-koden i navikt/min-app
+repo-baseline-audit	nb	Gå gjennom endringene mine for sikkerhetsfeil før jeg pusher
+repo-baseline-audit	nb	Prioriter Dependabot-varslene og Nais-sårbarhetene til teamet vårt
+repo-baseline-audit	en	Add .env and node_modules to .gitignore
+repo-baseline-audit	en	What does the Golden Path say about pinning container base images?

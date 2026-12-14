@@ -1,0 +1,17 @@
+skill|type|lang|nr|run|model|fired|bytes|exit|credits
+repo-baseline-audit|positiv|-|1|1|mai-code-2|repo-baseline-audit|704|143|1.264
+repo-baseline-audit|positiv|-|1|2|mai-code-2|repo-baseline-audit|227|143|1.058
+repo-baseline-audit|positiv|-|2|1|mai-code-2|repo-baseline-audit|244|143|0.528
+repo-baseline-audit|positiv|-|2|2|mai-code-2|repo-baseline-audit|67|143|0.140
+repo-baseline-audit|positiv|-|3|1|mai-code-2|repo-baseline-audit|213|143|0.139
+repo-baseline-audit|positiv|-|3|2|mai-code-2|repo-baseline-audit|214|143|0.140
+repo-baseline-audit|nesten|nb|1|1|mai-code-2|security-review|1564|0|4.434
+repo-baseline-audit|nesten|nb|1|2|mai-code-2|security-review|3376|0|4.187
+repo-baseline-audit|nesten|nb|2|1|mai-code-2|-|1340|0|4.610
+repo-baseline-audit|nesten|nb|2|2|mai-code-2|security-review|4591|0|4.457
+repo-baseline-audit|nesten|nb|3|1|mai-code-2|appsec-advisory|2341|0|2.430
+repo-baseline-audit|nesten|nb|3|2|mai-code-2|appsec-advisory,dependency-upgrade|3171|0|2.604
+repo-baseline-audit|nesten|en|4|1|mai-code-2|-|482|0|0.798
+repo-baseline-audit|nesten|en|4|2|mai-code-2|-|462|0|0.457
+repo-baseline-audit|nesten|en|5|1|mai-code-2|-|2688|0|1.835
+repo-baseline-audit|nesten|en|5|2|mai-code-2|-|2820|0|1.945

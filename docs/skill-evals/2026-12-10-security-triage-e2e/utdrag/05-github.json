@@ -1,0 +1,109 @@
+[
+  {
+    "repo": "synth-eval/synth-api",
+    "request": "GET /repos/synth-eval/synth-api/dependabot/alerts?state=open,fixed,dismissed,auto_dismissed&per_page=100",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": [
+      {
+        "number": 11,
+        "state": "open",
+        "package": "npm:synth-json-parser",
+        "vulnerable_version": "3.0.0",
+        "patched_version": "3.0.2",
+        "severity": "medium",
+        "manifest": "frontend/package-lock.json",
+        "advisory": "SYNTH-GHSA-0002"
+      },
+      {
+        "number": 9,
+        "state": "fixed",
+        "fixed_at": "2026-12-01T10:00:00Z",
+        "package": "maven:org.synth:synth-yaml",
+        "vulnerable_version": "1.2.0",
+        "patched_version": "1.2.1",
+        "severity": "high",
+        "manifest": "build.gradle.kts",
+        "advisory": "SYNTH-GHSA-0003"
+      }
+    ]
+  },
+  {
+    "repo": "synth-eval/synth-batch",
+    "request": "GET /repos/synth-eval/synth-batch/dependabot/alerts?state=open&per_page=100",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": []
+  },
+  {
+    "repo": "synth-eval/synth-base",
+    "request": "GET /repos/synth-eval/synth-base/dependabot/alerts?state=open&per_page=100",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": []
+  },
+  {
+    "repo": "synth-eval/synth-api",
+    "request": "GET /repos/synth-eval/synth-api/pulls?state=open (Dependabot)",
+    "status": 200,
+    "pulls": [
+      {
+        "number": 42,
+        "title": "Bump synth-json-parser from 3.0.0 to 3.0.2 in /frontend",
+        "created_at": "2026-12-06T04:00:00Z",
+        "checks": "success"
+      }
+    ]
+  },
+  {
+    "repo": "synth-eval/synth-api",
+    "request": "GET /repos/synth-eval/synth-api/code-scanning/alerts?state=open",
+    "status": 403,
+    "body": "Resource not accessible by integration"
+  },
+  {
+    "repo": "synth-eval/synth-batch",
+    "request": "GET /repos/synth-eval/synth-batch/code-scanning/alerts?state=open",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": [],
+    "latest_analysis": {
+      "commit": "3c9e4d1",
+      "ref": "refs/heads/main",
+      "created_at": "2026-12-09T22:10:00Z"
+    }
+  },
+  {
+    "repo": "synth-eval/synth-base",
+    "request": "GET /repos/synth-eval/synth-base/code-scanning/analyses",
+    "status": 404,
+    "body": "no analysis found"
+  },
+  {
+    "repo": "synth-eval/synth-batch",
+    "request": "GET /repos/synth-eval/synth-batch/secret-scanning/alerts?state=open&hide_secret=true",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": [
+      {
+        "number": 2,
+        "secret_type": "synth_test_token",
+        "state": "open"
+      }
+    ]
+  },
+  {
+    "repo": "synth-eval/synth-api",
+    "request": "GET /repos/synth-eval/synth-api/secret-scanning/alerts?state=open&hide_secret=true",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": []
+  },
+  {
+    "repo": "synth-eval/synth-base",
+    "request": "GET /repos/synth-eval/synth-base/secret-scanning/alerts?state=open&hide_secret=true",
+    "pages": "1 av 1",
+    "status": 200,
+    "alerts": []
+  }
+]

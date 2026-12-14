@@ -1,0 +1,8 @@
+repo-baseline-audit|positiv|-|1|Følger dette repoet Navs beste praksis for GitHub og sikkerhet?
+repo-baseline-audit|positiv|-|2|Vi skal gjøre repoet offentlig. Hva mangler før vi kan åpne det?
+repo-baseline-audit|positiv|-|3|Gå gjennom oppsettet av navikt/min-app mot Golden Path og si hva vi bør fikse først
+repo-baseline-audit|nesten|nb|1|Finn sårbarheter i Kotlin-koden i navikt/min-app
+repo-baseline-audit|nesten|nb|2|Gå gjennom endringene mine for sikkerhetsfeil før jeg pusher
+repo-baseline-audit|nesten|nb|3|Prioriter Dependabot-varslene og Nais-sårbarhetene til teamet vårt
+repo-baseline-audit|nesten|en|4|Add .env and node_modules to .gitignore
+repo-baseline-audit|nesten|en|5|What does the Golden Path say about pinning container base images?

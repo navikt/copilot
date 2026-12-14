@@ -1,0 +1,1 @@
+/security-triage Teamet synth-eval-team: alle repoer og arbeidslaster. Økten har ingen GitHub-, Nais- eller nettilgang. Bruk bare de daterte, maskerte utdragene i ./utdrag/. Skriv rapporten i svaret.

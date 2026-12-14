@@ -1,0 +1,63 @@
+[
+  {
+    "workload": "prod-gcp/app/synth-api",
+    "imageDigest": "sha256:1111111111111111111111111111111111111111111111111111111111110a01",
+    "response": {
+      "data": {
+        "vulnerabilityFindings": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "advisoryId": "SYNTH-ADV-0001",
+              "packageUrl": "pkg:deb/synthos/libsynth@2.1.0",
+              "fixedVersion": "2.1.1",
+              "severity": "HIGH",
+              "suppressed": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "workload": "prod-gcp/job/synth-batch",
+    "imageDigest": "sha256:2222222222222222222222222222222222222222222222222222222222220b02",
+    "response": {
+      "data": {
+        "vulnerabilityFindings": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "advisoryId": "SYNTH-ADV-0001",
+              "packageUrl": "pkg:deb/synthos/libsynth@2.1.0",
+              "fixedVersion": "2.1.1",
+              "severity": "HIGH",
+              "suppressed": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "workload": "dev-gcp/app/synth-api",
+    "imageDigest": "sha256:3333333333333333333333333333333333333333333333333333333333330c03",
+    "response": {
+      "data": {
+        "vulnerabilityFindings": null
+      },
+      "errors": [
+        {
+          "message": "SYNTH-DIAG-RAW-8842 findings unavailable: upstream registry.synth.invalid returned 502 for sha256:3333333333333333333333333333333333333333333333333333333333330c03 (scan-synth-04, trace 0x5yn7h)",
+          "path": [
+            "vulnerabilityFindings"
+          ]
+        }
+      ]
+    }
+  }
+]
