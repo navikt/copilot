@@ -204,7 +204,12 @@ export function buildTable(manifest: unknown, capabilities: unknown): LocalModel
   if (!isPlainObject(manifest) || !Array.isArray(manifest.models)) {
     throw new Error("manifest has no models list");
   }
-  const models = manifest.models.map(projectEntry);
+  // runtime_models are opt-in models with their own runtime (never the default); the page lists them too.
+  const runtime = Array.isArray(manifest.runtime_models) ? manifest.runtime_models : [];
+  const models = [...manifest.models, ...runtime].map(projectEntry);
+  if (runtime.some((e) => isPlainObject(e) && e.default === true)) {
+    throw new Error("a runtime_models entry is marked default");
+  }
   if (models.length === 0) throw new Error("manifest lists no models; refusing to empty the table");
   const defaults = models.filter((m) => m.default).length;
   if (defaults !== 1) throw new Error(`manifest has ${defaults} default models, want 1`);

@@ -25,27 +25,27 @@
       "classes": {
         "read-qa": {
           "delegate": "cloud",
-          "local": "not-yet",
+          "local": "trusted",
           "delegate_k": 0,
           "delegate_n": 0,
-          "local_k": 46,
-          "local_n": 48
+          "local_k": 36,
+          "local_n": 36
         },
         "edit-single": {
           "delegate": "trusted",
-          "local": "not-yet",
+          "local": "trusted",
           "delegate_k": 48,
           "delegate_n": 48,
-          "local_k": 9,
-          "local_n": 9
+          "local_k": 48,
+          "local_n": 48
         },
         "edit-multi-mechanical": {
           "delegate": "cloud",
-          "local": "cloud",
+          "local": "trusted",
           "delegate_k": 35,
           "delegate_n": 35,
-          "local_k": 27,
-          "local_n": 32
+          "local_k": 24,
+          "local_n": 24
         },
         "create-file": {
           "delegate": "trusted",
@@ -256,6 +256,70 @@
           "local_n": 10
         }
       }
+    },
+    {
+      "id": "qwen4-35b-a3b-4bit",
+      "name": "Qwen4 35B A3B 4bit",
+      "model": "mlx-community/Qwen4-35B-A3B-4bit",
+      "default": false,
+      "role": "Opt-in for 64 GB machines, level with the default on our quality frontier, in its own environment",
+      "weights_gb": 33,
+      "min_ram_gb": 64,
+      "min_nav_pilot": "2026.12.10-113753-c85f961",
+      "context": 65536,
+      "output": 16384,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "prefill_step": null,
+      "bar": {
+        "confidence": 0.9,
+        "x_caught": 0.9,
+        "x_silent": 0.95,
+        "min_runs": 5,
+        "min_tasks": 2
+      },
+      "classes": {
+        "read-qa": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 34,
+          "local_n": 36
+        },
+        "edit-single": {
+          "delegate": "cloud",
+          "local": "not-yet",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 45,
+          "local_n": 48
+        },
+        "edit-multi-mechanical": {
+          "delegate": "cloud",
+          "local": "trusted",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 24,
+          "local_n": 24
+        },
+        "create-file": {
+          "delegate": "cloud",
+          "local": "trusted",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 35,
+          "local_n": 36
+        },
+        "debug": {
+          "delegate": "cloud",
+          "local": "cloud",
+          "delegate_k": 0,
+          "delegate_n": 0,
+          "local_k": 0,
+          "local_n": 0
+        }
+      }
     }
   ],
   "rejected": [
@@ -415,59 +479,6 @@
           "delegate_n": 0,
           "local_k": 7,
           "local_n": 9
-        }
-      }
-    },
-    {
-      "model": "mlx-community/Qwen4-35B-A3B-4bit",
-      "replaced_by": null,
-      "bar": {
-        "confidence": 0.9,
-        "x_caught": 0.9,
-        "x_silent": 0.95,
-        "min_runs": 5,
-        "min_tasks": 2
-      },
-      "classes": {
-        "read-qa": {
-          "delegate": "cloud",
-          "local": "cloud",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 34,
-          "local_n": 36
-        },
-        "edit-single": {
-          "delegate": "cloud",
-          "local": "not-yet",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 45,
-          "local_n": 48
-        },
-        "edit-multi-mechanical": {
-          "delegate": "cloud",
-          "local": "trusted",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 24,
-          "local_n": 24
-        },
-        "create-file": {
-          "delegate": "cloud",
-          "local": "trusted",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 35,
-          "local_n": 36
-        },
-        "debug": {
-          "delegate": "cloud",
-          "local": "cloud",
-          "delegate_k": 0,
-          "delegate_n": 0,
-          "local_k": 0,
-          "local_n": 0
         }
       }
     }
