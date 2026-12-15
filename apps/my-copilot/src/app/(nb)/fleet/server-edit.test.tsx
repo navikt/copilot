@@ -402,4 +402,13 @@ describe("one save path for server edits (PRD 1)", () => {
     const detail = await import("@/app/api/fleet/v1/mcpservers/[team]/[name]/route");
     expect(Object.keys(detail)).toEqual(["GET"]);
   });
+
+  it("an external name says every change may wait for team copilot", () => {
+    const vendor = { dataCategory: "Intern", rosRef: "r", registry: { name: "com.example/docs", description: "d" } };
+    const ext = { ...server, spec: vendor } as unknown as MCPServer;
+    render(<EditServer {...props} server={ext} published={vendor} />);
+    fireEvent.change(screen.getByLabelText("Kort beskrivelse"), { target: { value: "Ny." } });
+    expect(screen.getByText(/utenfor prefikset til team-a/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send til godkjenning" })).toBeInTheDocument();
+  });
 });

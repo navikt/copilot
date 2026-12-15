@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { FleetControlError } from "@/lib/fleet-control";
 import { OPEN_REFUSED } from "@/lib/fleet-wizard";
+import { isName } from "@/lib/fleet-names";
 import { reasonEntry, REASONS, type Reason } from "./reasons";
 
 export const fail = (error: string, status: number, detail?: string, fields?: Record<string, string>) =>
@@ -63,14 +64,24 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
         : ["dataCategory", "Velg en datakategori fra listen."];
     case "spec.registry.name":
       return [
-        "",
-        `Navnet i MCP-registeret tilhører ikke ${team}. Bruk no.nav.${team}/<navn> eller io.github.navikt/${team}, eller be team copilot registrere navnet.`,
+        "regName",
+        `Navnet i MCP-registeret kan ikke brukes av ${team}. Bruk no.nav.${team}/<navn> eller io.github.navikt/${team}. Et leverandørnavn, som com.atlassian/mcp, kan bare brukes for en ekstern MCP-server registrert her på siden.`,
+      ];
+    case "spec.auth":
+    case "spec.auth.method":
+      return ["authMethod", "Velg hvordan brukerne logger inn. Innlogging gjelder bare eksterne MCP-servere."];
+    case "spec.auth.note":
+      return [
+        "authNote",
+        "Merknaden er for lang eller har tegn som ikke er tillatt. Den kan være høyst 512 byte (æ, ø og å teller som to) og ikke ha tabulator eller andre kontrolltegn.",
       ];
     case "spec.upstream.url":
       return [
         "url",
         `Den interne URL-en må gå til appen i ${team}, for eksempel http://min-app.${team}/mcp, uten ? eller #.`,
       ];
+    case "spec.registry.remotes":
+      return ["extraRemotes", "Hver URL må være https, uten ? eller #, og ikke gå via fleet-gateway."];
     case "spec":
       if (detail.startsWith("registry"))
         return [
@@ -79,8 +90,29 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
         ];
       return null;
     default:
+      // Remote-only (fleet-control remoteOnlyRegistry): a key an external server may not publish, or a bad remote.
+      if (field.startsWith("spec.registry.remotes"))
+        return [
+          "extraRemotes",
+          "Hver URL må være https, uten ? eller #. En header kan bare ha navn og beskrivelse, aldri en verdi, fordi registeret er offentlig.",
+        ];
+      if (field.startsWith("spec.registry."))
+        return [
+          "",
+          "En ekstern MCP-server kan bare publisere navn, tittel, beskrivelse, nettside, repo, tagger og URL-er i registeret. Fjern resten og send inn på nytt.",
+        ];
       return null;
   }
+}
+
+// fleet-control's RemoteURLTaken detail names the other server: "... published by MCP server <ns>/<name>; ...".
+// Anchored on the end of the text: the URL comes first and is the submitter's, so it could hold a fake match.
+const TAKEN_BY = / is already published by MCP server ([^/\s]+)\/([^;\s]+); use that entry or ask its team$/;
+
+/** The page of the server that already publishes the URL, or undefined. The detail is fleet-control's text: check it. */
+export function remoteOwner(detail: string) {
+  const m = TAKEN_BY.exec(detail);
+  return m && isName(m[1]) && isName(m[2]) ? `/fleet/mcp-servere/${m[1]}/${m[2]}` : undefined;
 }
 
 /** Maps fleet-control's Status (code, reason, message, causes) to a Norwegian message with the next step. */
@@ -100,6 +132,14 @@ export function failure(err: unknown, team: string, name: string, generation: nu
     if (fce?.reason === "RollbackTargetNotApproved" && detail.includes(LOOSER_LEVEL_ROLLBACK))
       return fail(LOOSER_LEVEL_ROLLBACK_TEXT, 409);
     const text = reasonEntry(fce?.reason)?.text;
+    if (fce?.reason === "RemoteURLTaken" && text) {
+      const existing = remoteOwner(detail);
+      return NextResponse.json(
+        // No field: the wizard stays on «Se over», where the link to the existing server shows.
+        { error: text(ctx), ...(existing && { existing }) },
+        { status: 409 }
+      );
+    }
     if (text) return fail(text(ctx), 409);
     if (fce?.reason)
       return fail(`Fleet avviste endringen (${fce.reason}). Last inn siden på nytt og prøv igjen.`, 409, fce.detail);

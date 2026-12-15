@@ -12,6 +12,7 @@ import {
   isGatewayRemote,
   isRegistryOnly,
   formEntry,
+  validateAuth,
   mergeHeld,
   newLoopback,
   splitList,
@@ -85,12 +86,31 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
   };
 }
 
-function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPServerSpec): Parsed | string {
+/** spec.auth from the form: undefined keeps the held one (an older form), so an edit never drops it. */
+function parseAuth(v: unknown, held: MCPServerSpec["auth"], required = false): MCPServerSpec["auth"] | string {
+  // A new external server needs a sign-in method, as the wizard does.
+  if (v === undefined) return required ? "Velg hvordan brukerne logger inn." : held;
+  if (!jsonObject(v) || typeof v.method !== "string" || (v.note !== undefined && typeof v.note !== "string"))
+    return BAD_FORM;
+  const auth = { authMethod: v.method, authNote: strOf(v.note) };
+  const error = Object.values(validateAuth(auth, true))[0];
+  if (error) return error;
+  return { method: v.method, ...(auth.authNote.trim() && { note: auth.authNote.trim() }) };
+}
+
+/** A server without upstream. held is {} for a new one: then remotes and a ROS are required, as fleet-control does. */
+function parseRegistryOnlySpec(
+  v: unknown,
+  ns: string,
+  name: string,
+  held: MCPServerSpec,
+  create = false
+): Parsed | string {
   if (!jsonObject(v)) return BAD_FORM;
   const s = v;
   if (["upstream", "allowedTools", "tools", "toolRisk", "defaultRisk"].some((key) => key in s))
     return "En MCP-server uten URL i fleet-gateway kan ikke ha en app, intern URL eller verktøy i Fleet.";
-  const registry = parseRegistry(s.registry, ns, name, false, !!held.registry?.remotes?.length);
+  const registry = parseRegistry(s.registry, ns, name, false, create || !!held.registry?.remotes?.length);
   if (typeof registry === "string") return registry;
   if (!registry) return REGISTRY_REQUIRED;
   const dataCategory = strOf(s.dataCategory);
@@ -100,8 +120,19 @@ function parseRegistryOnlySpec(v: unknown, ns: string, name: string, held: MCPSe
   if (s.rosRef !== undefined && typeof s.rosRef !== "string") return BAD_FORM;
   // fleet-control requires a ROS for a new name or new remotes; an older form that sends none keeps the held one.
   const rosRef = s.rosRef === undefined ? held.rosRef : strOf(s.rosRef) || undefined;
+  if (create && !rosRef) return "Lim inn lenken til ROS-en for MCP-serveren.";
+  const auth = parseAuth(s.auth, held.auth, create);
+  if (typeof auth === "string") return auth;
   // The form has no level for these; keep the held one so an edit never changes it.
-  return { dataCategory, ...(readme && { readme }), rosRef, registry, consumerAccess: held.consumerAccess };
+  return {
+    dataCategory,
+    ...(readme && { readme }),
+    rosRef,
+    registry,
+    consumerAccess: held.consumerAccess,
+    // Only when set: an older fleet-control refuses the field.
+    ...(auth && { auth }),
+  };
 }
 
 /** fleet-control stores ApproveAll as unset (same contentHash), so send it that way. */
@@ -305,8 +336,10 @@ export async function POST(request: Request) {
   try {
     switch (b.action) {
       case "register": {
-        // The wizard sends the spec it built (toSpec in fleet-wizard.ts); check its shape before fleet-control does.
-        const spec = parseRegisterSpec(b.spec, ns, name);
+        // The wizard sends the spec it built (toSpec or toRegistryOnlySpec in fleet-wizard.ts); check its shape before
+        // fleet-control does. No upstream key: an external server, registry only.
+        const external = jsonObject(b.spec) && !("upstream" in b.spec);
+        const spec = external ? parseRegistryOnlySpec(b.spec, ns, name, {}, true) : parseRegisterSpec(b.spec, ns, name);
         if (typeof spec === "string") return fail(spec, 400);
         if (newLoopback(spec.registry, undefined)) return fail(LOOPBACK_NEW, 400);
         spec.consumerAccess = storedLevel(spec.consumerAccess);

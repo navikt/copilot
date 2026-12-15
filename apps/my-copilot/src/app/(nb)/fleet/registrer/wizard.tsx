@@ -11,6 +11,9 @@ import {
   FormProgress,
   Heading,
   HStack,
+  Link,
+  Radio,
+  RadioGroup,
   Select,
   Table,
   TextField,
@@ -18,17 +21,23 @@ import {
 } from "@navikt/ds-react";
 import type { TeamApp } from "@/lib/fleet-control";
 import {
+  AUTH_LABEL,
   DATA_LABEL,
+  EXTERNAL_STEPS,
   RISK_LABEL,
   STEPS,
   effectiveRisk,
   emptyState,
+  externalName,
+  nameFromRegistry,
+  toRegistryOnlySpec,
   toSpec,
+  validateExternalStep,
   validateStep,
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { FleetTable } from "../fleet-ui";
-import { AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "../server-fields";
+import { AddressField, AppField, AuthFields, DataFields, RegistryFields, ToolsFields } from "../server-fields";
 
 /** Which step a field from /api/fleet belongs to, so a refused submit opens that step. */
 const FIELD_STEP: Record<string, number> = {
@@ -48,6 +57,22 @@ const FIELD_STEP: Record<string, number> = {
   tags: 5,
   extraRemotes: 5,
 };
+const EXTERNAL_FIELD_STEP: Record<string, number> = {
+  team: 1,
+  name: 2,
+  regName: 2,
+  regTitle: 2,
+  regDescription: 2,
+  websiteUrl: 2,
+  repoUrl: 2,
+  tags: 2,
+  extraRemotes: 2,
+  dataCategory: 3,
+  readme: 3,
+  authMethod: 3,
+  authNote: 3,
+  rosRef: 4,
+};
 
 type Props = {
   teams: string[];
@@ -64,10 +89,16 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
   const [step, setStep] = useState(1);
   const [reached, setReached] = useState(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
+  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string; existing?: string }>({});
+  // «Ekstern MCP-server»: registry only, no upstream; the Fleet name comes from the registry name.
+  const [external, setExternal] = useState(false);
+  const steps = external ? EXTERNAL_STEPS : STEPS;
+  const last = steps.length;
   const opts = { requireRos };
+  const validate = (n: number) => (external ? validateExternalStep(n, s) : validateStep(n, s, opts));
   // A changed field drops its own error; the others stay until the next «Neste».
   const set = (patch: Partial<WizardState>) => {
+    if (external && patch.regName !== undefined) patch = { ...patch, name: nameFromRegistry(patch.regName) };
     setS((p) => ({ ...p, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
   };
@@ -78,7 +109,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
     setReached((r) => Math.max(r, n));
   };
   const next = () => {
-    const e = validateStep(step, s, opts);
+    const e = validate(step);
     setErrors(e);
     if (Object.keys(e).length === 0) go(step + 1);
   };
@@ -93,13 +124,19 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
       const res = await fetch("/api/fleet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "register", namespace: s.team, name: s.name, spec: toSpec(s) }),
+        body: JSON.stringify({
+          action: "register",
+          namespace: s.team,
+          name: s.name,
+          spec: external ? toRegistryOnlySpec(s) : toSpec(s),
+        }),
       });
       const out = (await res.json().catch(() => ({}))) as {
         href?: string;
         error?: string;
         detail?: string;
         fields?: Record<string, string>;
+        existing?: string;
       };
       if (res.ok && out.href) {
         router.push(out.href);
@@ -107,9 +144,12 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
         return;
       }
       const fields = out.fields ?? {};
-      const back = Math.min(...Object.keys(fields).map((f) => FIELD_STEP[f] ?? 6), 6);
-      setSubmit({ error: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail });
-      if (back < 6) {
+      const map = external ? EXTERNAL_FIELD_STEP : FIELD_STEP;
+      const back = Math.min(...Object.keys(fields).map((f) => map[f] ?? last), last);
+      // Only a path on this site: the link comes from fleet-control's text.
+      const existing = out.existing?.startsWith("/fleet/mcp-servere/") ? out.existing : undefined;
+      setSubmit({ error: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail, existing });
+      if (back < last) {
         setStep(back);
         setErrors(fields);
       }
@@ -127,12 +167,12 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
   return (
     <VStack gap="space-24" className="max-w-3xl">
       <FormProgress
-        totalSteps={STEPS.length}
+        totalSteps={last}
         activeStep={step}
         interactiveSteps
         onStepChange={(n) => n <= reached && n !== step && go(n)}
       >
-        {STEPS.map((label, i) => (
+        {steps.map((label, i) => (
           <FormProgress.Step key={label} interactive={i + 1 <= reached}>
             {label}
           </FormProgress.Step>
@@ -144,8 +184,32 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
           {step === 1 && (
             <>
               <Heading level="2" size="medium">
-                Navn
+                {external ? "Type og team" : "Navn"}
               </Heading>
+              <RadioGroup
+                legend="Hvor kjører MCP-serveren?"
+                value={external ? "external" : "fleet"}
+                onChange={(v: string) => {
+                  setExternal(v === "external");
+                  setReached(1);
+                  setErrors({});
+                  setSubmit({});
+                  set({ name: v === "external" ? nameFromRegistry(s.regName) : "" });
+                }}
+              >
+                <Radio
+                  value="fleet"
+                  description="En app teamet ditt kjører på Nais. Trafikken går gjennom fleet-gateway, og dere velger hvilke verktøy som er tillatt."
+                >
+                  Kjører gjennom Fleet
+                </Radio>
+                <Radio
+                  value="external"
+                  description="En server som allerede er på nett, for eksempel hos en leverandør. Den kommer i MCP-registeret, så GitHub Copilot kan bruke den. Trafikken går ikke gjennom Fleet."
+                >
+                  Ekstern MCP-server
+                </Radio>
+              </RadioGroup>
               <Select
                 label="Team"
                 description="Teamet som har MCP-serveren."
@@ -163,21 +227,106 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                   </option>
                 ))}
               </Select>
-              <TextField
-                label="Navn på MCP-serveren"
-                description="Små bokstaver, tall og bindestrek. Blir en del av URL-en."
-                value={s.name}
-                error={errors.name}
-                onChange={(e) => set({ name: e.target.value.trim() })}
-                autoComplete="off"
-              />
-              <BodyShort>
-                URL-en blir <code>{route}</code>
-              </BodyShort>
+              {!external && (
+                <>
+                  <TextField
+                    label="Navn på MCP-serveren"
+                    description="Små bokstaver, tall og bindestrek. Blir en del av URL-en."
+                    value={s.name}
+                    error={errors.name}
+                    onChange={(e) => set({ name: e.target.value.trim() })}
+                    autoComplete="off"
+                  />
+                  <BodyShort>
+                    URL-en blir <code>{route}</code>
+                  </BodyShort>
+                </>
+              )}
             </>
           )}
 
-          {step === 2 && (
+          {external && step === 2 && (
+            <>
+              <Heading level="2" size="medium">
+                Registeret
+              </Heading>
+              <RegistryFields {...fields} requireRos={requireRos} registryOnly requireRemotes />
+              {externalName(s.regName, s.team) && (
+                <Alert variant="info" size="small">
+                  Navnet er utenfor prefikset til {s.team}. Team copilot må godkjenne det, og alle senere endringer.
+                </Alert>
+              )}
+            </>
+          )}
+
+          {external && step === 3 && (
+            <>
+              <Heading level="2" size="medium">
+                Data og innlogging
+              </Heading>
+              <DataFields {...fields} />
+              <AuthFields {...fields} required />
+            </>
+          )}
+
+          {external && step === 4 && (
+            <>
+              <Heading level="2" size="medium">
+                ROS
+              </Heading>
+              <TextField
+                label="Lenke til ROS"
+                description="Risikovurderingen for å bruke MCP-serveren i Nav. Den dekker også avtalen med leverandøren."
+                value={s.rosRef}
+                error={errors.rosRef}
+                onChange={(e) => set({ rosRef: e.target.value })}
+                autoComplete="off"
+                required
+              />
+            </>
+          )}
+
+          {external && step === 5 && (
+            <>
+              <Heading level="2" size="medium">
+                Se over
+              </Heading>
+              <FleetTable aria-label="Det du sender inn">
+                <Table.Body>
+                  {(
+                    [
+                      ["Navn i registeret", s.regName.trim()],
+                      ["Navn i Fleet", s.name],
+                      ["Tittel", s.regTitle.trim() || "Ingen"],
+                      ["Kort beskrivelse", s.regDescription.trim()],
+                      ["Nettside", s.websiteUrl.trim() || "Ingen"],
+                      ["Repo", s.repoUrl.trim() || "Ingen"],
+                      ["Tagger", s.tags.trim() || "Ingen"],
+                      [
+                        "URL-er",
+                        s.extraRemotes
+                          .trim()
+                          .split(/\s*\n\s*/)
+                          .join(", "),
+                      ],
+                      ["Datakategori", DATA_LABEL[s.dataCategory]?.[0] ?? ""],
+                      ["Beskrivelse", s.readme.trim() ? "Ja" : "Ingen"],
+                      ["Innlogging", AUTH_LABEL[s.authMethod]?.[0] ?? ""],
+                      ["Merknad om innlogging", s.authNote.trim() || "Ingen"],
+                      ["ROS", s.rosRef],
+                    ] as [string, ReactNode][]
+                  ).map(([k, v]) => (
+                    <Table.Row key={k}>
+                      <Table.HeaderCell scope="row">{k}</Table.HeaderCell>
+                      <Table.DataCell>{v}</Table.DataCell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </FleetTable>
+            </>
+          )}
+
+          {!external && step === 2 && (
             <>
               <Heading level="2" size="medium">
                 Appen bak MCP-serveren
@@ -190,7 +339,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
             </>
           )}
 
-          {step === 3 && (
+          {!external && step === 3 && (
             <>
               <Heading level="2" size="medium">
                 Intern URL
@@ -199,7 +348,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
             </>
           )}
 
-          {step === 4 && (
+          {!external && step === 4 && (
             <>
               <Heading level="2" size="medium">
                 Verktøy og risiko
@@ -208,7 +357,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
             </>
           )}
 
-          {step === 5 && (
+          {!external && step === 5 && (
             <>
               <Heading level="2" size="medium">
                 Data og beskrivelse
@@ -218,7 +367,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
             </>
           )}
 
-          {step === 6 && (
+          {!external && step === 6 && (
             <>
               <Heading level="2" size="medium">
                 Se over
@@ -247,6 +396,11 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                   ))}
                 </Table.Body>
               </FleetTable>
+            </>
+          )}
+
+          {step === last && (
+            <>
               <Alert variant="info" size="small">
                 Når du sender inn, må team copilot godkjenne før MCP-serveren blir publisert.
               </Alert>
@@ -254,6 +408,11 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                 <Alert variant="error" size="small">
                   <VStack gap="space-8">
                     <BodyShort>{submit.error}</BodyShort>
+                    {submit.existing && (
+                      <Link as={NextLink} href={submit.existing}>
+                        Se MCP-serveren som har URL-en
+                      </Link>
+                    )}
                     {submit.detail && (
                       <BodyShort size="small" lang="en">
                         {submit.detail}
@@ -277,7 +436,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                   Forrige
                 </Button>
               )}
-              {step < 6 ? (
+              {step < last ? (
                 <Button type="button" onClick={next}>
                   Neste
                 </Button>

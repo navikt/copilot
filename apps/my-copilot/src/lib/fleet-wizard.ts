@@ -49,6 +49,9 @@ export type WizardState = {
   tags: string;
   /** Other public addresses, one per line; the gateway address is added for you. */
   extraRemotes: string;
+  /** spec.auth, only without upstream; "" is not set. */
+  authMethod: string;
+  authNote: string;
 };
 
 export const emptyState = (team: string): WizardState => ({
@@ -69,6 +72,8 @@ export const emptyState = (team: string): WizardState => ({
   repoUrl: "",
   tags: "",
   extraRemotes: "",
+  authMethod: "",
+  authNote: "",
 });
 
 /** The address fleet-gateway answers on; fleet-control requires it in every registry entry of a route. */
@@ -137,6 +142,85 @@ const remoteUrl = (v: string) => {
 };
 
 export const STEPS = ["Navn", "Appen bak MCP-serveren", "URL", "Verktøy og risiko", "Data og beskrivelse", "Se over"];
+/** The wizard for a server that does not run through Fleet (registry only). */
+export const EXTERNAL_STEPS = ["Type og team", "Registeret", "Data og innlogging", "ROS", "Se over"];
+
+/** spec.auth.method (fleet-control servers_validate.go). */
+export const AUTH_METHODS = ["oauth", "pat", "none"] as const;
+export const AUTH_LABEL: Record<string, [string, string]> = {
+  oauth: ["OAuth", "Brukeren logger inn hos leverandøren, for eksempel med Entra ID eller GitHub."],
+  pat: ["Personlig token", "Brukeren lager et token hos leverandøren og legger det inn i klienten."],
+  none: ["Ingen innlogging", "Alle som når URL-en, kan bruke serveren."],
+};
+const MAX_AUTH_NOTE = 512;
+// fleet-control: no control characters except newline, no surrounding spaces.
+const BAD_NOTE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
+
+export function validateAuth(
+  s: Pick<WizardState, "authMethod" | "authNote">,
+  required: boolean
+): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (s.authMethod ? !(AUTH_METHODS as readonly string[]).includes(s.authMethod) : required)
+    e.authMethod = "Velg hvordan brukerne logger inn.";
+  if (s.authNote && !s.authMethod) e.authMethod = "Velg hvordan brukerne logger inn, eller fjern merknaden.";
+  if (bytes(s.authNote) > MAX_AUTH_NOTE || BAD_NOTE.test(s.authNote))
+    e.authNote =
+      "Merknaden er for lang eller har tegn som ikke er tillatt. Den kan være høyst 512 byte (æ, ø og å teller som to) og ikke ha tabulator eller andre kontrolltegn.";
+  return e;
+}
+
+/** spec.auth from the form, or undefined when no method is chosen (older fleet-control refuses the field). */
+export const toAuth = (s: Pick<WizardState, "authMethod" | "authNote">): MCPServerSpec["auth"] =>
+  s.authMethod ? { method: s.authMethod, ...(s.authNote.trim() && { note: s.authNote.trim() }) } : undefined;
+
+/** A registry name outside the team's own prefixes: only for a server without upstream, and team copilot approves it. */
+export function externalName(name: string, team: string) {
+  const n = name.trim().toLowerCase();
+  return !!n && !n.startsWith(`no.nav.${team}/`) && n !== `io.github.navikt/${team}`;
+}
+/** Another team's Nav prefix: fleet-control always refuses it. */
+const otherNavName = (name: string, team: string) => {
+  const n = name.trim().toLowerCase();
+  return /^(no\.nav[./]|io\.github\.navikt)/.test(n) && externalName(n, team);
+};
+/** The Fleet name of an external server: the part after the slash (fleet-control parseRegistryEntry, seed.go, and validateServer, write.go). */
+export const nameFromRegistry = (regName: string) =>
+  regName
+    .slice(regName.lastIndexOf("/") + 1)
+    .trim()
+    .toLowerCase();
+
+/** Field errors for one step (1-based) of the external wizard. fleet-control checks everything again. */
+export function validateExternalStep(step: number, s: WizardState): Record<string, string> {
+  const e: Record<string, string> = {};
+  switch (step) {
+    case 1:
+      if (!isName(s.team)) e.team = "Velg et team.";
+      break;
+    case 2: {
+      Object.assign(e, validateRegistry(s, true, true));
+      const name = s.regName.trim();
+      if (!e.regName && otherNavName(name, s.team))
+        e.regName = `Navn under no.nav. og io.github.navikt tilhører teamet i navnet. Bruk no.nav.${s.team}/<navn> eller et navn utenfor Nav.`;
+      else if (!e.regName && !isName(s.name))
+        e.regName =
+          "Delen etter skråstreken blir navnet i Fleet. Den kan bare ha bokstaver, tall og bindestrek, høyst 63 tegn.";
+      if (!e.extraRemotes && splitList(s.extraRemotes, /\n/).some((u) => !u.startsWith("https://")))
+        e.extraRemotes = "Bruk https-URL-er. En lokal server kan ikke registreres her.";
+      break;
+    }
+    case 3:
+      Object.assign(e, validateData(s), validateAuth(s, true));
+      break;
+    case 4:
+      if (!s.rosRef.trim()) e.rosRef = "Lim inn lenken til ROS-en for MCP-serveren.";
+      else if (s.rosRef !== s.rosRef.trim() || bytes(s.rosRef) > MAX_ROS_BYTES)
+        e.rosRef = "Lenken til ROS-en kan være høyst 512 tegn, uten mellomrom først eller sist.";
+      break;
+  }
+  return e;
+}
 
 /** The level a tool ends up on: its own, else defaultRisk, else write. */
 export const effectiveRisk = (t: WizardTool, d: Risk | ""): Risk => t.risk || d || "write";
@@ -217,6 +301,8 @@ export function validateRegistryOnly(s: WizardState, requireRemotes: boolean): R
     delete e.consumerAccess;
   }
   if (bytes(s.rosRef.trim()) > MAX_ROS_BYTES) e.rosRef = "Lenken til ROS-en kan være høyst 512 byte.";
+  // Optional on edit: an entry from before spec.auth keeps working without one.
+  Object.assign(e, validateAuth(s, false));
   return e;
 }
 
@@ -276,6 +362,7 @@ export function toRegistryOnlySpec(s: WizardState): MCPServerSpec {
     ...(s.rosRef.trim() && { rosRef: s.rosRef.trim() }),
     // No field for it on this form; the held level goes back unchanged.
     ...(s.consumerAccess && { consumerAccess: s.consumerAccess }),
+    ...(toAuth(s) && { auth: toAuth(s) }),
     registry: toRegistry(s, true),
   };
 }
@@ -428,6 +515,8 @@ export function fromSpec(team: string, name: string, spec: MCPServerSpec = {}): 
       .map((x) => x.url ?? "")
       .filter((u) => u && (isRegistryOnly(spec) || !isGatewayRemote(u)))
       .join("\n"),
+    authMethod: spec.auth?.method ?? "",
+    authNote: spec.auth?.note ?? "",
   };
 }
 
@@ -492,6 +581,13 @@ const SAFE_REGISTRY_FIELDS = ["title", "description", "version", "websiteUrl", "
  */
 export function specChanges(published: MCPServerSpec | undefined, next: MCPServerSpec): SpecChange[] {
   if (!published) return [{ text: "Ingen versjon er publisert ennå", approval: true }];
+  return changesOf(published, next);
+}
+
+const CATEGORY_RANK: Record<string, number> = { Aapen: 1, Intern: 2, Fortrolig: 3, "": 4 };
+const categoryRank = (c?: string) => CATEGORY_RANK[c ?? ""] ?? 5;
+
+function changesOf(published: MCPServerSpec, next: MCPServerSpec): SpecChange[] {
   const out: SpecChange[] = [];
   const [p, n] = [published.upstream, next.upstream];
   if (p?.app !== n?.app) out.push({ text: `App: ${p?.app ?? "ingen"} til ${n?.app}`, approval: true });
@@ -504,12 +600,20 @@ export function specChanges(published: MCPServerSpec | undefined, next: MCPServe
   }
   for (const t of pl.keys()) if (!nl.has(t)) out.push({ text: `Fjernet verktøy: ${t}`, approval: false });
   if ((published.dataCategory ?? "") !== (next.dataCategory ?? ""))
-    // Mirrors fleet-control: without upstream on both sides the category needs no approval.
+    // Mirrors fleet-control: without upstream on both sides only a raise needs approval; setting a class where none
+    // was counts as a raise unless it is Aapen.
     out.push({
       text: `Datakategori: ${dataLabel(published.dataCategory)} til ${dataLabel(next.dataCategory)}`,
       approval:
-        !!(published.upstream || next.upstream) && !(!published.dataCategory && next.dataCategory === "Fortrolig"),
+        published.upstream || next.upstream
+          ? !(!published.dataCategory && next.dataCategory === "Fortrolig")
+          : published.dataCategory
+            ? categoryRank(next.dataCategory) > categoryRank(published.dataCategory)
+            : next.dataCategory !== "Aapen",
     });
+  if (next.auth && jsonValue(published.auth ?? null) !== jsonValue(next.auth))
+    // Adding a sign-in method tells the approver more; changing one needs approval. The form cannot remove it.
+    out.push({ text: "Innlogging", approval: !!published.auth });
   if (accessRank(published.consumerAccess) !== accessRank(next.consumerAccess))
     // A looser level gives other teams more access: team copilot approves it (F183).
     out.push({
