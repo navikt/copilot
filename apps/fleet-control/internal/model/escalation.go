@@ -77,17 +77,29 @@ func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 				c.Identity = true // without upstream, removing the ROS is refused
 			}
 		case "dataCategory":
-			// A server without upstream serves no data through Fleet. A legacy spec has no class,
-			// which counts as the highest, so only Fortrolig narrows nothing.
-			var b string
+			// A legacy spec has no class, which counts as the highest, so only Fortrolig narrows nothing.
+			var a, b string
+			_ = json.Unmarshal(p[k], &a)
 			_ = json.Unmarshal(n[k], &b)
-			if _, had := p[k]; (!had && b == "Fortrolig") || (absent(p["upstream"]) && absent(n["upstream"])) {
+			// A server without upstream serves no data through Fleet, but its class is part of what
+			// the platform team approved: only a raise escalates (owner decision 7, 2026-12-15). Setting
+			// a class where none was is a raise unless it is Aapen.
+			if absent(p["upstream"]) && absent(n["upstream"]) {
+				if a == "" && b != "Aapen" || a != "" && categoryRank(b) > categoryRank(a) {
+					esc("data category raised from %q to %q", a, b)
+				}
+				continue
+			}
+			if _, had := p[k]; !had && b == "Fortrolig" {
 				continue
 			}
 			// Any other change escalates: a lower category may later widen who sees the server.
-			var a string
-			_ = json.Unmarshal(p[k], &a)
 			esc("data category changed from %q to %q", a, b)
+		case "auth":
+			// Adding spec.auth tells the approver more and adds no access; changing or removing it escalates.
+			if !absent(p[k]) {
+				esc("auth changed")
+			}
 		case "upstream":
 			esc("upstream changed")
 			// Dropping the route makes a registry-only server: treated as a new registration.
@@ -132,6 +144,22 @@ func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 		}
 	}
 	return c
+}
+
+// categoryRank orders data categories; unset (a legacy spec) is the highest
+// known, and an unknown value ranks above it, so moving to one escalates.
+func categoryRank(c string) int {
+	switch c {
+	case "Aapen":
+		return 1
+	case "Intern":
+		return 2
+	case "Fortrolig":
+		return 3
+	case "":
+		return 4
+	}
+	return 5
 }
 
 // AccessLevelRank orders consumer access: unset or ApproveAll 0, ApproveWrites 1, Open 2, unknown -1.

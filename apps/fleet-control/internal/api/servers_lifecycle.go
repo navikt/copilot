@@ -62,7 +62,7 @@ func blockedContent(ctx context.Context, tx pgx.Tx, table, ns, name string, hash
 // submitServer is POST (create) and PUT. It returns the changed fields
 // (non-nil) when the generation auto-published. read, when non-nil, runs in
 // the same transaction after the write, so the caller answers with its own generation.
-func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool, idem *serverIdempotency, read func(*DB) error) ([]string, error) {
+func (d *DB) submitServer(ctx context.Context, c caller, platform string, m ObjectMeta, spec MCPServerSpec, sv model.Server, create bool, idem *serverIdempotency, read func(*DB) error) ([]string, error) {
 	var auto []string
 	submit := func(tx pgx.Tx) error {
 		if create {
@@ -84,7 +84,7 @@ func (d *DB) submitServer(ctx context.Context, c caller, m ObjectMeta, spec MCPS
 				return err
 			}
 		}
-		res, err := submitServerTx(ctx, tx, d.Cluster, c, row, m, spec, sv, create)
+		res, err := submitServerTx(ctx, tx, d.Cluster, platform, c, row, m, spec, sv, create)
 		if res.Outcome == outcomePublished {
 			auto = append([]string{}, res.Changed...)
 		}
@@ -144,9 +144,10 @@ type submitDecision struct {
 
 // decideSubmit is the submit decision without writes, on a row locked or
 // read in tx: content match, blocked content, classification (C14, F129),
-// and the ROS rule. submitServerTx and the applysets
-// preview share it.
-func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec MCPServerSpec, created bool) (submitDecision, error) {
+// the ROS rule, and the external-server rules (design v2). Rules for a new
+// generation run after the content match, so an unchanged re-apply of a
+// legacy spec still passes. submitServerTx and the applysets preview share it.
+func decideSubmit(ctx context.Context, tx pgx.Tx, cluster, platform string, c caller, row serverRow, spec MCPServerSpec, sv model.Server, created bool) (submitDecision, error) {
 	var d submitDecision
 	var err error
 	if d.hashes, err = canon.Hashes(spec); err != nil {
@@ -183,6 +184,22 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 	if err = blockedContent(ctx, tx, "server_versions", row.NS, row.Name, d.hashes); err != nil {
 		return d, err
 	}
+	registryOnly := spec.Upstream == nil
+	if registryOnly && spec.DataCategory == "" {
+		return d, errDataCategoryRequired()
+	}
+	external := sv.RegistryName != "" && externalName(platform, row.NS, sv.RegistryName)
+	if err = checkRemoteOnly(platform, row.NS, spec, external, row.Published == nil); err != nil {
+		return d, err
+	}
+	// Advisory: without the routes lock. Every publish checks again under it.
+	servers, err := store.QueryServers(ctx, tx, cluster)
+	if err != nil {
+		return d, err
+	}
+	if err = remoteTaken(servers, row.NS, row.Name, spec.Registry); err != nil {
+		return d, err
+	}
 	if d.specJSON, err = json.Marshal(spec); err != nil {
 		return d, err
 	}
@@ -191,6 +208,11 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 	}
 	// Owner decision 2026-12-06: a server without upstream that is new or
 	// changes registry name or remotes needs a ROS and the platform team, also in dev.
+	// Owner decision 10 (2026-12-15): every change to an external name waits for the platform team.
+	if external {
+		d.Change.Reasons = append(d.Change.Reasons, "registry name outside the team's prefix")
+		d.Change.Escalates = true
+	}
 	identity := d.Change.Identity && spec.Upstream == nil
 	if identity && spec.RosRef == "" {
 		return d, errRosRequiredRegistry()
@@ -206,11 +228,11 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, c caller, row serverRow, spec 
 // revoked (restart). Otherwise only labels and annotations change. created
 // means this transaction inserted the row. The caller checks resourceVersion;
 // CI (applysets) checks its expected state instead.
-func submitServerTx(ctx context.Context, tx pgx.Tx, cluster string, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created bool) (SubmitResult, error) {
+func submitServerTx(ctx context.Context, tx pgx.Tx, cluster, platform string, c caller, row serverRow, m ObjectMeta, spec MCPServerSpec, sv model.Server, created bool) (SubmitResult, error) {
 	if c.CI && (!uuidRegex.MatchString(c.BindingUID) || c.CIActorID <= 0) {
 		return SubmitResult{}, errors.New("a CI submission needs a binding uid and an actor id")
 	}
-	d, err := decideSubmit(ctx, tx, c, row, spec, created)
+	d, err := decideSubmit(ctx, tx, cluster, platform, c, row, spec, sv, created)
 	res := SubmitResult{ContentHash: d.Hash, Generation: d.Match}
 	if err != nil {
 		return res, err
@@ -311,6 +333,19 @@ func insertServerVersion(ctx context.Context, tx pgx.Tx, c caller, sv model.Serv
 	return err
 }
 
+// checkRemoteOnly applies remoteOnlyRegistry to a team's server without
+// upstream that has an external name or is new. Submit, approve and rollback share it.
+func checkRemoteOnly(platform, ns string, spec MCPServerSpec, external, isNew bool) error {
+	if spec.Upstream != nil || platform != "" && ns == platform || !external && !isNew {
+		return nil
+	}
+	return remoteOnlyRegistry(spec.Registry)
+}
+
+func errDataCategoryRequired() error {
+	return invalid("spec.dataCategory", "an MCP server without upstream needs spec.dataCategory: Aapen, Intern or Fortrolig; submit the version again with it")
+}
+
 func errRosRequiredRegistry() error {
 	return invalid("spec.rosRef", "a new MCP server without upstream, or a change to its registry name, remotes or ROS, needs a risk assessment (ROS): set spec.rosRef to its link").because(ReasonRosRequired)
 }
@@ -342,6 +377,9 @@ func classifySubmit(ctx context.Context, tx pgx.Tx, row serverRow, ns, name stri
 func autoPublish(ctx context.Context, tx pgx.Tx, cluster string, c caller, sv model.Server, version int, hash string, replaced *int, changed []string) error {
 	before, err := lockRoutes(ctx, tx, cluster)
 	if err != nil {
+		return err
+	}
+	if err := remoteTaken(before, sv.Namespace, sv.Name, sv.Registry); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE server_versions SET approved_by = 'auto', approved_at = now(), published_at = now(), approved_via = 'auto'
@@ -407,8 +445,15 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 			return stErr(http.StatusForbidden, ReasonApproverNoOid, "the approver has no object id")
 		case platform == "" || !c.in(platform):
 			return stErr(http.StatusForbidden, ReasonNotPlatformTeam, "only the platform team approves MCP server versions")
-		case v.RegName != nil && !registryNameAllowed(platform, ns, *v.RegName):
+		case v.RegName != nil && !registryNameUsable(platform, ns, *v.RegName, v.Spec.Upstream == nil, v.Origin == originCI):
 			return invalid("spec.registry.name", "generation %d has registry name %q, which team %s may not use", gen, *v.RegName, ns).because(ReasonRegistryNameNotYours)
+		case v.Spec.Upstream == nil && v.Spec.DataCategory == "":
+			// A generation an older pod accepted without a data category.
+			return errDataCategoryRequired()
+		}
+		// A generation an older pod accepted with keys a remote-only entry may not publish.
+		if err = checkRemoteOnly(platform, ns, v.Spec, v.RegName != nil && externalName(platform, ns, *v.RegName), row.Published == nil); err != nil {
+			return err
 		}
 		hashes := []string{hash}
 		if err = blockedContent(ctx, tx, "server_versions", ns, name, hashes); err != nil {
@@ -438,6 +483,9 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		// Routes are locked after the expiry and approver checks, so neither waits on the route lock.
 		before, err := lockRoutes(ctx, tx, d.Cluster)
 		if err != nil {
+			return err
+		}
+		if err = remoteTaken(before, ns, name, v.Spec.Registry); err != nil {
 			return err
 		}
 		if v.SubOid != nil && *v.SubOid == c.Oid || v.SubName == c.Ident {
@@ -579,8 +627,15 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		case refused:
 			return conflict("toGeneration", ReasonContentRefused, "generation %d has the same content as a revoked or blocked generation", target)
 		}
-		if v.RegName != nil && !registryNameAllowed(platform, ns, *v.RegName) {
+		if v.RegName != nil && !registryNameUsable(platform, ns, *v.RegName, v.Spec.Upstream == nil, v.Origin == originCI) {
 			return invalid("spec.registry.name", "generation %d has registry name %q, which team %s may not use", target, *v.RegName, ns).because(ReasonRegistryNameNotYours)
+		}
+		// Only external names here: a published own-prefix entry from before the rule may roll back.
+		if err := checkRemoteOnly(platform, ns, v.Spec, v.RegName != nil && externalName(platform, ns, *v.RegName), false); err != nil {
+			return err
+		}
+		if err := remoteTaken(before, ns, name, v.Spec.Registry); err != nil {
+			return err
 		}
 		if err := validateConfidentialToolRisk(v.Spec, model.ResolveToolRisk(v.Spec.AllowedTools, v.Spec.ToolRisk, v.Spec.DefaultRisk)); err != nil {
 			return err

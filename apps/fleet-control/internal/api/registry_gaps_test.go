@@ -17,7 +17,7 @@ func roJSON(name, regName, ros string, remotes ...string) string {
 	if len(rs) > 0 {
 		reg["remotes"] = rs
 	}
-	spec := map[string]any{"registry": reg}
+	spec := map[string]any{"registry": reg, "dataCategory": "Intern"}
 	if ros != "" {
 		spec["rosRef"] = ros
 	}

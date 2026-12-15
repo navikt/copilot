@@ -103,7 +103,7 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 			writeObject(w, http.StatusOK, previewOut{APIVersion: apiGroupVersion, Kind: "ApplySet", Status: previewStatus{Causes: []previewCause{}}})
 			return
 		}
-		out, perr := db.previewApply(r.Context(), c, claims, b.Metadata.UID, objs)
+		out, perr := db.previewApply(r.Context(), c, s.operatorTeam, claims, b.Metadata.UID, objs)
 		if perr != nil {
 			// The preview locks rows like an apply (#3818): busy behind one is a retry, never a partial answer.
 			if se, ok := errors.AsType[*statusError](perr); ok && se.code == http.StatusServiceUnavailable {
@@ -116,7 +116,7 @@ func (s *server) applySets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := sha256.Sum256(raw)
-	out, err := db.applyObjects(r.Context(), c, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), in.Spec.Declaration, objs, requestID(r),
+	out, err := db.applyObjects(r.Context(), c, s.operatorTeam, claims, b.Metadata.UID, hex.EncodeToString(sum[:]), in.Spec.Declaration, objs, requestID(r),
 		func() bool { return s.ci.WorkflowAllowed(claims.JobWorkflowSHA) })
 	if err != nil {
 		writeCIStatus(w, r, err)

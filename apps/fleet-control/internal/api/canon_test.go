@@ -14,7 +14,7 @@ import (
 
 func TestServerSpecHashNormalises(t *testing.T) {
 	spec := func(tools ...string) string {
-		s, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{DataCategory: "Intern", Upstream: &Upstream{App: "svc", URL: "http://svc.team-a/mcp"}, AllowedTools: tools})
+		s, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{DataCategory: "Intern", Upstream: &Upstream{App: "svc", URL: "http://svc.team-a/mcp"}, AllowedTools: tools}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +29,7 @@ func TestServerSpecHashNormalises(t *testing.T) {
 // A spec from before v0.8 (no readme, no tools) keeps its stored hash.
 // The value is SHA-256 over the JCS text, computed outside this code.
 func TestServerSpecHashStableForOldSpecs(t *testing.T) {
-	s, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{DataCategory: "Intern", Upstream: &Upstream{App: "svc", URL: "http://svc.team-a/mcp"}, AllowedTools: []string{"b", "a"}, Tools: []ToolDoc{}, ToolRisk: map[string]string{}})
+	s, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{DataCategory: "Intern", Upstream: &Upstream{App: "svc", URL: "http://svc.team-a/mcp"}, AllowedTools: []string{"b", "a"}, Tools: []ToolDoc{}, ToolRisk: map[string]string{}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestServerSpecHashStableForOldSpecs(t *testing.T) {
 func TestServerSpecV08Caps(t *testing.T) {
 	ok := MCPServerSpec{DataCategory: "Intern", Upstream: &Upstream{App: "svc", URL: "http://svc.team-a/mcp"}, AllowedTools: []string{"a", "b"},
 		Readme: strings.Repeat("x", maxReadmeBytes), Tools: []ToolDoc{{Name: "b", Description: strings.Repeat("x", maxToolDescriptionBytes)}, {Name: "a"}}}
-	s, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", ok)
+	s, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", ok, false)
 	if err != nil {
 		t.Fatalf("at the cap: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestServerSpecV08Caps(t *testing.T) {
 		m := ok
 		mod(&m)
 		var se *statusError
-		if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", m); !errors.As(err, &se) || se.code != http.StatusUnprocessableEntity {
+		if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", m, false); !errors.As(err, &se) || se.code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: want 422, got %v", name, err)
 		}
 	}
@@ -117,7 +117,7 @@ func TestServerSpecToolRiskAndRosRef(t *testing.T) {
 	} {
 		m := base
 		c.mod(&m)
-		_, sv, err := validateServerSpec(c.cluster, "", "team-a", "svc", m)
+		_, sv, err := validateServerSpec(c.cluster, "", "team-a", "svc", m, false)
 		var se *statusError
 		switch {
 		case c.ok && err != nil:
@@ -133,7 +133,7 @@ func TestServerSpecToolRiskAndRosRef(t *testing.T) {
 	// #2967: the route carries the resolved level per tool; toolRisk wins.
 	m := base
 	m.DefaultRisk, m.ToolRisk = "propose", map[string]string{"a": "read"}
-	if _, sv, err := validateServerSpec("dev-gcp", "", "team-a", "svc", m); err != nil || !maps.Equal(sv.Route.ToolRisk, map[string]string{"a": "read", "b": "propose"}) {
+	if _, sv, err := validateServerSpec("dev-gcp", "", "team-a", "svc", m, false); err != nil || !maps.Equal(sv.Route.ToolRisk, map[string]string{"a": "read", "b": "propose"}) {
 		t.Errorf("resolved toolRisk: %v %+v", err, sv.Route)
 	}
 }
@@ -151,7 +151,7 @@ func TestToolRiskOfFailsClosed(t *testing.T) {
 
 func TestRegistryKeyCaseVariantRejected(t *testing.T) {
 	for _, reg := range []string{`{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Remotes":[]}`, `{"NAME":"no.nav.team-a/svc","description":"d","version":"1.0.0"}`, `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","remotes":[{"url":"https://a.example/mcp","Type":"sse"}]}`, `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","Tags":["docs"]}`, `{"name":"no.nav.team-a/svc","description":"d","Version":"2.0.0","version":"1.0.0"}`} {
-		_, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(reg)})
+		_, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(reg)}, false)
 		var se *statusError
 		if !errors.As(err, &se) || se.code != 422 {
 			t.Fatalf("%s: want 422, got %v", reg, err)
@@ -161,7 +161,7 @@ func TestRegistryKeyCaseVariantRejected(t *testing.T) {
 		}
 	}
 	ok := `{"name":"no.nav.team-a/svc","description":"d","version":"1.0.0","tags":["docs"],"remotes":[{"type":"streamable-http","url":"https://a.example/mcp"}]}`
-	if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(ok)}); err != nil {
+	if _, _, err := validateServerSpec("dev-gcp", "", "team-a", "svc", MCPServerSpec{Registry: json.RawMessage(ok)}, false); err != nil {
 		t.Fatalf("canonical keys rejected: %v", err)
 	}
 }
