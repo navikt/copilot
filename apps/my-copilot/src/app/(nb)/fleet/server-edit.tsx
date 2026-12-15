@@ -3,7 +3,7 @@
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import { Alert, BodyShort, Box, Button, Heading, HStack, List, Tag, TextField, VStack } from "@navikt/ds-react";
+import { Alert, BodyShort, Box, Button, Heading, HStack, Link, List, Tag, TextField, VStack } from "@navikt/ds-react";
 import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
 import {
@@ -20,7 +20,15 @@ import {
   type WizardState,
 } from "@/lib/fleet-wizard";
 import { APPROVER } from "@/lib/fleet-approval";
-import { AccessFields, AddressField, AppField, DataFields, RegistryFields, ToolsFields } from "./server-fields";
+import {
+  AccessFields,
+  AddressField,
+  AppField,
+  AuthFields,
+  DataFields,
+  RegistryFields,
+  ToolsFields,
+} from "./server-fields";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -60,7 +68,7 @@ export function EditServer({
   const requireRemotes = registryOnly && !!held?.registry?.remotes?.length;
   const [s, setS] = useState<WizardState>(() => fromSpec(namespace, name, held));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string }>({});
+  const [submit, setSubmit] = useState<{ busy?: boolean; error?: string; detail?: string; existing?: string }>({});
   const set = (patch: Partial<WizardState>) => {
     setS((p) => ({ ...p, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !(k in patch))));
@@ -68,7 +76,7 @@ export function EditServer({
   const fields = { s, set, errors };
   const spec = registryOnly ? toRegistryOnlySpec(s) : toSpec(s);
   const merged = spec.registry && mergeHeld(held?.registry, formEntry(spec.registry, held?.registry), true);
-  const changes = specChanges(published, registryOnly ? { ...spec, registry: merged } : spec);
+  const changes = specChanges(published, registryOnly ? { ...spec, registry: merged } : spec, namespace);
   const approval = changes.some((c) => c.approval);
 
   const inFlight = useRef(false);
@@ -100,6 +108,7 @@ export function EditServer({
         error?: string;
         detail?: string;
         fields?: Record<string, string>;
+        existing?: string;
       };
       if (res.ok && out.href) {
         router.push(out.href);
@@ -107,7 +116,9 @@ export function EditServer({
         return;
       }
       setErrors(out.fields ?? {});
-      setSubmit({ error: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail });
+      // Only a path on this site: the link comes from fleet-control's text.
+      const existing = out.existing?.startsWith("/fleet/mcp-servere/") ? out.existing : undefined;
+      setSubmit({ error: out.error ?? "Noe gikk galt. Prøv igjen om litt.", detail: out.detail, existing });
     } catch {
       setSubmit({ error: "Vi får ikke kontakt med Fleet akkurat nå. Prøv igjen om litt." });
     } finally {
@@ -120,8 +131,8 @@ export function EditServer({
       <Section title="Team og navn">
         {registryOnly ? (
           <BodyShort>
-            Denne MCP-serveren har ingen URL i fleet-gateway. Her kan du endre datakategori, beskrivelse og oppføringen
-            i MCP-registeret.
+            Denne MCP-serveren har ingen URL i fleet-gateway. Her kan du endre datakategori, innlogging, beskrivelse og
+            oppføringen i MCP-registeret.
           </BodyShort>
         ) : (
           <BodyShort>
@@ -156,6 +167,7 @@ export function EditServer({
       )}
       <Section title="Data og beskrivelse">
         <DataFields {...fields} />
+        {registryOnly && <AuthFields {...fields} required={false} />}
       </Section>
       {!registryOnly && (
         <Section title="Tilgang for andre team">
@@ -208,6 +220,11 @@ export function EditServer({
           <Alert variant="error" size="small">
             <VStack gap="space-8">
               <BodyShort>{submit.error}</BodyShort>
+              {submit.existing && (
+                <Link as={NextLink} href={submit.existing}>
+                  Se MCP-serveren som har URL-en
+                </Link>
+              )}
               {submit.detail && (
                 <BodyShort size="small" lang="en">
                   {submit.detail}

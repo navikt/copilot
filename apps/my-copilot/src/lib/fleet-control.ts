@@ -42,6 +42,8 @@ export type MCPServerSpec = {
   toolRisk?: Record<string, string>;
   rosRef?: string;
   registry?: RegistryEntry;
+  // Only without upstream: how users sign in, for the approver. Not published. note is untrusted.
+  auth?: { method: string; note?: string };
 };
 
 /** The registry entry's fields the form edits; fleet-control keeps the rest (version, status, ...). */
@@ -53,7 +55,7 @@ export type RegistryEntry = {
   websiteUrl?: string;
   repository?: { url?: string; source?: string };
   tags?: string[];
-  remotes?: { type?: string; url?: string }[];
+  remotes?: { type?: string; url?: string; headers?: { name?: string; description?: string; value?: string }[] }[];
 };
 
 export type MCPServer = {

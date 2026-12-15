@@ -18,6 +18,8 @@ import {
   validateData,
   toSpec,
   validateStep,
+  validateExternalStep,
+  nameFromRegistry,
   type WizardState,
 } from "./fleet-wizard";
 
@@ -479,5 +481,94 @@ describe("consumer access (F183)", () => {
     ["", true],
   ])("Open with %j refused: %s", (dataCategory, refused) => {
     expect("consumerAccess" in validateData({ dataCategory, readme: "", consumerAccess: "Open" })).toBe(refused);
+  });
+});
+
+describe("external servers (design v2, E)", () => {
+  const ext = (patch: Partial<WizardState> = {}): WizardState => {
+    const regName = patch.regName ?? "com.atlassian/mcp";
+    return {
+      ...emptyState("team-a"),
+      regName,
+      name: nameFromRegistry(regName),
+      regDescription: "Jira og Confluence.",
+      extraRemotes: "https://mcp.atlassian.com/v1/sse",
+      dataCategory: "Intern",
+      authMethod: "oauth",
+      rosRef: "https://ros.example/1",
+      ...patch,
+    };
+  };
+
+  it("takes a vendor name and the team's own prefix; the Fleet name is the part after the slash", () => {
+    expect(validateExternalStep(2, ext())).toEqual({});
+    expect(validateExternalStep(2, ext({ regName: "no.nav.team-a/Jira" }))).toEqual({});
+    expect(nameFromRegistry("com.Atlassian/MCP")).toBe("mcp");
+  });
+
+  it.each(["no.nav.team-b/jira", "io.github.navikt/team-b", "NO.NAV.team-b/jira", "no.nav/jira"])(
+    "refuses another team's Nav name %s",
+    (regName) => expect(validateExternalStep(2, ext({ regName })).regName).toMatch(/tilhører teamet/)
+  );
+
+  it("refuses a name after the slash Fleet cannot use", () => {
+    expect(validateExternalStep(2, ext({ regName: "com.vendor/mcp_server" })).regName).toMatch(/navnet i Fleet/);
+  });
+
+  it.each([
+    ["no URL", "", /minst én URL/],
+    ["http to localhost", "http://localhost:3000/mcp", /https/],
+    ["a gateway URL", "https://fleet-gateway.intern.nav.no/mcp/a/b", /fleet-gateway/],
+  ])("refuses %s", (_, extraRemotes, error) =>
+    expect(validateExternalStep(2, ext({ extraRemotes })).extraRemotes).toMatch(error)
+  );
+
+  it("requires a data category, a sign-in method and a ROS", () => {
+    expect(validateExternalStep(3, ext({ dataCategory: "" }))).toHaveProperty("dataCategory");
+    expect(validateExternalStep(3, ext({ authMethod: "" }))).toHaveProperty("authMethod");
+    expect(validateExternalStep(3, ext({ authMethod: "basic" }))).toHaveProperty("authMethod");
+    expect(validateExternalStep(3, ext({ authNote: "a\u0007b" }))).toHaveProperty("authNote");
+    expect(validateExternalStep(3, ext({ authNote: "linje 1\nlinje 2" }))).toEqual({});
+    expect(validateExternalStep(4, ext({ rosRef: "" }))).toHaveProperty("rosRef");
+    expect(validateExternalStep(4, ext())).toEqual({});
+  });
+
+  it("the edit form keeps auth optional, so an entry from before spec.auth still saves", () => {
+    expect(validateRegistryOnly(ext({ authMethod: "" }), true)).toEqual({});
+  });
+
+  it("sends auth only when a method is chosen, and reads it back for the edit form", () => {
+    expect(toRegistryOnlySpec(ext({ authMethod: "" }))).not.toHaveProperty("auth");
+    const spec = toRegistryOnlySpec(ext({ authMethod: "pat", authNote: " Les-token. " }));
+    expect(spec.auth).toEqual({ method: "pat", note: "Les-token." });
+    expect(spec).not.toHaveProperty("upstream");
+    expect(fromSpec("team-a", "mcp", spec)).toMatchObject({ authMethod: "pat", authNote: "Les-token." });
+  });
+});
+
+describe("specChanges for servers without upstream", () => {
+  const base = { dataCategory: "Intern", registry: { name: "no.nav.team-a/x", description: "d" } };
+  const approval = (next: object, prev: object = base, team?: string) =>
+    specChanges(prev, { ...base, ...next }, team).map((c) => c.approval);
+
+  it("a raised data category waits, a lowered one does not; setting one where none was waits unless Aapen", () => {
+    expect(approval({ dataCategory: "Fortrolig" })).toEqual([true]);
+    expect(approval({ dataCategory: "Aapen" })).toEqual([false]);
+    const legacy = { registry: base.registry };
+    expect(approval({ dataCategory: "Intern" }, legacy)).toEqual([true]);
+    expect(approval({ dataCategory: "Aapen" }, legacy)).toEqual([false]);
+  });
+
+  it("adding auth publishes at once; changing or removing it waits", () => {
+    expect(approval({ auth: { method: "oauth" } })).toEqual([false]);
+    const withAuth = { ...base, auth: { method: "oauth" } };
+    expect(approval({ auth: { method: "pat" } }, withAuth)).toEqual([true]);
+    expect(approval({}, withAuth)).toEqual([true]);
+  });
+
+  it("every change to a server with an external name waits", () => {
+    const vendor = { ...base, registry: { name: "com.atlassian/x", description: "d" } };
+    expect(approval({ ...vendor, readme: "Ny." }, vendor, "team-a")).toEqual([true]);
+    expect(approval({ readme: "Ny." }, base, "team-a")).toEqual([false]);
   });
 });

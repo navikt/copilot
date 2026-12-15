@@ -559,6 +559,106 @@ describe("POST /api/fleet", () => {
     });
   });
 
+  // The external wizard (design v2, E): a register without upstream.
+  const externalNew = {
+    dataCategory: "Intern",
+    rosRef: "https://ros.example/42",
+    auth: { method: "oauth", note: " Logg inn med Entra. " },
+    registry: {
+      name: "com.figma/figma-mcp",
+      description: "Designkontekst.",
+      remotes: [{ url: "https://mcp.figma.com/mcp" }],
+    },
+  };
+  const registerExternal = (spec: Record<string, unknown>) =>
+    post({ action: "register", namespace: "team-a", name: "figma-mcp", spec });
+
+  it("registers an external server without upstream, with auth and ROS", async () => {
+    const res = await registerExternal(externalNew);
+    expect(res.status).toBe(200);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toContain("/namespaces/team-a/mcpservers");
+    expect(init.method).toBe("POST");
+    const spec = JSON.parse(init.body).spec;
+    expect(spec).not.toHaveProperty("upstream");
+    expect(spec).toMatchObject({
+      dataCategory: "Intern",
+      rosRef: "https://ros.example/42",
+      auth: { method: "oauth", note: "Logg inn med Entra." },
+      registry: {
+        name: "com.figma/figma-mcp",
+        remotes: [{ type: "streamable-http", url: "https://mcp.figma.com/mcp" }],
+      },
+    });
+  });
+
+  it("sends no auth key for an external server without one (older fleet-control refuses it)", async () => {
+    const { auth: _, ...rest } = externalNew;
+    expect((await registerExternal(rest)).status).toBe(200);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).spec).not.toHaveProperty("auth");
+  });
+
+  it.each([
+    ["no ROS", { rosRef: "" }, /ROS/],
+    ["no data category", { dataCategory: "" }, /datakategori/],
+    ["no URL", { registry: { ...externalNew.registry, remotes: [] } }, /minst én URL/],
+    [
+      "a gateway URL",
+      { registry: { ...externalNew.registry, remotes: [{ url: "https://fleet-gateway.intern.nav.no/mcp/a/b" }] } },
+      /fleet-gateway/,
+    ],
+    [
+      "an http URL",
+      { registry: { ...externalNew.registry, remotes: [{ url: "http://localhost:3000/mcp" }] } },
+      /https/,
+    ],
+    ["an unknown auth method", { auth: { method: "basic" } }, /logger inn/],
+    ["a tab in the auth note", { auth: { method: "pat", note: "a\tb" } }, /kontrolltegn/],
+  ])("refuses an external register with %s before any call", async (_, patch, error) => {
+    const res = await registerExternal({ ...externalNew, ...patch });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(error);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the held auth when an older edit form sends none, and sends a changed one", async () => {
+    const held = { ...external, auth: { method: "pat", note: "Les-token." } };
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: held }));
+    const edit = { action: "edit", namespace: "copilot", name: "figma-mcp", resourceVersion: "7" };
+    await post({ ...edit, spec: { dataCategory: "Fortrolig", registry: external.registry } });
+    expect(JSON.parse(fetch.mock.calls[1][1].body).spec).toMatchObject({ dataCategory: "Fortrolig", auth: held.auth });
+    fetch.mockResolvedValueOnce(Response.json({ ...current, spec: held }));
+    await post({ ...edit, spec: { dataCategory: "Intern", auth: { method: "oauth" }, registry: external.registry } });
+    expect(JSON.parse(fetch.mock.calls[3][1].body).spec.auth).toEqual({ method: "oauth" });
+  });
+
+  it("links RemoteURLTaken to the server that has the URL, and only to a Fleet page", async () => {
+    const taken = (by: string) =>
+      status(
+        409,
+        "RemoteURLTaken",
+        `remote https://mcp.figma.com/mcp is already published by MCP server ${by}; use that entry or ask its team`,
+        ["spec.registry.remotes"]
+      );
+    fetch.mockResolvedValueOnce(taken("team-b/figma"));
+    let body = await (await registerExternal(externalNew)).json();
+    expect(body.error).toMatch(/publiserer allerede/);
+    expect(body.existing).toBe("/fleet/mcp-servere/team-b/figma");
+    fetch.mockResolvedValueOnce(taken("../evil/x"));
+    body = await (await registerExternal(externalNew)).json();
+    expect(body).not.toHaveProperty("existing");
+  });
+
+  it.each([
+    ["spec.registry.packages", "", /bare publisere/],
+    ["spec.registry.remotes[0].headers[0].value", "extraRemotes", /aldri en verdi/],
+    ["spec.auth.note", "authNote", /512/],
+  ])("explains the remote-only refusal %s in Norwegian", async (field, key, text) => {
+    fetch.mockResolvedValueOnce(status(422, "Invalid", "x", [field]));
+    const body = await (await registerExternal(externalNew)).json();
+    expect(key ? body.fields[key] : body.error).toMatch(text);
+  });
+
   it.each([
     {
       name: "com.microsoft/playwright-mcp",

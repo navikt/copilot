@@ -28,8 +28,16 @@ import { ExternalLinkIcon } from "@navikt/aksel-icons";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { actorName, hasCondition } from "@/lib/fleet-names";
-import type { AgentProfile, AuditEvent, Generation, MCPServer, MCPServerSpec } from "@/lib/fleet-control";
+import type {
+  AgentProfile,
+  AuditEvent,
+  Generation,
+  MCPServer,
+  MCPServerSpec,
+  RegistryEntry,
+} from "@/lib/fleet-control";
 import {
+  AUTH_LABEL,
   ACCESS_LABEL,
   accessLabel,
   accessRank,
@@ -367,6 +375,24 @@ export function ConsumerAccess({
   );
 }
 
+const SHOWN_REGISTRY_FIELDS = [
+  "name",
+  "title",
+  "description",
+  "version",
+  "websiteUrl",
+  "repository",
+  "tags",
+  "remotes",
+];
+const otherRegistryFields = (r?: RegistryEntry) => {
+  const rest = Object.entries(r ?? {}).filter(([k]) => !SHOWN_REGISTRY_FIELDS.includes(k));
+  return rest.length ? JSON.stringify(Object.fromEntries(rest)) : "–";
+};
+// A header value would be public: show it so the approver can refuse it.
+const headerText = (headers?: { name?: string; description?: string; value?: string }[]) =>
+  headers?.length ? `(headere: ${JSON.stringify(headers)})` : "";
+
 const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Datakategori", s?.dataCategory ? categoryLabel(s.dataCategory) : "–"],
   ["Tilgang for andre team", s ? accessLabel(s.consumerAccess) : "–"],
@@ -374,6 +400,14 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Intern URL til appen", s?.upstream?.url ?? "–"],
   ["Verktøy", s?.allowedTools?.join(", ") || "–"],
   ["Navn i registeret", s?.registry?.name ?? "–"],
+  ["Tittel i registeret", s?.registry?.title || "–"],
+  ["Kort beskrivelse i registeret", s?.registry?.description || "–"],
+  ["Nettside", s?.registry?.websiteUrl || "–"],
+  ["Repo", s?.registry?.repository?.url || "–"],
+  [
+    "Innlogging",
+    s?.auth ? [AUTH_LABEL[s.auth.method]?.[0] ?? s.auth.method, s.auth.note].filter(Boolean).join(": ") : "–",
+  ],
   ["Tagger", s?.registry?.tags?.join(", ") || "–"],
   ["Risikonivå", (s && [...levels(s)].map(([tool, risk]) => `${tool} (${riskLabel(risk)})`).join(", ")) || "–"],
   ["Registeroppføring", s?.registry ? s.registry.name || "Ja" : "–"],
@@ -381,8 +415,11 @@ const specRows = (s?: MCPServerSpec): [string, string][] => [
   ["Versjon i registeret", s?.registry?.version ?? "–"],
   [
     "URL-er i registeret",
-    s?.registry?.remotes?.map((r) => [r.type, r.url].filter(Boolean).join(" ")).join(", ") || "–",
+    s?.registry?.remotes?.map((r) => [r.type, r.url, headerText(r.headers)].filter(Boolean).join(" ")).join(", ") ||
+      "–",
   ],
+  // Everything else in the entry publishes too, so the approver sees it.
+  ["Andre felt i registeret", otherRegistryFields(s?.registry)],
 ];
 
 const safeHref = (href?: string) => (href && /^(https?:|mailto:)/i.test(href) ? href : undefined);

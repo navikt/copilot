@@ -236,4 +236,69 @@ describe("RegisterWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/fleet/mcp-servere/team-a/kodeverk"));
   });
+
+  async function externalToReview() {
+    fireEvent.click(screen.getByRole("radio", { name: /Ekstern MCP-server/ }));
+    next();
+    heading("Registeret");
+    fireEvent.change(screen.getByLabelText(/Navn i registeret/), { target: { value: "com.example/mcp" } });
+    fireEvent.change(screen.getByLabelText("Kort beskrivelse"), { target: { value: "Eksempel." } });
+    fireEvent.change(screen.getByLabelText(/^URL-er/), { target: { value: "https://mcp.example.com/mcp" } });
+    expect(screen.getByText(/Team copilot må godkjenne det/)).toBeInTheDocument();
+    next();
+    heading("Data og innlogging");
+    next();
+    expect(screen.getByText("Velg hvordan brukerne logger inn.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: /Interne data/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /OAuth/ }));
+    next();
+    heading("ROS");
+    next();
+    expect(screen.getByText(/Lim inn lenken til ROS-en/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Lenke til ROS/), { target: { value: "https://ros.example/1" } });
+    next();
+    heading("Se over");
+  }
+
+  it("registers an external server: no upstream, the Fleet name from the registry name, auth and ROS", async () => {
+    fetch.mockResolvedValueOnce(reply(200, { href: "/fleet/mcp-servere/team-a/mcp?sendt=1" }));
+    render(<RegisterWizard {...props} />);
+    await externalToReview();
+    fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({ action: "register", namespace: "team-a", name: "mcp" });
+    expect(body.spec).not.toHaveProperty("upstream");
+    expect(body.spec).toMatchObject({
+      dataCategory: "Intern",
+      rosRef: "https://ros.example/1",
+      auth: { method: "oauth" },
+      registry: { name: "com.example/mcp", remotes: [{ url: "https://mcp.example.com/mcp" }] },
+    });
+  });
+
+  it("links a taken URL to the server that has it", async () => {
+    fetch.mockResolvedValueOnce(
+      reply(409, {
+        error: "En annen MCP-server publiserer allerede denne adressen.",
+        existing: "/fleet/mcp-servere/team-b/x",
+      })
+    );
+    render(<RegisterWizard {...props} />);
+    await externalToReview();
+    fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
+    expect(await screen.findByRole("link", { name: "Se MCP-serveren som har URL-en" })).toHaveAttribute(
+      "href",
+      "/fleet/mcp-servere/team-b/x"
+    );
+  });
+
+  it("drops a link that is not a Fleet page", async () => {
+    fetch.mockResolvedValueOnce(reply(409, { error: "Tatt.", existing: "https://evil.example/" }));
+    render(<RegisterWizard {...props} />);
+    await externalToReview();
+    fireEvent.click(screen.getByRole("button", { name: "Send til godkjenning" }));
+    expect(await screen.findByText("Tatt.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Se MCP-serveren som har URL-en" })).toBeNull();
+  });
 });

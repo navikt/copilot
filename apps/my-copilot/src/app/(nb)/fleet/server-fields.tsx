@@ -23,6 +23,8 @@ import {
 import type { TeamApp } from "@/lib/fleet-control";
 import {
   ACCESS_LABEL,
+  AUTH_LABEL,
+  AUTH_METHODS,
   CONSUMER_ACCESS,
   DATA_CATEGORIES,
   DATA_LABEL,
@@ -387,7 +389,7 @@ export function RegistryFields({
         label="Navn i registeret"
         description={
           registryOnly
-            ? undefined
+            ? `For eksempel no.nav.${s.team || "team"}/navn, eller leverandørens navn, som com.atlassian/mcp. Delen etter skråstreken blir navnet i Fleet. Et navn utenfor no.nav.${s.team || "team"}/ og io.github.navikt/${s.team || "team"} må godkjennes av team copilot.`
             : `For eksempel no.nav.${s.team || "team"}/${s.name || "navn"}. Prefikset må være no.nav.${s.team || "team"}/ eller io.github.navikt/${s.team || "team"}.`
         }
         required={registryOnly}
@@ -447,6 +449,36 @@ export function RegistryFields({
         value={s.extraRemotes}
         error={errors.extraRemotes}
         onChange={(e) => set({ extraRemotes: e.target.value })}
+      />
+    </VStack>
+  );
+}
+
+/** spec.auth: how users sign in to a server without upstream. For the approver; never published. */
+export function AuthFields({ s, set, errors, required }: FieldProps & { required: boolean }) {
+  return (
+    <VStack gap="space-16">
+      <RadioGroup
+        legend="Hvordan logger brukerne inn?"
+        description="Team copilot ser dette når de godkjenner. Det blir ikke publisert."
+        value={s.authMethod}
+        onChange={(v: string) => set({ authMethod: v })}
+        error={errors.authMethod}
+        required={required}
+      >
+        {AUTH_METHODS.map((m) => (
+          <Radio key={m} value={m} description={AUTH_LABEL[m][1]}>
+            {AUTH_LABEL[m][0]}
+          </Radio>
+        ))}
+      </RadioGroup>
+      <Textarea
+        label="Merknad om innlogging (valgfritt)"
+        description="For eksempel hvilke tilganger tokenet trenger. Høyst 512 tegn. Ikke lim inn tokens eller passord."
+        value={s.authNote}
+        error={errors.authNote}
+        maxLength={512}
+        onChange={(e) => set({ authNote: e.target.value })}
       />
     </VStack>
   );
