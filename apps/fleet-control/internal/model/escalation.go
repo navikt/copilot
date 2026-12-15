@@ -81,15 +81,16 @@ func Classify(prev, next json.RawMessage, ci bool) (c Change) {
 			var a, b string
 			_ = json.Unmarshal(p[k], &a)
 			_ = json.Unmarshal(n[k], &b)
-			if _, had := p[k]; !had && b == "Fortrolig" {
-				continue
-			}
 			// A server without upstream serves no data through Fleet, but its class is part of what
-			// the platform team approved: only a raise escalates (owner decision 7, 2026-12-15).
+			// the platform team approved: only a raise escalates (owner decision 7, 2026-12-15). Setting
+			// a class where none was is a raise unless it is Aapen.
 			if absent(p["upstream"]) && absent(n["upstream"]) {
-				if categoryRank(b) > categoryRank(a) {
+				if a == "" && b != "Aapen" || a != "" && categoryRank(b) > categoryRank(a) {
 					esc("data category raised from %q to %q", a, b)
 				}
+				continue
+			}
+			if _, had := p[k]; !had && b == "Fortrolig" {
 				continue
 			}
 			// Any other change escalates: a lower category may later widen who sees the server.

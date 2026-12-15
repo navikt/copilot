@@ -53,6 +53,8 @@ func TestClassify(t *testing.T) {
 		{"route-less class cleared", `{"dataCategory":"Intern","registry":{"name":"n"}}`, `{"registry":{"name":"n"}}`, true},
 		{"route-less class raised", `{"dataCategory":"Aapen","registry":{"name":"n"}}`, `{"dataCategory":"Fortrolig","registry":{"name":"n"}}`, true},
 		{"route-less legacy class set", `{"registry":{"name":"n"}}`, `{"dataCategory":"Aapen","registry":{"name":"n"}}`, false},
+		{"route-less legacy class set Fortrolig", `{"registry":{"name":"n"}}`, `{"dataCategory":"Fortrolig","registry":{"name":"n"}}`, true},
+		{"route-less legacy class set Intern", `{"registry":{"name":"n"}}`, `{"dataCategory":"Intern","registry":{"name":"n"}}`, true},
 		{"auth added", `{"registry":{"name":"n"}}`, `{"registry":{"name":"n"},"auth":{"method":"oauth"}}`, false},
 		{"auth changed", `{"registry":{"name":"n"},"auth":{"method":"oauth"}}`, `{"registry":{"name":"n"},"auth":{"method":"pat"}}`, true},
 		{"auth removed", `{"registry":{"name":"n"},"auth":{"method":"oauth"}}`, `{"registry":{"name":"n"}}`, true},
