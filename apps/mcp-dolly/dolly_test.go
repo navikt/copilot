@@ -40,7 +40,16 @@ func recordingDolly(t *testing.T) (*server, func() []recordedReq) {
 			})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/dolly/bestilling/gruppe/42":
+			writeJSON(w, http.StatusOK, 99)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/dolly/bestilling/7":
+			writeJSON(w, http.StatusOK, map[string]any{"id": 7, "gruppeId": 42})
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/dolly/bestilling/7/stop":
+			w.WriteHeader(http.StatusOK)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		}
 	})
 	return srv, func() []recordedReq {
 		mu.Lock()
@@ -61,10 +70,10 @@ func TestToolsHitOnlyExpectedGETPaths(t *testing.T) {
 			{"GET", "/api/v1/gruppe", "brukerId=b+1%26x&pageNo=2&pageSize=5"},
 		}},
 		{"dolly_get_group", map[string]any{"gruppeId": 42}, []recordedReq{{"GET", "/api/v1/gruppe/42/page/0", "pageSize=20"}}},
-		{"dolly_search", map[string]any{"fragment": " a/b?c ", "kind": "gruppe"}, []recordedReq{{"GET", "/api/v1/gruppe/soekGruppe", "fragment=a%2Fb%3Fc"}}},
-		{"dolly_search", map[string]any{"fragment": "7", "kind": "bestilling"}, []recordedReq{{"GET", "/api/v1/bestilling/soekBestilling", "fragment=7"}}},
-		{"dolly_get_order", map[string]any{"bestillingId": 9007199254740991}, []recordedReq{{"GET", "/api/v1/bestilling/9007199254740991", ""}}},
-		{"dolly_list_group_orders", map[string]any{"gruppeId": 3, "pageNo": 1, "pageSize": 50}, []recordedReq{{"GET", "/api/v1/bestilling/gruppe/3", "page=1&pageSize=50"}}},
+		{"dolly_search", map[string]any{"fragment": " a/b?c ", "kind": "gruppe"}, []recordedReq{{"GET", "/api/v1/naviger/gruppe/fragment", "fragment=a%2Fb%3Fc"}}},
+		{"dolly_search", map[string]any{"fragment": "7", "kind": "bestilling"}, []recordedReq{{"GET", "/api/v1/naviger/bestilling/fragment", "fragment=7"}}},
+		{"dolly_get_order", map[string]any{"bestillingId": 9007199254740991}, []recordedReq{{"GET", "/api/v1/dolly/bestilling/9007199254740991", ""}}},
+		{"dolly_list_group_orders", map[string]any{"gruppeId": 3, "pageNo": 1, "pageSize": 50}, []recordedReq{{"GET", "/api/v1/gruppe/3/page/1", "pageSize=50"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
@@ -85,7 +94,7 @@ func TestToolsListAndAnnotations(t *testing.T) {
 		t.Helper()
 		name := d["name"].(string)
 		ann := d["annotations"].(map[string]bool)
-		if name == "create_order" {
+		if name == "create_order" || name == "stop_order" {
 			wantAnn := map[string]bool{
 				"readOnlyHint":    false,
 				"destructiveHint": false,
@@ -94,7 +103,7 @@ func TestToolsListAndAnnotations(t *testing.T) {
 			}
 			for k, wantVal := range wantAnn {
 				if gotVal, ok := ann[k]; !ok || gotVal != wantVal {
-					t.Fatalf("create_order annotation %s = %v (present=%v), want %v", k, gotVal, ok, wantVal)
+					t.Fatalf("%s annotation %s = %v (present=%v), want %v", name, k, gotVal, ok, wantVal)
 				}
 			}
 			desc, _ := d["description"].(string)
@@ -129,7 +138,7 @@ func TestToolsListAndAnnotations(t *testing.T) {
 	for _, d := range toolDefinitions(true, false) {
 		enabledNames = append(enabledNames, checkTool(t, d))
 	}
-	enabledWant := append(slices.Clone(readOnlyWant), "create_order")
+	enabledWant := append(slices.Clone(readOnlyWant), "create_order", "stop_order")
 	if !slices.Equal(enabledNames, enabledWant) {
 		t.Fatalf("tools (enabled) = %v, want %v", enabledNames, enabledWant)
 	}
@@ -221,8 +230,8 @@ func TestCreateOrderOwnershipAndRequestShape(t *testing.T) {
 					"id":          42,
 					"opprettetAv": map[string]any{"brukerId": "owner-123"},
 				})
-			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/gruppe/42/bestilling":
-				writeJSON(w, http.StatusCreated, map[string]any{"id": 99, "gruppeId": 42, "antallIdenter": 3})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/dolly/bestilling/gruppe/42":
+				writeJSON(w, http.StatusCreated, 99)
 			default:
 				http.NotFound(w, r)
 			}
@@ -249,7 +258,7 @@ func TestCreateOrderOwnershipAndRequestShape(t *testing.T) {
 			{"GET", "/api/v1/gruppe/42/page/0", "pageSize=20"},
 			{"GET", "/api/v1/bruker/current", ""},
 			{"GET", "/api/v1/gruppe/42/page/0", "pageSize=20"},
-			{"POST", "/api/v1/gruppe/42/bestilling", ""},
+			{"POST", "/api/v1/dolly/bestilling/gruppe/42", ""},
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -296,7 +305,7 @@ func TestCreateOrderOwnershipAndRequestShape(t *testing.T) {
 					"opprettetAv": map[string]any{"brukerId": "other-owner-999"},
 				})
 			default:
-				writeJSON(w, http.StatusCreated, map[string]any{"id": 99})
+				writeJSON(w, http.StatusCreated, 99)
 			}
 		})
 		srv.cfg.EnableCreateOrder = true
@@ -353,7 +362,7 @@ func TestCreateOrderOwnershipAndRequestShape(t *testing.T) {
 				case "/api/v1/gruppe/42/page/0":
 					tc.groupResp(w, r)
 				default:
-					writeJSON(w, http.StatusCreated, map[string]any{"id": 99})
+					writeJSON(w, http.StatusCreated, 99)
 				}
 			})
 			srv.cfg.EnableCreateOrder = true
@@ -413,7 +422,7 @@ func TestCreateOrderPerUserRollingQuota(t *testing.T) {
 			writeJSON(w, http.StatusOK, map[string]any{"id": 42, "opprettetAv": map[string]any{"brukerId": "b1"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/gruppe/43/page/0":
 			writeJSON(w, http.StatusOK, map[string]any{"id": 43, "opprettetAv": map[string]any{"brukerId": "someone-else"}})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/gruppe/42/bestilling":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/dolly/bestilling/gruppe/42":
 			mu.Lock()
 			fail := failPost
 			if !fail {
@@ -424,7 +433,7 @@ func TestCreateOrderPerUserRollingQuota(t *testing.T) {
 				http.Error(w, "bad order", http.StatusBadRequest)
 				return
 			}
-			writeJSON(w, http.StatusCreated, map[string]any{"id": 1})
+			writeJSON(w, http.StatusCreated, 1)
 		default:
 			http.NotFound(w, r)
 		}
@@ -603,7 +612,7 @@ func TestCreateOrderAuditLog(t *testing.T) {
 	}
 	for k := range entry {
 		switch k {
-		case "time", "level", "msg", "gruppeId", "antall", "environments":
+		case "time", "level", "msg", "gruppeId", "antall", "environments", "bestillingId":
 		default:
 			t.Fatalf("unexpected field %q in audit log: %+v", k, entry)
 		}
@@ -612,13 +621,13 @@ func TestCreateOrderAuditLog(t *testing.T) {
 
 func TestResultCapAndStatusMapping(t *testing.T) {
 	srv := newTestServer(t, defaultTexasHandler("obo-tok"), func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/bestilling/1" {
+		if r.URL.Path == "/api/v1/naviger/gruppe/fragment" {
 			writeJSON(w, http.StatusOK, map[string]any{"x": strings.Repeat("a", maxToolResultBytes)})
 			return
 		}
 		w.WriteHeader(http.StatusForbidden)
 	})
-	_, out := callToolModern(t, srv.routes(), "in", "dolly_get_order", map[string]any{"bestillingId": 1})
+	_, out := callToolModern(t, srv.routes(), "in", "dolly_search", map[string]any{"fragment": "a", "kind": "gruppe"})
 	if txt, isErr := extractToolText(t, out); !isErr || !strings.Contains(txt, "exceeds") {
 		t.Fatalf("expected size cap error, got %q", txt)
 	}
@@ -645,7 +654,7 @@ func TestCreateOrderQuotaRefundRules(t *testing.T) {
 			writeJSON(w, http.StatusOK, map[string]any{"brukerId": "b1"})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/gruppe/42/page/0":
 			writeJSON(w, http.StatusOK, map[string]any{"id": 42, "opprettetAv": map[string]any{"brukerId": "b1"}})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/gruppe/42/bestilling":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/dolly/bestilling/gruppe/42":
 			mu.Lock()
 			mode := postMode
 			mu.Unlock()
@@ -656,7 +665,7 @@ func TestCreateOrderQuotaRefundRules(t *testing.T) {
 				http.Error(w, "upstream failure", http.StatusInternalServerError)
 			case "timeout":
 				time.Sleep(150 * time.Millisecond)
-				writeJSON(w, http.StatusCreated, map[string]any{"id": 1})
+				writeJSON(w, http.StatusCreated, 1)
 			case "bad201json":
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusCreated)
@@ -675,7 +684,7 @@ func TestCreateOrderQuotaRefundRules(t *testing.T) {
 					}
 				}
 			default:
-				writeJSON(w, http.StatusCreated, map[string]any{"id": 1})
+				writeJSON(w, http.StatusCreated, 1)
 			}
 		default:
 			http.NotFound(w, r)

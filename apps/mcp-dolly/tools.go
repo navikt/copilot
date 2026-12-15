@@ -86,14 +86,14 @@ func toolDefinitions(enableCreateOrder, elicit bool) []map[string]any {
 		tool("dolly_list_groups", "List the signed-in user's Dolly test groups (testgrupper), paginated.", nil, withPaging(map[string]any{})),
 		tool("dolly_get_group", "Get one Dolly test group with a page of its test persons (identer).", []string{"gruppeId"},
 			withPaging(map[string]any{"gruppeId": gruppeID})),
-		tool("dolly_search", "Search Dolly test groups or orders (bestillinger) by name or id fragment.", []string{"fragment", "kind"}, map[string]any{
+		tool("dolly_search", "Search Dolly test groups or orders (bestillinger) by name or id fragment. Returns a list of {id, navn}; no paging.", []string{"fragment", "kind"}, map[string]any{
 			"fragment": map[string]any{"type": "string", "minLength": 1, "maxLength": maxFragmentLen, "description": "Search text (1-100 characters)."},
 			"kind":     map[string]any{"type": "string", "enum": []string{"gruppe", "bestilling"}, "description": "What to search: gruppe or bestilling."},
 		}),
-		tool("dolly_get_order", "Get status of one Dolly order (bestilling) by id.", []string{"bestillingId"}, map[string]any{
+		tool("dolly_get_order", "Get status of one Dolly order (bestilling) by id: ferdig (finished), stoppet (stopped), feil, per-system statuses and errors (lines starting with Feil:). Poll this after create_order.", []string{"bestillingId"}, map[string]any{
 			"bestillingId": intProp("Dolly order id (bestillingId).", 1, 1<<53),
 		}),
-		tool("dolly_list_group_orders", "List orders (bestillinger) with status for a Dolly test group, paginated.", []string{"gruppeId"},
+		tool("dolly_list_group_orders", "List order ids (bestillingId) per test person (ident) in a Dolly test group, paginated by persons. Carries no status: call dolly_get_order for that.", []string{"gruppeId"},
 			withPaging(map[string]any{"gruppeId": gruppeID})),
 	}
 	if enableCreateOrder {
@@ -105,6 +105,15 @@ func toolDefinitions(enableCreateOrder, elicit bool) []map[string]any {
 		}
 		tools = append(tools, writeTool("create_order", desc,
 			[]string{"gruppeId", "antall", "environments"}, props))
+		stopDesc, stopProps := stopOrderDescTwoStep, map[string]any{
+			"bestillingId":  intProp("Dolly order id (bestillingId) to stop.", 1, 1<<53),
+			confirmTokenKey: map[string]any{"type": "string", "description": "Token from the preview (step 2 only). Omit in step 1."},
+		}
+		if elicit {
+			stopDesc = stopOrderDescElicit
+			delete(stopProps, confirmTokenKey)
+		}
+		tools = append(tools, writeTool("stop_order", stopDesc, []string{"bestillingId"}, stopProps))
 	}
 	return tools
 }
@@ -112,6 +121,11 @@ func toolDefinitions(enableCreateOrder, elicit bool) []map[string]any {
 const (
 	createOrderDescTwoStep = "Create an order (bestilling) for 1-5 synthetic test persons in a Dolly group owned by the signed-in user. Two steps. Step 1: call with the order parameters; this only returns a preview (group, antall, environments, attributes, quota left) and a confirmationToken valid for 5 minutes, and orders nothing. Always confirm with the user by showing the preview. Step 2: after the user approves, call again with the identical parameters plus confirmationToken; only then is the order sent and quota charged. The token is single use and bound to the user and the exact parameters. Defaults are in the preview; only antall, environments, minAlder, maxAlder and kjoenn can be set."
 	createOrderDescElicit  = "Create an order (bestilling) for 1-5 synthetic test persons in a Dolly group owned by the signed-in user. The user is asked to confirm the order in the client before anything is ordered; if they decline, nothing is ordered. Defaults are in the result; only antall, environments, minAlder, maxAlder and kjoenn can be set."
+)
+
+const (
+	stopOrderDescTwoStep = "Stop a running order (bestilling) in a Dolly group owned by the signed-in user. Persons already created stay. Two steps. Step 1: call with bestillingId; this only returns a preview and a confirmationToken valid for 5 minutes, and stops nothing. Always confirm with the user by showing the preview. Step 2: after the user approves, call again with the identical parameters plus confirmationToken. Fails if the order is already finished."
+	stopOrderDescElicit  = "Stop a running order (bestilling) in a Dolly group owned by the signed-in user. Persons already created stay. The user is asked to confirm in the client before anything is stopped. Fails if the order is already finished."
 )
 
 func createOrderProps(gruppeID map[string]any) map[string]any {
@@ -150,6 +164,8 @@ type elicitInput struct {
 
 const orderConfirmKey = "confirm_order"
 
+const stopNeedsElicitation = "Ingenting er stoppet. stop_order krever en klient som kan be brukeren bekrefte (form elicitation), for eksempel Copilot CLI 1.0.95 eller nyere."
+
 const orderNeedsElicitation = "Ingenting er bestilt. create_order krever en klient som kan be brukeren bekrefte bestillingen (form elicitation), for eksempel Copilot CLI 1.0.95 eller nyere."
 
 // confirmed reports the user's answer; answered is false when the retry carries no response.
@@ -181,7 +197,6 @@ func (s *server) askOrderConfirmation(ctx context.Context, inboundToken, userHas
 	if err != nil {
 		return mcpkit.ToolErrorResult(err.Error())
 	}
-	ctok, _ := s.confirm.issue(userHash, params, s.now())
 	msg := fmt.Sprintf("Bestille %d syntetiske testpersoner i Dolly-gruppe %d, miljø %s?", req.Antall, gruppeID, strings.Join(req.Environments, ", "))
 	for _, k := range []string{"minAlder", "maxAlder", "kjoenn"} {
 		if v, ok := fields[k]; ok {
@@ -190,6 +205,22 @@ func (s *server) askOrderConfirmation(ctx context.Context, inboundToken, userHas
 	}
 	msg += " " + orderDefaultsNB
 	msg += fmt.Sprintf(" Kvote igjen %s: %d.", s.quotaPeriodNB(), left)
+	return s.confirmationRequest(userHash, params, msg)
+}
+
+func (s *server) askStopConfirmation(ctx context.Context, inboundToken, userHash, params string, bestillingID int64) any {
+	res := s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+		_, err := s.checkOrderOwner(ctx, tok, bestillingID)
+		return "", err
+	})
+	if res["isError"] == true {
+		return res
+	}
+	return s.confirmationRequest(userHash, params, fmt.Sprintf("Stoppe Dolly-bestilling %d? Personer som allerede er opprettet blir stående.", bestillingID))
+}
+
+func (s *server) confirmationRequest(userHash, params, msg string) any {
+	ctok, _ := s.confirm.issue(userHash, params, s.now())
 	return map[string]any{
 		"resultType": "input_required",
 		"inputRequests": map[string]any{orderConfirmKey: map[string]any{
@@ -200,7 +231,7 @@ func (s *server) askOrderConfirmation(ctx context.Context, inboundToken, userHas
 				"requestedSchema": map[string]any{
 					"type": "object",
 					"properties": map[string]any{"confirm": map[string]any{
-						"type": "boolean", "title": "Bestill", "default": false,
+						"type": "boolean", "title": "Bekreft", "default": false,
 					}},
 					"required": []string{"confirm"},
 				},
@@ -293,9 +324,9 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 		var path string
 		switch kind {
 		case "gruppe":
-			path = "/api/v1/gruppe/soekGruppe"
+			path = "/api/v1/naviger/gruppe/fragment"
 		case "bestilling":
-			path = "/api/v1/bestilling/soekBestilling"
+			path = "/api/v1/naviger/bestilling/fragment"
 		default:
 			return nil, &mcpRPCError{Code: mcpCodeInvalidParams, Message: "kind must be gruppe or bestilling"}
 		}
@@ -309,7 +340,13 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 		if e != nil {
 			return nil, e
 		}
-		return get(fmt.Sprintf("/api/v1/bestilling/%d", id), nil), nil
+		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+			b, err := s.dolly.Get(ctx, tok, fmt.Sprintf("/api/v1/dolly/bestilling/%d", id), nil)
+			if err != nil {
+				return "", err
+			}
+			return summariseOrder(b)
+		}), nil
 
 	case "dolly_list_group_orders":
 		if !allow("gruppeId", "pageNo", "pageSize") {
@@ -323,8 +360,13 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 		if e != nil {
 			return nil, e
 		}
-		q := url.Values{"page": {strconv.Itoa(pageNo)}, "pageSize": {strconv.Itoa(pageSize)}}
-		return get(fmt.Sprintf("/api/v1/bestilling/gruppe/%d", id), q), nil
+		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+			b, err := s.dolly.Get(ctx, tok, fmt.Sprintf("/api/v1/gruppe/%d/page/%d", id, pageNo), url.Values{"pageSize": {strconv.Itoa(pageSize)}})
+			if err != nil {
+				return "", err
+			}
+			return summariseGroupOrders(b)
+		}), nil
 
 	case "create_order":
 		if !s.cfg.EnableCreateOrder {
@@ -338,7 +380,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			return nil, e
 		}
 		userHash := s.quota.hashUser(navIdent)
-		params := paramsHash(fields)
+		params := paramsHash("create_order", fields)
 		rawTok, hasTok := fields[confirmTokenKey]
 		var token string
 		consumed := false
@@ -426,7 +468,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			if err := s.checkGroupOwner(ctx, tok, gruppeID); err != nil {
 				return "", err
 			}
-			b, refund, err := s.dolly.CreateOrder(ctx, tok, gruppeID, orderReq)
+			bestillingID, refund, err := s.dolly.CreateOrder(ctx, tok, gruppeID, orderReq)
 			if err != nil {
 				if !refund {
 					committed = true
@@ -438,8 +480,82 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				"gruppeId", gruppeID,
 				"antall", orderReq.Antall,
 				"environments", orderReq.Environments,
+				"bestillingId", bestillingID,
 			)
-			return capResult(b)
+			out, _ := json.Marshal(map[string]any{
+				"status":       "ordered",
+				"bestillingId": bestillingID,
+				"next":         "Order is processed asynchronously. Poll dolly_get_order with bestillingId until ferdig is true.",
+			})
+			return string(out), nil
+		}), nil
+
+	case "stop_order":
+		if !s.cfg.EnableCreateOrder {
+			return nil, &mcpRPCError{Code: mcpCodeInvalidParams, Message: "unknown tool"}
+		}
+		if !allow("bestillingId", confirmTokenKey) {
+			return nil, rpcErr
+		}
+		bestillingID, e := parseID(fields, "bestillingId")
+		if e != nil {
+			return nil, e
+		}
+		userHash := s.quota.hashUser(navIdent)
+		params := paramsHash("stop_order", fields)
+		rawTok, hasTok := fields[confirmTokenKey]
+		switch {
+		case el == nil && !s.cfg.TwoStepOrder:
+			return mcpkit.ToolErrorResult(stopNeedsElicitation), nil
+		case el != nil && hasTok:
+			return mcpkit.ToolErrorResult("confirmationToken is not accepted from this client; call stop_order without it and the user confirms in the client"), nil
+		case el != nil && el.state == "":
+			return s.askStopConfirmation(ctx, inboundToken, userHash, params, bestillingID), nil
+		case el != nil:
+			if err := s.useToken(ctx, el.state, userHash, params); err != nil {
+				return mcpkit.ToolErrorResult(err.Error()), nil
+			}
+			ok, answered := el.confirmed()
+			if !answered {
+				return s.askStopConfirmation(ctx, inboundToken, userHash, params, bestillingID), nil
+			}
+			if !ok {
+				return map[string]any{"content": []map[string]string{{"type": "text", "text": "The user did not confirm. Nothing was stopped."}}}, nil
+			}
+		case !hasTok:
+			return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+				if _, err := s.checkOrderOwner(ctx, tok, bestillingID); err != nil {
+					return "", err
+				}
+				ctok, exp := s.confirm.issue(userHash, params, s.now())
+				preview, _ := json.Marshal(map[string]any{
+					"status":            "preview, NOT stopped",
+					"bestillingId":      bestillingID,
+					"confirmationToken": ctok,
+					"expiresAt":         exp.UTC().Format(time.RFC3339),
+					"next":              "Show this preview to the user. Only after they approve, call stop_order again with the same parameters plus confirmationToken.",
+				})
+				return string(preview), nil
+			}), nil
+		default:
+			token, e := mcpkit.ParseStrictString(rawTok, confirmTokenKey)
+			if e != nil {
+				return nil, e
+			}
+			if err := s.useToken(ctx, token, userHash, params); err != nil {
+				return mcpkit.ToolErrorResult(err.Error()), nil
+			}
+		}
+		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+			gruppeID, err := s.checkOrderOwner(ctx, tok, bestillingID)
+			if err != nil {
+				return "", err
+			}
+			if err := s.dolly.StopOrder(ctx, tok, bestillingID); err != nil {
+				return "", err
+			}
+			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID)
+			return fmt.Sprintf("Order %d stopped. Persons already created stay in the group.", bestillingID), nil
 		}), nil
 
 	default:
@@ -469,6 +585,85 @@ func (s *server) useToken(ctx context.Context, token, userHash, params string) e
 		return err
 	}
 	return s.store.useToken(ctx, userHash, sig, exp, now)
+}
+
+// checkOrderOwner resolves the order's group and requires the signed-in user to own it.
+func (s *server) checkOrderOwner(ctx context.Context, tok string, bestillingID int64) (int64, error) {
+	gruppeID, err := s.dolly.OrderGroupID(ctx, tok, bestillingID)
+	if err != nil {
+		return 0, err
+	}
+	return gruppeID, s.checkGroupOwner(ctx, tok, gruppeID)
+}
+
+func summariseOrder(b []byte) (string, error) {
+	var st struct {
+		ID            int64    `json:"id"`
+		GruppeID      int64    `json:"gruppeId"`
+		Ferdig        bool     `json:"ferdig"`
+		Stoppet       bool     `json:"stoppet"`
+		Feil          string   `json:"feil"`
+		AntallIdenter int      `json:"antallIdenter"`
+		AntallLevert  int      `json:"antallLevert"`
+		SistOppdatert string   `json:"sistOppdatert"`
+		Environments  []string `json:"environments"`
+		Status        []struct {
+			ID      string `json:"id"`
+			Navn    string `json:"navn"`
+			Entries []struct {
+				Melding string   `json:"melding"`
+				Identer []string `json:"identer"`
+			} `json:"statuser"` //nolint:misspell // Dolly field name
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		return "", fmt.Errorf("unexpected order status from dolly-fasade")
+	}
+	type statusLine struct {
+		Melding string   `json:"melding"`
+		Identer []string `json:"identer,omitempty"`
+	}
+	type system struct {
+		ID       string       `json:"id"`
+		Navn     string       `json:"navn,omitempty"`
+		Statuses []statusLine `json:"statuses"`
+	}
+	systems := make([]system, 0, len(st.Status))
+	var errs []string
+	for _, r := range st.Status {
+		sys := system{ID: r.ID, Navn: r.Navn, Statuses: []statusLine{}}
+		for _, x := range r.Entries {
+			sys.Statuses = append(sys.Statuses, statusLine{Melding: x.Melding, Identer: x.Identer})
+			if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(x.Melding)), "FEIL:") {
+				errs = append(errs, r.ID+": "+x.Melding)
+			}
+		}
+		systems = append(systems, sys)
+	}
+	out, _ := json.Marshal(map[string]any{
+		"id": st.ID, "gruppeId": st.GruppeID, "ferdig": st.Ferdig, "stoppet": st.Stoppet,
+		"antallIdenter": st.AntallIdenter, "antallLevert": st.AntallLevert, "sistOppdatert": st.SistOppdatert,
+		"environments": st.Environments, "feil": st.Feil, "errors": errs, "status": systems,
+	})
+	return capResult(out)
+}
+
+func summariseGroupOrders(b []byte) (string, error) {
+	var g struct {
+		ID                 int64  `json:"id"`
+		Navn               string `json:"navn"`
+		AntallIdenter      int    `json:"antallIdenter"`
+		AntallBestillinger int    `json:"antallBestillinger"`
+		Identer            []struct {
+			Ident        string  `json:"ident"`
+			BestillingID []int64 `json:"bestillingId"`
+		} `json:"identer"`
+	}
+	if err := json.Unmarshal(b, &g); err != nil {
+		return "", fmt.Errorf("unexpected group page from dolly-fasade")
+	}
+	out, _ := json.Marshal(g)
+	return capResult(out)
 }
 
 func (s *server) checkGroupOwner(ctx context.Context, tok string, gruppeID int64) error {

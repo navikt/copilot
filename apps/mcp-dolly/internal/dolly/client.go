@@ -1,4 +1,4 @@
-// Package dolly is the HTTP client for dolly-backend, called with an OBO token.
+// Package dolly is the HTTP client for dolly-fasade, called with an OBO token.
 package dolly
 
 import (
@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"github.com/navikt/copilot/lib/mcpkit"
 )
@@ -28,21 +29,58 @@ const (
 	DefaultPageSize       = 20
 )
 
+const maxProblemDetailRunes = 500
+
 type upstreamStatusError struct {
 	status int
+	detail string
 }
 
 func (e *upstreamStatusError) Error() string {
+	var msg string
 	switch e.status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Sprintf("dolly-backend denied access (status %d)", e.status)
+		return fmt.Sprintf("dolly-fasade denied access (status %d)", e.status)
 	case http.StatusNotFound:
-		return "not found in Dolly (status 404)"
+		msg = "not found in Dolly (status 404)"
+	default:
+		msg = fmt.Sprintf("dolly-fasade returned status %d", e.status)
 	}
-	return fmt.Sprintf("dolly-backend returned status %d", e.status)
+	if e.detail != "" {
+		msg += ": " + e.detail
+	}
+	return msg
 }
 
-// Client calls dolly-backend. Callers bound concurrency; the client does not.
+// problemDetail returns the capped, control-free detail of an application/problem+json 4xx body.
+// 5xx bodies are never read: they relay downstream errors.
+func problemDetail(resp *http.Response) string {
+	if resp.StatusCode < 400 || resp.StatusCode >= 500 || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return ""
+	}
+	body, err := mcpkit.ReadLimited(resp.Body, 16<<10)
+	if err != nil {
+		return ""
+	}
+	var p struct {
+		Detail string `json:"detail"`
+	}
+	if json.Unmarshal(body, &p) != nil {
+		return ""
+	}
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.TrimSpace(p.Detail))
+	if r := []rune(clean); len(r) > maxProblemDetailRunes {
+		clean = string(r[:maxProblemDetailRunes]) + "..."
+	}
+	return clean
+}
+
+// Client calls dolly-fasade. Callers bound concurrency; the client does not.
 type Client struct {
 	baseURL    string
 	HTTPClient *http.Client
@@ -53,7 +91,7 @@ func NewClient(baseURL string, httpClient *http.Client) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), HTTPClient: httpClient}
 }
 
-// BestillingRequest is the body of POST /api/v1/gruppe/{gruppeId}/bestilling.
+// BestillingRequest is the body of POST /api/v1/dolly/bestilling/gruppe/{gruppeId}.
 type BestillingRequest struct {
 	Antall       int       `json:"antall"`
 	Environments []string  `json:"environments"`
@@ -84,25 +122,26 @@ type KjoennDTO struct {
 	Kjoenn string `json:"kjoenn"`
 }
 
-// Get reads path from dolly-backend and returns compacted JSON capped at MaxUpstreamBodyBytes.
+// Get reads path from dolly-fasade and returns compacted JSON capped at MaxUpstreamBodyBytes.
 func (c *Client) Get(ctx context.Context, token, path string, query url.Values) ([]byte, error) {
 	target := c.baseURL + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	return c.doJSON(ctx, http.MethodGet, token, target, nil)
+	return c.doJSON(ctx, http.MethodGet, token, target, nil, false)
 }
 
-// CreateOrder is the only write call to Dolly: POST /api/v1/gruppe/{gruppeId}/bestilling.
-// /api/v1/gruppe/{id}/bestilling/fraidenter must never be used.
+// CreateOrder is the order write call to Dolly: POST /api/v1/dolly/bestilling/gruppe/{gruppeId}.
+// Dolly answers with the bare bestillingId; progress is read with GET /api/v1/dolly/bestilling/{id}.
+// DELETE, fraidenter and importfrapdl must never be used.
 // refund reports whether a failed call may safely return the reserved quota:
 // only when the request provably did not reach Dolly or Dolly answered a 4xx.
-func (c *Client) CreateOrder(ctx context.Context, token string, gruppeID int64, order BestillingRequest) ([]byte, bool, error) {
+func (c *Client) CreateOrder(ctx context.Context, token string, gruppeID int64, order BestillingRequest) (int64, bool, error) {
 	payload, err := json.Marshal(order)
 	if err != nil {
-		return nil, true, fmt.Errorf("encode dolly order: %w", err)
+		return 0, true, fmt.Errorf("encode dolly order: %w", err)
 	}
-	target := fmt.Sprintf("%s/api/v1/gruppe/%d/bestilling", c.baseURL, gruppeID)
+	target := fmt.Sprintf("%s/api/v1/dolly/bestilling/gruppe/%d", c.baseURL, gruppeID)
 	var reqSent atomic.Bool
 	traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteHeaders: func() { reqSent.Store(true) },
@@ -112,21 +151,46 @@ func (c *Client) CreateOrder(ctx context.Context, token string, gruppeID int64, 
 			}
 		},
 	})
-	body, err := c.doJSON(traceCtx, http.MethodPost, token, target, payload)
+	body, err := c.doJSON(traceCtx, http.MethodPost, token, target, payload, false)
 	if err == nil {
-		return body, false, nil
+		id, perr := strconv.ParseInt(string(body), 10, 64)
+		if perr != nil || id < 1 {
+			return 0, false, fmt.Errorf("dolly-fasade returned no bestillingId; the order may have started")
+		}
+		return id, false, nil
 	}
 	if !reqSent.Load() {
-		return nil, true, err
+		return 0, true, err
 	}
 	var statusErr *upstreamStatusError
 	if errors.As(err, &statusErr) && statusErr.status >= http.StatusBadRequest && statusErr.status < http.StatusInternalServerError {
-		return nil, true, err
+		return 0, true, err
 	}
-	return nil, false, err
+	return 0, false, err
 }
 
-func (c *Client) doJSON(ctx context.Context, method, token, target string, reqBody []byte) ([]byte, error) {
+// StopOrder stops a running order: PUT /api/v1/dolly/bestilling/{id}/stop. Dolly answers 200 without a body.
+func (c *Client) StopOrder(ctx context.Context, token string, bestillingID int64) error {
+	_, err := c.doJSON(ctx, http.MethodPut, token, fmt.Sprintf("%s/api/v1/dolly/bestilling/%d/stop", c.baseURL, bestillingID), nil, true)
+	return err
+}
+
+// OrderGroupID returns the group an order belongs to, from the order status.
+func (c *Client) OrderGroupID(ctx context.Context, token string, bestillingID int64) (int64, error) {
+	body, err := c.Get(ctx, token, fmt.Sprintf("/api/v1/dolly/bestilling/%d", bestillingID), nil)
+	if err != nil {
+		return 0, err
+	}
+	var st struct {
+		GruppeID int64 `json:"gruppeId"`
+	}
+	if err := json.Unmarshal(body, &st); err != nil || st.GruppeID < 1 {
+		return 0, fmt.Errorf("dolly-fasade returned no group for the order")
+	}
+	return st.GruppeID, nil
+}
+
+func (c *Client) doJSON(ctx context.Context, method, token, target string, reqBody []byte, allowEmpty bool) ([]byte, error) {
 	var bodyReader io.Reader
 	if reqBody != nil {
 		bodyReader = bytes.NewReader(reqBody)
@@ -136,7 +200,7 @@ func (c *Client) doJSON(ctx context.Context, method, token, target string, reqBo
 		return nil, fmt.Errorf("build dolly request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", "application/json, application/problem+json")
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -145,20 +209,23 @@ func (c *Client) doJSON(ctx context.Context, method, token, target string, reqBo
 
 	resp, err := c.HTTPClient.Do(req) //nolint:gosec // baseURL validated at startup, path built from validated integers
 	if err != nil {
-		return nil, fmt.Errorf("dolly-backend request failed")
+		return nil, fmt.Errorf("dolly-fasade request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &upstreamStatusError{status: resp.StatusCode}
+		return nil, &upstreamStatusError{status: resp.StatusCode, detail: problemDetail(resp)}
 	}
 	body, err := mcpkit.ReadLimited(resp.Body, MaxUpstreamBodyBytes)
 	if err != nil {
-		return nil, fmt.Errorf("dolly-backend response exceeded %d bytes; use a smaller pageSize", MaxUpstreamBodyBytes)
+		return nil, fmt.Errorf("dolly-fasade response exceeded %d bytes; use a smaller pageSize", MaxUpstreamBodyBytes)
+	}
+	if allowEmpty && len(bytes.TrimSpace(body)) == 0 {
+		return nil, nil
 	}
 	var out bytes.Buffer
 	if err := json.Compact(&out, body); err != nil {
-		return nil, fmt.Errorf("invalid JSON from dolly-backend")
+		return nil, fmt.Errorf("invalid JSON from dolly-fasade")
 	}
 	return out.Bytes(), nil
 }
@@ -173,7 +240,7 @@ func (c *Client) CurrentBrukerID(ctx context.Context, token string) (string, err
 		BrukerID string `json:"brukerId"`
 	}
 	if err := json.Unmarshal(body, &b); err != nil || strings.TrimSpace(b.BrukerID) == "" {
-		return "", fmt.Errorf("dolly-backend returned no brukerId")
+		return "", fmt.Errorf("dolly-fasade returned no brukerId")
 	}
 	return b.BrukerID, nil
 }
@@ -191,7 +258,7 @@ func (c *Client) GroupOwnerBrukerID(ctx context.Context, token string, gruppeID 
 		} `json:"opprettetAv"`
 	}
 	if err := json.Unmarshal(body, &g); err != nil || strings.TrimSpace(g.OpprettetAv.BrukerID) == "" {
-		return "", fmt.Errorf("dolly-backend returned no group owner")
+		return "", fmt.Errorf("dolly-fasade returned no group owner")
 	}
 	return g.OpprettetAv.BrukerID, nil
 }
