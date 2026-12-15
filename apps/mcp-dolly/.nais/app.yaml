@@ -33,6 +33,10 @@ spec:
     enabled: true
     path: /metrics
     port: "9090"
+  observability:
+    autoInstrumentation:
+      enabled: true
+      runtime: sdk
   azure:
     application:
       enabled: true

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/navikt/copilot/apps/mcp-dolly/internal/dolly"
 	"github.com/navikt/copilot/lib/mcpkit"
+	"go.opentelemetry.io/otel"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -242,6 +243,8 @@ func (s *server) confirmationRequest(userHash, params, msg string) any {
 }
 
 func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, toolName string, rawArgs json.RawMessage, el *elicitInput) (any, *mcpRPCError) {
+	ctx, span := otel.Tracer("mcp-dolly").Start(ctx, "tools/call")
+	defer span.End()
 	var fields map[string]json.RawMessage
 	var rpcErr *mcpRPCError
 	allow := func(keys ...string) bool {
@@ -473,6 +476,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				if !refund {
 					committed = true
 				}
+				slog.Warn("audit dolly create_order failed", "gruppeId", gruppeID, "trace_id", traceID(ctx))
 				return "", err
 			}
 			committed = true
@@ -481,6 +485,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				"antall", orderReq.Antall,
 				"environments", orderReq.Environments,
 				"bestillingId", bestillingID,
+				"trace_id", traceID(ctx),
 			)
 			out, _ := json.Marshal(map[string]any{
 				"status":       "ordered",
@@ -552,9 +557,10 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				return "", err
 			}
 			if err := s.dolly.StopOrder(ctx, tok, bestillingID); err != nil {
+				slog.Warn("audit dolly stop_order failed", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(ctx))
 				return "", err
 			}
-			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID)
+			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(ctx))
 			return fmt.Sprintf("Order %d stopped. Persons already created stay in the group.", bestillingID), nil
 		}), nil
 

@@ -612,7 +612,7 @@ func TestCreateOrderAuditLog(t *testing.T) {
 	}
 	for k := range entry {
 		switch k {
-		case "time", "level", "msg", "gruppeId", "antall", "environments", "bestillingId":
+		case "time", "level", "msg", "gruppeId", "antall", "environments", "bestillingId", "trace_id":
 		default:
 			t.Fatalf("unexpected field %q in audit log: %+v", k, entry)
 		}
