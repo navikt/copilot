@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/event.json",
+  "title": "One GET /events frame: the SSE event type and its data",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "data"],
+  "properties": {
+    "type": {"enum": ["message.started", "message.delta", "message.completed", "tool.call.started", "tool.call.completed", "error", "state.saved", "turn.finished"]},
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {"if": {"properties": {"type": {"const": "message.started"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/message"}}}},
+    {"if": {"properties": {"type": {"const": "message.completed"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/messageCompleted"}}}},
+    {"if": {"properties": {"type": {"const": "message.delta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/messageDelta"}}}},
+    {"if": {"properties": {"type": {"const": "tool.call.started"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/toolCallStarted"}}}},
+    {"if": {"properties": {"type": {"const": "tool.call.completed"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/toolCallCompleted"}}}},
+    {"if": {"properties": {"type": {"const": "error"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/error"}}}},
+    {"if": {"properties": {"type": {"const": "state.saved"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/stateSaved"}}}},
+    {"if": {"properties": {"type": {"const": "turn.finished"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/turnFinished"}}}}
+  ],
+  "$defs": {
+    "message": {
+      "type": "object",
+      "required": ["role"],
+      "properties": {"role": {"const": "assistant"}}
+    },
+    "messageCompleted": {
+      "$ref": "#/$defs/message",
+      "properties": {"text": {"type": "string"}}
+    },
+    "messageDelta": {
+      "$ref": "#/$defs/message",
+      "required": ["text"],
+      "properties": {"text": {"type": "string"}}
+    },
+    "toolCallStarted": {
+      "type": "object",
+      "required": ["callID", "tool"],
+      "properties": {
+        "callID": {"type": "string", "minLength": 1},
+        "server": {"type": "string"},
+        "tool": {"type": "string", "minLength": 1}
+      }
+    },
+    "toolCallCompleted": {
+      "type": "object",
+      "required": ["callID"],
+      "properties": {
+        "callID": {"type": "string", "minLength": 1},
+        "isError": {"type": "boolean"},
+        "result": {"type": "string"},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": {"type": "string"},
+        "reason": {"enum": ["HarnessError", "DeadlineExceeded", "IncompatibleState", "StateSaveFailed"]}
+      }
+    },
+    "stateSaved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stateVersion"],
+      "properties": {"stateVersion": {"type": "integer", "minimum": 1}}
+    },
+    "turnFinished": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {"enum": ["Completed", "AwaitingInput", "Error", "Cancelled"]},
+        "reason": {"type": "string"},
+        "inputRequest": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {"if": {"properties": {"outcome": {"const": "Completed"}}}, "then": {"not": {"anyOf": [{"required": ["reason"]}, {"required": ["inputRequest"]}]}}},
+        {"if": {"properties": {"outcome": {"const": "AwaitingInput"}}}, "then": {"required": ["inputRequest"], "not": {"required": ["reason"]}}},
+        {"if": {"properties": {"outcome": {"const": "Error"}}}, "then": {"required": ["reason"], "properties": {"reason": {"enum": ["HarnessError", "DeadlineExceeded", "IncompatibleState", "StateSaveFailed"]}}, "not": {"required": ["inputRequest"]}}},
+        {"if": {"properties": {"outcome": {"const": "Cancelled"}}}, "then": {"required": ["reason"], "properties": {"reason": {"enum": ["Interrupted", "Cancel", "TokenExpiring"]}}, "not": {"required": ["inputRequest"]}}}
+      ]
+    }
+  }
+}

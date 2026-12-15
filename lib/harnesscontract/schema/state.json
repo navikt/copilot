@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/state.json",
+  "title": "STATEDIR state.json header; the rest of the file belongs to the adapter",
+  "type": "object",
+  "required": ["stateVersion"],
+  "properties": {"stateVersion": {"type": "integer", "minimum": 1}}
+}
