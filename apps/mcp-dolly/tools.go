@@ -12,7 +12,6 @@ import (
 	"github.com/navikt/copilot/apps/mcp-dolly/internal/dolly"
 	"github.com/navikt/copilot/lib/mcpkit"
 	"go.opentelemetry.io/otel"
-	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -91,7 +90,7 @@ func toolDefinitions(enableCreateOrder, elicit bool) []map[string]any {
 			"fragment": map[string]any{"type": "string", "minLength": 1, "maxLength": maxFragmentLen, "description": "Search text (1-100 characters)."},
 			"kind":     map[string]any{"type": "string", "enum": []string{"gruppe", "bestilling"}, "description": "What to search: gruppe or bestilling."},
 		}),
-		tool("dolly_get_order", "Get status of one Dolly order (bestilling) by id: ferdig (finished), stoppet (stopped), feil, per-system statuses and errors (lines starting with Feil:). Poll this after create_order.", []string{"bestillingId"}, map[string]any{
+		tool("dolly_get_order", "Get status of one Dolly order (bestilling) by id: ferdig (finished), stoppet (stopped), feil, per-system statuses and errors (lines starting with Feil:). Poll this after dolly_create_order.", []string{"bestillingId"}, map[string]any{
 			"bestillingId": intProp("Dolly order id (bestillingId).", 1, 1<<53),
 		}),
 		tool("dolly_list_group_orders", "List order ids (bestillingId) per test person (ident) in a Dolly test group, paginated by persons. Carries no status: call dolly_get_order for that.", []string{"gruppeId"},
@@ -104,8 +103,10 @@ func toolDefinitions(enableCreateOrder, elicit bool) []map[string]any {
 			desc = createOrderDescElicit
 			delete(props, confirmTokenKey)
 		}
-		tools = append(tools, writeTool("create_order", desc,
-			[]string{"gruppeId", "antall", "environments"}, props))
+		required := []string{"gruppeId", "antall", "environments"}
+		tools = append(tools, writeTool(createOrderTool, desc, required, props))
+		// Deprecated alias, same behaviour; remove once audit logs show no use.
+		tools = append(tools, writeTool(createOrderAlias, "Deprecated: use "+createOrderTool+". "+desc, required, props))
 		stopDesc, stopProps := stopOrderDescTwoStep, map[string]any{
 			"bestillingId":  intProp("Dolly order id (bestillingId) to stop.", 1, 1<<53),
 			confirmTokenKey: map[string]any{"type": "string", "description": "Token from the preview (step 2 only). Omit in step 1."},
@@ -117,6 +118,37 @@ func toolDefinitions(enableCreateOrder, elicit bool) []map[string]any {
 		tools = append(tools, writeTool("stop_order", stopDesc, []string{"bestillingId"}, stopProps))
 	}
 	return tools
+}
+
+const (
+	createOrderTool  = "dolly_create_order"
+	createOrderAlias = "create_order"
+	auditMsg         = "audit dolly tool call"
+)
+
+// canonicalTool maps the deprecated alias to its new name. Everything after
+// the dispatch (confirmation hash, audit, messages) uses the canonical name.
+func canonicalTool(name string) string {
+	if name == createOrderAlias {
+		return createOrderTool
+	}
+	return name
+}
+
+type auditFields struct{ attrs []any }
+
+type auditKey struct{}
+
+func withAudit(ctx context.Context) (context.Context, *auditFields) {
+	a := &auditFields{}
+	return context.WithValue(ctx, auditKey{}, a), a
+}
+
+// addAudit adds ids and counts to the call's audit line. Never idents, queries or payload attributes.
+func addAudit(ctx context.Context, kv ...any) {
+	if a, ok := ctx.Value(auditKey{}).(*auditFields); ok {
+		a.attrs = append(a.attrs, kv...)
+	}
 }
 
 const (
@@ -167,7 +199,7 @@ const orderConfirmKey = "confirm_order"
 
 const stopNeedsElicitation = "Ingenting er stoppet. stop_order krever en klient som kan be brukeren bekrefte (form elicitation), for eksempel Copilot CLI 1.0.95 eller nyere."
 
-const orderNeedsElicitation = "Ingenting er bestilt. create_order krever en klient som kan be brukeren bekrefte bestillingen (form elicitation), for eksempel Copilot CLI 1.0.95 eller nyere."
+const orderNeedsElicitation = "Ingenting er bestilt. dolly_create_order krever en klient som kan be brukeren bekrefte bestillingen (form elicitation), for eksempel Copilot CLI 1.0.95 eller nyere."
 
 // confirmed reports the user's answer; answered is false when the retry carries no response.
 func (el *elicitInput) confirmed() (ok, answered bool) {
@@ -245,6 +277,7 @@ func (s *server) confirmationRequest(userHash, params, msg string) any {
 func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, toolName string, rawArgs json.RawMessage, el *elicitInput) (any, *mcpRPCError) {
 	ctx, span := otel.Tracer("mcp-dolly").Start(ctx, "tools/call")
 	defer span.End()
+	toolName = canonicalTool(toolName)
 	var fields map[string]json.RawMessage
 	var rpcErr *mcpRPCError
 	allow := func(keys ...string) bool {
@@ -371,7 +404,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			return summariseGroupOrders(b)
 		}), nil
 
-	case "create_order":
+	case createOrderTool:
 		if !s.cfg.EnableCreateOrder {
 			return nil, &mcpRPCError{Code: mcpCodeInvalidParams, Message: "unknown tool"}
 		}
@@ -383,7 +416,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			return nil, e
 		}
 		userHash := s.quota.hashUser(navIdent)
-		params := paramsHash("create_order", fields)
+		params := paramsHash(createOrderTool, fields)
 		rawTok, hasTok := fields[confirmTokenKey]
 		var token string
 		consumed := false
@@ -393,7 +426,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			return mcpkit.ToolErrorResult(orderNeedsElicitation), nil
 		case el != nil && hasTok:
 			// The client confirms with the user; a token from the model is never accepted here.
-			return mcpkit.ToolErrorResult("confirmationToken is not accepted from this client; call create_order without it and the user confirms in the client"), nil
+			return mcpkit.ToolErrorResult("confirmationToken is not accepted from this client; call dolly_create_order without it and the user confirms in the client"), nil
 		case el != nil && el.state == "":
 			return s.askOrderConfirmation(ctx, inboundToken, userHash, params, gruppeID, orderReq, fields), nil
 		case el != nil:
@@ -439,7 +472,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 					"quotaRemaining":    left,
 					"confirmationToken": ctok,
 					"expiresAt":         exp.UTC().Format(time.RFC3339),
-					"next":              "Show this preview to the user. Only after they approve, call create_order again with the same parameters plus confirmationToken.",
+					"next":              "Show this preview to the user. Only after they approve, call dolly_create_order again with the same parameters plus confirmationToken.",
 				})
 				return string(preview), nil
 			}), nil
@@ -468,26 +501,19 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			}
 		}()
 		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
-			dctx, callID := dolly.WithCallID(ctx)
-			if err := s.checkGroupOwner(dctx, tok, gruppeID); err != nil {
+			if err := s.checkGroupOwner(ctx, tok, gruppeID); err != nil {
 				return "", err
 			}
-			bestillingID, refund, err := s.dolly.CreateOrder(dctx, tok, gruppeID, orderReq)
+			addAudit(ctx, "gruppeId", gruppeID, "antall", orderReq.Antall, "environments", orderReq.Environments)
+			bestillingID, refund, err := s.dolly.CreateOrder(ctx, tok, gruppeID, orderReq)
 			if err != nil {
 				if !refund {
 					committed = true
 				}
-				slog.Warn("audit dolly create_order failed", "gruppeId", gruppeID, "trace_id", traceID(dctx), "call_id", callID)
 				return "", err
 			}
 			committed = true
-			slog.Info("audit dolly create_order",
-				"gruppeId", gruppeID,
-				"antall", orderReq.Antall,
-				"environments", orderReq.Environments,
-				"bestillingId", bestillingID,
-				"trace_id", traceID(dctx), "call_id", callID,
-			)
+			addAudit(ctx, "bestillingId", bestillingID)
 			out, _ := json.Marshal(map[string]any{
 				"status":       "ordered",
 				"bestillingId": bestillingID,
@@ -553,16 +579,14 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			}
 		}
 		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
-			dctx, callID := dolly.WithCallID(ctx)
-			gruppeID, err := s.checkOrderOwner(dctx, tok, bestillingID)
+			gruppeID, err := s.checkOrderOwner(ctx, tok, bestillingID)
 			if err != nil {
 				return "", err
 			}
-			if err := s.dolly.StopOrder(dctx, tok, bestillingID); err != nil {
-				slog.Warn("audit dolly stop_order failed", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(dctx), "call_id", callID)
+			addAudit(ctx, "gruppeId", gruppeID, "bestillingId", bestillingID)
+			if err := s.dolly.StopOrder(ctx, tok, bestillingID); err != nil {
 				return "", err
 			}
-			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(dctx), "call_id", callID)
 			return fmt.Sprintf("Order %d stopped. Persons already created stay in the group.", bestillingID), nil
 		}), nil
 
@@ -649,7 +673,7 @@ func summariseOrder(b []byte) (string, error) {
 		systems = append(systems, sys)
 	}
 	out, _ := json.Marshal(map[string]any{
-		"id": st.ID, "gruppeId": st.GruppeID, "ferdig": st.Ferdig, "stoppet": st.Stoppet,
+		"gruppeId": st.GruppeID, "ferdig": st.Ferdig, "stoppet": st.Stoppet,
 		"antallIdenter": st.AntallIdenter, "antallLevert": st.AntallLevert, "sistOppdatert": st.SistOppdatert,
 		"environments": st.Environments, "feil": st.Feil, "errors": errs, "status": systems,
 	})
@@ -878,10 +902,63 @@ func parseCreateOrder(fields map[string]json.RawMessage, now time.Time) (int64, 
 }
 
 func capResult(b []byte) (string, error) {
+	b = pruneJSON(b)
 	if len(b) > maxToolResultBytes {
 		return "", fmt.Errorf("result exceeds %d bytes; use a smaller pageSize or a narrower search", maxToolResultBytes)
 	}
 	return string(b), nil
+}
+
+// pruneJSON drops null, "", [] and {} members, recursively, and compacts the
+// rest. false and 0 stay: they are status. Input that is not JSON is returned as is.
+func pruneJSON(b []byte) []byte {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil || dec.More() {
+		return b
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(prune(v)) != nil {
+		return b
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n")
+}
+
+func prune(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if x[k] = prune(e); isEmptyJSON(x[k]) {
+				delete(x, k)
+			}
+		}
+	case []any:
+		out := x[:0]
+		for _, e := range x {
+			if e = prune(e); !isEmptyJSON(e) {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	return v
+}
+
+func isEmptyJSON(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return x == ""
+	case []any:
+		return len(x) == 0
+	case map[string]any:
+		return len(x) == 0
+	}
+	return false
 }
 
 func parseID(fields map[string]json.RawMessage, field string) (int64, *mcpRPCError) {

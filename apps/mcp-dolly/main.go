@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -141,12 +142,26 @@ func toolNames() []string {
 	return names
 }
 
-// callTool runs a tool and records its per-tool metrics (#2564).
+// callTool runs a tool, records its per-tool metrics (#2564) and writes the
+// call's one audit line. The line carries no query string, ident or person data.
 func (s *server) callTool(ctx context.Context, token, navIdent, name string, args json.RawMessage, el *elicitInput) (any, *mcpRPCError) {
 	start := time.Now()
+	ctx, callID := dolly.WithCallID(ctx)
+	ctx, audit := withAudit(ctx)
 	res, rpcErr := s.handleToolCall(ctx, token, navIdent, name, args, el)
 	r, _ := res.(map[string]any)
-	s.metrics.Observe(name, rpcErr != nil || r["isError"] == true, time.Since(start))
+	failed := rpcErr != nil || r["isError"] == true
+	elapsed := time.Since(start)
+	s.metrics.Observe(name, failed, elapsed)
+	tool, level, outcome := "unknown", slog.LevelInfo, "ok"
+	if slices.Contains(toolNames(), name) {
+		tool = name
+	}
+	if failed {
+		level, outcome = slog.LevelWarn, "error"
+	}
+	attrs := append([]any{"tool", tool, "outcome", outcome, "duration_ms", elapsed.Milliseconds(), "trace_id", traceID(ctx), "call_id", callID}, audit.attrs...)
+	slog.Log(ctx, level, auditMsg, attrs...)
 	return res, rpcErr
 }
 

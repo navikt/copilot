@@ -94,7 +94,7 @@ func TestToolsListAndAnnotations(t *testing.T) {
 		t.Helper()
 		name := d["name"].(string)
 		ann := d["annotations"].(map[string]bool)
-		if name == "create_order" || name == "stop_order" {
+		if name == "create_order" || name == "dolly_create_order" || name == "stop_order" {
 			wantAnn := map[string]bool{
 				"readOnlyHint":    false,
 				"destructiveHint": false,
@@ -138,7 +138,7 @@ func TestToolsListAndAnnotations(t *testing.T) {
 	for _, d := range toolDefinitions(true, false) {
 		enabledNames = append(enabledNames, checkTool(t, d))
 	}
-	enabledWant := append(slices.Clone(readOnlyWant), "create_order", "stop_order")
+	enabledWant := append(slices.Clone(readOnlyWant), "dolly_create_order", "create_order", "stop_order")
 	if !slices.Equal(enabledNames, enabledWant) {
 		t.Fatalf("tools (enabled) = %v, want %v", enabledNames, enabledWant)
 	}
@@ -592,7 +592,7 @@ func TestCreateOrderAuditLog(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatalf("unmarshal log line: %v", err)
 		}
-		if entry["msg"] == "audit dolly create_order" {
+		if entry["msg"] == auditMsg && entry["tool"] == "create_order" && entry["bestillingId"] != nil {
 			auditLines = append(auditLines, entry)
 		}
 	}
@@ -612,7 +612,7 @@ func TestCreateOrderAuditLog(t *testing.T) {
 	}
 	for k := range entry {
 		switch k {
-		case "time", "level", "msg", "gruppeId", "antall", "environments", "bestillingId", "trace_id", "call_id":
+		case "time", "level", "msg", "gruppeId", "antall", "environments", "bestillingId", "trace_id", "call_id", "tool", "outcome", "duration_ms":
 		default:
 			t.Fatalf("unexpected field %q in audit log: %+v", k, entry)
 		}
