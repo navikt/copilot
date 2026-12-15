@@ -6,7 +6,7 @@ cpu_request: 10m
 memory_request: 32Mi
 memory_limit: 128Mi
 log_level: "INFO"
-dolly_url: "https://dolly-backend.ekstern.dev.nav.no"
-dolly_scope: "api://dev-gcp.dolly.dolly-backend/.default"
+dolly_url: "https://dolly-fasade.ekstern.dev.nav.no"
+dolly_scope: "api://dev-gcp.dolly.dolly-fasade/.default"
 # Empty means off: clients without form elicitation cannot order in prod (#2613).
 create_order_two_step: ""

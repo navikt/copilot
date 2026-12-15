@@ -26,7 +26,7 @@ const (
 	confirmTokenKey = "confirmationToken"
 )
 
-var errConfirm = errors.New("confirmation token is invalid, expired or already used; call create_order again without confirmationToken to get a new preview")
+var errConfirm = errors.New("confirmation token is invalid, expired or already used; call the tool again without confirmationToken to get a new preview")
 
 // orderConfirm issues and verifies stateless HMAC-signed confirmation tokens
 // bound to the user and the exact order parameters. Tokens are single use.

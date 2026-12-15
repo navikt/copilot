@@ -36,7 +36,7 @@ func newTestServer(t *testing.T, texasHandler, dollyHandler http.HandlerFunc) *s
 		ExchangeEndpoint:      texasTS.URL + "/exchange",
 		GatewayClientID:       "gw-client-123",
 		DollyURL:              dollyURL,
-		DollyScope:            "api://dev-gcp.dolly.dolly-backend/.default",
+		DollyScope:            "api://dev-gcp.dolly.dolly-fasade/.default",
 		Keys:                  testKeys(),
 		TwoStepOrder:          true, // the two-step tests predate elicitation; off-mode tests clear it
 		HTTPClient: &http.Client{
@@ -172,7 +172,7 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatal("expected error for invalid DOLLY_URL scheme")
 	}
 
-	t.Setenv("DOLLY_URL", "https://dolly-backend.example")
+	t.Setenv("DOLLY_URL", "https://dolly-fasade.example")
 	t.Setenv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "not-a-url")
 	if _, err := loadConfigFromEnv(); err == nil {
 		t.Fatal("expected error for invalid NAIS_TOKEN_EXCHANGE_ENDPOINT")
@@ -184,7 +184,7 @@ func TestConfigValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.DollyURL != "https://dolly-backend.example" {
+	if cfg.DollyURL != "https://dolly-fasade.example" {
 		t.Fatalf("DollyURL = %q", cfg.DollyURL)
 	}
 	if cfg.EnableCreateOrder {
@@ -223,7 +223,7 @@ func TestConfigValidation(t *testing.T) {
 
 func TestServerWriteTimeoutCoversUpstreamCalls(t *testing.T) {
 	setTestKeyEnv(t)
-	t.Setenv("DOLLY_URL", "https://dolly-backend.example")
+	t.Setenv("DOLLY_URL", "https://dolly-fasade.example")
 	t.Setenv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas.nais/exchange")
 	t.Setenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://texas.nais/introspect")
 	cfg, err := loadConfigFromEnv()
@@ -444,7 +444,7 @@ func TestOBOExchangeAndHeaders(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if gotExchangeReq["identity_provider"] != "entra_id" ||
-		gotExchangeReq["target"] != "api://dev-gcp.dolly.dolly-backend/.default" ||
+		gotExchangeReq["target"] != "api://dev-gcp.dolly.dolly-fasade/.default" ||
 		gotExchangeReq["user_token"] != inboundToken {
 		t.Fatalf("unexpected OBO request: %+v", gotExchangeReq)
 	}
@@ -773,7 +773,7 @@ func TestConfigDatabaseURLFallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setTestKeyEnv(t)
-			t.Setenv("DOLLY_URL", "https://dolly-backend.example")
+			t.Setenv("DOLLY_URL", "https://dolly-fasade.example")
 			t.Setenv("NAIS_TOKEN_EXCHANGE_ENDPOINT", "http://texas.nais/exchange")
 			t.Setenv("NAIS_TOKEN_INTROSPECTION_ENDPOINT", "http://texas.nais/introspect")
 			t.Setenv("MCP_DOLLY_STORE", tc.store)

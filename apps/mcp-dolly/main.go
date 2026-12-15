@@ -25,11 +25,11 @@ import (
 const (
 	defaultPort        = "8080"
 	defaultMetricsPort = "9090"
-	defaultDollyURL    = "https://dolly-backend.ekstern.dev.nav.no"
+	defaultDollyURL    = "https://dolly-fasade.ekstern.dev.nav.no"
 	maxRequestBytes    = 1 << 20
 	httpClientTimeout  = 10 * time.Second
 	serverReadTimeout  = 10 * time.Second
-	maxUpstreamCalls   = 5 // introspect + OBO exchange + 3 Dolly calls (create_order)
+	maxUpstreamCalls   = 6 // introspect + OBO exchange + 4 Dolly calls (stop_order)
 	serverWriteTimeout = serverReadTimeout + maxUpstreamCalls*httpClientTimeout + 5*time.Second
 	serverName         = "mcp-dolly"
 	serverVersion      = "2.0.0"

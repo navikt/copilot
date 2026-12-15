@@ -59,7 +59,7 @@ func twoStepServer(t *testing.T) (*server, func() int, func(time.Duration)) {
 			mu.Lock()
 			posts++
 			mu.Unlock()
-			writeJSON(w, http.StatusCreated, map[string]any{"id": 1})
+			writeJSON(w, http.StatusCreated, 1)
 		default:
 			http.NotFound(w, r)
 		}
