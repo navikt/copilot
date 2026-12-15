@@ -22,10 +22,11 @@ const inboundTrace = "4bf92f3577b34da6a3ce929d0e0e4736"
 var traceparentRe = regexp.MustCompile(`^00-([0-9a-f]{32})-[0-9a-f]{16}-0[01]$`)
 
 type tracedEnv struct {
-	srv   *server
-	logs  *bytes.Buffer
-	posts func() []string // traceparent of each POST/PUT to Dolly
-	calls func() []string // Nav-Call-Id of each POST/PUT to Dolly
+	srv     *server
+	logs    *bytes.Buffer
+	posts   func() []string // traceparent of each POST/PUT to Dolly
+	calls   func() []string // Nav-Call-Id of each POST/PUT to Dolly
+	queries func() []string // raw query of each non-owner-check request to Dolly
 }
 
 // tracedServer wires the global tracer like main does. sdk=false leaves the
@@ -48,7 +49,7 @@ func tracedServer(t *testing.T, sdk bool, dollyStatus int) *tracedEnv {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
 
 	var mu sync.Mutex
-	var writes, callIDs []string
+	var writes, callIDs, queries []string
 	srv := newTestServer(t, defaultTexasHandler("obo-tok"), func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v1/bruker/current":
@@ -61,6 +62,7 @@ func tracedServer(t *testing.T, sdk bool, dollyStatus int) *tracedEnv {
 			mu.Lock()
 			writes = append(writes, r.Header.Get("traceparent"))
 			callIDs = append(callIDs, r.Header.Get("Nav-Call-Id"))
+			queries = append(queries, r.URL.RawQuery)
 			mu.Unlock()
 			if dollyStatus != http.StatusOK {
 				w.WriteHeader(dollyStatus)
@@ -75,6 +77,10 @@ func tracedServer(t *testing.T, sdk bool, dollyStatus int) *tracedEnv {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]string(nil), writes...)
+	}, queries: func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), queries...)
 	}, calls: func() []string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -231,6 +237,9 @@ func TestClientSpanDoesNotRecordQueryString(t *testing.T) {
 	_, out := callToolModern(t, e.srv.routes(), "in", "dolly_search", map[string]any{"fragment": "Kari Nordmann", "kind": "gruppe"})
 	if _, isErr := extractToolText(t, out); isErr {
 		t.Fatalf("search failed: %+v", out)
+	}
+	if q := e.queries(); len(q) != 1 || q[0] != "fragment=Kari+Nordmann" {
+		t.Fatalf("Dolly received query %q, want the full fragment query", q)
 	}
 	seen := 0
 	for _, sp := range rec.Ended() {
