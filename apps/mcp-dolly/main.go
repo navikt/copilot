@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/navikt/copilot/apps/mcp-dolly/internal/dolly"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"io"
 	"log/slog"
 	"net/http"
@@ -116,7 +115,7 @@ func loadConfigFromEnv() (*config, error) {
 func newDollyHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:   httpClientTimeout,
-		Transport: otelhttp.NewTransport(http.DefaultTransport),
+		Transport: hideQuery(http.DefaultTransport),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return errors.New("redirects refused")
 		},

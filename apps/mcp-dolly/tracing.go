@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -47,6 +48,39 @@ func initTracer(ctx context.Context, serviceName string) (func(context.Context) 
 	otel.SetTracerProvider(tp)
 	slog.Info("OTel tracer initialized", "service", serviceName)
 	return tp.Shutdown, nil
+}
+
+// hideQuery wraps otelhttp's transport so spans never see the query string:
+// otelhttp records the full URL in url.full, and dolly_search puts free text
+// (names, possibly idents) there. The outer layer strips the query for
+// otelhttp and the inner layer puts it back before the request is sent.
+func hideQuery(next http.RoundTripper) http.RoundTripper {
+	return queryStripper{otelhttp.NewTransport(queryRestorer{next})}
+}
+
+type fullURLKey struct{}
+
+type queryStripper struct{ next http.RoundTripper }
+
+func (q queryStripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.RawQuery == "" && !r.URL.ForceQuery {
+		return q.next.RoundTrip(r)
+	}
+	r2 := r.Clone(context.WithValue(r.Context(), fullURLKey{}, r.URL))
+	u := *r.URL
+	u.RawQuery, u.ForceQuery = "", false
+	r2.URL = &u
+	return q.next.RoundTrip(r2)
+}
+
+type queryRestorer struct{ next http.RoundTripper }
+
+func (q queryRestorer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if u, ok := r.Context().Value(fullURLKey{}).(*url.URL); ok {
+		r = r.Clone(r.Context())
+		r.URL = u
+	}
+	return q.next.RoundTrip(r)
 }
 
 // traceHTTP wraps h in otelhttp. Probes get no span. otelhttp records neither

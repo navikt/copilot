@@ -468,6 +468,8 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			}
 		}()
 		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+			var callID string
+			ctx, callID = dolly.WithCallID(ctx)
 			if err := s.checkGroupOwner(ctx, tok, gruppeID); err != nil {
 				return "", err
 			}
@@ -476,7 +478,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				if !refund {
 					committed = true
 				}
-				slog.Warn("audit dolly create_order failed", "gruppeId", gruppeID, "trace_id", traceID(ctx))
+				slog.Warn("audit dolly create_order failed", "gruppeId", gruppeID, "trace_id", traceID(ctx), "call_id", callID)
 				return "", err
 			}
 			committed = true
@@ -485,7 +487,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				"antall", orderReq.Antall,
 				"environments", orderReq.Environments,
 				"bestillingId", bestillingID,
-				"trace_id", traceID(ctx),
+				"trace_id", traceID(ctx), "call_id", callID,
 			)
 			out, _ := json.Marshal(map[string]any{
 				"status":       "ordered",
@@ -552,15 +554,17 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			}
 		}
 		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
+			var callID string
+			ctx, callID = dolly.WithCallID(ctx)
 			gruppeID, err := s.checkOrderOwner(ctx, tok, bestillingID)
 			if err != nil {
 				return "", err
 			}
 			if err := s.dolly.StopOrder(ctx, tok, bestillingID); err != nil {
-				slog.Warn("audit dolly stop_order failed", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(ctx))
+				slog.Warn("audit dolly stop_order failed", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(ctx), "call_id", callID)
 				return "", err
 			}
-			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(ctx))
+			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(ctx), "call_id", callID)
 			return fmt.Sprintf("Order %d stopped. Persons already created stay in the group.", bestillingID), nil
 		}), nil
 

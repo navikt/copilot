@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
@@ -24,6 +25,7 @@ type tracedEnv struct {
 	srv   *server
 	logs  *bytes.Buffer
 	posts func() []string // traceparent of each POST/PUT to Dolly
+	calls func() []string // Nav-Call-Id of each POST/PUT to Dolly
 }
 
 // tracedServer wires the global tracer like main does. sdk=false leaves the
@@ -46,7 +48,7 @@ func tracedServer(t *testing.T, sdk bool, dollyStatus int) *tracedEnv {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
 
 	var mu sync.Mutex
-	var writes []string
+	var writes, callIDs []string
 	srv := newTestServer(t, defaultTexasHandler("obo-tok"), func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v1/bruker/current":
@@ -58,6 +60,7 @@ func tracedServer(t *testing.T, sdk bool, dollyStatus int) *tracedEnv {
 		default:
 			mu.Lock()
 			writes = append(writes, r.Header.Get("traceparent"))
+			callIDs = append(callIDs, r.Header.Get("Nav-Call-Id"))
 			mu.Unlock()
 			if dollyStatus != http.StatusOK {
 				w.WriteHeader(dollyStatus)
@@ -72,6 +75,10 @@ func tracedServer(t *testing.T, sdk bool, dollyStatus int) *tracedEnv {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]string(nil), writes...)
+	}, calls: func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), callIDs...)
 	}}
 }
 
@@ -191,5 +198,52 @@ func TestInitTracerSetsPropagatorWithoutEndpoint(t *testing.T) {
 	}
 	if f := otel.GetTextMapPropagator().Fields(); len(f) == 0 || f[0] != "traceparent" {
 		t.Fatalf("propagator fields = %v, want traceparent", f)
+	}
+}
+
+func TestAuditCallIDIsTheNavCallIDSentToDolly(t *testing.T) {
+	for _, tool := range []string{"create_order", "stop_order"} {
+		t.Run(tool, func(t *testing.T) {
+			e := tracedServer(t, true, http.StatusOK)
+			e.run(t, tool, "")
+			calls := e.calls()
+			if len(calls) != 1 || calls[0] == "" {
+				t.Fatalf("Nav-Call-Id on write = %v", calls)
+			}
+			if got := e.audit(t, "audit dolly "+tool)["call_id"]; got != calls[0] {
+				t.Fatalf("audit call_id = %v, want %s", got, calls[0])
+			}
+		})
+	}
+	e := tracedServer(t, true, http.StatusInternalServerError)
+	e.run(t, "create_order", "")
+	if got := e.audit(t, "audit dolly create_order failed")["call_id"]; got == nil || got == "" || got != e.calls()[0] {
+		t.Fatalf("failure audit call_id = %v, want %v", got, e.calls())
+	}
+}
+
+func TestClientSpanDoesNotRecordQueryString(t *testing.T) {
+	e := tracedServer(t, true, http.StatusOK)
+	rec := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
+	e.srv.dolly.HTTPClient = newDollyHTTPClient()
+
+	_, out := callToolModern(t, e.srv.routes(), "in", "dolly_search", map[string]any{"fragment": "Kari Nordmann", "kind": "gruppe"})
+	if _, isErr := extractToolText(t, out); isErr {
+		t.Fatalf("search failed: %+v", out)
+	}
+	seen := 0
+	for _, sp := range rec.Ended() {
+		for _, a := range sp.Attributes() {
+			if a.Key == "url.full" {
+				seen++
+			}
+			if v := a.Value.String(); strings.Contains(v, "fragment=") || strings.Contains(v, "Kari") || strings.Contains(v, "?") {
+				t.Fatalf("span %q attribute %s=%q carries the query", sp.Name(), a.Key, v)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no client span with url.full recorded; test proves nothing")
 	}
 }
