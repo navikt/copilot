@@ -39,7 +39,7 @@ func (f *fasadeFake) handler(w http.ResponseWriter, r *http.Request) {
 			gid = 0
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": 7, "gruppeId": gid, "ferdig": true, "bestilling": map[string]any{"secret": "drop-me"},
-			"status": []map[string]any{{"id": "PDL_FORVALTER", "statuser": []map[string]any{{"melding": "Feil: ugyldig adresse", "identer": []string{"1"}}, {"melding": "OK"}}}}}) //nolint:misspell // Dolly field name
+			"status": []map[string]any{{"id": "PDL_FORVALTER", "statuser": []map[string]any{{"melding": "Feil: ugyldig adresse", "identer": []string{"1"}}, {"melding": "FEIL: Element: mangler"}, {"melding": "OK"}}}}}) //nolint:misspell // Dolly field name
 	case r.Method == http.MethodPut && r.URL.Path == "/api/v1/dolly/bestilling/7/stop":
 		if f.stopCode != 0 {
 			w.Header().Set("Content-Type", "application/problem+json")
@@ -226,7 +226,7 @@ func TestGetOrderSummarisesAndHighlightsErrors(t *testing.T) {
 		Errors []string `json:"errors"`
 		Ferdig bool     `json:"ferdig"`
 	}
-	if json.Unmarshal([]byte(txt), &got) != nil || !got.Ferdig || len(got.Errors) != 1 || !strings.Contains(got.Errors[0], "Feil: ugyldig adresse") {
+	if json.Unmarshal([]byte(txt), &got) != nil || !got.Ferdig || len(got.Errors) != 2 || !strings.Contains(got.Errors[0], "Feil: ugyldig adresse") || !strings.Contains(got.Errors[1], "FEIL: Element") {
 		t.Fatalf("want one highlighted Feil line, got %q", txt)
 	}
 }

@@ -231,7 +231,7 @@ func (s *server) confirmationRequest(userHash, params, msg string) any {
 				"requestedSchema": map[string]any{
 					"type": "object",
 					"properties": map[string]any{"confirm": map[string]any{
-						"type": "boolean", "title": "Bestill", "default": false,
+						"type": "boolean", "title": "Bekreft", "default": false,
 					}},
 					"required": []string{"confirm"},
 				},
@@ -634,7 +634,7 @@ func summariseOrder(b []byte) (string, error) {
 		sys := system{ID: r.ID, Navn: r.Navn, Statuses: []statusLine{}}
 		for _, x := range r.Entries {
 			sys.Statuses = append(sys.Statuses, statusLine{Melding: x.Melding, Identer: x.Identer})
-			if strings.HasPrefix(strings.TrimSpace(x.Melding), "Feil:") {
+			if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(x.Melding)), "FEIL:") {
 				errs = append(errs, r.ID+": "+x.Melding)
 			}
 		}
