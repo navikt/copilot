@@ -189,10 +189,8 @@ func decideSubmit(ctx context.Context, tx pgx.Tx, cluster, platform string, c ca
 		return d, errDataCategoryRequired()
 	}
 	external := sv.RegistryName != "" && externalName(platform, row.NS, sv.RegistryName)
-	if registryOnly && (platform == "" || row.NS != platform) && (external || row.Published == nil) {
-		if err = remoteOnlyRegistry(spec.Registry); err != nil {
-			return d, err
-		}
+	if err = checkRemoteOnly(platform, row.NS, spec, external, row.Published == nil); err != nil {
+		return d, err
 	}
 	// Advisory: without the routes lock. Every publish checks again under it.
 	servers, err := store.QueryServers(ctx, tx, cluster)
@@ -335,6 +333,15 @@ func insertServerVersion(ctx context.Context, tx pgx.Tx, c caller, sv model.Serv
 	return err
 }
 
+// checkRemoteOnly applies remoteOnlyRegistry to a team's server without
+// upstream that has an external name or is new. Submit, approve and rollback share it.
+func checkRemoteOnly(platform, ns string, spec MCPServerSpec, external, isNew bool) error {
+	if spec.Upstream != nil || platform != "" && ns == platform || !external && !isNew {
+		return nil
+	}
+	return remoteOnlyRegistry(spec.Registry)
+}
+
 func errDataCategoryRequired() error {
 	return invalid("spec.dataCategory", "an MCP server without upstream needs spec.dataCategory: Aapen, Intern or Fortrolig; submit the version again with it")
 }
@@ -443,6 +450,10 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		case v.Spec.Upstream == nil && v.Spec.DataCategory == "":
 			// A generation an older pod accepted without a data category.
 			return errDataCategoryRequired()
+		}
+		// A generation an older pod accepted with keys a remote-only entry may not publish.
+		if err = checkRemoteOnly(platform, ns, v.Spec, v.RegName != nil && externalName(platform, ns, *v.RegName), row.Published == nil); err != nil {
+			return err
 		}
 		hashes := []string{hash}
 		if err = blockedContent(ctx, tx, "server_versions", ns, name, hashes); err != nil {
@@ -618,6 +629,10 @@ func (d *DB) rollbackServer(ctx context.Context, c caller, platform, by, ns, nam
 		}
 		if v.RegName != nil && !registryNameUsable(platform, ns, *v.RegName, v.Spec.Upstream == nil, v.Origin == originCI) {
 			return invalid("spec.registry.name", "generation %d has registry name %q, which team %s may not use", target, *v.RegName, ns).because(ReasonRegistryNameNotYours)
+		}
+		// Only external names here: a published own-prefix entry from before the rule may roll back.
+		if err := checkRemoteOnly(platform, ns, v.Spec, v.RegName != nil && externalName(platform, ns, *v.RegName), false); err != nil {
+			return err
 		}
 		if err := remoteTaken(before, ns, name, v.Spec.Registry); err != nil {
 			return err

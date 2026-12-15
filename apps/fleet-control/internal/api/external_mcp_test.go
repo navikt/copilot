@@ -332,3 +332,32 @@ func TestValidateServerSpecAuth(t *testing.T) {
 		t.Fatalf("want spec.auth.method refusal, got %v", err)
 	}
 }
+
+// A new entry's pending generation an older pod accepted with packages is refused at approval.
+func TestRealPostgresApproveRechecksRemoteOnly(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/mcpservers"
+	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), extServer("team-a", "svc", "no.nav.team-a/svc", "", nil)))
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET spec = jsonb_set(spec, '{registry,packages}', '[{"identifier":"x"}]') WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do("POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)); code != 422 || !strings.Contains(out, "spec.registry.packages") {
+		t.Fatalf("approve packages: want 422, got %d %s", code, out)
+	}
+}
+
+// Rollback of an external-named server to a generation carrying a header value is refused.
+func TestRealPostgresRollbackRechecksRemoteOnly(t *testing.T) {
+	e := newApisEnv(t)
+	base := nsBase + "team-a/mcpservers"
+	m := decodeServer(t, e.want(201, "POST", base, person("A111111"), extServer("team-a", "svc", "com.atlassian/svc", "", nil)))
+	m = decodeServer(t, e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)))
+	m = decodeServer(t, e.want(200, "PUT", base+"/svc", person("A111111"), extServer("team-a", "svc", "com.atlassian/svc", m.Metadata.ResourceVersion, func(_, reg map[string]any) { reg["description"] = "new" })))
+	e.want(200, "POST", base+"/svc/approval", person("P999999"), approval(2, m.Status.Pending.ContentHash))
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET spec = jsonb_set(spec, '{registry,remotes,0,headers}', '[{"name":"Authorization","value":"Bearer secret"}]') WHERE namespace = 'team-a' AND name = 'svc' AND version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do("POST", base+"/svc/rollback", person("A111111"), `{"fromGeneration":2,"reason":"test"}`); code != 422 || !strings.Contains(out, "headers") {
+		t.Fatalf("rollback header value: want 422, got %d %s", code, out)
+	}
+}
