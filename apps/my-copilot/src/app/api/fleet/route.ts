@@ -87,8 +87,9 @@ function parseRegisterSpec(v: unknown, ns: string, name: string): Parsed | strin
 }
 
 /** spec.auth from the form: undefined keeps the held one (an older form), so an edit never drops it. */
-function parseAuth(v: unknown, held: MCPServerSpec["auth"]): MCPServerSpec["auth"] | string {
-  if (v === undefined) return held;
+function parseAuth(v: unknown, held: MCPServerSpec["auth"], required = false): MCPServerSpec["auth"] | string {
+  // A new external server needs a sign-in method, as the wizard does.
+  if (v === undefined) return required ? "Velg hvordan brukerne logger inn." : held;
   if (!jsonObject(v) || typeof v.method !== "string" || (v.note !== undefined && typeof v.note !== "string"))
     return BAD_FORM;
   const auth = { authMethod: v.method, authNote: strOf(v.note) };
@@ -120,7 +121,7 @@ function parseRegistryOnlySpec(
   // fleet-control requires a ROS for a new name or new remotes; an older form that sends none keeps the held one.
   const rosRef = s.rosRef === undefined ? held.rosRef : strOf(s.rosRef) || undefined;
   if (create && !rosRef) return "Lim inn lenken til ROS-en for MCP-serveren.";
-  const auth = parseAuth(s.auth, held.auth);
+  const auth = parseAuth(s.auth, held.auth, create);
   if (typeof auth === "string") return auth;
   // The form has no level for these; keep the held one so an edit never changes it.
   return {

@@ -529,6 +529,9 @@ describe("external servers (design v2, E)", () => {
     expect(validateExternalStep(3, ext({ authMethod: "basic" }))).toHaveProperty("authMethod");
     expect(validateExternalStep(3, ext({ authNote: "a\u0007b" }))).toHaveProperty("authNote");
     expect(validateExternalStep(3, ext({ authNote: "linje 1\nlinje 2" }))).toEqual({});
+    // fleet-control counts bytes: 257 «ø» is 514 bytes.
+    expect(validateExternalStep(3, ext({ authNote: "ø".repeat(257) }))).toHaveProperty("authNote");
+    expect(validateExternalStep(3, ext({ authNote: "ø".repeat(256) }))).toEqual({});
     expect(validateExternalStep(4, ext({ rosRef: "" }))).toHaveProperty("rosRef");
     expect(validateExternalStep(4, ext())).toEqual({});
   });
@@ -548,8 +551,8 @@ describe("external servers (design v2, E)", () => {
 
 describe("specChanges for servers without upstream", () => {
   const base = { dataCategory: "Intern", registry: { name: "no.nav.team-a/x", description: "d" } };
-  const approval = (next: object, prev: object = base, team?: string) =>
-    specChanges(prev, { ...base, ...next }, team).map((c) => c.approval);
+  const approval = (next: object, prev: object = base) =>
+    specChanges(prev, { ...base, ...next }).map((c) => c.approval);
 
   it("a raised data category waits, a lowered one does not; setting one where none was waits unless Aapen", () => {
     expect(approval({ dataCategory: "Fortrolig" })).toEqual([true]);
@@ -559,16 +562,10 @@ describe("specChanges for servers without upstream", () => {
     expect(approval({ dataCategory: "Aapen" }, legacy)).toEqual([false]);
   });
 
-  it("adding auth publishes at once; changing or removing it waits", () => {
+  it("adding auth publishes at once; changing it waits; the form never removes it", () => {
     expect(approval({ auth: { method: "oauth" } })).toEqual([false]);
     const withAuth = { ...base, auth: { method: "oauth" } };
     expect(approval({ auth: { method: "pat" } }, withAuth)).toEqual([true]);
-    expect(approval({}, withAuth)).toEqual([true]);
-  });
-
-  it("every change to a server with an external name waits", () => {
-    const vendor = { ...base, registry: { name: "com.atlassian/x", description: "d" } };
-    expect(approval({ ...vendor, readme: "Ny." }, vendor, "team-a")).toEqual([true]);
-    expect(approval({ readme: "Ny." }, base, "team-a")).toEqual([false]);
+    expect(approval({}, withAuth)).toEqual([]);
   });
 });

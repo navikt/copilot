@@ -253,7 +253,7 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
               <RegistryFields {...fields} requireRos={requireRos} registryOnly requireRemotes />
               {externalName(s.regName, s.team) && (
                 <Alert variant="info" size="small">
-                  Navnet er utenfor {s.team} sitt prefiks. Team copilot må godkjenne det, og alle senere endringer.
+                  Navnet er utenfor prefikset til {s.team}. Team copilot må godkjenne det, og alle senere endringer.
                 </Alert>
               )}
             </>
@@ -297,6 +297,11 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                     [
                       ["Navn i registeret", s.regName.trim()],
                       ["Navn i Fleet", s.name],
+                      ["Tittel", s.regTitle.trim() || "Ingen"],
+                      ["Kort beskrivelse", s.regDescription.trim()],
+                      ["Nettside", s.websiteUrl.trim() || "Ingen"],
+                      ["Repo", s.repoUrl.trim() || "Ingen"],
+                      ["Tagger", s.tags.trim() || "Ingen"],
                       [
                         "URL-er",
                         s.extraRemotes
@@ -305,7 +310,9 @@ export function RegisterWizard({ teams, team, apps, requireRos, discoveryEnabled
                           .join(", "),
                       ],
                       ["Datakategori", DATA_LABEL[s.dataCategory]?.[0] ?? ""],
+                      ["Beskrivelse", s.readme.trim() ? "Ja" : "Ingen"],
                       ["Innlogging", AUTH_LABEL[s.authMethod]?.[0] ?? ""],
+                      ["Merknad om innlogging", s.authNote.trim() || "Ingen"],
                       ["ROS", s.rosRef],
                     ] as [string, ReactNode][]
                   ).map(([k, v]) => (

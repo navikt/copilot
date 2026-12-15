@@ -258,6 +258,9 @@ describe("RegisterWizard", () => {
     fireEvent.change(screen.getByLabelText(/Lenke til ROS/), { target: { value: "https://ros.example/1" } });
     next();
     heading("Se over");
+    // Every field that publishes is read back before submit.
+    expect(screen.getByRole("row", { name: /Kort beskrivelse Eksempel\./ })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Tagger Ingen/ })).toBeInTheDocument();
   }
 
   it("registers an external server: no upstream, the Fleet name from the registry name, auth and ROS", async () => {

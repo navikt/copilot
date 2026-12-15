@@ -71,7 +71,10 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
     case "spec.auth.method":
       return ["authMethod", "Velg hvordan brukerne logger inn. Innlogging gjelder bare eksterne MCP-servere."];
     case "spec.auth.note":
-      return ["authNote", "Merknaden kan være høyst 512 byte, uten tabulator eller andre kontrolltegn."];
+      return [
+        "authNote",
+        "Merknaden er for lang eller har tegn som ikke er tillatt. Den kan være høyst 512 byte (æ, ø og å teller som to) og ikke ha tabulator eller andre kontrolltegn.",
+      ];
     case "spec.upstream.url":
       return [
         "url",
@@ -103,7 +106,8 @@ function fieldMessage(field: string, detail: string, team: string): [string, str
 }
 
 // fleet-control's RemoteURLTaken detail names the other server: "... published by MCP server <ns>/<name>; ...".
-const TAKEN_BY = / published by MCP server ([^/\s]+)\/([^;\s]+);/;
+// Anchored on the end of the text: the URL comes first and is the submitter's, so it could hold a fake match.
+const TAKEN_BY = / is already published by MCP server ([^/\s]+)\/([^;\s]+); use that entry or ask its team$/;
 
 /** The page of the server that already publishes the URL, or undefined. The detail is fleet-control's text: check it. */
 export function remoteOwner(detail: string) {

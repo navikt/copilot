@@ -165,7 +165,8 @@ export function validateAuth(
     e.authMethod = "Velg hvordan brukerne logger inn.";
   if (s.authNote && !s.authMethod) e.authMethod = "Velg hvordan brukerne logger inn, eller fjern merknaden.";
   if (bytes(s.authNote) > MAX_AUTH_NOTE || BAD_NOTE.test(s.authNote))
-    e.authNote = "Merknaden kan være høyst 512 byte, uten tabulator eller andre kontrolltegn.";
+    e.authNote =
+      "Merknaden er for lang eller har tegn som ikke er tillatt. Den kan være høyst 512 byte (æ, ø og å teller som to) og ikke ha tabulator eller andre kontrolltegn.";
   return e;
 }
 
@@ -183,7 +184,7 @@ const otherNavName = (name: string, team: string) => {
   const n = name.trim().toLowerCase();
   return /^(no\.nav[./]|io\.github\.navikt)/.test(n) && externalName(n, team);
 };
-/** The Fleet name of an external server: the part after the slash, as fleet-control requires. */
+/** The Fleet name of an external server: the part after the slash (fleet-control parseRegistryEntry, seed.go, and validateServer, write.go). */
 export const nameFromRegistry = (regName: string) =>
   regName
     .slice(regName.lastIndexOf("/") + 1)
@@ -578,12 +579,9 @@ const SAFE_REGISTRY_FIELDS = ["title", "description", "version", "websiteUrl", "
  * Classify in apps/fleet-control/internal/model/escalation.go; fleet-control decides, this only previews.
  * published undefined: no published version (or revoked), so everything waits for approval.
  */
-export function specChanges(published: MCPServerSpec | undefined, next: MCPServerSpec, team?: string): SpecChange[] {
+export function specChanges(published: MCPServerSpec | undefined, next: MCPServerSpec): SpecChange[] {
   if (!published) return [{ text: "Ingen versjon er publisert ennå", approval: true }];
-  const out = changesOf(published, next);
-  // fleet-control: on a server with an external name, every change waits for team copilot.
-  const external = !!team && isRegistryOnly(next) && externalName(next.registry?.name ?? "", team);
-  return external ? out.map((c) => ({ ...c, approval: true })) : out;
+  return changesOf(published, next);
 }
 
 const CATEGORY_RANK: Record<string, number> = { Aapen: 1, Intern: 2, Fortrolig: 3, "": 4 };
@@ -613,9 +611,9 @@ function changesOf(published: MCPServerSpec, next: MCPServerSpec): SpecChange[] 
             ? categoryRank(next.dataCategory) > categoryRank(published.dataCategory)
             : next.dataCategory !== "Aapen",
     });
-  if (jsonValue(published.auth ?? null) !== jsonValue(next.auth ?? null))
-    // Adding a sign-in method tells the approver more; changing or removing one needs approval.
-    out.push({ text: next.auth ? "Innlogging" : "Innloggingen er fjernet", approval: !!published.auth });
+  if (next.auth && jsonValue(published.auth ?? null) !== jsonValue(next.auth))
+    // Adding a sign-in method tells the approver more; changing one needs approval. The form cannot remove it.
+    out.push({ text: "Innlogging", approval: !!published.auth });
   if (accessRank(published.consumerAccess) !== accessRank(next.consumerAccess))
     // A looser level gives other teams more access: team copilot approves it (F183).
     out.push({

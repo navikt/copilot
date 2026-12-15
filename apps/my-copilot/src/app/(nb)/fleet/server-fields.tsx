@@ -474,10 +474,9 @@ export function AuthFields({ s, set, errors, required }: FieldProps & { required
       </RadioGroup>
       <Textarea
         label="Merknad om innlogging (valgfritt)"
-        description="For eksempel hvilke tilganger tokenet trenger. Høyst 512 tegn. Ikke lim inn tokens eller passord."
+        description="For eksempel hvilke tilganger tokenet trenger. Ikke lim inn tokens eller passord."
         value={s.authNote}
         error={errors.authNote}
-        maxLength={512}
         onChange={(e) => set({ authNote: e.target.value })}
       />
     </VStack>

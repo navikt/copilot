@@ -8,6 +8,7 @@ import { ListItem } from "@navikt/ds-react/List";
 import type { MCPServer, MCPServerSpec, TeamApp } from "@/lib/fleet-control";
 import {
   changeTag,
+  externalName,
   fromSpec,
   isRegistryOnly,
   formEntry,
@@ -76,8 +77,11 @@ export function EditServer({
   const fields = { s, set, errors };
   const spec = registryOnly ? toRegistryOnlySpec(s) : toSpec(s);
   const merged = spec.registry && mergeHeld(held?.registry, formEntry(spec.registry, held?.registry), true);
-  const changes = specChanges(published, registryOnly ? { ...spec, registry: merged } : spec, namespace);
-  const approval = changes.some((c) => c.approval);
+  const changes = specChanges(published, registryOnly ? { ...spec, registry: merged } : spec);
+  // fleet-control escalates every change to an external name, except for team copilot's own servers. This page
+  // does not know which team that is, so it says both.
+  const external = registryOnly && externalName(spec.registry?.name ?? "", namespace);
+  const approval = changes.some((c) => c.approval) || (external && changes.length > 0);
 
   const inFlight = useRef(false);
   async function send() {
@@ -210,9 +214,11 @@ export function EditServer({
               ))}
             </List>
             <Alert variant="info" size="small">
-              {approval
-                ? `Endringen må godkjennes av ${APPROVER}. Til da gjelder versjonen som er publisert nå.`
-                : "Endringen gir ikke mer tilgang og publiseres med en gang."}
+              {external
+                ? `Navnet er utenfor prefikset til ${namespace}, så ${APPROVER} må godkjenne alle endringer. Er ${namespace} ${APPROVER}, publiseres endringer som ikke gir mer tilgang, med en gang.`
+                : approval
+                  ? `Endringen må godkjennes av ${APPROVER}. Til da gjelder versjonen som er publisert nå.`
+                  : "Endringen gir ikke mer tilgang og publiseres med en gang."}
             </Alert>
           </>
         )}

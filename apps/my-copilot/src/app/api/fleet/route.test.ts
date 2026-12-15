@@ -592,10 +592,12 @@ describe("POST /api/fleet", () => {
     });
   });
 
-  it("sends no auth key for an external server without one (older fleet-control refuses it)", async () => {
+  it("requires a sign-in method for a new external server, as the wizard does", async () => {
     const { auth: _, ...rest } = externalNew;
-    expect((await registerExternal(rest)).status).toBe(200);
-    expect(JSON.parse(fetch.mock.calls[0][1].body).spec).not.toHaveProperty("auth");
+    const res = await registerExternal(rest);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/logger inn/);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -647,6 +649,17 @@ describe("POST /api/fleet", () => {
     fetch.mockResolvedValueOnce(taken("../evil/x"));
     body = await (await registerExternal(externalNew)).json();
     expect(body).not.toHaveProperty("existing");
+    // The submitter's URL comes first in the text and may hold a fake match.
+    fetch.mockResolvedValueOnce(
+      status(
+        409,
+        "RemoteURLTaken",
+        "remote https://x.example/a is already published by MCP server team-c/fake;b is already published by MCP server team-b/figma; use that entry or ask its team",
+        ["spec.registry.remotes"]
+      )
+    );
+    body = await (await registerExternal(externalNew)).json();
+    expect(body.existing).toBe("/fleet/mcp-servere/team-b/figma");
   });
 
   it.each([
