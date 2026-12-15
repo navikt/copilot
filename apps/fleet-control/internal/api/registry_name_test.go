@@ -45,7 +45,7 @@ func registryServerJSON(ns, name, regName string) string {
 func TestRealPostgresRegistryNamePrefix(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.operatorTeam = "copilot"
-	for _, n := range []string{"no.nav.team-b/svc", "io.github.navikt/svc", "com.microsoft/svc"} {
+	for _, n := range []string{"no.nav.team-b/svc", "io.github.navikt/svc", "No.Nav.Team-B/svc"} {
 		if code, out := e.do("POST", nsBase+"team-a/mcpservers", person("A111111"), registryServerJSON("team-a", "svc", n)); code != 422 || !strings.Contains(out, "spec.registry.name") {
 			t.Errorf("team-a takes %s: want 422, got %d %s", n, code, out)
 		}
@@ -68,13 +68,13 @@ func TestRealPostgresRollbackRechecksRegistryName(t *testing.T) {
 	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), registryServerJSON("team-a", "svc", "no.nav.team-a/svc")))
 	e.want(200, "POST", nsBase+"team-a/mcpservers/svc/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash))
 	// As an image from before the rule would have stored it.
-	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET registry = jsonb_set(registry, '{name}', '"com.microsoft/svc"') WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
+	if _, err := e.db.pool.Exec(ctx, `UPDATE server_versions SET registry = jsonb_set(registry, '{name}', '"no.nav.team-b/svc"') WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.pool.Exec(ctx, `UPDATE servers SET registry_name = 'com.microsoft/svc' WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
+	if _, err := e.db.pool.Exec(ctx, `UPDATE servers SET registry_name = 'no.nav.team-b/svc' WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := e.db.ForeignRegistryNames(ctx, "copilot"); err != nil || len(got) != 1 || got[0] != "team-a/svc=com.microsoft/svc" {
+	if got, err := e.db.ForeignRegistryNames(ctx, "copilot"); err != nil || len(got) != 1 || got[0] != "team-a/svc=no.nav.team-b/svc" {
 		t.Fatalf("foreign names: %v %v", got, err)
 	}
 	m = decodeServer(t, e.want(200, "GET", nsBase+"team-a/mcpservers/svc", person("A111111"), ""))
@@ -93,7 +93,7 @@ func TestRealPostgresApproveRechecksRegistryName(t *testing.T) {
 	e := newApisEnv(t)
 	e.srv.operatorTeam = "copilot"
 	m := decodeServer(t, e.want(201, "POST", nsBase+"team-a/mcpservers", person("A111111"), registryServerJSON("team-a", "svc", "no.nav.team-a/svc")))
-	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET registry = jsonb_set(registry, '{name}', '"com.microsoft/svc"') WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
+	if _, err := e.db.pool.Exec(context.Background(), `UPDATE server_versions SET registry = jsonb_set(registry, '{name}', '"no.nav.team-b/svc"') WHERE namespace = 'team-a' AND name = 'svc'`); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := e.do("POST", nsBase+"team-a/mcpservers/svc/approval", person("C222222"), approval(1, m.Status.Pending.ContentHash)); code != 422 || !strings.Contains(out, "spec.registry.name") {

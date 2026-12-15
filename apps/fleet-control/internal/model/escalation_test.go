@@ -49,7 +49,13 @@ func TestClassify(t *testing.T) {
 		{"legacy class missing, Aapen", with(func(m map[string]any) { delete(m, "dataCategory") }), with(func(m map[string]any) { m["dataCategory"] = "Aapen" }), true},
 		// Rule 4: without upstream on both sides the class does not escalate; adding a route does.
 		{"route-less class change", `{"dataCategory":"Intern","registry":{"name":"n"}}`, `{"dataCategory":"Aapen","registry":{"name":"n"}}`, false},
-		{"route-less class cleared", `{"dataCategory":"Intern","registry":{"name":"n"}}`, `{"registry":{"name":"n"}}`, false},
+		// Owner decision 7 (2026-12-15): a raise on a route-less server escalates; unset counts as the highest.
+		{"route-less class cleared", `{"dataCategory":"Intern","registry":{"name":"n"}}`, `{"registry":{"name":"n"}}`, true},
+		{"route-less class raised", `{"dataCategory":"Aapen","registry":{"name":"n"}}`, `{"dataCategory":"Fortrolig","registry":{"name":"n"}}`, true},
+		{"route-less legacy class set", `{"registry":{"name":"n"}}`, `{"dataCategory":"Aapen","registry":{"name":"n"}}`, false},
+		{"auth added", `{"registry":{"name":"n"}}`, `{"registry":{"name":"n"},"auth":{"method":"oauth"}}`, false},
+		{"auth changed", `{"registry":{"name":"n"},"auth":{"method":"oauth"}}`, `{"registry":{"name":"n"},"auth":{"method":"pat"}}`, true},
+		{"auth removed", `{"registry":{"name":"n"},"auth":{"method":"oauth"}}`, `{"registry":{"name":"n"}}`, true},
 		{"route added to route-less", `{"registry":{"name":"n"}}`, `{"dataCategory":"Aapen","upstream":{"app":"a"},"allowedTools":["t"],"toolRisk":{"t":"read"},"registry":{"name":"n"}}`, true},
 		// Rule 2: clearing a registry field is a change; an unsafe one escalates.
 		{"registry tags cleared", with(reg("tags", []string{"a"})), base, true},

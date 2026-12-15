@@ -240,13 +240,13 @@ func (s *server) submitServerHTTP(w http.ResponseWriter, r *http.Request, c call
 		}
 	}
 	name = in.Metadata.Name
-	spec, sv, err := validateServerSpec(s.cluster, s.operatorTeam, ns, name, in.Spec)
+	spec, sv, err := validateServerSpec(s.cluster, s.operatorTeam, ns, name, in.Spec, c.CI)
 	if err != nil {
 		return err
 	}
 	var obj MCPServer
 	var dec Decision
-	auto, err := db.submitServer(r.Context(), c, in.Metadata, spec, sv, create, idem, func(t *DB) error {
+	auto, err := db.submitServer(r.Context(), c, s.operatorTeam, in.Metadata, spec, sv, create, idem, func(t *DB) error {
 		var readErr error
 		if dec, readErr = DecideWrite(r.Context(), t.pool, "mcpservers", ns, name); readErr != nil {
 			return readErr

@@ -432,7 +432,7 @@ func TestRealPostgresApplySetReplayRechecksWorkflow(t *testing.T) {
 			}
 		}
 		c := caller{Kind: "Application", Ident: "fleet-ci", CI: true, BindingUID: b.Metadata.UID, CIActorID: gh.ActorID}
-		_, err = e.db.applyObjects(ctx, c, gh, b.Metadata.UID, "h", in.Spec.Declaration, objs, "", func() bool { return ok })
+		_, err = e.db.applyObjects(ctx, c, e.srv.operatorTeam, gh, b.Metadata.UID, "h", in.Spec.Declaration, objs, "", func() bool { return ok })
 		return err
 	}
 	if err := run(true); err != nil {

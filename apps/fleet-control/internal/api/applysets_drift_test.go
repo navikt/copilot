@@ -192,11 +192,11 @@ func TestRealPostgresApplySetPreviewRevokedAfterResolution(t *testing.T) {
 	e := newApplySetEnv(t)
 	uid := verifiedBinding(t, e)
 	gh := ciClaims(func(c *auth.GitHubClaims) { c.EventName, c.Ref = "pull_request", "refs/pull/1/merge" })
-	if _, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil); err != nil {
+	if _, err := e.db.previewApply(context.Background(), ciCaller, e.srv.operatorTeam, gh, uid, nil); err != nil {
 		t.Fatalf("live binding: %v", err)
 	}
 	e.exec(`UPDATE repository_bindings SET revoked_at = now()`)
-	_, err := e.db.previewApply(context.Background(), ciCaller, gh, uid, nil)
+	_, err := e.db.previewApply(context.Background(), ciCaller, e.srv.operatorTeam, gh, uid, nil)
 	if se, ok := err.(*statusError); !ok || se.code != http.StatusForbidden {
 		t.Fatalf("revoked binding previewed: %v", err)
 	}

@@ -225,6 +225,12 @@ func setupDB(ctx context.Context) (*DB, error) {
 	} else if len(names) > 0 {
 		slog.Warn("published registry names outside their team's prefix", "servers", names)
 	}
+	// Remote URLs published by more than one server before design v2 B stay; the platform team sees them here.
+	if dups, err := owner.DuplicateRemotes(ctx); err != nil {
+		slog.Warn("list remote URLs published by more than one server", "error", err)
+	} else if len(dups) > 0 {
+		slog.Warn("remote URLs published by more than one server", "remotes", dups)
+	}
 	// Off by default until the export target in #2762 is decided. Runs on
 	// each start, with the owner role.
 	if os.Getenv("FLEET_AUDIT_RETENTION_DELETE") == "true" {

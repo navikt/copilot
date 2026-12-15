@@ -265,7 +265,7 @@ func TestConsumerAccessValidation(t *testing.T) {
 	} {
 		s := base
 		s.ConsumerAccess, s.DataCategory = c.level, c.dc
-		_, _, err := validateServerSpec("dev-gcp", "platform", "team-b", "kodeverk", s)
+		_, _, err := validateServerSpec("dev-gcp", "platform", "team-b", "kodeverk", s, false)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v", c.name, err)
 		}
@@ -273,11 +273,11 @@ func TestConsumerAccessValidation(t *testing.T) {
 	// 27: explicit ApproveAll hashes as the missing field.
 	explicit := base
 	explicit.ConsumerAccess = accessApproveAll
-	a, _, err := validateServerSpec("dev-gcp", "platform", "team-b", "kodeverk", explicit)
+	a, _, err := validateServerSpec("dev-gcp", "platform", "team-b", "kodeverk", explicit, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _, _ := validateServerSpec("dev-gcp", "platform", "team-b", "kodeverk", base)
+	b, _, _ := validateServerSpec("dev-gcp", "platform", "team-b", "kodeverk", base, false)
 	ha, _ := canon.Hashes(a)
 	hb, _ := canon.Hashes(b)
 	if ha[0] != hb[0] {

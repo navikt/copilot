@@ -31,6 +31,15 @@ type MCPServerSpec struct {
 	// (F183): Open, ApproveWrites or ApproveAll. Unset is ApproveAll, and an
 	// explicit ApproveAll is stored unset, so both give the same contentHash.
 	ConsumerAccess string `json:"consumerAccess,omitempty"`
+	// Auth says how users sign in to a server without upstream, for the
+	// approver. Not part of the registry entry.
+	Auth *ServerAuth `json:"auth,omitempty"`
+}
+
+// ServerAuth is spec.auth. Note is untrusted text from the owner team.
+type ServerAuth struct {
+	Method string `json:"method"`
+	Note   string `json:"note,omitempty"`
 }
 
 // ToolDoc documents one tool of an MCP server.
@@ -48,6 +57,7 @@ const (
 	// spec well under 1 MiB, and real MCP servers list tens of tools.
 	maxServerTools = 256
 	maxRosRefBytes = 512
+	maxAuthNote    = 512
 )
 
 // Upstream is a route's upstream target.
