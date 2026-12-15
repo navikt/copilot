@@ -50,10 +50,10 @@ func newOrderConfirm(keys []signingKey) *orderConfirm {
 	return &orderConfirm{keys: keys, bootID: hex.EncodeToString(b[:]), seen: make(map[string][]seenToken)}
 }
 
-// paramsHash hashes the parsed order (environments sorted, token excluded) so
+// paramsHash hashes the parsed order (tool name, environments sorted, token excluded) so
 // argument order and whitespace do not matter. Call after parseCreateOrder validated fields.
-func paramsHash(fields map[string]json.RawMessage) string {
-	canon := map[string]any{}
+func paramsHash(tool string, fields map[string]json.RawMessage) string {
+	canon := map[string]any{"@tool": tool}
 	for k, v := range fields {
 		switch k {
 		case confirmTokenKey:

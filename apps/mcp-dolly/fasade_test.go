@@ -18,6 +18,7 @@ type fasadeFake struct {
 	stopBody any
 	postCode int
 	postBody any
+	noGroup  bool
 }
 
 func (f *fasadeFake) handler(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,11 @@ func (f *fasadeFake) handler(w http.ResponseWriter, r *http.Request) {
 			"opprettetAv": map[string]any{"brukerId": f.owner},
 			"identer":     []map[string]any{{"ident": "1", "bestillingId": []int64{7}, "bestillinger": []any{map[string]any{"feil": "x"}}}}})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/dolly/bestilling/7":
-		writeJSON(w, http.StatusOK, map[string]any{"id": 7, "gruppeId": 42, "ferdig": true, "bestilling": map[string]any{"secret": "drop-me"},
+		gid := 42
+		if f.noGroup {
+			gid = 0
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": 7, "gruppeId": gid, "ferdig": true, "bestilling": map[string]any{"secret": "drop-me"},
 			"status": []map[string]any{{"id": "PDL_FORVALTER", "statuser": []map[string]any{{"melding": "Feil: ugyldig adresse", "identer": []string{"1"}}, {"melding": "OK"}}}}}) //nolint:misspell // Dolly field name
 	case r.Method == http.MethodPut && r.URL.Path == "/api/v1/dolly/bestilling/7/stop":
 		if f.stopCode != 0 {
@@ -258,5 +263,45 @@ func TestStopOrderElicitation(t *testing.T) {
 	done := call(map[string]any{"requestState": state2, "inputResponses": answer("accept", true)})
 	if done["isError"] == true || !f.has(http.MethodPut, "/api/v1/dolly/bestilling/7/stop") {
 		t.Fatalf("accepted confirmation must stop: %+v", done)
+	}
+}
+
+func TestStopOrderRechecksOwnerAtExecution(t *testing.T) {
+	srv, f := newFasade(t, "me")
+	args := map[string]any{"bestillingId": 7}
+	_, out := callToolModern(t, srv.routes(), "in", "stop_order", args)
+	tok := previewToken(t, out)
+	if tok == "" {
+		t.Fatal("no preview token")
+	}
+	f.mu.Lock()
+	f.owner = "someone-else"
+	f.mu.Unlock()
+	args[confirmTokenKey] = tok
+	_, out = callToolModern(t, srv.routes(), "in", "stop_order", args)
+	if _, isErr := extractToolText(t, out); !isErr || f.sent(http.MethodPut) {
+		t.Fatal("ownership must be checked again before the PUT")
+	}
+}
+
+func TestStopOrderFailsClosedWithoutGroupID(t *testing.T) {
+	srv, f := newFasade(t, "me")
+	f.noGroup = true
+	out := stopConfirmed(t, srv)
+	if txt, isErr := extractToolText(t, out); !isErr || !strings.Contains(txt, "no group") || f.sent(http.MethodPut) {
+		t.Fatalf("order without gruppeId must be refused: %q", txt)
+	}
+}
+
+func TestConfirmationTokenIsBoundToTool(t *testing.T) {
+	srv, f := newFasade(t, "me")
+	fields := map[string]json.RawMessage{"bestillingId": json.RawMessage("7")}
+	if paramsHash("create_order", fields) == paramsHash("stop_order", fields) {
+		t.Fatal("params hash must include the tool name")
+	}
+	tok, _ := srv.confirm.issue(srv.quota.hashUser("Z123456"), paramsHash("create_order", fields), srv.now())
+	_, out := callToolModern(t, srv.routes(), "in", "stop_order", map[string]any{"bestillingId": 7, confirmTokenKey: tok})
+	if _, isErr := extractToolText(t, out); !isErr || f.sent(http.MethodPut) {
+		t.Fatal("a token issued for another tool must not authorize stop_order")
 	}
 }

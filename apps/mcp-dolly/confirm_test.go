@@ -133,10 +133,10 @@ func TestCreateOrderTwoStep(t *testing.T) {
 		srv, posts, _ := twoStepServer(t)
 		tok := previewToken(t, call(srv, twoStepArgs))
 		// A different user must not be able to spend Z123456's token.
-		if got := srv.confirm.consume(tok, srv.quota.hashUser("Z999999"), paramsHash(rawFields(t, withTok(tok, nil))), srv.now()); got == nil {
+		if got := srv.confirm.consume(tok, srv.quota.hashUser("Z999999"), paramsHash("create_order", rawFields(t, withTok(tok, nil))), srv.now()); got == nil {
 			t.Fatal("token accepted for another user")
 		}
-		if got := srv.confirm.consume(tok, srv.quota.hashUser("Z123456"), paramsHash(rawFields(t, twoStepArgs)), srv.now()); got != nil {
+		if got := srv.confirm.consume(tok, srv.quota.hashUser("Z123456"), paramsHash("create_order", rawFields(t, twoStepArgs)), srv.now()); got != nil {
 			t.Fatalf("token rejected for the right user: %v", got)
 		}
 		if posts() != 0 {

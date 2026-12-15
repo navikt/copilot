@@ -380,7 +380,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			return nil, e
 		}
 		userHash := s.quota.hashUser(navIdent)
-		params := paramsHash(fields)
+		params := paramsHash("create_order", fields)
 		rawTok, hasTok := fields[confirmTokenKey]
 		var token string
 		consumed := false
@@ -502,7 +502,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			return nil, e
 		}
 		userHash := s.quota.hashUser(navIdent)
-		params := paramsHash(fields)
+		params := paramsHash("stop_order", fields)
 		rawTok, hasTok := fields[confirmTokenKey]
 		switch {
 		case el == nil && !s.cfg.TwoStepOrder:
