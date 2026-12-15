@@ -111,16 +111,20 @@ func (e *tracedEnv) run(t *testing.T, tool, tp string) {
 	callToolModern(t, h, "in", tool, args)
 }
 
-func (e *tracedEnv) audit(t *testing.T, msg string) map[string]any {
+// audit returns the last audit line of tool, the confirmed call after the preview.
+func (e *tracedEnv) audit(t *testing.T, tool string) map[string]any {
 	t.Helper()
+	var last map[string]any
 	for _, line := range strings.Split(e.logs.String(), "\n") {
 		var m map[string]any
-		if json.Unmarshal([]byte(line), &m) == nil && m["msg"] == msg {
-			return m
+		if json.Unmarshal([]byte(line), &m) == nil && m["msg"] == auditMsg && m["tool"] == tool {
+			last = m
 		}
 	}
-	t.Fatalf("no log line %q in %s", msg, e.logs.String())
-	return nil
+	if last == nil {
+		t.Fatalf("no audit line for %q in %s", tool, e.logs.String())
+	}
+	return last
 }
 
 func TestTraceparentContinuesInboundTraceToDollyAndAudit(t *testing.T) {
@@ -136,7 +140,7 @@ func TestTraceparentContinuesInboundTraceToDollyAndAudit(t *testing.T) {
 			if m == nil || m[1] != inboundTrace {
 				t.Fatalf("outbound traceparent = %q, want valid with trace id %s", posts[0], inboundTrace)
 			}
-			if got := e.audit(t, "audit dolly "+tool)["trace_id"]; got != inboundTrace {
+			if got := e.audit(t, tool)["trace_id"]; got != inboundTrace {
 				t.Fatalf("audit trace_id = %v, want %s", got, inboundTrace)
 			}
 		})
@@ -150,7 +154,7 @@ func TestNewTraceWhenNoInboundTraceparent(t *testing.T) {
 	if m == nil {
 		t.Fatalf("outbound traceparent = %q, want valid", e.posts()[0])
 	}
-	if got := e.audit(t, "audit dolly create_order")["trace_id"]; got != m[1] {
+	if got := e.audit(t, "create_order")["trace_id"]; got != m[1] {
 		t.Fatalf("audit trace_id = %v, want outbound trace id %s", got, m[1])
 	}
 }
@@ -160,8 +164,8 @@ func TestFailureAuditHasTraceID(t *testing.T) {
 		t.Run(tool, func(t *testing.T) {
 			e := tracedServer(t, true, http.StatusInternalServerError)
 			e.run(t, tool, "00-"+inboundTrace+"-00f067aa0ba902b7-01")
-			a := e.audit(t, "audit dolly "+tool+" failed")
-			if a["trace_id"] != inboundTrace {
+			a := e.audit(t, tool)
+			if a["outcome"] != "error" || a["trace_id"] != inboundTrace {
 				t.Fatalf("failure audit trace_id = %v, want %s", a["trace_id"], inboundTrace)
 			}
 			if strings.Contains(e.logs.String(), "Z123456") {
@@ -177,7 +181,7 @@ func TestToolWorksWithoutTracing(t *testing.T) {
 	if got := e.posts(); len(got) != 1 {
 		t.Fatalf("tool call without exporter must still reach Dolly, got %d writes", len(got))
 	}
-	if got := e.audit(t, "audit dolly create_order")["trace_id"]; got != "" {
+	if got := e.audit(t, "create_order")["trace_id"]; got != "" {
 		t.Fatalf("trace_id = %v, want empty without tracing", got)
 	}
 }
@@ -216,14 +220,14 @@ func TestAuditCallIDIsTheNavCallIDSentToDolly(t *testing.T) {
 			if len(calls) != 1 || calls[0] == "" {
 				t.Fatalf("Nav-Call-Id on write = %v", calls)
 			}
-			if got := e.audit(t, "audit dolly "+tool)["call_id"]; got != calls[0] {
+			if got := e.audit(t, tool)["call_id"]; got != calls[0] {
 				t.Fatalf("audit call_id = %v, want %s", got, calls[0])
 			}
 		})
 	}
 	e := tracedServer(t, true, http.StatusInternalServerError)
 	e.run(t, "create_order", "")
-	if got := e.audit(t, "audit dolly create_order failed")["call_id"]; got == nil || got == "" || got != e.calls()[0] {
+	if got := e.audit(t, "create_order")["call_id"]; got == nil || got == "" || got != e.calls()[0] {
 		t.Fatalf("failure audit call_id = %v, want %v", got, e.calls())
 	}
 }
