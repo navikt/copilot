@@ -204,7 +204,11 @@ func (c *Client) doJSON(ctx context.Context, method, token, target string, reqBo
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Nav-Call-Id", randomCallID())
+	callID, _ := ctx.Value(callIDKey{}).(string)
+	if callID == "" {
+		callID = randomCallID()
+	}
+	req.Header.Set("Nav-Call-Id", callID)
 	req.Header.Set("Nav-Consumer-Id", consumerID)
 
 	resp, err := c.HTTPClient.Do(req) //nolint:gosec // baseURL validated at startup, path built from validated integers
@@ -261,6 +265,15 @@ func (c *Client) GroupOwnerBrukerID(ctx context.Context, token string, gruppeID 
 		return "", fmt.Errorf("dolly-fasade returned no group owner")
 	}
 	return g.OpprettetAv.BrukerID, nil
+}
+
+type callIDKey struct{}
+
+// WithCallID returns a ctx whose Dolly calls all send the returned Nav-Call-Id,
+// so the audit log can carry an id we generated ourselves.
+func WithCallID(ctx context.Context) (context.Context, string) {
+	id := randomCallID()
+	return context.WithValue(ctx, callIDKey{}, id), id
 }
 
 func randomCallID() string {

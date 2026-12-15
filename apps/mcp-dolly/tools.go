@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/navikt/copilot/apps/mcp-dolly/internal/dolly"
 	"github.com/navikt/copilot/lib/mcpkit"
+	"go.opentelemetry.io/otel"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -242,6 +243,8 @@ func (s *server) confirmationRequest(userHash, params, msg string) any {
 }
 
 func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, toolName string, rawArgs json.RawMessage, el *elicitInput) (any, *mcpRPCError) {
+	ctx, span := otel.Tracer("mcp-dolly").Start(ctx, "tools/call")
+	defer span.End()
 	var fields map[string]json.RawMessage
 	var rpcErr *mcpRPCError
 	allow := func(keys ...string) bool {
@@ -465,14 +468,16 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			}
 		}()
 		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
-			if err := s.checkGroupOwner(ctx, tok, gruppeID); err != nil {
+			dctx, callID := dolly.WithCallID(ctx)
+			if err := s.checkGroupOwner(dctx, tok, gruppeID); err != nil {
 				return "", err
 			}
-			bestillingID, refund, err := s.dolly.CreateOrder(ctx, tok, gruppeID, orderReq)
+			bestillingID, refund, err := s.dolly.CreateOrder(dctx, tok, gruppeID, orderReq)
 			if err != nil {
 				if !refund {
 					committed = true
 				}
+				slog.Warn("audit dolly create_order failed", "gruppeId", gruppeID, "trace_id", traceID(dctx), "call_id", callID)
 				return "", err
 			}
 			committed = true
@@ -481,6 +486,7 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 				"antall", orderReq.Antall,
 				"environments", orderReq.Environments,
 				"bestillingId", bestillingID,
+				"trace_id", traceID(dctx), "call_id", callID,
 			)
 			out, _ := json.Marshal(map[string]any{
 				"status":       "ordered",
@@ -547,14 +553,16 @@ func (s *server) handleToolCall(ctx context.Context, inboundToken, navIdent, too
 			}
 		}
 		return s.execWithOBO(ctx, inboundToken, func(tok string) (string, error) {
-			gruppeID, err := s.checkOrderOwner(ctx, tok, bestillingID)
+			dctx, callID := dolly.WithCallID(ctx)
+			gruppeID, err := s.checkOrderOwner(dctx, tok, bestillingID)
 			if err != nil {
 				return "", err
 			}
-			if err := s.dolly.StopOrder(ctx, tok, bestillingID); err != nil {
+			if err := s.dolly.StopOrder(dctx, tok, bestillingID); err != nil {
+				slog.Warn("audit dolly stop_order failed", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(dctx), "call_id", callID)
 				return "", err
 			}
-			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID)
+			slog.Info("audit dolly stop_order", "gruppeId", gruppeID, "bestillingId", bestillingID, "trace_id", traceID(dctx), "call_id", callID)
 			return fmt.Sprintf("Order %d stopped. Persons already created stay in the group.", bestillingID), nil
 		}), nil
 

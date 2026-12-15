@@ -107,13 +107,19 @@ func loadConfigFromEnv() (*config, error) {
 		TwoStepOrder:          twoStepOrder,
 		Store:                 os.Getenv("MCP_DOLLY_STORE"),
 		DatabaseURL:           cmp.Or(os.Getenv("MCP_DOLLY_DATABASE_URL"), os.Getenv("PGURL")), // PGURL: injected by Nais Postgres
-		HTTPClient: &http.Client{
-			Timeout: httpClientTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("redirects refused")
-			},
-		},
+		HTTPClient:            newDollyHTTPClient(),
 	}, nil
+}
+
+// newDollyHTTPClient sends traceparent on every Dolly call (otelhttp).
+func newDollyHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:   httpClientTimeout,
+		Transport: hideQuery(http.DefaultTransport),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("redirects refused")
+		},
+	}
 }
 
 type server struct {
@@ -175,7 +181,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("GET /ready", s.readyHandler)
 	mux.HandleFunc("/", s.mcpHandler)
-	return mux
+	return traceHTTP(mux)
 }
 
 func healthHandler(w http.ResponseWriter, _ *http.Request) {
@@ -433,6 +439,12 @@ func main() {
 		slog.Warn("using per-pod generated keys (" + generatedKeysEnv + "): tokens and quota do not survive restarts or cross pods")
 	}
 
+	shutdownTracer, err := initTracer(context.Background(), "mcp-dolly")
+	if err != nil {
+		slog.Warn("OTel tracer initialization failed, tracing disabled", "error", err)
+		shutdownTracer = func(context.Context) error { return nil }
+	}
+
 	srv := newServer(cfg)
 	store, err := newOrderStoreFromEnv(cfg.Store, cfg.DatabaseURL, srv.confirm, srv.quota)
 	if err != nil {
@@ -482,4 +494,5 @@ func main() {
 		slog.Error("server shutdown failed", "error", err)
 	}
 	_ = metricsServer.Shutdown(shutdownCtx)
+	_ = shutdownTracer(shutdownCtx)
 }
