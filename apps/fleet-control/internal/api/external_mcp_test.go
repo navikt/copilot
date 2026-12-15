@@ -189,7 +189,9 @@ func TestRealPostgresExternalNameFromCI(t *testing.T) {
 // New registry-only entries of a team publish a remote only; the platform team and published entries are not held to it.
 func TestRealPostgresRemoteOnly(t *testing.T) {
 	e := newApisEnv(t)
-	pkgs := func(_, reg map[string]any) { reg["packages"] = []any{map[string]any{"registryType": "npm", "identifier": "x"}} }
+	pkgs := func(_, reg map[string]any) {
+		reg["packages"] = []any{map[string]any{"registryType": "npm", "identifier": "x"}}
+	}
 	e.wantReason(422, ReasonInvalid, "POST", nsBase+"team-a/mcpservers", person("A111111"), extServer("team-a", "svc", "no.nav.team-a/svc", "", pkgs))
 	e.wantReason(422, ReasonInvalid, "POST", nsBase+"team-a/mcpservers", person("A111111"), extServer("team-a", "svc", "no.nav.team-a/svc", "", func(_, reg map[string]any) {
 		reg["remotes"] = []any{map[string]any{"type": "sse", "url": "https://x.example/mcp", "headers": []any{map[string]any{"name": "Authorization", "value": "Bearer secret"}}}}
@@ -318,5 +320,15 @@ func TestRealPostgresApproveNeedsDataCategory(t *testing.T) {
 	}
 	if code, out := e.do("POST", base+"/svc/approval", person("P999999"), approval(1, m.Status.Pending.ContentHash)); code != 422 || !strings.Contains(out, "spec.dataCategory") {
 		t.Fatalf("approve without dataCategory: want 422, got %d %s", code, out)
+	}
+}
+
+func TestValidateServerSpecAuth(t *testing.T) {
+	var in resourceIn[MCPServerSpec]
+	if err := json.Unmarshal([]byte(extServer("team-a", "svc", "no.nav.team-a/svc", "", func(spec, _ map[string]any) { spec["auth"] = map[string]any{"method": "basic"} })), &in); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := validateServerSpec("dev-gcp", "platform", "team-a", "svc", in.Spec, false); err == nil || !strings.Contains(err.Error(), "spec.auth.method") {
+		t.Fatalf("want spec.auth.method refusal, got %v", err)
 	}
 }

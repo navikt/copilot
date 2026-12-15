@@ -474,7 +474,7 @@ func (d *DB) approveServer(ctx context.Context, c caller, platform, ns, name str
 		if err != nil {
 			return err
 		}
-		if err := remoteTaken(before, ns, name, v.Spec.Registry); err != nil {
+		if err = remoteTaken(before, ns, name, v.Spec.Registry); err != nil {
 			return err
 		}
 		if v.SubOid != nil && *v.SubOid == c.Oid || v.SubName == c.Ident {

@@ -193,6 +193,11 @@ export const REASONS = {
     text: () => "Registernavnet er allerede i bruk av en annen MCP-server.",
     v1: [409, "registry_name_taken", "spec.registry.name"],
   },
+  RemoteURLTaken: {
+    text: () =>
+      "En annen MCP-server publiserer allerede denne adressen. Bruk den, eller ta kontakt med teamet som eier den.",
+    v1: [409, "already_exists", "spec.registry.remotes"],
+  },
   RepositoryAlreadyBound: { v1: [409, "already_exists", "spec.repositoryID"] },
   RequestTooLarge: { v1: [413, "request_too_large"] },
   RollbackRevoked: {
