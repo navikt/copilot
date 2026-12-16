@@ -482,7 +482,10 @@
         "docs/news/articles/nav-pilot-lokal-linux-egen-server.md"
       ],
       "observert-bruk": ["apps/my-copilot/src/app/(nb)/innsikt/lokale-modeller/page.tsx"],
-      "qwen4": ["apps/my-copilot/src/app/(nb)/innsikt/lokale-modeller/page.tsx"],
+      "qwen4": [
+        "apps/my-copilot/src/app/(nb)/innsikt/lokale-modeller/page.tsx",
+        "docs/news/articles/qwen4-som-valg-i-nav-pilot.md"
+      ],
       "rapporter": ["apps/my-copilot/src/app/(nb)/innsikt/lokale-modeller/page.tsx"],
       "sist-oppdatert": ["apps/my-copilot/src/app/(nb)/innsikt/lokale-modeller/page.tsx"]
     }
@@ -1542,6 +1545,7 @@
       "audit-fjernet": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "blocked-allowlist": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "cannot-hash": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
+      "connectors-login": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "copilot-sandbox": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "cypress": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
       "does-not-understand": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/guider/cplt-feilmeldinger/page.tsx"],
@@ -1874,7 +1878,8 @@
       "apps/my-copilot/src/app/(nb)/praksis/sections/tools-and-modes.tsx",
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/nav-pilot/doc-pages.ts",
-      "apps/my-copilot/src/components/weekly-tip.tsx"
+      "apps/my-copilot/src/components/weekly-tip.tsx",
+      "slack.md"
     ],
     "anchors": {
       "autonomi": [
@@ -1965,8 +1970,10 @@
       "apps/my-copilot/src/app/sitemap.ts",
       "apps/my-copilot/src/components/nav-pilot/doc-pages.ts",
       "docs/README.mcp.md",
+      "docs/README.skills.md",
       "docs/nav-pilot-changelog.md",
-      "docs/news/articles/mcp-i-nav-pilot.md"
+      "docs/news/articles/mcp-i-nav-pilot.md",
+      "skills/security-triage/references/nav-evidence.md"
     ],
     "anchors": {
       "begrensninger": [
@@ -2263,7 +2270,10 @@
         "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/lokal/page.tsx",
         "apps/my-copilot/src/app/(nb)/nav-pilot/lokal/page.tsx"
       ],
-      "eget-kjoremiljo": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/lokal/page.tsx"],
+      "eget-kjoremiljo": [
+        "apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/lokal/page.tsx",
+        "docs/news/articles/qwen4-som-valg-i-nav-pilot.md"
+      ],
       "forste-decide": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/lokal/page.tsx"],
       "forste-okt": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/lokal/page.tsx"],
       "gode-til": ["apps/my-copilot/src/app/(nb)/(nav-pilot)/nav-pilot/lokal/page.tsx"],

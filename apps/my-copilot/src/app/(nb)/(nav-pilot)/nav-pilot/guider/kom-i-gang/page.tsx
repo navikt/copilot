@@ -100,8 +100,10 @@ export default function KomIGang() {
           </BodyLong>
           <BodyLong>
             <strong>Kloner du med SSH</strong> (<code className={code}>git@github.com:…</code>)? cplt stenger{" "}
-            <code className={code}>~/.ssh</code>, så push over SSH feiler i sandkassen. Få git til å bruke HTTPS mot
-            GitHub. Kjør dette utenfor cplt, siden git-vakta stopper endringer i remote-oppsettet:
+            <code className={code}>~/.ssh</code>, så push over SSH feiler i sandkassen. Skal agenten bare lese og
+            sparre, trenger du ikke dette steget. Skal den pushe, kan du få git til å bruke HTTPS mot GitHub (gjelder
+            globalt for alle repoer på maskinen). Kjør kommandoen utenfor cplt, siden git-vakta stopper endringer i
+            remote-oppsettet:
           </BodyLong>
           <CodeBlock compact>{SSH_TO_HTTPS}</CodeBlock>
         </VStack>

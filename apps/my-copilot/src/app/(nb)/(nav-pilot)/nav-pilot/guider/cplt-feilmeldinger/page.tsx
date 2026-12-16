@@ -813,6 +813,19 @@ nav-pilot --client copilot
             .
           </BodyLong>
 
+          <LinkableHeading id="connectors-login" size="small" level="3">
+            Run /login again to use Connectors (write:plugin_gateway_connections)
+          </LinkableHeading>
+          <BodyLong>
+            Copilot CLI ber om ekstra tilgang (<code className={code}>write:plugin_gateway_connections</code>) for
+            Connectors, som <code className={code}>gh auth login</code> ikke ber om. Ikke kjør{" "}
+            <code className={code}>/login</code> inne i cplt: sandkassen blokkerer skriving til nøkkelringen, så Copilot
+            faller ofte tilbake på å spørre om klartekstlagring. Bruker du ikke Connectors, kan du ignorere meldingen.
+            Trenger du Connectors, kjør <code className={code}>copilot</code> utenfor cplt og logg inn der (på macOS med{" "}
+            <code className={code}>sandbox.keychain_substitute</code> på sender cplt uansett inn{" "}
+            <code className={code}>gh</code>-tokenet, så meldingen kan fortsatt vises inne i sandkassen).
+          </BodyLong>
+
           <LinkableHeading id="copilot-sandbox" size="small" level="3">
             Sandboxing is disabled for this session because this host does not support it
           </LinkableHeading>
