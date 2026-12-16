@@ -2,6 +2,10 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-16
+
+- `cplt-sandbox.instructions.md` dekker nå vanlige sandkassefeil: stopp og be brukeren kjøre bygg/tester som sandkassen blokkerer (sockets, MockK/ByteBuddy, macOS `node_modules` i Linux-sandkasse), ikke forsøk `gh api`-omveier når `git push` er sperret, og bruk `--no-daemon` / `--offline` med Gradle.
+
 ## 2026-12-14
 
 - `/security-triage` tar med vurderte Nais-funn fra første oppslag. Rapporten skiller tidligere vurderinger fra bevis på at et funn er rettet.
