@@ -22,6 +22,7 @@ var KnownCopilotModels = []ModelChoice{
 	{ID: "gemini-4-carbon", Label: "Gemini 4 Carbon"},
 	{ID: "gemini-4-hydrogen", Label: "Gemini 4 Hydrogen"},
 	{ID: "gemini-4-neon", Label: "Gemini 4 Neon"},
+	{ID: "gemini-helium", Label: "Gemini Helium"},
 	{ID: "gpt-5.3-codex", Label: "GPT-5.3 Codex"},
 	{ID: "gpt-6-astra", Label: "GPT-6 Astra"},
 	{ID: "gpt-6-luna", Label: "GPT-6 Luna"},
@@ -31,9 +32,7 @@ var KnownCopilotModels = []ModelChoice{
 	{ID: "gpt-6.2-astra", Label: "GPT-6.2 Astra"},
 	{ID: "gpt-6.2-sol", Label: "GPT-6.2 Sol"},
 	{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra"},
-	{ID: "kimi-k3", Label: "Kimi K3"},
 	{ID: "kimi-k3.1-pro", Label: "Kimi K3.1 Pro"},
-	{ID: "mai-code-1.1-flash", Label: "MAI-Code-1.1-Flash"},
 	{ID: "mai-code-2", Label: "MAI Code 2"},
 	{ID: "mai-code-2-flash", Label: "MAI Code 2 Flash"},
 }
