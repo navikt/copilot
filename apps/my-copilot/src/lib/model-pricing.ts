@@ -1,7 +1,7 @@
 /**
  * GitHub Copilot model pricing data.
  * Source: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
- * Last updated: 2026-12-03
+ * Last updated: 2026-12-22
  *
  * All prices are per 1 million tokens in USD.
  * 1 AI credit = $0.01 USD.
@@ -228,6 +228,26 @@ export const MODEL_PRICING: ModelPrice[] = [
     cacheWrite: 5,
     output: 15,
   },
+  {
+    model: "GPT-6.3 Astra (Default, ≤ 272K)",
+    provider: "OpenAI",
+    category: "Powerful",
+    status: "GA",
+    input: 8,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    output: 40,
+  },
+  {
+    model: "GPT-6.3 Astra (Long context, 272K)",
+    provider: "OpenAI",
+    category: "Powerful",
+    status: "GA",
+    input: 16,
+    cachedInput: 0.8,
+    cacheWrite: 20,
+    output: 60,
+  },
   // Anthropic
   {
     model: "Claude Haiku 4.5 (Default)",
@@ -300,6 +320,16 @@ export const MODEL_PRICING: ModelPrice[] = [
     output: 20,
   },
   {
+    model: "Claude Opus 5.6 (Default)",
+    provider: "Anthropic",
+    category: "Powerful",
+    status: "GA",
+    input: 4,
+    cachedInput: 0.2,
+    cacheWrite: 5,
+    output: 20,
+  },
+  {
     model: "Claude Sonnet 5 (Default)",
     provider: "Anthropic",
     category: "Versatile",
@@ -320,14 +350,14 @@ export const MODEL_PRICING: ModelPrice[] = [
     output: 10,
   },
   {
-    model: "Claude Fable 5 (Default)",
+    model: "Claude Sonnet 5.6 (Default)",
     provider: "Anthropic",
-    category: "Powerful",
+    category: "Versatile",
     status: "GA",
-    input: 10,
-    cachedInput: 1,
-    cacheWrite: 12.5,
-    output: 50,
+    input: 2,
+    cachedInput: 0.1,
+    cacheWrite: 2.5,
+    output: 10,
   },
   {
     model: "Claude Fable 5.1 (Default)",
@@ -351,26 +381,6 @@ export const MODEL_PRICING: ModelPrice[] = [
   },
   // Google
   {
-    model: "Gemini 3.8 Flash (Default)",
-    provider: "Google",
-    category: "Versatile",
-    status: "GA",
-    input: 0.75,
-    cachedInput: 0.075,
-    output: 3.75,
-    promotionEndsOn: "2026-12-31",
-    note: "Gemini 3.8 Flash is available at the promotional pricing of $0.75 per 1M input tokens, $0.075 per 1M cached input tokens, and $3.75 per 1M output tokens through December 31, 2026.",
-  },
-  {
-    model: "Gemini 4 Argon (Default)",
-    provider: "Google",
-    category: "Powerful",
-    status: "GA",
-    input: 4,
-    cachedInput: 0.2,
-    output: 20,
-  },
-  {
     model: "Gemini 4 Carbon (Default)",
     provider: "Google",
     category: "Powerful",
@@ -389,6 +399,15 @@ export const MODEL_PRICING: ModelPrice[] = [
     output: 7.5,
   },
   {
+    model: "Gemini Helium (Default)",
+    provider: "Google",
+    category: "Versatile",
+    status: "GA",
+    input: 1.5,
+    cachedInput: 0.075,
+    output: 7.5,
+  },
+  {
     model: "Gemini 4 Neon (Default)",
     provider: "Google",
     category: "Versatile",
@@ -398,15 +417,6 @@ export const MODEL_PRICING: ModelPrice[] = [
     output: 15,
   },
   // Microsoft
-  {
-    model: "MAI-Code-1.1-Flash",
-    provider: "Microsoft",
-    category: "Lightweight",
-    status: "GA",
-    input: 0.2,
-    cachedInput: 0.02,
-    output: 1.2,
-  },
   {
     model: "MAI Code 2",
     provider: "Microsoft",
@@ -441,15 +451,15 @@ export const MODEL_PRICING: ModelPrice[] = [
   },
   // Moonshot AI
   {
-    model: "Kimi K3",
+    model: "Kimi K3.1 Pro",
     provider: "Moonshot AI",
     category: "Powerful",
     status: "GA",
-    input: 3,
-    cachedInput: 0.3,
-    output: 15,
+    input: 2,
+    cachedInput: 0.2,
+    output: 10,
   },
 ];
 
 export const PRICING_SOURCE_URL = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing";
-export const PRICING_LAST_UPDATED = "2026-12-03";
+export const PRICING_LAST_UPDATED = "2026-12-22";
