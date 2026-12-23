@@ -8,6 +8,7 @@ for app in $APPS; do
   section "$app" mise -C "apps/$app" run check
 done
 section mcpkit mise -C lib/mcpkit run check
+section harnesscontract mise -C lib/harnesscontract run check
 section actorjwt mise -C lib/actorjwt run check
 section retired mise run retired:check
 section docs mise run docs:check
