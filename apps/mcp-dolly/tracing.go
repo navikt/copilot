@@ -83,8 +83,8 @@ func (q queryRestorer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return q.next.RoundTrip(r)
 }
 
-// traceHTTP wraps h in otelhttp. Probes get no span. otelhttp records neither
-// query string nor headers, so bearer tokens stay out of spans.
+// traceHTTP wraps h in otelhttp. Probes get no span. url.query is blanked and
+// otelhttp does not record the Authorization header, so neither reaches a span.
 func traceHTTP(h http.Handler) http.Handler {
 	return otelhttp.NewHandler(h, "http",
 		otelhttp.WithFilter(func(r *http.Request) bool {
@@ -93,6 +93,8 @@ func traceHTTP(h http.Handler) http.Handler {
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return r.Method + " " + r.URL.Path
 		}),
+		// otelhttp v0.73.0 and later record url.query; the last value set wins.
+		otelhttp.WithSpanOptions(trace.WithAttributes(semconv.URLQuery(""))),
 	)
 }
 

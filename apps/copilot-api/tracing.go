@@ -6,13 +6,19 @@ import (
 	"log/slog"
 	"os"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
+	"go.opentelemetry.io/otel/trace"
 )
+
+// hideQuery blanks url.query, which otelhttp v0.73.0 and later record on server
+// spans. otelhttp applies it after its own attributes, and the last value wins.
+var hideQuery = otelhttp.WithSpanOptions(trace.WithAttributes(semconv.URLQuery("")))
 
 // initTracer sets up the global OTel TracerProvider and W3C propagator.
 // It reads OTEL_EXPORTER_OTLP_ENDPOINT from the environment (injected by Nais
