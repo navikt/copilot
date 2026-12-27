@@ -102,8 +102,10 @@ jobs:
         run: npm i -g --ignore-scripts @earendil-works/pi-coding-agent@1.2.0 && pi --version || true
 
       - name: Test and Coverage
+        # -count=1: go does not see changes to files outside the module, such as
+        # hooks/, and would reuse a pass from the restored build cache.
         run: |
-          cd cli/nav-pilot && go test -race -v -coverpkg=./... -coverprofile=cover.out -skip TestLaunchBudget ./...
+          cd cli/nav-pilot && go test -count=1 -race -v -coverpkg=./... -coverprofile=cover.out -skip TestLaunchBudget ./...
           go tool cover -func=cover.out
           total=$(go tool cover -func=cover.out | awk '/^total:/ {gsub(/%/, "", $NF); print $NF}')
           floor=65
