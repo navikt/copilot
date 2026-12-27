@@ -176,7 +176,9 @@ func HookCommand(scriptPath string, timeoutSec int, failClosed bool) string {
 //
 // -X utf8, because Python before 3.15 reads stdin in the system code page and
 // the gates then miss, or fail on, the UTF-8 payload Copilot sends. Without
-// python, or when the script fails, the call is allowed, as in HookCommand.
+// python, or when the script fails without an answer, the call is allowed.
+// Unlike in HookCommand, an answer the script printed before it failed still
+// counts: a script that prints a deny and exits 2 denies the call here.
 // There is no watchdog: Copilot itself allows a call whose hook times out.
 //
 // A failClosed gate cannot be honoured without one, so it gets no PowerShell

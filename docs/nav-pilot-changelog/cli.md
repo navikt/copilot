@@ -4,8 +4,8 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-27
 
-- Hooker i et repo virker nå også for dem som bruker Copilot på Windows. nav-pilot skriver en egen `powershell`-kommando i `.github/hooks/copilot-hooks.json`, og `install` og `sync --apply` beholder den. Kommandoen for macOS og Linux er uendret. På Windows leser portene nå æ, ø og å riktig, og `klarsprak-gate` ser kommandoer som kjøres i PowerShell. Kjør `nav-pilot sync --repo --apply` og commit endringen for å få dette i et repo som har hooker fra før (#3963).
-- `gh-poll-gate` stopper fortsatt ikke polling i PowerShell. En hook med `failClosed` får ingen `powershell`-kommando, så på Windows nekter Copilot fortsatt alle kall den gjelder for.
+- Hooker i et repo virker nå også for dem som bruker Copilot på Windows. nav-pilot skriver en egen `powershell`-kommando i `.github/hooks/copilot-hooks.json`, og `install` og `sync --apply` beholder den. Kommandoen for macOS og Linux er uendret. Portene leser nå æ, ø og å riktig der. Kjør `nav-pilot sync --repo --apply` og commit endringen for å få dette i et repo som har hooker fra før (#3963).
+- På Windows ser `klarsprak-gate` og `gh-poll-gate` fortsatt ikke kommandoer som kjøres i PowerShell. En hook med `failClosed` får ingen `powershell`-kommando, så der nekter Copilot fortsatt alle kall den gjelder for.
 
 ## 2026-12-10
 

@@ -1,4 +1,4 @@
 {
-  "matcher": "bash|shell|execute|powershell",
+  "matcher": "bash|shell|execute",
   "timeoutSec": 5
 }

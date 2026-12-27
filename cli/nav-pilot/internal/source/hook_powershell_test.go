@@ -69,6 +69,14 @@ func TestHookPowerShellAllowsWithoutPython(t *testing.T) {
 	}
 }
 
+// The sh command drops the output of a script that exits non-zero. This one
+// does not, as its doc comment and docs/README.nav-pilot.md say.
+func TestHookPowerShellKeepsAnswerOfFailingScript(t *testing.T) {
+	if out := runPowerShell(t, "#!/bin/sh\necho deny\nexit 2\n", "gate.py", "{}"); out != "deny" {
+		t.Errorf("stdout %q, want deny", out)
+	}
+}
+
 func TestHookPowerShellQuotesThePath(t *testing.T) {
 	path := "Hans Kristian's ‘home’ $(1+1)/gate.py"
 	echo := "#!/bin/sh\nfor a; do last=$a; done\nprintf '%s' \"$last\"\n"
@@ -89,14 +97,21 @@ func TestHookPowerShellCommand(t *testing.T) {
 	}
 }
 
-// Copilot matches a pattern against the whole tool name, and the shell tool is
-// called powershell on Windows. gh-poll-gate reads sh syntax only.
-func TestShippedMatchersOnWindows(t *testing.T) {
-	for name, want := range map[string]bool{"klarsprak-gate": true, "gh-poll-gate": false} {
-		matcher := LoadHookMeta(filepath.Join("..", "..", "..", "..", "hooks", name+".py")).Matcher
-		re := regexp.MustCompile("^(?:" + matcher + ")$")
-		if !re.MatchString("bash") || re.MatchString("powershell") != want {
-			t.Errorf("%s: matcher %q; want bash matched and powershell %v", name, matcher, want)
+// The matcher ships with the hook source, the PowerShell command with the
+// binary. An older nav-pilot that syncs a matcher naming powershell writes only
+// the sh command, which fails on Windows, and Copilot then denies every shell
+// call there. Remove this test when the release that writes PowerShell commands
+// is in use. Copilot matches a pattern against the whole tool name, and an entry
+// without a matcher runs for every tool.
+func TestShippedMatchersLeaveOutPowerShell(t *testing.T) {
+	scripts, err := filepath.Glob(filepath.Join("..", "..", "..", "..", "hooks", "*.py"))
+	if err != nil || len(scripts) == 0 {
+		t.Fatalf("found no shipped hooks (err %v)", err)
+	}
+	for _, script := range scripts {
+		matcher := LoadHookMeta(script).Matcher
+		if matcher == "" || regexp.MustCompile("^(?:"+matcher+")$").MatchString("powershell") {
+			t.Errorf("%s: matcher %q matches powershell", filepath.Base(script), matcher)
 		}
 	}
 }

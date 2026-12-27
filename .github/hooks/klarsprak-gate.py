@@ -11,7 +11,7 @@ fordi "ask" spør interaktivt og oppførselen i `-p` er udokumentert. "deny" er 
 i begge modus, og `permissionDecisionReason` når fram til modellen, så
 blokkeringen blir selve omskrivingsoppfordringen.
 
-Matcheren dekker `bash|shell|execute|powershell`, og `bash` er målt, ikke gjettet.
+Matcheren dekker `bash|shell|execute`, og navnet er målt, ikke gjettet.
 
 Copilot CLI 1.0.83-3, prompt-modus, `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true`
 i et ferskt mktemp-repo med denne porten installert. Ett shell-kall ga én payload
@@ -27,9 +27,7 @@ Transkriptet skriver `(shell)` for det samme kallet — 99 slike under
 `(glob)` og `(grep)` — så `(shell)` er en visningsetikett, ikke verktøynavnet.
 `shell` og `execute` (navnet agent-frontmatteren gir tillatelsen,
 `code-review.agent.md:6`) står likevel i matcheren: de koster ingenting, og en
-CLI som døper om verktøyet igjen skal ikke gjøre porten stum. `powershell` er
-navnet på shell-verktøyet på Windows. Matcheren må treffe hele navnet, så `shell`
-dekker det ikke. Porten leter etter ord og ikke shell-syntaks, så den virker likt der.
+CLI som døper om verktøyet igjen skal ikke gjøre porten stum.
 
 Kommandoteksten leses fra `command`, `commandLine`, `cmd` og `script`, rekursivt.
 `command` er den målte; de tre andre er billig sikring. Fant porten ingen tekst,
@@ -230,7 +228,6 @@ SELFTEST = [
 
     # ── heredoc, som er formen en lengre PR-tekst faktisk sendes i ───────────
     ("nekter markør i heredoc til gh pr create", _sh(HEREDOC), True),
-    ("nekter det samme fra powershell-verktøyet på Windows", _sh(HEREDOC, "powershell"), True),
 
     # ── den målte payloaden, ordrett fra CLI 1.0.83-3 ───────────────────────
     ("nekter den målte bash-payloaden",
