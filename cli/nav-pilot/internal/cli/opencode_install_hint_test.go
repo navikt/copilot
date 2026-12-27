@@ -15,12 +15,19 @@ func TestOpenCodeInstallHint(t *testing.T) {
 	isInteractive = func() bool { return true }
 	t.Cleanup(func() { isInteractive = origInteractive })
 
+	prev := installGOOS
+	t.Cleanup(func() { installGOOS = prev })
+
 	for _, tt := range []struct {
 		name     string
 		bins     []string
 		pnpmHome bool
 		want     string
 	}{
+		{"linux: mise before pnpm and npm", []string{"npm", "pnpm", "mise"}, true, providerpkg.OpenCode2MiseInstall},
+		{"linux: brew before mise", []string{"mise", "brew"}, false, opencodeBrewInstall},
+		{"linux: no package manager", nil, false, ""},
+		{"darwin: npm, not mise", []string{"npm", "mise"}, false, opencodeNpmInstall},
 		{"brew first", []string{"npm", "pnpm", "brew"}, true, opencodeBrewInstall},
 		{"pnpm before npm", []string{"npm", "pnpm"}, true, "pnpm add -g @opencode/cli@" + providerpkg.OpenCode2InstallVersion},
 		{"unconfigured pnpm with npm", []string{"npm", "pnpm"}, false, "npm i -g @opencode/cli@" + providerpkg.OpenCode2InstallVersion},
@@ -30,6 +37,12 @@ func TestOpenCodeInstallHint(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			isolatedConfig(t)
+			installGOOS = "darwin"
+			needs := "Homebrew (https://brew.sh) or Node.js (https://nodejs.org), then run " + opencodeBrewInstall + " or " + opencodeNpmInstall
+			if strings.HasPrefix(tt.name, "linux") {
+				installGOOS = "linux"
+				needs = "Homebrew (https://brew.sh) or mise (https://mise.jdx.dev), then run " + opencodeBrewInstall + " or " + providerpkg.OpenCode2MiseInstall
+			}
 			bin := t.TempDir()
 			for _, name := range append(tt.bins, "cplt") {
 				if err := testhome.WriteExec(filepath.Join(bin, name), "#!/bin/sh\nexit 1\n"); err != nil {
@@ -53,7 +66,7 @@ func TestOpenCodeInstallHint(t *testing.T) {
 			}
 			want := "opencode is not installed, so nothing was launched. Install it: " + tt.want
 			if tt.want == "" {
-				want = "opencode is not installed, so nothing was launched. Install Homebrew (https://brew.sh) or Node.js (https://nodejs.org), then run " + opencodeBrewInstall + " or " + opencodeNpmInstall + "."
+				want = "opencode is not installed, so nothing was launched. Install " + needs + "."
 			}
 			if !strings.Contains(stderr, want) {
 				t.Errorf("interactive hint = %q, want %q", stderr, want)
@@ -183,6 +196,9 @@ func TestOpenCodeInstallCommandOtherOS(t *testing.T) {
 // how to get opencode 2.
 func TestOpenCodeForSetupWithoutInstaller(t *testing.T) {
 	isolatedConfig(t)
+	prev := installGOOS
+	t.Cleanup(func() { installGOOS = prev })
+	installGOOS = "darwin"
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("PNPM_HOME", "")
 	var client string

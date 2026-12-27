@@ -465,7 +465,7 @@ func opencodeForSetup() (string, error) {
 	// steps is how to get opencode 2 and switch to it.
 	steps := cmd + ", then " + bold("nav-pilot config set client opencode")
 	if cmd == "" {
-		steps = "install " + opencodeNeeds + ", run " + opencodeCommands() + ", then " + bold("nav-pilot config set client opencode")
+		steps = "install " + opencodeNeeds() + ", run " + opencodeCommands() + ", then " + bold("nav-pilot config set client opencode")
 	}
 	if p, err := providerFor("copilot"); err == nil && !p.Available() {
 		fmt.Printf("  Neither opencode nor GitHub Copilot is installed. nav-pilot saves GitHub Copilot for now. Install one of them:\n    opencode: %s\n    GitHub Copilot CLI: %s\n",
@@ -505,10 +505,18 @@ const opencodeNpmInstall = "npm i -g @opencode/cli@" + providerpkg.OpenCode2Inst
 // opencodeNeeds is what a machine with no installer gets first. opencode's own
 // install script is not offered: it installs opencode 1 only, and no new user
 // should start on opencode 1.
-const opencodeNeeds = "Homebrew (https://brew.sh) or Node.js (https://nodejs.org)"
+func opencodeNeeds() string {
+	if installGOOS == "linux" {
+		return "Homebrew (https://brew.sh) or mise (https://mise.jdx.dev)"
+	}
+	return "Homebrew (https://brew.sh) or Node.js (https://nodejs.org)"
+}
 
 // opencodeCommands names both opencode 2 installs, for after opencodeNeeds.
 func opencodeCommands() string {
+	if installGOOS == "linux" {
+		return bold(opencodeBrewInstall) + " or " + bold(providerpkg.OpenCode2MiseInstall)
+	}
 	return bold(opencodeBrewInstall) + " or " + bold(opencodeNpmInstall)
 }
 
@@ -522,7 +530,7 @@ func opencodePlatform() bool { return installGOOS == "darwin" || installGOOS == 
 const opencodeOffPlatform = "opencode 2 runs only on macOS and Linux"
 
 // opencodeInstallCommand is how this machine gets opencode 2: Homebrew, else
-// pnpm or npm, pinned so it cannot install an untested major. It is "" with
+// mise on Linux, pnpm or npm, pinned so it cannot install an untested major. It is "" with
 // none of them, and on a platform other than macOS and Linux, where opencode 2
 // does not run under cplt.
 // opencodeSetupCommand is the install command the first run offers.
@@ -535,6 +543,11 @@ func opencodeInstallCommand() string {
 	}
 	if _, err := exec.LookPath("brew"); err == nil {
 		return opencodeBrewInstall
+	}
+	// An npm install sits inside one Node version, and is gone from PATH when
+	// a version manager updates Node (#3861).
+	if _, err := exec.LookPath("mise"); err == nil && installGOOS == "linux" {
+		return providerpkg.OpenCode2MiseInstall
 	}
 	if _, err := exec.LookPath("pnpm"); err == nil {
 		// Corepack can provide pnpm before its global bin directory is set up.

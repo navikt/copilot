@@ -693,8 +693,13 @@ var brewKegPattern = regexp.MustCompile(`/Cellar/([^/]+)/`)
 // OpenCode2InstallVersion is the opencode 2 release nav-pilot is tested with.
 const OpenCode2InstallVersion = "2.1.4"
 
+// OpenCode2MiseInstall installs opencode 2 through mise. The package's install
+// script needs node, so mise lends it one without adding node to the user's
+// own config.
+const OpenCode2MiseInstall = "mise x node@24 -- mise use -g opencode@" + OpenCode2InstallVersion
+
 // OpenCode2InstallHint replaces the opencode on PATH with opencode 2, through
-// Homebrew when that is how it came, otherwise npm.
+// Homebrew when that is how it came, otherwise mise on Linux, otherwise npm.
 func OpenCode2InstallHint() string {
 	path, _ := exec.LookPath("opencode")
 	resolved, _ := filepath.EvalSymlinks(path)
@@ -705,16 +710,21 @@ func OpenCode2InstallHint() string {
 		}
 		return "brew uninstall " + keg + " && brew install anomalyco/tap/opencode-v2"
 	}
-	npm := "npm i -g @opencode/cli@" + OpenCode2InstallVersion
+	install := "npm i -g @opencode/cli@" + OpenCode2InstallVersion
+	if _, err := exec.LookPath("mise"); err == nil && hostOS == "linux" {
+		install = OpenCode2MiseInstall
+	}
 	switch {
+	case hostOS == "linux" && strings.Contains(resolved, "/mise/installs/opencode/"):
+		return install
 	case strings.Contains(resolved, "node_modules"):
 		// opencode-ai owns the bin link; installing over it fails with EEXIST.
-		return "npm uninstall -g opencode-ai && " + npm
+		return "npm uninstall -g opencode-ai && " + install
 	case strings.Contains(resolved, "/.opencode/bin/"):
-		// The install script's binary would shadow npm's on PATH.
-		return "rm ~/.opencode/bin/opencode && " + npm
+		// The install script's binary would shadow the new one on PATH.
+		return "rm ~/.opencode/bin/opencode && " + install
 	}
-	return npm
+	return install
 }
 
 // OpenCodeLoggedIn reports whether opencode has a GitHub Copilot credential,

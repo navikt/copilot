@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-28
+
+- På Linux anbefaler nav-pilot nå mise i stedet for npm når OpenCode skal installeres eller oppgraderes fra versjon 1. Installert med npm hører OpenCode til én Node-versjon og kan forsvinne når Node oppdateres. Homebrew går fortsatt først, og uten mise brukes pnpm eller npm som før. Har du allerede en OpenCode som virker, trenger du ikke gjøre noe (#3861).
+
 ## 2026-12-27
 
 - Hooker i et repo virker nå også for dem som bruker Copilot på Windows. nav-pilot skriver en egen `powershell`-kommando i `.github/hooks/copilot-hooks.json`, og `install` og `sync --apply` beholder den. Kommandoen for macOS og Linux er uendret. Portene leser nå æ, ø og å riktig der. Kjør `nav-pilot sync --repo --apply` og commit endringen for å få dette i et repo som har hooker fra før (#3963).

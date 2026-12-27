@@ -29,6 +29,29 @@ func TestOpenCode2InstallHint(t *testing.T) {
 	}
 }
 
+func TestOpenCode2InstallHintPrefersMiseOnLinux(t *testing.T) {
+	prev := hostOS
+	t.Cleanup(func() { hostOS = prev })
+	npm := "npm i -g @opencode/cli@" + OpenCode2InstallVersion
+	for _, tc := range []struct{ name, os, target, want string }{
+		{"npm opencode-ai", "linux", "lib/node_modules/opencode-ai/bin/opencode", "npm uninstall -g opencode-ai && " + OpenCode2MiseInstall},
+		{"mise opencode 1", "linux", "share/mise/installs/opencode/1.19.4/node_modules/opencode-ai/bin/opencode", OpenCode2MiseInstall},
+		{"other", "linux", "opt/opencode", OpenCode2MiseInstall},
+		{"macOS", "darwin", "opt/opencode", npm},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hostOS = tc.os
+			fakeOpenCodeOnPath(t, tc.target, domain.PkgNone)
+			if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "mise"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got := OpenCode2InstallHint(); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // fakeOpenCodeOnPath puts a bin/opencode symlink to target (relative to a
 // temp root) alone on PATH, with owner as its package manager.
 func fakeOpenCodeOnPath(t *testing.T, rel string, owner domain.PkgManager) {

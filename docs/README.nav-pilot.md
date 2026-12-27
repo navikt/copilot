@@ -64,9 +64,10 @@ opencode hvis opencode er installert, innlogget og i en testet versjon, ellers C
 En ny installasjon får automatisk oppdatering på når nav-pilot er lastet ned som binærfil: med installasjonsskriptet på Linux, eller på macOS uten Homebrew. Installerte du med Homebrew (det skriptet bruker på macOS når Homebrew finnes) eller apt, oppdaterer du med pakkebehandleren. Spørsmålene om `.cplt.toml` og Nais-tilgang kommer som
 før. Vil du velge selv, kjør `nav-pilot config setup`.
 Har du ingen av klientene, tilbyr nav-pilot å installere opencode 2: med Homebrew
-(`brew install anomalyco/tap/opencode-v2`) hvis du har det, ellers med npm eller pnpm
-(`npm i -g @opencode/cli@2.1.4`). Sier du nei, bruker nav-pilot Copilot CLI og sier hvordan du
-bytter senere. Har du verken Homebrew eller Node.js, installerer nav-pilot ingenting, men sier
+(`brew install anomalyco/tap/opencode-v2`) hvis du har det, på Linux ellers med
+[mise](https://mise.jdx.dev) (`mise x node@24 -- mise use -g opencode@2.1.4`), og til slutt med
+pnpm eller npm (`npm i -g @opencode/cli@2.1.4`). Sier du nei, bruker nav-pilot Copilot CLI og sier hvordan du
+bytter senere. Har du ingen av dem, installerer nav-pilot ingenting, men sier
 hva du må installere først og hvilken kommando du kjører etterpå. Mangler Copilot CLI også, viser
 den installasjonskommandoen for begge. opencode 2 krever cplt 2026.10.22-172931 eller nyere.
 opencode 1 er ikke lenger støttet: nav-pilot starter den ikke, men viser
