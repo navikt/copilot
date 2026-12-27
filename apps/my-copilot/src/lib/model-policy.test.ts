@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MODEL_PRICING } from "./model-pricing";
-import { isNavAllowedModel, NAV_PILOT_MODEL_CHOICES, navPilotPurposesFor, normalizeModelName } from "./model-policy";
+import {
+  isExpensiveModel,
+  isNavAllowedModel,
+  NAV_PILOT_MODEL_CHOICES,
+  navPilotPurposesFor,
+  normalizeModelName,
+} from "./model-policy";
 
 describe("Navs modellpolicy", () => {
   it("matcher prisradene uten prisnivå-suffiks", () => {
@@ -33,6 +39,12 @@ describe("Navs modellpolicy", () => {
     for (const model of ["Claude Opus 5.6", "Claude Sonnet 5.6", "GPT-6.3 Astra", "Gemini Helium", "Kimi K3.1 Pro"]) {
       expect(isNavAllowedModel(model), model).toBe(true);
     }
+  });
+
+  it("regner utgåtte modeller etter den siste prisen de hadde", () => {
+    expect(isExpensiveModel("gemini-4-argon")).toBe(true);
+    expect(isExpensiveModel("Claude Fable 5")).toBe(true);
+    expect(isExpensiveModel("Gemini 3.8 Flash")).toBe(false);
   });
 
   it("anbefaler bare modeller som fortsatt står i GitHubs prisliste", () => {

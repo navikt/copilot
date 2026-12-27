@@ -77,7 +77,7 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     fallbacks: [],
     summary: "Ikke målt på Aksel-komponenter. Erstatter Gemini 3.8 Flash, som GitHub har fjernet.",
     reason:
-      "Vi har ikke målt Gemini 4 Neon på å lage Aksel-komponenter. Den erstatter Gemini 3.8 Flash, som GitHub har fjernet fra Copilot. På low løste den 30 av 30 kodeoppgaver 7. desember 2026, men ingen av oppgavene gjaldt Aksel. Den koster mer enn Gemini 3.8 Flash gjorde.",
+      "Vi har ikke målt Gemini 4 Neon på å lage Aksel-komponenter. Den erstatter Gemini 3.8 Flash, som GitHub har fjernet fra Copilot. På low besto den 30 av 30 sjekker i kodesuiten 7. desember 2026 (3 oppgaver, 5 kjøringer hver), men ingen av oppgavene gjaldt Aksel. Den koster mer enn Gemini 3.8 Flash gjorde.",
     source: "https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-12-07-neon-vs-opus",
   },
 ];
@@ -131,11 +131,22 @@ const defaultOutputPrice = MODEL_PRICING.find(
   ({ model }) => normalizeModelName(model) === NAV_PILOT_DEFAULT_MODEL
 )?.output;
 
+// Gone from GitHub's price list, but still in usage reports and old measurements. Output is the last listed rate.
+export const RETIRED_MODELS = [
+  { model: "Claude Fable 5", output: 50 },
+  { model: "Gemini 3.8 Flash", output: 3.75 },
+  { model: "Gemini 4 Argon", output: 20 },
+  { model: "Kimi K3", output: 15 },
+  { model: "MAI-Code-1.1-Flash", output: 1.2 },
+];
+
 // Compare standard output rates. Keep priced models that may still appear in recent usage reports.
-export const EXPENSIVE_MODELS = MODEL_PRICING.filter(
-  ({ model, output }) =>
-    !model.includes(" (Long context") && defaultOutputPrice !== undefined && output >= 2 * defaultOutputPrice
-).map(({ model }) => normalizeModelName(model));
+export const EXPENSIVE_MODELS = [...MODEL_PRICING, ...RETIRED_MODELS]
+  .filter(
+    ({ model, output }) =>
+      !model.includes(" (Long context") && defaultOutputPrice !== undefined && output >= 2 * defaultOutputPrice
+  )
+  .map(({ model }) => normalizeModelName(model));
 
 function modelKey(model: string): string {
   return normalizeModelName(model.trim())
