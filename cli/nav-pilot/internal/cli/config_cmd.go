@@ -380,7 +380,7 @@ client = "copilot"
 
 # Model id. Common Copilot models: auto, claude-opus-5.5, claude-sonnet-5.5,
 # claude-haiku-5.5, gpt-6.1-sol, gpt-6-sol, gpt-6-luna, gpt-5.3-codex,
-# gemini-3.8-flash, mai-code-2-flash, kimi-k3.
+# gemini-4-neon, mai-code-2-flash, kimi-k3.1-pro.
 # For opencode (launched via cplt → GitHub Copilot provider): a bare Copilot id
 # is mapped to github-copilot/<id>, or set a full provider/model id directly.
 # Format-validated locally; the model catalog is checked by the downstream CLI.

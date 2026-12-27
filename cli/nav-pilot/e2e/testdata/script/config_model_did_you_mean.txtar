@@ -10,7 +10,7 @@ exec nav-pilot config set model claude-sonet-5.5
 stderr 'Did you mean claude-sonnet-5.5\?'
 
 exec nav-pilot config set model opus
-stderr 'Did you mean claude-opus-5\.5\?'
+stderr 'Did you mean (one of )?claude-opus-[0-9.]+(, claude-opus-[0-9.]+)*\?'
 
 exec nav-pilot config set model qwen3.6-35b-a3b-optiq
 stderr 'is a local model key, not a model id'

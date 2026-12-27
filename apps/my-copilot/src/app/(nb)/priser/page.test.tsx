@@ -7,6 +7,21 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/priser",
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
+// A fixture row next to the real prices, so GitHub retiring a model does not break these tests.
+vi.mock("@/lib/model-pricing", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/model-pricing")>();
+  const promo: ModelPrice = {
+    model: "Fixture Kampanje (Default)",
+    provider: "Google",
+    category: "Versatile",
+    status: "GA",
+    input: 0.75,
+    cachedInput: 0.075,
+    output: 3.75,
+    promotionEndsOn: "2026-12-31",
+  };
+  return { ...original, MODEL_PRICING: [...original.MODEL_PRICING, promo] };
+});
 
 async function renderPriserPage() {
   await act(async () => {
@@ -27,7 +42,7 @@ describe("prissiden", () => {
     vi.setSystemTime(new Date("2026-12-31T22:59:59Z"));
     try {
       await renderPriserPage();
-      const row = within(radFor("Gemini 3.8 Flash (Default)"));
+      const row = within(radFor("Fixture Kampanje (Default)"));
       expect(row.getByText("Kampanjepris t.o.m. 31. desember 2026")).toBeInTheDocument();
 
       vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
@@ -45,7 +60,7 @@ describe("prissiden", () => {
     await renderPriserPage();
 
     expect(radFor("GPT-6 Sol (Default, ≤ 272K)")).toBeInTheDocument();
-    expect(radFor("Gemini 3.8 Flash (Default)")).toBeInTheDocument();
+    expect(radFor("Fixture Kampanje (Default)")).toBeInTheDocument();
     expect(within(pristabell()).queryByText("GPT-5.4 (Default, ≤ 272K)")).toBeNull();
     expect(within(pristabell()).queryByRole("columnheader", { name: "Nav-status" })).toBeNull();
     expect(within(pristabell()).queryByRole("columnheader", { name: "nav-pilot" })).toBeNull();
@@ -90,9 +105,9 @@ describe("prissiden", () => {
       target: { value: "" },
     });
     fireEvent.change(screen.getByRole("searchbox", { name: "Filtrer modeller" }), {
-      target: { value: "Gemini 3.8" },
+      target: { value: "Fixture Kamp" },
     });
-    expect(radFor("Gemini 3.8 Flash (Default)")).toBeInTheDocument();
+    expect(radFor("Fixture Kampanje (Default)")).toBeInTheDocument();
     expect(within(pristabell()).queryByText("GPT-6.1 Terra (Default, ≤ 272K)")).toBeNull();
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Filtrer modeller" }), {
