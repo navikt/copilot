@@ -54,6 +54,7 @@ const PINNED = [
 
 // Retired Copilot ids stay out of the picker even if the catalog still lists them.
 const RETIRED = new Map([
+  ["gemini-3.8-flash", "gemini-4-hydrogen"],
   ["gemini-4-argon", "gemini-4-carbon"],
   ["kimi-k3", "kimi-k3.1-pro"],
   ["mai-code-1.1-flash", "mai-code-2-flash"],

@@ -99,12 +99,13 @@ test("the picker drops Argon and the runtime replaces it with Carbon", () => {
   assert.ok(!ids.includes("gemini-4-argon"));
   assert.match(
     generateGo(table),
-    /var retiredCopilotModels = map\[string\]string\{\n\s*"gemini-4-argon":\s*"gemini-4-carbon",/,
+    /var retiredCopilotModels = map\[string\]string\{\n(?:.*\n)*?\s*"gemini-4-argon":\s*"gemini-4-carbon",/,
   );
 });
 
-test("the runtime replaces the retired Kimi and MAI models", () => {
+test("the runtime replaces the retired Gemini Flash, Kimi and MAI models", () => {
   const go = generateGo(buildTable(parseCatalog(FEED)));
+  assert.match(go, /\t"gemini-3\.8-flash":\s+"gemini-4-hydrogen",/);
   assert.match(go, /\t"kimi-k3":\s+"kimi-k3\.1-pro",/);
   assert.match(go, /\t"mai-code-1\.1-flash":\s+"mai-code-2-flash",/);
 });

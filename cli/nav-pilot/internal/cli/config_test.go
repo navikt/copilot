@@ -18,6 +18,8 @@ func TestLaunchConfiguredModel(t *testing.T) {
 		{"retired config", "gemini-4-argon", "", "gemini-4-carbon"},
 		{"qualified config", "github-copilot/gemini-4-argon", "", "gemini-4-carbon"},
 		{"retired flag", "gpt-6-sol", "gemini-4-argon", "gemini-4-carbon"},
+		{"retired Gemini Flash config", "gemini-3.8-flash", "", "gemini-4-hydrogen"},
+		{"retired Gemini Flash flag", "gpt-6-sol", "gemini-3.8-flash", "gemini-4-hydrogen"},
 		{"retired Kimi config", "kimi-k3", "", "kimi-k3.1-pro"},
 		{"retired Kimi flag", "gpt-6-sol", "kimi-k3", "kimi-k3.1-pro"},
 		{"retired MAI config", "github-copilot/mai-code-1.1-flash", "", "mai-code-2-flash"},
