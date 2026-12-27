@@ -73,10 +73,12 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
   },
   {
     purpose: "Rask oppretting av Aksel-komponenter",
-    primary: "Gemini 3.8 Flash",
+    primary: "Gemini 4 Neon",
     fallbacks: [],
-    summary: "Rask og billig til å lage Aksel-komponenter fra en fast mal.",
-    reason: "Rask og billig til å lage Aksel-komponenter fra en fast mal.",
+    summary: "Ikke målt på Aksel-komponenter. Erstatter Gemini 3.8 Flash, som GitHub har fjernet.",
+    reason:
+      "Vi har ikke målt Gemini 4 Neon på å lage Aksel-komponenter. Den erstatter Gemini 3.8 Flash, som GitHub har fjernet fra Copilot. På low løste den 30 av 30 kodeoppgaver 7. desember 2026, men ingen av oppgavene gjaldt Aksel. Den koster mer enn Gemini 3.8 Flash gjorde.",
+    source: "https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-12-07-neon-vs-opus",
   },
 ];
 
@@ -85,7 +87,8 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
  * enabled, so a new model shows up on /priser without a code change. Add a model
  * here when Nav turns it off. Names are without the price-tier suffix, as
  * normalizeModelName returns them. Last checked against the Copilot CLI picker
- * 2026-11-18.
+ * 2026-11-18. The owner confirmed 2026-12-27 that Claude Opus 5.6, Claude
+ * Sonnet 5.6, GPT-6.3 Astra, Gemini Helium and Kimi K3.1 Pro are turned on.
  */
 const NAV_DISABLED_MODELS = new Set([
   "GPT-5 mini",

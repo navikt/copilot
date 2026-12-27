@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MODEL_PRICING } from "./model-pricing";
 import { isNavAllowedModel, NAV_PILOT_MODEL_CHOICES, navPilotPurposesFor, normalizeModelName } from "./model-policy";
 
 describe("Navs modellpolicy", () => {
@@ -26,6 +27,21 @@ describe("Navs modellpolicy", () => {
   it("regner en ny modell som aktivert til Nav slår den av", () => {
     expect(isNavAllowedModel("GPT-7 Test")).toBe(true);
     expect(isNavAllowedModel("GPT-7 Test (Default, ≤ 272K)")).toBe(true);
+  });
+
+  it("viser modellene Nav slo på i desember 2026", () => {
+    for (const model of ["Claude Opus 5.6", "Claude Sonnet 5.6", "GPT-6.3 Astra", "Gemini Helium", "Kimi K3.1 Pro"]) {
+      expect(isNavAllowedModel(model), model).toBe(true);
+    }
+  });
+
+  it("anbefaler bare modeller som fortsatt står i GitHubs prisliste", () => {
+    const priced = new Set(MODEL_PRICING.map(({ model }) => normalizeModelName(model)));
+    for (const choice of NAV_PILOT_MODEL_CHOICES) {
+      for (const model of [choice.primary, ...choice.fallbacks]) {
+        expect(priced.has(model), `${choice.purpose}: ${model}`).toBe(true);
+      }
+    }
   });
 
   it("bruker fallbacks som Nav har aktivert", () => {
@@ -57,9 +73,12 @@ describe("nav-pilots modellvalg", () => {
       primary: "Claude Sonnet 5.5",
       fallbacks: [],
     });
-    expect(
-      NAV_PILOT_MODEL_CHOICES.find((choice) => choice.purpose === "Rask oppretting av Aksel-komponenter")?.primary
-    ).toBe("Gemini 3.8 Flash");
+    const scaffolding = NAV_PILOT_MODEL_CHOICES.find(
+      (choice) => choice.purpose === "Rask oppretting av Aksel-komponenter"
+    );
+    expect(scaffolding?.primary).toBe("Gemini 4 Neon");
+    expect(scaffolding?.summary).toContain("Ikke målt på Aksel-komponenter");
+    expect(scaffolding?.reason).toContain("Vi har ikke målt Gemini 4 Neon på å lage Aksel-komponenter");
   });
 
   it("viser både primær- og fallback-bruk på prisraden", () => {

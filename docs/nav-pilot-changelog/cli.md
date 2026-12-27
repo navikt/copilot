@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-27
+
+- `nav-pilot models` viser nå Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra, Gemini Helium og Kimi K3.1 Pro. Gemini 3.8 Flash, Kimi K3 og MAI-Code-1.1-Flash er borte fra listen fordi de ikke lenger finnes i Copilot. Står en av dem i konfigurasjonen din, starter nav-pilot fortsatt, men du får en advarsel, og Copilot kan avvise modellen. Velg en ny med `nav-pilot config set model <id>`.
+
 ## 2026-12-10
 
 - **Eget Python-miljø for enkelte lokale modeller**: Noen lokale modeller trenger en annen versjon av mlx-lm enn den alle andre bruker. De får nå et eget Python-miljø. nav-pilot installerer det bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned, og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det. Eldre versjoner av nav-pilot viser ikke disse modellene.

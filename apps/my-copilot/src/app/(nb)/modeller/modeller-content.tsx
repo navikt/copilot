@@ -848,8 +848,8 @@ function TeamGuidanceSection() {
             Kjør kodegjennomgang i en egen, skrivbar arbeidskatalog med en annen modellfamilie enn den som skrev koden.
           </li>
           <li>
-            GitHub faser ut <code>Gemini 4 Argon</code> 14. desember 2026. <code>Gemini 4 Carbon</code> erstatter den,{" "}
-            og <code>nav-pilot</code> bytter automatisk.
+            GitHub faset ut <code>Gemini 4 Argon</code> 14. desember 2026. <code>Gemini 4 Carbon</code> har erstattet
+            den, og <code>nav-pilot</code> bytter automatisk.
           </li>
         </ol>
       </VStack>
@@ -901,8 +901,8 @@ function TeamGuidanceSection() {
               i en isolert, skrivbar arbeidskatalog der agenten kan kjøre tester.
             </li>
             <li>
-              <strong>Modellutfasing.</strong> GitHub faser ut <code>Gemini 4 Argon</code> 14. desember 2026.{" "}
-              <code>Gemini 4 Carbon</code> erstatter den, og <code>nav-pilot</code> bytter automatisk.
+              <strong>Modellutfasing.</strong> GitHub faset ut <code>Gemini 4 Argon</code> 14. desember 2026.{" "}
+              <code>Gemini 4 Carbon</code> har erstattet den, og <code>nav-pilot</code> bytter automatisk.
             </li>
           </VStack>
         </ReadMore>

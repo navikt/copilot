@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 	providerpkg "github.com/navikt/copilot/cli/nav-pilot/internal/provider"
 )
 
@@ -1335,9 +1336,31 @@ func TestIsKnownCopilotModel(t *testing.T) {
 
 func TestKnownCopilotModelIDs(t *testing.T) {
 	got := knownCopilotModelIDs()
-	for _, want := range []string{"auto", "claude-sonnet-5.5", "gpt-6-sol", "gemini-3.8-flash"} {
+	for _, want := range []string{"auto", "claude-sonnet-5.5", "gpt-6-sol"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("knownCopilotModelIDs() = %q, missing %q", got, want)
+		}
+	}
+	for _, m := range domain.KnownCopilotModels {
+		if !strings.Contains(got, m.ID) {
+			t.Errorf("knownCopilotModelIDs() = %q, missing %q", got, m.ID)
+		}
+	}
+}
+
+func TestConfigTemplateNamesOnlyKnownModels(t *testing.T) {
+	_, rest, ok := strings.Cut(configInitTemplate, "# Model id. Common Copilot models: ")
+	if !ok {
+		t.Fatal("configInitTemplate has no list of common Copilot models")
+	}
+	list, _, _ := strings.Cut(rest, ".\n")
+	ids := strings.Split(strings.ReplaceAll(list, "\n# ", " "), ", ")
+	if len(ids) < 2 {
+		t.Fatalf("found no model list in configInitTemplate: %q", list)
+	}
+	for _, id := range ids {
+		if !isKnownCopilotModel(id) {
+			t.Errorf("configInitTemplate suggests %q, which is not a known Copilot model", id)
 		}
 	}
 }
