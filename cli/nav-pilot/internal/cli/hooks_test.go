@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -413,5 +414,70 @@ func TestHookWriteNonPermissionErrorPassesThrough(t *testing.T) {
 	err := explainSandboxedWrite(&os.PathError{Op: "write", Path: "/x", Err: syscall.ENOSPC}, KindHook, "/x")
 	if strings.Contains(err.Error(), "cplt") {
 		t.Errorf("blamed cplt for a full disk: %v", err)
+	}
+}
+
+// The Windows command survives install, reinstall and refresh, also over an
+// entry where someone added it by hand (#3963).
+func TestInstallHookKeepsPowerShell(t *testing.T) {
+	target := t.TempDir()
+	hooksDir := filepath.Join(target, ".github", "hooks")
+	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	byHand := `{"version":1,"hooks":{"preToolUse":[{"type":"command","matcher":"bash","command":"x","powershell":"python 'gate.py'","timeoutSec":5,"navPilot":"klarsprak-gate"}]}}`
+	if err := os.WriteFile(filepath.Join(hooksDir, source.RepoHooksConfig), []byte(byHand), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolver, scope := NewSourceResolver(hookSource(t)), ScopeRepo(target)
+	check := func(step string) {
+		t.Helper()
+		entries := repoEntries(t, target)
+		if len(entries) != 1 {
+			t.Fatalf("%s: got %d entries, want 1: %#v", step, len(entries), entries)
+		}
+		if want := source.HookPowerShell(".github/hooks/klarsprak-gate.py", false); entries[0]["powershell"] != want {
+			t.Errorf("%s: powershell = %v, want %q", step, entries[0]["powershell"], want)
+		}
+		if want := source.HookCommand(".github/hooks/klarsprak-gate.py", 5, false); entries[0]["command"] != want {
+			t.Errorf("%s: command = %v, want %q", step, entries[0]["command"], want)
+		}
+	}
+	for _, step := range []string{"install", "reinstall"} {
+		if err := installArtifact(resolver, scope, nil, KindHook, "klarsprak-gate", false, true, &installResult{}); err != nil {
+			t.Fatal(err)
+		}
+		check(step)
+	}
+	art, ok := resolver.Get(KindHook, "klarsprak-gate")
+	if !ok {
+		t.Fatal("no klarsprak-gate in the source")
+	}
+	if err := refreshHookRegistration(scope, art); err != nil {
+		t.Fatal(err)
+	}
+	check("refresh")
+}
+
+// This repo's own hooks config matches what nav-pilot generates from hooks/. A
+// line added to it by hand is lost on the next install. The sh command is left
+// out: the file may hold one from an older nav-pilot, which still works.
+func TestRepoHooksConfigIsGenerated(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "..")
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(target, ".github", "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ask-first-aria", "klarsprak-gate", "gh-poll-gate"} {
+		if err := installArtifact(NewSourceResolver(root), ScopeRepo(target), nil, KindHook, name, false, true, &installResult{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, want := repoEntries(t, root), repoEntries(t, target)
+	for _, e := range append(got[:len(got):len(got)], want...) {
+		delete(e, "command")
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s has\n%v\nnav-pilot install writes\n%v", source.RepoHooksConfig, got, want)
 	}
 }

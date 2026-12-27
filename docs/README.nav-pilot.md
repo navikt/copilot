@@ -239,6 +239,21 @@ Det et skript skriver ut, teller bare når det avslutter med exitkode 0. Skriver
 annen pakke et `deny`-svar og avslutter med 2, slipper kallet altså gjennom. Skal en port nekte,
 må den skrive svaret og avslutte med 0, slik nav-pilots egne porter gjør.
 
+### Repo-hooks på Windows
+
+nav-pilot skriver også en `powershell`-kommando i `.github/hooks/copilot-hooks.json`. Copilot
+[bruker den på Windows](https://docs.github.com/en/copilot/reference/hooks-reference) og
+`command` ellers. Den trenger `python` på `PATH`. Mangler `python`, eller feiler skriptet,
+slipper kallet gjennom.
+
+- `ask-first-aria` og `klarsprak-gate` virker på Windows.
+- `gh-poll-gate` ser ikke PowerShell-kommandoer. Den kjenner bare igjen løkker skrevet i `sh`.
+- En port med `failClosed` får ingen `powershell`-kommando. På Windows nekter Copilot da hvert
+  kall porten gjelder for.
+
+Hooker som er installert fra før, får kommandoen neste gang noen kjører
+`nav-pilot install --repo` eller `nav-pilot sync --repo --apply` og committer endringen.
+
 Hver port har et unntak for når den tar feil:
 
 | Port             | Unntak                                                                                             |

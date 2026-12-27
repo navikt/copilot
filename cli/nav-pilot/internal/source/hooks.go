@@ -169,6 +169,34 @@ func HookCommand(scriptPath string, timeoutSec int, failClosed bool) string {
 		shellQuote(scriptPath), deadline, fail, ok)
 }
 
+// HookPowerShell is the command Copilot runs on Windows, where it would
+// otherwise run HookCommand's sh syntax and deny every matched call when that
+// fails. Copilot takes `powershell` there and `command` elsewhere:
+// https://docs.github.com/en/copilot/reference/hooks-reference
+//
+// -X utf8, because Python before 3.15 reads stdin in the system code page and
+// the gates then miss, or fail on, the UTF-8 payload Copilot sends. Without
+// python, or when the script fails, the call is allowed, as in HookCommand.
+// There is no watchdog: Copilot itself allows a call whose hook times out.
+//
+// A failClosed gate cannot be honoured without one, so it gets no PowerShell
+// command, and Windows goes on denying the calls it matches.
+func HookPowerShell(scriptPath string, failClosed bool) string {
+	if failClosed {
+		return ""
+	}
+	return "if (Get-Command python -ErrorAction SilentlyContinue) { python -X utf8 " + powerShellQuote(scriptPath) + " }; exit 0"
+}
+
+// powerShellQuote quotes s for PowerShell, which also ends a single-quoted
+// string at a typographic single quote. Each one is doubled.
+func powerShellQuote(s string) string {
+	for _, q := range []string{"'", "‘", "’", "‚", "‛"} {
+		s = strings.ReplaceAll(s, q, q+q)
+	}
+	return "'" + s + "'"
+}
+
 // shellQuote quotes s for sh: single quotes, with each ' written as '\”.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -285,7 +313,9 @@ type HookEntry struct {
 	Name    string
 	Matcher string
 	Command string
-	Timeout int
+	// PowerShell is what runs on Windows instead of Command (HookPowerShell).
+	PowerShell string
+	Timeout    int
 	// Event is the user-dialect event the entry is filed under. Empty means
 	// PreToolUse, which is what every hook artifact is.
 	Event string
@@ -301,6 +331,7 @@ type wireEntry struct {
 	Type       string `json:"type"`
 	Matcher    string `json:"matcher,omitempty"`
 	Command    string `json:"command"`
+	PowerShell string `json:"powershell,omitempty"`
 	TimeoutSec int    `json:"timeoutSec,omitempty"`
 	Timeout    int    `json:"timeout,omitempty"`
 	NavPilot   string `json:"navPilot"`
@@ -310,7 +341,7 @@ type wireEntry struct {
 }
 
 func (h HookEntry) marshal(event string) (json.RawMessage, error) {
-	entry := wireEntry{Type: "command", Matcher: h.Matcher, Command: h.Command, NavPilot: h.Name, FailClosed: h.FailClosed}
+	entry := wireEntry{Type: "command", Matcher: h.Matcher, Command: h.Command, PowerShell: h.PowerShell, NavPilot: h.Name, FailClosed: h.FailClosed}
 	if event == hookEventRepo {
 		entry.TimeoutSec = h.Timeout
 	} else {

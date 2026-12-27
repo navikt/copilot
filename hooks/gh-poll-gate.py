@@ -49,6 +49,10 @@ gjemmes inne i en lengre kjede.
 Matcheren er `bash|shell|execute`, samme som `klarsprak-gate.py`, av samme
 grunn: `bash` er det målte navnet i Copilot CLI 1.0.83, `shell` og `execute`
 koster ingenting og gjør porten robust mot en omdøping.
+
+`powershell`, shell-verktøyet på Windows, er utelatt med vilje. Mønstrene leser
+sh: de ser ikke `foreach` eller `Start-Sleep`, og `POLL_OK=1` foran kommandoen er
+ikke gyldig PowerShell, så den som ble nektet der, ville ikke hatt noe unntak.
 """
 
 import json
