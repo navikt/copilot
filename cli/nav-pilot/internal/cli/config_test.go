@@ -18,6 +18,10 @@ func TestLaunchConfiguredModel(t *testing.T) {
 		{"retired config", "gemini-4-argon", "", "gemini-4-carbon"},
 		{"qualified config", "github-copilot/gemini-4-argon", "", "gemini-4-carbon"},
 		{"retired flag", "gpt-6-sol", "gemini-4-argon", "gemini-4-carbon"},
+		{"retired Kimi config", "kimi-k3", "", "kimi-k3.1-pro"},
+		{"retired Kimi flag", "gpt-6-sol", "kimi-k3", "kimi-k3.1-pro"},
+		{"retired MAI config", "github-copilot/mai-code-1.1-flash", "", "mai-code-2-flash"},
+		{"retired MAI flag", "gpt-6-sol", "mai-code-1.1-flash", "mai-code-2-flash"},
 		{"other model", "gpt-6-sol", "", "gpt-6-sol"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -40,5 +40,7 @@ var KnownCopilotModels = []ModelChoice{
 }
 
 var retiredCopilotModels = map[string]string{
-	"gemini-4-argon": "gemini-4-carbon",
+	"gemini-4-argon":     "gemini-4-carbon",
+	"kimi-k3":            "kimi-k3.1-pro",
+	"mai-code-1.1-flash": "mai-code-2-flash",
 }

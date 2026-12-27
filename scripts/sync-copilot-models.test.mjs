@@ -103,6 +103,12 @@ test("the picker drops Argon and the runtime replaces it with Carbon", () => {
   );
 });
 
+test("the runtime replaces the retired Kimi and MAI models", () => {
+  const go = generateGo(buildTable(parseCatalog(FEED)));
+  assert.match(go, /\t"kimi-k3":\s+"kimi-k3\.1-pro",/);
+  assert.match(go, /\t"mai-code-1\.1-flash":\s+"mai-code-2-flash",/);
+});
+
 test("generateGo emits a DO NOT EDIT header and one line per model", () => {
   const go = generateGo(buildTable(parseCatalog(FEED)));
   assert.match(go, /DO NOT EDIT/);

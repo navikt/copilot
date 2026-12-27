@@ -247,10 +247,8 @@ const OpenCodeProviderPrefix = "github-copilot/"
 // to their replacements, keeping the provider prefix if present.
 func ReplaceRetiredCopilotModel(model string) string {
 	id, qualified := strings.CutPrefix(model, OpenCodeProviderPrefix)
-	if strings.EqualFold(model, "Gemini 4 Argon") {
-		id = "gemini-4-argon"
-	}
-	if replacement, ok := retiredCopilotModels[strings.ToLower(id)]; ok {
+	id = strings.ReplaceAll(strings.ToLower(id), " ", "-")
+	if replacement, ok := retiredCopilotModels[id]; ok {
 		if qualified {
 			return OpenCodeProviderPrefix + replacement
 		}

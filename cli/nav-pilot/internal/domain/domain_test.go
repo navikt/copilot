@@ -370,6 +370,8 @@ func TestOpenCodeModelForLabel(t *testing.T) {
 		{name: "the id itself is accepted", in: "claude-opus-5.5", want: "github-copilot/claude-opus-5.5"},
 		{name: "case insensitive", in: "claude sonnet 5.5", want: "github-copilot/claude-sonnet-5.5"},
 		{name: "surrounding space", in: "  Claude Opus 5.5  ", want: "github-copilot/claude-opus-5.5"},
+		{name: "retired Kimi label", in: "Kimi K3", want: "github-copilot/kimi-k3.1-pro"},
+		{name: "retired MAI label", in: "MAI-Code-1.1-Flash", want: "github-copilot/mai-code-2-flash"},
 		{name: "empty", in: "", want: ""},
 		{name: "unknown name resolves to nothing", in: "Claude Sonnet 9000", want: ""},
 		{name: "already qualified is not a known name", in: "github-copilot/claude-opus-5.5", want: ""},

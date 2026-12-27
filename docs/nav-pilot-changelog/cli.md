@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-28
+
+- Er modellen din Kimi K3 eller MAI-Code-1.1-Flash, starter nav-pilot nå med Kimi K3.1 Pro eller MAI Code 2 Flash i stedet. GitHub har faset ut de to gamle, og etterfølgerne koster mindre. Det gjelder både `model` i konfigurasjonen, `--model` og modellen i agentfiler, i alle klienter. I terminalen får du beskjed med kommandoen som oppdaterer modellvalget. nav-pilot endrer ikke konfigurasjonen din. Gemini 3.8 Flash byttes ikke ut: der får du fortsatt bare en advarsel.
+
 ## 2026-12-27
 
 - Hooker i et repo virker nå også for dem som bruker Copilot på Windows. nav-pilot skriver en egen `powershell`-kommando i `.github/hooks/copilot-hooks.json`, og `install` og `sync --apply` beholder den. Kommandoen for macOS og Linux er uendret. Portene leser nå æ, ø og å riktig der. Kjør `nav-pilot sync --repo --apply` og commit endringen for å få dette i et repo som har hooker fra før (#3963).
