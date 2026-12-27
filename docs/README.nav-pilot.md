@@ -235,9 +235,10 @@ En port i en agentpakke kan be om det motsatte med `"failClosed": true` i sideca
 nekter den kallet når den feiler eller ikke svarer i tide. Se
 [README.agentpakke.md](README.agentpakke.md#porter-som-skal-stoppe-kallet-når-de-ikke-svarer-failclosed).
 
-Det et skript skriver ut, teller bare når det avslutter med exitkode 0. Skriver en hook fra en
-annen pakke et `deny`-svar og avslutter med 2, slipper kallet altså gjennom. Skal en port nekte,
-må den skrive svaret og avslutte med 0, slik nav-pilots egne porter gjør.
+På macOS og Linux teller det et skript skriver ut, bare når det avslutter med exitkode 0.
+Skriver en hook fra en annen pakke et `deny`-svar og avslutter med 2, slipper kallet altså
+gjennom. Skal en port nekte, må den skrive svaret og avslutte med 0, slik nav-pilots egne
+porter gjør.
 
 Hver port har et unntak for når den tar feil:
 
@@ -255,6 +256,24 @@ egendefinert rolle.
 ja, legger merket i koden, og der blir det stående som et tegn på at rollen er godkjent.
 Ingenting hindrer en modell i å skrive merket uten å spørre. Merket må være nytt i skrivingen:
 et merke som bare følger med fra før, godkjenner ikke en ny rolle.
+
+### Repo-hooks på Windows
+
+nav-pilot skriver også en `powershell`-kommando i `.github/hooks/copilot-hooks.json`. Copilot
+[bruker den på Windows](https://docs.github.com/en/copilot/reference/hooks-reference) og
+`command` ellers. Den trenger `python` på `PATH`. Mangler `python`, eller feiler skriptet uten
+å ha skrevet et svar, slipper kallet gjennom.
+
+- `ask-first-aria` virker på Windows.
+- `klarsprak-gate` og `gh-poll-gate` ser ikke kommandoer som kjøres i PowerShell.
+- Et svar skriptet har skrevet, teller på Windows også når skriptet avslutter med en annen
+  exitkode enn 0. Skriver det `deny` og avslutter med 2, blir kallet altså nektet der, men ikke
+  på macOS og Linux.
+- En port med `failClosed` får ingen `powershell`-kommando. På Windows nekter Copilot da hvert
+  kall porten gjelder for.
+
+Hooker som er installert fra før, får kommandoen neste gang noen kjører
+`nav-pilot install --repo` eller `nav-pilot sync --repo --apply` og committer endringen.
 
 ### nav-pilots egne hooks
 
@@ -843,11 +862,7 @@ Da skriver nav-pilot bare ut kommandoen du kan kjøre.
 
 **Modell per klient:**
 
-- Copilot: `auto`, `claude-opus-5`, `claude-fable-5`, `claude-sonnet-5`,
-  `claude-sonnet-4.6`, `claude-haiku-4.5`, `claude-opus-4.8`, `claude-opus-4.6`,
-  `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.4`,
-  `gpt-5.3-codex`, `gpt-5.4-mini`, `gpt-5-mini`, `gemini-3.6-flash`,
-  `gemini-3.5-flash`, `kimi-k2.7-code`, `kimi-k3`
+- Copilot: kjør `nav-pilot models` for å se modellene du kan velge. `auto` lar Copilot velge
 - opencode (startes via cplt mot GitHub Copilot-provideren): bruk en Copilot-id som
   `claude-opus-4.8`, som kjøres som `github-copilot/claude-opus-4.8`, eller en full
   `provider/model`-id, som sendes videre som den er. Uten en satt modell (eller `--model auto`

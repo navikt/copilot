@@ -45,6 +45,7 @@ func activateHook(scope *InstallScope, art Resolved, result *installResult) erro
 		Name:       art.Name,
 		Matcher:    meta.Matcher,
 		Command:    source.HookCommand(filepath.ToSlash(scriptPath), meta.TimeoutSec, meta.FailClosed),
+		PowerShell: source.HookPowerShell(filepath.ToSlash(scriptPath), meta.FailClosed),
 		Timeout:    meta.TimeoutSec,
 		FailClosed: meta.FailClosed,
 	}

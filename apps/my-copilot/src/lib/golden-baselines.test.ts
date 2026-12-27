@@ -84,6 +84,8 @@ describe("golden-baselines", () => {
     expect(modelName("gpt-6-sol")).toBe("GPT-6 Sol");
     expect(modelName("claude-opus-5.5")).toBe("Claude Opus 5.5");
     expect(modelName("gpt-5.3-codex")).toBe("GPT-5.3-Codex");
+    expect(modelName("gemini-4-argon")).toBe("Gemini 4 Argon");
+    expect(modelName("mai-code-1.1-flash")).toBe("MAI-Code-1.1-Flash");
     expect(modelName("fixture-unknown-model")).toBe("fixture-unknown-model");
   });
 

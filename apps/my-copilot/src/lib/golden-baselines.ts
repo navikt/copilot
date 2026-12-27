@@ -1,7 +1,7 @@
 // Shape of docs/golden-baselines/summary.json and pure helpers over it, shared
 // with the client. Reading the file is server only: see golden-summary-file.ts.
 import { MODEL_PRICING } from "./model-pricing";
-import { normalizeModelName } from "./model-policy";
+import { normalizeModelName, RETIRED_MODELS } from "./model-policy";
 
 export type Suite = "planning" | "review" | "norsk" | "coding" | "research" | "tools" | "kafka" | "rust";
 
@@ -61,12 +61,14 @@ export interface GoldenSummary {
 const REPO_BLOB = "https://github.com/navikt/copilot/blob/main/";
 
 const slug = (name: string) => name.trim().toLowerCase().replace(/\s+/g, "-");
-// The pricing catalogue names every model Nav can use; the ids the CLI takes are those names slugged.
+// The pricing catalogue names every model Nav can use, RETIRED_MODELS the ones it no longer lists; the ids the CLI takes are those names slugged.
 const DISPLAY_NAMES = new Map(
-  MODEL_PRICING.map((m) => normalizeModelName(m.model)).map((name) => [slug(name), name] as const)
+  [...MODEL_PRICING, ...RETIRED_MODELS]
+    .map((m) => normalizeModelName(m.model))
+    .map((name) => [slug(name), name] as const)
 );
 
-/** Display name for a model id, from the pricing catalogue; the raw id when the catalogue does not have it. */
+/** Display name for a model id, from the pricing catalogue or RETIRED_MODELS; the raw id when neither has it. */
 export function modelName(id: string): string {
   return DISPLAY_NAMES.get(slug(id)) ?? id;
 }
