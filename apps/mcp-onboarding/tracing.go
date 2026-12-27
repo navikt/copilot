@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.27.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // initTracer sets up the global OTel TracerProvider and W3C propagator.
@@ -59,8 +60,8 @@ func initTracer(ctx context.Context, serviceName string) (func(context.Context) 
 }
 
 // traceHTTP wraps h in otelhttp. Probes and /metrics get no span. Spans are
-// named after method and path; otelhttp records url.path but neither the
-// query string nor headers, so OAuth codes and bearer tokens stay out.
+// named after method and path. url.query is blanked and otelhttp does not
+// record the Authorization header, so OAuth codes and bearer tokens stay out.
 func traceHTTP(h http.Handler, opts ...otelhttp.Option) http.Handler {
 	return otelhttp.NewHandler(h, "http", append([]otelhttp.Option{
 		otelhttp.WithFilter(func(r *http.Request) bool {
@@ -73,5 +74,7 @@ func traceHTTP(h http.Handler, opts ...otelhttp.Option) http.Handler {
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return r.Method + " " + r.URL.Path
 		}),
+		// otelhttp v0.73.0 and later record url.query; the last value set wins.
+		otelhttp.WithSpanOptions(trace.WithAttributes(semconv.URLQuery(""))),
 	}, opts...)...)
 }

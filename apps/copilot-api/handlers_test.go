@@ -278,6 +278,42 @@ func TestTraceAPISkipsSAMLLookup(t *testing.T) {
 	}
 }
 
+// Query strings and the Authorization header stay out of the spans of both
+// traced handlers; the handler still gets the full query.
+func TestTraceHidesQuery(t *testing.T) {
+	const query = "code=fake-code&state=fake-state"
+	for _, tc := range []struct {
+		path, span string
+		trace      func(http.Handler, ...otelhttp.Option) http.Handler
+	}{
+		{"/public/v1/videos", "GET /public/v1/videos", tracePublic},
+		{"/api/v1/copilot/usage/metrics", "GET /api/v1/copilot/usage/metrics", traceAPI},
+		{"/api/v1/copilot/seats/Kari-Nordmann", "GET /api/v1/copilot/seats/{username}", traceAPI},
+	} {
+		t.Run(tc.span, func(t *testing.T) {
+			exp := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+			var got string
+			h := tc.trace(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.URL.RawQuery }), otelhttp.WithTracerProvider(tp))
+			r := httptest.NewRequest(http.MethodGet, tc.path+"?"+query, nil)
+			r.Header.Set("Authorization", "Bearer fake-token")
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			if got != query {
+				t.Errorf("handler got query %q, want %q", got, query)
+			}
+			spans := exp.GetSpans()
+			if len(spans) != 1 || spans[0].Name != tc.span {
+				t.Fatalf("spans = %v, want only %s", spans, tc.span)
+			}
+			for _, kv := range spans[0].Attributes {
+				if v := kv.Value.String(); strings.Contains(v, "fake-") {
+					t.Errorf("attribute %s leaks %q", kv.Key, v)
+				}
+			}
+		})
+	}
+}
+
 // The per-user routes end in a GitHub username. The request log and the span
 // carry {username}; the handler still gets the real path (#1085).
 func TestUsernamePathsRedacted(t *testing.T) {

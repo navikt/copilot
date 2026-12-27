@@ -245,12 +245,8 @@ func main() {
 	mux.Handle("/metrics", metricsHandler())
 
 	registerDevRoutes(mux, config, rawBQClient)
-	mux.Handle("/public/v1/", otelhttp.NewHandler(
+	mux.Handle("/public/v1/", tracePublic(
 		loggingMiddleware(config, public.Router(config, videoHandlers, publicHandlers)),
-		"public-api",
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
-			return r.Method + " " + r.URL.Path
-		}),
 	))
 
 	// Protected API endpoints — wrapped with OTel tracing
@@ -346,6 +342,16 @@ func registerDevRoutes(mux *http.ServeMux, config *config.Config, rawBQClient *b
 	mux.HandleFunc("/dev/query", rawBQClient.DevQueryHandler)
 }
 
+// tracePublic wraps the /public/v1/ handler in otelhttp.
+func tracePublic(h http.Handler, opts ...otelhttp.Option) http.Handler {
+	return otelhttp.NewHandler(h, "public-api", append([]otelhttp.Option{
+		hideQuery,
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
+			return r.Method + " " + r.URL.Path
+		}),
+	}, opts...)...)
+}
+
 // traceAPI wraps the /api/v1/ handler in otelhttp, except the SAML lookup
 // (see tracePath). otelhttp names the span after the path and records it as
 // url.path, so it sees the redacted path, and the handler gets the real one.
@@ -359,6 +365,7 @@ func traceAPI(h http.Handler, opts ...otelhttp.Option) http.Handler {
 		h.ServeHTTP(w, r)
 	}), "api", append([]otelhttp.Option{
 		otelhttp.WithFilter(tracePath),
+		hideQuery,
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return r.Method + " " + r.URL.Path
 		}),

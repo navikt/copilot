@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -258,5 +259,35 @@ func TestClientSpanDoesNotRecordQueryString(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatal("no client span with url.full recorded; test proves nothing")
+	}
+}
+
+// Probes yield no span; a traced route keeps its query string and
+// Authorization header out of the span, and the handler gets the full query.
+func TestServerSpanDoesNotRecordQueryString(t *testing.T) {
+	const query = "code=fake-code&state=fake-state"
+	prev := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(prev) })
+	rec := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
+
+	var got string
+	h := traceHTTP(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.URL.RawQuery }))
+	for _, p := range []string{"/health", "/ready", "/mcp?" + query} {
+		r := httptest.NewRequest(http.MethodGet, p, nil)
+		r.Header.Set("Authorization", "Bearer fake-token")
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	if got != query {
+		t.Errorf("handler got query %q, want %q", got, query)
+	}
+	spans := rec.Ended()
+	if len(spans) != 1 || spans[0].Name() != "GET /mcp" {
+		t.Fatalf("spans = %v, want only GET /mcp", spans)
+	}
+	for _, kv := range spans[0].Attributes() {
+		if v := kv.Value.String(); strings.Contains(v, "fake-") {
+			t.Errorf("attribute %s leaks %q", kv.Key, v)
+		}
 	}
 }
