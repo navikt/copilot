@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-27
+
+- **Sikkerhetsoppdatering for lokale modeller**: Det delte Python-miljøet bruker nå `transformers` 5.25.0 i stedet for 5.15.1 ([GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6)). Det gjelder nye miljøer. Har du allerede satt opp lokale modeller, blir miljøet stående som før. Vil du oppdatere, stopp serveren med `nav-pilot alpha local stop`, kjør `rm -rf ~/.nav-pilot/local/venv` og deretter `nav-pilot alpha local init`. Modellene du har lastet ned, beholdes.
+
 ## 2026-12-10
 
 - **Eget Python-miljø for enkelte lokale modeller**: Noen lokale modeller trenger en annen versjon av mlx-lm enn den alle andre bruker. De får nå et eget Python-miljø. nav-pilot installerer det bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned, og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det. Eldre versjoner av nav-pilot viser ikke disse modellene.
