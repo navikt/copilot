@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/navikt/copilot/cli/nav-pilot/internal/domain"
 )
 
 // captureStdout captures everything written to os.Stdout during f().
@@ -401,8 +403,8 @@ func TestConfigHints_GithubCopilotPrefixTriggersHint(t *testing.T) {
 }
 
 func TestConfigHints_CanonicalShortIdNoHint(t *testing.T) {
-	for _, m := range []string{"claude-sonnet-5.5", "gpt-6-sol", "auto", "gemini-3.8-flash"} {
-		m := m
+	for _, known := range domain.KnownCopilotModels {
+		m := known.ID
 		t.Run(m, func(t *testing.T) {
 			cfg := &Config{Version: 1, Model: &m}
 			if hints := configAdvice(cfg, false); len(hints) != 0 {
