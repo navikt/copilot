@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Box } from "@navikt/ds-react";
 import { NewsFeed } from "./news-feed";
 import { storyNewsItems } from "./storybook-news-fixtures";

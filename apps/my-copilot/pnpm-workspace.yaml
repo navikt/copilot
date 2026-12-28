@@ -1,5 +1,4 @@
 allowBuilds:
-  core-js-pure: false
   esbuild: true
   sharp: true
   unrs-resolver: true
@@ -27,5 +26,3 @@ overrides:
   "vite@<8.1.7": "8.1.7"
   # Dependabot alert #277, #299 og #311: minimatch; fork-ts-checker-webpack-plugin@9.2 ber om ^9, men bruker bare den navngitte minimatch()-eksporten, som 11.x har
   "minimatch@>=9.0.0 <11.0.10": "11.0.10"
-  # Dependabot alert #198: path traversal; @storybook/builder-webpack5@10.6.x pinner ^6.1.2, og fiksen finnes bare i 7.4.6. Kun Storybook dev-server.
-  "webpack-dev-middleware@<7.4.6": "7.4.6"

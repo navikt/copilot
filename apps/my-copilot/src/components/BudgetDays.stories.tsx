@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Box } from "@navikt/ds-react";
 import { BudgetDaysView } from "./budget-days";
 import type { BudgetDay, SpendBand } from "@/lib/types";

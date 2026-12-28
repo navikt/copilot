@@ -1,4 +1,4 @@
-import type { Preview } from "@storybook/nextjs";
+import type { Preview } from "@storybook/nextjs-vite";
 import "@navikt/ds-css";
 import "../src/app/globals.css";
 import { Inter } from "next/font/google";
