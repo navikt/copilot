@@ -394,6 +394,7 @@ jobs:
 
       # scripts/pricing-sync-alert.bats runs the script between the markers.
       - name: Open, update or close the alert issue
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
