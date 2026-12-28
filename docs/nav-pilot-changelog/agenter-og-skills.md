@@ -5,6 +5,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 ## 2026-12-28
 
 - Når cplt blokkerer en kommando, et bygg eller en test, bruker agenten kommandoen cplt foreslår, eller sier hva som ble stoppet og hvilken løsning cplt peker på. Den prøver ikke å omgå sperren, for eksempel med `gh api` når cplt har avvist `git push`. Agenten vet også hvilke innstillinger MockK, Mockito og Gradle trenger. Bare du kan endre dem.
+- Instruksjonene som alltid lastes, er kortere, i OpenCode omtrent 1000 byte når CLI-en også er oppdatert. Gjentakelser og ekstra eksempler er fjernet. Reglene er de samme.
 
 ## 2026-12-14
 

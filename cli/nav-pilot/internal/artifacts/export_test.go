@@ -986,6 +986,21 @@ func TestExportWithoutAManifestKeepsTheBuiltInRoster(t *testing.T) {
 	}
 }
 
+func TestBuildLeanAGENTSmdDropsOnlyARepeatedTitle(t *testing.T) {
+	got := string(buildLeanAGENTSmd([]InstructionSection{
+		{Name: "Deliberate Ai Use", Body: []byte("# Deliberate AI Use\n\nFirst rule.\n")},
+		{Name: "Global Instructions", Body: []byte("# Team rules\n\nSecond rule.\n")},
+	}, nil, "instructions"))
+	if strings.Contains(got, "# Deliberate AI Use") {
+		t.Errorf("the title repeats the section heading and should be dropped:\n%s", got)
+	}
+	for _, want := range []string{"## Deliberate Ai Use\n\nFirst rule.", "## Global Instructions\n\n# Team rules\n\nSecond rule."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
 // TestRealRepoAGENTSmdBudget materializes the repository's own instructions into
 // OpenCode's AGENTS.md and guards its size so a missing applyTo or a bloated
 // global instruction cannot silently balloon every session's static prompt.

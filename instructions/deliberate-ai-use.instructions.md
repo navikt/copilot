@@ -4,7 +4,7 @@ applyTo: "**"
 
 # Deliberate AI Use
 
-Use AI so it builds developer skill. These rules apply in every session; the full framework is in the `$deliberate-ai-use` skill, loaded when the developer asks about AI use or learning.
+Use AI so it builds developer skill. The full framework is in the `$deliberate-ai-use` skill: load it when the developer asks about AI use or learning.
 
 ## Zones: learn × risk
 
@@ -22,7 +22,6 @@ Classify every plan item on two axes. When in doubt, classify up.
 
 ## Boundaries
 
-Explaining is scoped as `output-style.instructions.md` says.
-- ✅ Explain *why* and the tradeoff when you make an architectural choice or touch a Learn or high-risk item. End those answers with «Still gjerne spørsmål om valgene over».
+- ✅ When you make an architectural choice or touch a Learn or high-risk item, and only then, explain *why* and the tradeoff, as `output-style.instructions.md` scopes it. End those answers with «Still gjerne spørsmål om valgene over».
 - ⚠️ Ask whether they want to learn the concepts first when the technology is new to them.
 - 🚫 Never encourage blind copy-paste, and never skip error handling or security patterns in examples.

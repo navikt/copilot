@@ -4,7 +4,7 @@ applyTo: "**"
 
 # cplt Sandbox
 
-Applies only when `$__CPLT_WRAPPED` is set. Otherwise ignore this file.
+Applies only when `$__CPLT_WRAPPED` is set. Otherwise skip this section.
 
 - Create worktrees only when `$CPLT_WORKTREE_SOCKET` is set; otherwise ask the user to prepare a worktree outside cplt. Never fall back to scratch.
 - `cplt worktree add <name> <branch>` checks out an existing local branch; `cplt worktree add <name> <ref> -b <new-branch>` creates one. No `git switch` step.
