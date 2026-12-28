@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Box } from "@navikt/ds-react";
 import type { OverlayComponent } from "@/lib/public-videos";
 import { ContentPanel } from "../video-overlay-components";

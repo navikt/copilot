@@ -1091,7 +1091,7 @@ anslag, ikke noe vi har målt**, og forholdet varierer med oppgaven.
 
 Et kuratert utvalg av modellflåten: modellene vi faktisk vurderer, ikke alle
 GitHub priser. Prisene under er GitHubs listepriser slik de sto
-**3. desember 2026**, hentet fra `apps/my-copilot/src/lib/model-pricing.ts`,
+**22. desember 2026**, hentet fra `apps/my-copilot/src/lib/model-pricing.ts`,
 som dekker hele flåten. De endrer seg uten varsel, så
 tallene her har et tidsstempel og ikke evig gyldighet.
 
@@ -1112,12 +1112,13 @@ tallene her har et tidsstempel og ikke evig gyldighet.
 | GPT-6 Luna            | Lightweight | $0.10    | $0.50    | Raske rutineoppgaver og faste maler. Lang kontekst over 272K: $0.20 / $0.75                                                                                                                                                                                       |
 | GPT-6 Sol             | Powerful    | $2.00    | $10.00   | Daglig agentisk koding med validering i flere steg. Lang kontekst over 272K: $4.00 / $15.00                                                                                                                                                                       |
 | GPT-6.1 Sol           | Powerful    | $2.00    | $10.00   | Målt i batch 4 (6. oktober 2026). Samme input- og outputpris som GPT-6 Sol; cachet input koster $0.10 mot $0.20. Lang kontekst over 272K: $4.00 / $15.00                                                                                                          |
-| Gemini 2.5 Pro        | Powerful    | (utgått) | (utgått) | 🚫 Utfaset 31. juli 2026. Gemini 3.1 Pro, som overtok rollen, falt ut av prislista 5. sep 2026. Google har ingen Powerful-modell igjen hos GitHub. Bruk GPT-6 Sol eller Kimi K3 til research over lang kontekst                                                   |
+| Gemini 2.5 Pro        | Powerful    | (utgått) | (utgått) | 🚫 Utfaset 31. juli 2026. Gemini 3.1 Pro, som overtok rollen, falt ut av prislista 5. sep 2026. Gemini 4 Carbon er nå Googles Powerful-modell hos GitHub. Bruk GPT-6 Sol til research over lang kontekst                                                          |
 | Gemini 3.5 Flash      | Lightweight | $1.50    | $9.00    | Rask og billig for enkle oppgaver                                                                                                                                                                                                                                 |
-| Gemini 3.8 Flash      | Versatile   | $0.75    | $3.75    | Rask Aksel-scaffolding. Kampanjepris t.o.m. 31. des 2026                                                                                                                                                                                                          |
+| Gemini 3.8 Flash      | Versatile   | (utgått) | (utgått) | 🚫 Ikke lenger i GitHubs prisliste (22. des 2026). Gemini 4 Neon har overtatt Aksel-scaffolding                                                                                                                                                                    |
+| Gemini 4 Neon         | Versatile   | $3.00    | $15.00   | Aksel-scaffolding, men ikke målt på det. Smale kodeoppgaver med navngitte filer                                                                                                                                                                                   |
 | Gemini 3.6 Flash      | Versatile   | $0.75    | $3.75    | Agentiske workflows med parallell verktøybruk, men deaktivert i Nav. Kampanjepris t.o.m. 31. des 2026                                                                                                                                                             |
 | Kimi K2.7 Code        | Versatile   | $0.95    | $4.00    | Rimeligste alternativ for kode-agent-løkker (open-weight)                                                                                                                                                                                                         |
-| Kimi K3               | Powerful    | $3.00    | $15.00   | Rimeligste Powerful-modell på lista (open-weight). Ikke pinnet, ikke målt hos oss                                                                                                                                                                                 |
+| Kimi K3               | Powerful    | (utgått) | (utgått) | 🚫 Ikke lenger i GitHubs prisliste (22. des 2026). Målt på planlegging [1. sep 2026](golden-baselines/2026-09-01-kimi-k3-results.psv), men ikke pinnet                                                                                                            |
 
 **Kampanjepriser.** GitHub merker enkelte rader med kampanjepris i fotnoter, og
 fotnotene følger ikke med når vi synkroniserer pristabellen
@@ -1129,7 +1130,7 @@ gjelder det:
   standardvinduet og $8.00 / $30.00 over 272K. Det er nøyaktig de tallene vi
   regnet oss fram til fra «50 % off», så anslaget traff. Sol har ingen fotnote
   lenger, og tallene i tabellen over er nå publisert listepris, ikke utregning.
-- **Gemini 3.8 Flash:** $0.75 input og $3.75 output t.o.m. 31. desember 2026. Standardprisen står ikke i fotnoten.
+- **Gemini 3.8 Flash:** kampanjen ($0.75 input og $3.75 output) er ikke lenger aktuell. Modellen er ikke lenger i GitHubs prisliste (22. desember 2026).
   Gemini 3.6 Flash og 3.7 Flash er ikke lenger i GitHubs prisliste (20. oktober 2026). De var uansett deaktivert i Nav.
 - **Claude Sonnet 5:** notatet vårt sa kampanje t.o.m. 31. august 2026. GitHubs
   pristabell viser fortsatt $2.00 / $10.00 og har ingen fotnote for Sonnet 5, så
@@ -1179,7 +1180,7 @@ med oppgaven.
 | ------------------------------------------ | ----- | ------ | ------------------------------ |
 | GPT-5.6 Sol, kampanje (utløpt 3. sep 2026) | $2.00 | $10.00 | 2,73                           |
 | Claude Sonnet 4.6                          | $3.00 | $15.00 | 4,09                           |
-| Kimi K3                                    | $3.00 | $15.00 | 4,09                           |
+| Kimi K3, siste pris (ute av prislista)     | $3.00 | $15.00 | 4,09                           |
 | GPT-5.6 Sol, listepris i dag               | $4.00 | $20.00 | 5,45                           |
 | Claude Opus 4.7 / 4.8 / 5                  | $5.00 | $25.00 | 6,82                           |
 
@@ -1203,15 +1204,28 @@ heller ikke modellen disse agentene erstatter.
 
 ### Kostnadsregelen peker ikke på Sol
 
-Regelen «når sikkerhet ikke skiller dem, avgjør kostnad» velger ikke Sol. Til
-listepris ligger Sol på 5,45 blandet, mens GPT-5.3-Codex ligger på 2,86 og Kimi
-K3 på 4,09. Begge er Powerful-modeller, og begge er billigere enn Sol. Fulgt
-bokstavelig peker regelen på en av dem, ikke på Sol.
+Regelen «når sikkerhet ikke skiller dem, avgjør kostnad» velger ikke GPT-5.6
+Sol. Til listepris ligger Sol på 5,45 blandet. Da byttet ble gjort i august
+2026, lå GPT-5.3-Codex på 2,86 og Kimi K3 på 4,09. Begge var Powerful-modeller,
+og begge var billigere enn listeprisen på Sol.
 
 Sammenlikningen med Gemini 3.1 Pro (2,91) sto her fram til 5. september 2026.
-Den modellen er borte fra GitHubs prisliste, og Google har ingen Powerful-modell
-igjen der. Konklusjonen står likevel: det finnes fortsatt billigere
-Powerful-modeller enn Sol.
+Verken den eller Kimi K3 er i GitHubs prisliste lenger. I prislista fra 22.
+desember 2026 koster GPT-5.6 Sol det samme som før, og disse Powerful-modellene
+er billigere ved 10:1:
+
+| Modell                                   | Input | Output | Blandet $/1M ved 10:1 (anslag) |
+| ---------------------------------------- | ----- | ------ | ------------------------------ |
+| MAI Code 2, kampanje t.o.m. 16. mai 2027 | $0.50 | $2.50  | 0,68                           |
+| MAI Code 2, ordinær pris                 | $1.00 | $5.00  | 1,36                           |
+| GPT-6 Sol, GPT-6.1 Sol og GPT-6.2 Sol    | $2.00 | $10.00 | 2,73                           |
+| Kimi K3.1 Pro                            | $2.00 | $10.00 | 2,73                           |
+| GPT-5.3-Codex                            | $1.75 | $14.00 | 2,86                           |
+
+Googles Powerful-modell, Gemini 4 Carbon, koster $4.00 / $20.00. Det gir 5,45,
+altså likt med GPT-5.6 Sol. Konklusjonen står: det finnes fortsatt billigere
+Powerful-modeller enn GPT-5.6 Sol. Tabellen sammenlikner bare pris og er ingen
+anbefaling.
 
 Sol er valgt fordi den er nærmeste erstatter for Opus i resonneringssjiktet.
 **Det er en vurdering, ikke en måling.** Vi har ingen tall som viser at Sol

@@ -91,3 +91,27 @@ func TestCachedVersionRetriesATimeoutWithMoreTime(t *testing.T) {
 		t.Fatalf("longer budget: %q, %v; want the version, asked again", out, err)
 	}
 }
+
+func TestCachedVersionAsksAgainBehindAMiseShim(t *testing.T) {
+	dir := t.TempDir()
+	version := filepath.Join(dir, "version")
+	mise := filepath.Join(dir, "mise")
+	if err := testhome.WriteExec(mise, "#!/bin/sh\n/bin/cat "+version+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(dir, "opencode")
+	if err := os.Symlink(mise, shim); err != nil {
+		t.Fatal(err)
+	}
+	VersionCacheFile = filepath.Join(dir, "client-versions.json")
+	t.Cleanup(func() { VersionCacheFile = ""; versionCache.Delete(shim) })
+	for _, want := range []string{"1.19.6", "2.1.4"} {
+		if err := os.WriteFile(version, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		versionCache.Delete(shim) // a new process
+		if got, err := cachedVersion(shim, 5*time.Second); err != nil || got != want {
+			t.Fatalf("got %q, %v; want %q", got, err, want)
+		}
+	}
+}

@@ -126,10 +126,28 @@ updates:
         versions: [">=7"]
     open-pull-requests-limit: 3
 
-  # Frozen benchmark fixture: run results record its fixture hash, so bumps
+  # Frozen benchmark fixtures: run results record their fixture hash, so bumps
   # would invalidate the baselines. Limit 0 turns off version updates here.
   - package-ecosystem: "npm"
     directory: "/benchmark/realistic/typescript/incident/workspace"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    # Security updates ignore the limit above, so ignore every dependency too.
+    ignore:
+      - dependency-name: "*"
+
+  - package-ecosystem: "npm"
+    directory: "/benchmark/realistic/typescript/feature/workspace"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    # Security updates ignore the limit above, so ignore every dependency too.
+    ignore:
+      - dependency-name: "*"
+
+  - package-ecosystem: "npm"
+    directory: "/benchmark/realistic/typescript/tilgang/workspace"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0

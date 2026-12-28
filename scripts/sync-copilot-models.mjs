@@ -26,6 +26,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { fetchText } from "./fetch-text.mjs";
+
 const CATALOG_URL = "https://models.dev/api.json";
 const PROVIDER_ID = "github-copilot";
 const GO_FILE = new URL(
@@ -53,7 +55,12 @@ const PINNED = [
 ];
 
 // Retired Copilot ids stay out of the picker even if the catalog still lists them.
-const RETIRED = new Map([["gemini-4-argon", "gemini-4-carbon"]]);
+const RETIRED = new Map([
+  ["gemini-3.8-flash", "gemini-4-hydrogen"],
+  ["gemini-4-argon", "gemini-4-carbon"],
+  ["kimi-k3", "kimi-k3.1-pro"],
+  ["mai-code-1.1-flash", "mai-code-2-flash"],
+]);
 
 // Models Nav has turned off in its Copilot policy, so they would fail at
 // launch. Source: the Copilot CLI model picker under Nav's policy, checked
@@ -250,17 +257,11 @@ ${retired}}
 `;
 }
 
-async function fetchCatalog() {
-  const res = await fetch(CATALOG_URL);
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${CATALOG_URL}`);
-  return res.json();
-}
-
 async function main() {
   const checkOnly = process.argv.includes("--check");
 
   console.log(`Fetching model catalog from ${CATALOG_URL} ...`);
-  const catalog = await fetchCatalog();
+  const catalog = JSON.parse(await fetchText(CATALOG_URL));
   const catalogEntries = parseCatalog(catalog);
   const table = buildTable(catalogEntries);
   const newContent = generateGo(table);

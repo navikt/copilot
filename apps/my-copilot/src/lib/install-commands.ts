@@ -72,12 +72,12 @@ export const NAV_PILOT_INSTALL: Record<InstallOs, string> = {
 };
 
 // The same sources nav-pilot's first-run wizard offers (opencodeInstallCommand
-// in cli/nav-pilot/internal/cli/config_setup.go): opencode 2, npm pinned to
+// in cli/nav-pilot/internal/cli/config_setup.go): opencode 2, mise pinned to
 // OpenCode2InstallVersion. opencode's install script gives opencode 1 only.
 export const OPENCODE_INSTALL: Record<InstallOs, string> = {
   mac: "brew install anomalyco/tap/opencode-v2",
-  linux: "npm i -g @opencode/cli@2.1.4",
-  windows: "npm i -g @opencode/cli@2.1.4",
+  linux: "mise x node@24 -- mise use -g opencode@2.1.4",
+  windows: "mise x node@24 -- mise use -g opencode@2.1.4",
 };
 
 // Maps navigator.userAgentData.platform or navigator.userAgent to the install view.

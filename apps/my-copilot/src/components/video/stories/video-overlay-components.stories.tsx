@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Box, HStack } from "@navikt/ds-react";
 import { EpisodePill, GlyphBadge } from "../video-overlay-components";
 

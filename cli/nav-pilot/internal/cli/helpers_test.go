@@ -259,7 +259,8 @@ func TestCmdEnv_WithInstructions(t *testing.T) {
 	os.Stdout = w
 	t.Setenv("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", "")
 
-	cmdErr := cmdEnv()
+	var cmdErr error
+	stderr := captureStderrFor(t, func() { cmdErr = cmdEnv() })
 	w.Close()
 	os.Stdout = origStdout
 
@@ -274,6 +275,9 @@ func TestCmdEnv_WithInstructions(t *testing.T) {
 	want := "export COPILOT_CUSTOM_INSTRUCTIONS_DIRS=\"" + instrDir + "\"\n"
 	if out != want {
 		t.Errorf("cmdEnv() stdout = %q, want %q (the instructions dir, not ~/.copilot)", out, want)
+	}
+	if stderr != "" {
+		t.Errorf("cmdEnv() stderr = %q, want nothing: it shows in every new terminal", stderr)
 	}
 }
 

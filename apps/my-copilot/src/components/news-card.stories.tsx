@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { NewsCard } from "./news-card";
 import { storyNewsItems } from "./storybook-news-fixtures";
 

@@ -1326,7 +1326,7 @@ func offerLaunch(resolved ResolvedConfig, installed bool) error {
 					if cmd := opencodeInstallCommand(); cmd != "" {
 						fmt.Fprintf(os.Stderr, "  Or use opencode: %s, then %s\n", bold(cmd), bold("nav-pilot config set client opencode"))
 					} else {
-						fmt.Fprintf(os.Stderr, "  Or use opencode: install %s, run %s, then %s\n", opencodeNeeds, opencodeCommands(), bold("nav-pilot config set client opencode"))
+						fmt.Fprintf(os.Stderr, "  Or use opencode: install %s, run %s, then %s\n", opencodeNeeds(), opencodeCommands(), bold("nav-pilot config set client opencode"))
 					}
 				}
 				return skipped
@@ -1368,7 +1368,7 @@ func offerLaunch(resolved ResolvedConfig, installed bool) error {
 // on a machine with no installer it names what to install first.
 func installAdvice(client string) string {
 	if client == "opencode" && opencodeInstallCommand() == "" {
-		return "Install " + opencodeNeeds + ", then run " + opencodeCommands() + "."
+		return "Install " + opencodeNeeds() + ", then run " + opencodeCommands() + "."
 	}
 	return "Install it: " + bold(clientInstallCommand(client))
 }

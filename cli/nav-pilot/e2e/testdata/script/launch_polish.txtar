@@ -24,7 +24,8 @@ exec nav-pilot install plattform --source $WORK/plattform --repo --yes
 
 fake-bin cplt
 exits 1 nav-pilot --sync --source $WORK/plattform --client opencode -- run x
-stderr 'Not launching: opencode is not installed\. Install Homebrew \(https://brew\.sh\) or Node\.js \(https://nodejs\.org\), then run brew install anomalyco/tap/opencode-v2 or npm i -g @opencode/cli@2\.1\.4\.'
+[!linux] stderr 'Not launching: opencode is not installed\. Install Homebrew \(https://brew\.sh\) or Node\.js \(https://nodejs\.org\), then run brew install anomalyco/tap/opencode-v2 or npm i -g @opencode/cli@2\.1\.4\.'
+[linux] stderr 'Not launching: opencode is not installed\. Install Homebrew \(https://brew\.sh\) or mise \(https://mise\.jdx\.dev\), then run brew install anomalyco/tap/opencode-v2 or mise x node@24 -- mise use -g opencode@2\.1\.4\.'
 ! stderr 'opencode\.ai/install'
 
 fake-bin cplt npm

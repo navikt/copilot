@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { ExternalLinkIcon, PlayIcon } from "@navikt/aksel-icons";
 import { Box } from "@navikt/ds-react";
 import { NavCard } from "./nav-card";

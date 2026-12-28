@@ -2,6 +2,19 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-28
+
+- GitHub har faset ut Gemini 3.8 Flash, Kimi K3 og MAI-Code-1.1-Flash. Er en av dem modellen din, starter nav-pilot nå med Gemini 4 Hydrogen, Kimi K3.1 Pro eller MAI Code 2 Flash i stedet. Gemini 4 Hydrogen koster dobbelt så mye som Gemini 3.8 Flash: $1.50 inn og $7.50 ut per million tokens, mot kampanjeprisen $0.75 og $3.75. De to andre etterfølgerne koster mindre enn modellene de erstatter. Vil du bruke en annen modell, velger du den med `nav-pilot config set model <id>`. Det gjelder både `model` i konfigurasjonen, `--model` og modellen i agentfiler, i alle klienter. Har du valgt modellen selv, med `model` eller `--model`, får du beskjed i terminalen med kommandoen som oppdaterer valget. nav-pilot endrer ikke konfigurasjonen din.
+- På Linux anbefaler nav-pilot nå mise i stedet for npm når OpenCode skal installeres eller oppgraderes fra versjon 1. Installert med npm hører OpenCode til én Node-versjon og kan forsvinne når Node oppdateres. Homebrew går fortsatt først, og uten mise brukes pnpm eller npm som før. Har du allerede en OpenCode som virker, trenger du ikke gjøre noe (#3861).
+- Kommer OpenCode 1 fra mise, eller fra npm i en Node-versjon mise styrer, viser nav-pilot nå en kommando som fjerner den gamle først. Er mise installert med Homebrew, foreslår nav-pilot ikke lenger å avinstallere mise. Er mise ikke aktivert i skallet, sier førstegangsoppsettet hvordan du aktiverer det (#3861).
+- `nav-pilot env` skriver ikke lenger to kommentarlinjer til terminalen når alt er i orden. De dukket opp i hver nye terminal for alle som har `eval "$(nav-pilot env)"` i skallprofilen (#3858).
+
+## 2026-12-27
+
+- Hooker i et repo virker nå også for dem som bruker Copilot på Windows. nav-pilot skriver en egen `powershell`-kommando i `.github/hooks/copilot-hooks.json`, og `install` og `sync --apply` beholder den. Kommandoen for macOS og Linux er uendret. Portene leser nå æ, ø og å riktig der. Kjør `nav-pilot sync --repo --apply` og commit endringen for å få dette i et repo som har hooker fra før (#3963).
+- På Windows ser `klarsprak-gate` og `gh-poll-gate` fortsatt ikke kommandoer som kjøres i PowerShell. En hook med `failClosed` får ingen `powershell`-kommando, så der nekter Copilot fortsatt alle kall den gjelder for.
+- `nav-pilot models` viser nå Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra, Gemini Helium og Kimi K3.1 Pro. Gemini 3.8 Flash, Kimi K3 og MAI-Code-1.1-Flash er borte fra listen fordi de ikke lenger finnes i Copilot. Står en av dem i konfigurasjonen din, starter nav-pilot fortsatt, men du får en advarsel, og Copilot kan avvise modellen. Velg en ny med `nav-pilot config set model <id>`.
+
 ## 2026-12-10
 
 - **Eget Python-miljø for enkelte lokale modeller**: Noen lokale modeller trenger en annen versjon av mlx-lm enn den alle andre bruker. De får nå et eget Python-miljø. nav-pilot installerer det bare når du har valgt en slik modell og kjører `nav-pilot alpha local init`. Har du ikke valgt en slik modell, lastes ingenting ned, og ingenting endres. Miljøet ligger under `~/.nav-pilot/local/runtimes/`, og `nav-pilot alpha local purge` fjerner det. Eldre versjoner av nav-pilot viser ikke disse modellene.
