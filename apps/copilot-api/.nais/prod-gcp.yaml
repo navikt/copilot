@@ -12,4 +12,5 @@ budget_raises_open: "true"
 budget_test_users: ""
 # Seat cleanup NaisJob: "true" removes seats, anything else is a dry run.
 seat_cleanup_remove: "true"
+# Do not empty it: Nais runs a job without a schedule once per deploy.
 seat_cleanup_schedule: "0 6 28-31 * 1"
