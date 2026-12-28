@@ -273,6 +273,14 @@ EOF
   grep -q '^4|1|error|' "$SHIM/baseline-results.psv"
 }
 
+# Tests with a fake gradle need no real JDK, only one the preflight accepts.
+make_jdk21_shim() {
+  mkdir -p "$SHIM/jdk21/bin"
+  printf '#!/bin/sh\necho '\''openjdk version "21.0.9"'\'' >&2\n' >"$SHIM/jdk21/bin/java"
+  printf '#!/bin/sh\necho "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2\necho javac 21.0.9\n' >"$SHIM/jdk21/bin/javac"
+  chmod +x "$SHIM"/jdk21/bin/java{,c}
+}
+
 # ─── Benchmark suites: every check is shown failing on a control ────────────
 # The shim plays the agent. BENCH_MODE=good does the task right; anything else
 # plays the failure the check exists to catch. A suite whose checks pass on
@@ -1033,6 +1041,7 @@ EOF
 
 @test "kafka preflight: gradle children get a registry under the workdir (no-daemon on request), and a daemon left in the workdir is stopped" {
   make_bench_shim
+  make_jdk21_shim
   # The fake gradle records what a child sees, and leaves a "daemon" behind the
   # way a real one starts: argv without the workdir, cwd in the registry base.
   cat >"$SHIM/gradle" <<EOF
@@ -1052,7 +1061,7 @@ done
 exit 0
 EOF
   chmod +x "$SHIM/gradle"
-  GRADLE_OPTS= PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run
+  NAV_PILOT_JAVA_HOME="$SHIM/jdk21" GRADLE_OPTS= PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run
   [ -s "$SHIM/gradle-opts" ]
   [ -s "$SHIM/daemon-pids" ]
   while IFS= read -r opts; do
@@ -1098,18 +1107,18 @@ EOF
 
 @test "kafka preflight: NAV_PILOT_GOLDEN_GRADLE_DAEMON=0 adds daemon=false" {
   make_bench_shim
+  make_jdk21_shim
   printf '#!/bin/bash\necho "$GRADLE_OPTS" >>"%s/gradle-opts"\n' "$SHIM" >"$SHIM/gradle"
   chmod +x "$SHIM/gradle"
-  GRADLE_OPTS= NAV_PILOT_GOLDEN_GRADLE_DAEMON=0 PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run
+  NAV_PILOT_JAVA_HOME="$SHIM/jdk21" GRADLE_OPTS= NAV_PILOT_GOLDEN_GRADLE_DAEMON=0 PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run
   [ -s "$SHIM/gradle-opts" ]
   while IFS= read -r opts; do [[ "$opts" == *" -Dorg.gradle.daemon=false"* ]]; done <"$SHIM/gradle-opts"
 }
 
 @test "kafka preflight: uses mise JDK 21 and rejects a wrong runtime or missing or wrong compiler" {
-  mkdir -p "$SHIM/jdk21/bin" "$SHIM/jdk27/bin" "$SHIM/jre21/bin"
-  printf '#!/bin/sh\necho '\''openjdk version "21.0.9"'\'' >&2\n' >"$SHIM/jdk21/bin/java"
+  make_jdk21_shim
+  mkdir -p "$SHIM/jdk27/bin" "$SHIM/jre21/bin"
   printf '#!/bin/sh\necho '\''openjdk version "27"'\'' >&2\n' >"$SHIM/jdk27/bin/java"
-  printf '#!/bin/sh\necho "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2\necho javac 21.0.9\n' >"$SHIM/jdk21/bin/javac"
   printf '#!/bin/sh\necho javac 27\n' >"$SHIM/jdk27/bin/javac"
   cp "$SHIM/jdk21/bin/java" "$SHIM/jre21/bin/java"
   printf '#!/bin/sh\n[ "$*" = "where java@21" ] && echo "%s/jdk21"\n' "$SHIM" >"$SHIM/mise"
@@ -1188,6 +1197,7 @@ link_repo() {
 }
 
 @test "skills: Kafka on OpenCode uses all config skills; explicit --skills is still refused" {
+  make_jdk21_shim
   cat >"$SHIM/gradle" <<'EOF'
 #!/bin/bash
 for f in src/main/kotlin/no/nav/vedtak/*.kt; do
@@ -1198,7 +1208,7 @@ done
 exit 1
 EOF
   chmod +x "$SHIM/gradle"
-  GOLDEN_KAFKA_GOOD="$BATS_TEST_DIRNAME/golden-fixtures/kafka/controls/good" PATH="$SHIM:$PATH" \
+  GOLDEN_KAFKA_GOOD="$BATS_TEST_DIRNAME/golden-fixtures/kafka/controls/good" NAV_PILOT_JAVA_HOME="$SHIM/jdk21" PATH="$SHIM:$PATH" \
     run bash "$SCRIPT" --suite kafka --client opencode --model stub --dry-run --keep
   dir="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
   [ "$status" -eq 0 ]
@@ -1215,11 +1225,12 @@ EOF
 # agents/kafka.agent.md, which becomes a stub.
 @test "kafka suite: nav-pilot persona and only the kafka skill" {
   make_bench_shim
+  make_jdk21_shim
   printf '#!/bin/bash\nexit 0\n' >"$SHIM/gradle"
   chmod +x "$SHIM/gradle"
   # The fake gradle fails the fixture controls, which run after the workspace
   # is laid out, so the exit status is not the point here; the workspace is.
-  GRADLE_OPTS= PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run --keep
+  NAV_PILOT_JAVA_HOME="$SHIM/jdk21" GRADLE_OPTS= PATH="$SHIM:$PATH" run /bin/bash "$SCRIPT" --suite kafka --dry-run --keep
   dir="$(sed -n 's/.*transcripts kept in //p' <<<"$output")"
   [ "$(ls "$dir/template/.github/agents")" == "golden-nav-pilot.agent.md" ]
   grep -q '^name: golden-nav-pilot$' "$dir/template/.github/agents/golden-nav-pilot.agent.md"
