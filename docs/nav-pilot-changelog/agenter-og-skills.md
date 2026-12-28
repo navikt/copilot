@@ -2,9 +2,9 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
-## 2026-12-16
+## 2026-12-28
 
-- `cplt-sandbox.instructions.md` dekker nå vanlige sandkassefeil: stopp og be brukeren kjøre bygg/tester som sandkassen blokkerer (sockets, MockK/ByteBuddy, macOS `node_modules` i Linux-sandkasse), ikke forsøk `gh api`-omveier når `git push` er sperret, og bruk `--no-daemon` / `--offline` med Gradle.
+- Når cplt blokkerer en kommando, et bygg eller en test, sier agenten hva som ble stoppet og hvilken innstilling som trengs, og stopper der. Den prøver ikke igjen, og den pusher ikke via `gh api` når `git push` er avvist.
 
 ## 2026-12-14
 
