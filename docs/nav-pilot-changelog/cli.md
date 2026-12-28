@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-28
+
+- `nav-pilot env` skriver ikke lenger to kommentarlinjer til terminalen når alt er i orden. De dukket opp i hver nye terminal for alle som har `eval "$(nav-pilot env)"` i skallprofilen (#3858).
+
 ## 2026-12-27
 
 - Hooker i et repo virker nå også for dem som bruker Copilot på Windows. nav-pilot skriver en egen `powershell`-kommando i `.github/hooks/copilot-hooks.json`, og `install` og `sync --apply` beholder den. Kommandoen for macOS og Linux er uendret. Portene leser nå æ, ø og å riktig der. Kjør `nav-pilot sync --repo --apply` og commit endringen for å få dette i et repo som har hooker fra før (#3963).
