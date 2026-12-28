@@ -26,3 +26,5 @@ overrides:
   "vite@<8.1.7": "8.1.7"
   # Dependabot alert #277, #299 og #311: minimatch; eslint@10 og @typescript-eslint/typescript-estree@8 tillater ^11.0.5 og ^11.0.1, som også dekker sårbare 11.x-versjoner
   "minimatch@>=9.0.0 <11.0.10": "11.0.10"
+  # GHSA-37g9-w4hg-h9qr: ws, minneutmattelse via pong-svar; happy-dom tillater ^8, men pnpm løfter ikke låsen av seg selv
+  "ws@>=8.0.0 <8.23.0": "8.23.4"
