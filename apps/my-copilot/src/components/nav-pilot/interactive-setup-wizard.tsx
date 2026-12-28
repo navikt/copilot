@@ -66,7 +66,13 @@ export function generateSetupScript(os: OS, workflow: Workflow) {
       commands: ["curl -fsSL https://gh.io/copilot-install | bash"],
     });
   } else if (workflow === "opencode") {
-    blocks.push({ title: "# 1. Installer opencode", commands: [OPENCODE_INSTALL[os]] });
+    blocks.push({
+      title:
+        os === "mac"
+          ? "# 1. Installer opencode"
+          : "# 1. Installer opencode med mise (mangler du mise: https://mise.jdx.dev/getting-started.html)",
+      commands: [OPENCODE_INSTALL[os]],
+    });
   }
 
   blocks.push({ title: "# 2. Installer nav-pilot og cplt", commands: [NAV_PILOT_INSTALL[os]] });

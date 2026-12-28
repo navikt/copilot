@@ -382,6 +382,13 @@ export default function Klienter() {
           <CodeBlock compact>{`# macOS\n${OPENCODE_INSTALL.mac}`}</CodeBlock>
           <CodeBlock compact>{`# Linux og WSL\n${OPENCODE_INSTALL.linux}`}</CodeBlock>
         </VStack>
+        <BodyLong>
+          På Linux og i WSL anbefaler vi{" "}
+          <a href="https://mise.jdx.dev/getting-started.html" className={linkClass}>
+            mise
+          </a>
+          . Installerer du OpenCode med npm, hører det til én Node-versjon og kan forsvinne når Node oppdateres.
+        </BodyLong>
       </Section>
 
       <Section>
@@ -609,6 +616,9 @@ export default function Klienter() {
           <li>Homebrew: {c("brew uninstall opencode && brew install anomalyco/tap/opencode-v2")}</li>
           <li>npm: {c("npm uninstall -g opencode-ai && npm i -g @opencode/cli@2.1.4")}</li>
           <li>Installasjonsskriptet: {c("rm ~/.opencode/bin/opencode && npm i -g @opencode/cli@2.1.4")}</li>
+          <li>
+            Har du mise på Linux, bytter du ut {c("npm i -g @opencode/cli@2.1.4")} over med {c(OPENCODE_INSTALL.linux)}
+          </li>
         </Bullets>
         <BodyLong>
           Oppgraderingen kan ikke angres: opencode 2 skriver om databasen fra opencode 1. Du må logge inn på nytt, fordi

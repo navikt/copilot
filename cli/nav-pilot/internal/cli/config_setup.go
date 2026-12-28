@@ -452,6 +452,11 @@ func opencodeForSetup() (string, error) {
 		if install {
 			if err := installOpenCode(cmd); err != nil {
 				fmt.Fprintf(os.Stderr, "%s %s: %v\n", yellow("⚠"), cmd, err)
+				if errors.Is(err, errOpenCodeOffPath) && cmd == providerpkg.OpenCode2MiseInstall {
+					fmt.Printf("  mise installed opencode, but mise is not activated in this shell, so nav-pilot will use GitHub Copilot. To use opencode: activate mise (https://mise.jdx.dev/getting-started.html#activate-mise), open a new terminal, then run %s\n",
+						bold("nav-pilot config set client opencode"))
+					return "copilot", nil
+				}
 			} else {
 				fmt.Printf("  %s opencode installed\n", green("✓"))
 				return "opencode", nil
@@ -465,7 +470,7 @@ func opencodeForSetup() (string, error) {
 	// steps is how to get opencode 2 and switch to it.
 	steps := cmd + ", then " + bold("nav-pilot config set client opencode")
 	if cmd == "" {
-		steps = "install " + opencodeNeeds + ", run " + opencodeCommands() + ", then " + bold("nav-pilot config set client opencode")
+		steps = "install " + opencodeNeeds() + ", run " + opencodeCommands() + ", then " + bold("nav-pilot config set client opencode")
 	}
 	if p, err := providerFor("copilot"); err == nil && !p.Available() {
 		fmt.Printf("  Neither opencode nor GitHub Copilot is installed. nav-pilot saves GitHub Copilot for now. Install one of them:\n    opencode: %s\n    GitHub Copilot CLI: %s\n",
@@ -475,6 +480,8 @@ func opencodeForSetup() (string, error) {
 	fmt.Printf("  opencode is not installed, so nav-pilot will use GitHub Copilot. To switch later: %s\n", steps)
 	return "copilot", nil
 }
+
+var errOpenCodeOffPath = errors.New("opencode is still not on PATH")
 
 // installOpenCode runs cmd, one of opencodeInstallCommand's package-manager
 // commands (fixed strings, no shell), and checks that opencode is then on PATH.
@@ -486,7 +493,7 @@ func installOpenCode(cmd string) error {
 		return err
 	}
 	if !opencodeInstalled() {
-		return errors.New("opencode is still not on PATH")
+		return errOpenCodeOffPath
 	}
 	return nil
 }
@@ -505,10 +512,18 @@ const opencodeNpmInstall = "npm i -g @opencode/cli@" + providerpkg.OpenCode2Inst
 // opencodeNeeds is what a machine with no installer gets first. opencode's own
 // install script is not offered: it installs opencode 1 only, and no new user
 // should start on opencode 1.
-const opencodeNeeds = "Homebrew (https://brew.sh) or Node.js (https://nodejs.org)"
+func opencodeNeeds() string {
+	if installGOOS == "linux" {
+		return "Homebrew (https://brew.sh) or mise (https://mise.jdx.dev)"
+	}
+	return "Homebrew (https://brew.sh) or Node.js (https://nodejs.org)"
+}
 
 // opencodeCommands names both opencode 2 installs, for after opencodeNeeds.
 func opencodeCommands() string {
+	if installGOOS == "linux" {
+		return bold(opencodeBrewInstall) + " or " + bold(providerpkg.OpenCode2MiseInstall)
+	}
 	return bold(opencodeBrewInstall) + " or " + bold(opencodeNpmInstall)
 }
 
@@ -522,7 +537,7 @@ func opencodePlatform() bool { return installGOOS == "darwin" || installGOOS == 
 const opencodeOffPlatform = "opencode 2 runs only on macOS and Linux"
 
 // opencodeInstallCommand is how this machine gets opencode 2: Homebrew, else
-// pnpm or npm, pinned so it cannot install an untested major. It is "" with
+// mise on Linux, pnpm or npm, pinned so it cannot install an untested major. It is "" with
 // none of them, and on a platform other than macOS and Linux, where opencode 2
 // does not run under cplt.
 // opencodeSetupCommand is the install command the first run offers.
@@ -535,6 +550,11 @@ func opencodeInstallCommand() string {
 	}
 	if _, err := exec.LookPath("brew"); err == nil {
 		return opencodeBrewInstall
+	}
+	// An npm install sits inside one Node version, and is gone from PATH when
+	// a version manager updates Node (#3861).
+	if _, err := exec.LookPath("mise"); err == nil && installGOOS == "linux" {
+		return providerpkg.OpenCode2MiseInstall
 	}
 	if _, err := exec.LookPath("pnpm"); err == nil {
 		// Corepack can provide pnpm before its global bin directory is set up.
