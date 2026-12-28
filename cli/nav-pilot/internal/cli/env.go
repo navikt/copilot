@@ -25,9 +25,6 @@ func cmdEnv() error {
 		return nil
 	}
 
-	fmt.Fprintf(os.Stderr, "# nav-pilot env — Copilot CLI integration (%d instructions)\n", len(matches))
-	fmt.Fprintf(os.Stderr, "# Add to your shell profile: eval \"$(nav-pilot env)\"\n")
-
 	// The instructions directory itself, not ~/.copilot: Copilot searches it
 	// recursively, and ~/.copilot/session-state is full of other sessions'
 	// worktrees and their instructions. Merged with any existing value.

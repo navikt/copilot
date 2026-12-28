@@ -5,6 +5,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 ## 2026-12-28
 
 - På Linux anbefaler nav-pilot nå mise i stedet for npm når OpenCode skal installeres eller oppgraderes fra versjon 1. Installert med npm hører OpenCode til én Node-versjon og kan forsvinne når Node oppdateres. Homebrew går fortsatt først, og uten mise brukes pnpm eller npm som før. Har du allerede en OpenCode som virker, trenger du ikke gjøre noe (#3861).
+- `nav-pilot env` skriver ikke lenger to kommentarlinjer til terminalen når alt er i orden. De dukket opp i hver nye terminal for alle som har `eval "$(nav-pilot env)"` i skallprofilen (#3858).
 
 ## 2026-12-27
 

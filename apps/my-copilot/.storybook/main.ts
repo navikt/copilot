@@ -8,6 +8,19 @@ const config: StorybookConfig = {
     options: {},
   },
   staticDirs: ["../public"],
+  storySorts: [
+    {
+      order: [
+        "Storybook",
+        "Foundations",
+        "News",
+        "Customization",
+        "Statistikk",
+        "Video",
+        ["Dokumentasjon", "Primitives", "Patterns", "Pages"],
+      ],
+    },
+  ],
 };
 
 export default config;
