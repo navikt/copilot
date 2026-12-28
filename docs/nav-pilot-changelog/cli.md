@@ -5,6 +5,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 ## 2026-12-28
 
 - GitHub har faset ut Gemini 3.8 Flash, Kimi K3 og MAI-Code-1.1-Flash. Er en av dem modellen din, starter nav-pilot nå med Gemini 4 Hydrogen, Kimi K3.1 Pro eller MAI Code 2 Flash i stedet. Gemini 4 Hydrogen koster dobbelt så mye som Gemini 3.8 Flash: $1.50 inn og $7.50 ut per million tokens, mot $0.75 og $3.75. De to andre etterfølgerne koster mindre enn modellene de erstatter. Vil du bruke en annen modell, velger du den med `nav-pilot config set model <id>`. Det gjelder både `model` i konfigurasjonen, `--model` og modellen i agentfiler, i alle klienter. I terminalen får du beskjed med kommandoen som oppdaterer modellvalget. nav-pilot endrer ikke konfigurasjonen din.
+- `nav-pilot env` skriver ikke lenger to kommentarlinjer til terminalen når alt er i orden. De dukket opp i hver nye terminal for alle som har `eval "$(nav-pilot env)"` i skallprofilen (#3858).
 
 ## 2026-12-27
 
