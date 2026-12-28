@@ -155,7 +155,7 @@ func inSTWGCProcess(t *testing.T) bool {
 	if strings.Contains(godebug, setting) {
 		return true
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v") //nolint:gosec // re-runs this test binary
 	cmd.Env = append(os.Environ(), "GODEBUG="+strings.TrimPrefix(godebug+","+setting, ","))
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s", out)
