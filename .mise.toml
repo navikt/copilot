@@ -141,6 +141,10 @@ run = "sh scripts/testdata-scan.sh"
 
 # ─── Pricing ──────────────────────────────────────────────────────────────────
 
+[tasks."sync-fetch:test"]
+description = "Test that the three sync scripts retry a temporary fetch error (no network)"
+run = "node --test scripts/fetch-text.test.mjs"
+
 [tasks."pricing:check"]
 description = "Check if model pricing data is in sync with GitHub docs"
 run = "node scripts/sync-model-pricing.mjs --check"
@@ -244,7 +248,7 @@ run = """
 set -e
 python3 scripts/copilot-usage.py --selftest
 shellcheck scripts/install.sh scripts/publish-release.sh scripts/subagent-pin-canary.sh skills/*/*.sh
-bats scripts/install.bats scripts/publish-release.bats scripts/sync-pr-body.bats scripts/skill-selvutlosning-probe.bats scripts/skill-utlosning-eval.bats scripts/nav-pilot-golden.bats scripts/obs-query.bats
+bats scripts/install.bats scripts/publish-release.bats scripts/sync-pr-body.bats scripts/pricing-sync-alert.bats scripts/skill-selvutlosning-probe.bats scripts/skill-utlosning-eval.bats scripts/nav-pilot-golden.bats scripts/obs-query.bats
 """
 
 [tasks."canary:subagent-pin"]

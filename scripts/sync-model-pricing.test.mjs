@@ -84,6 +84,7 @@ test("pricing sync regenerates API metadata from the newly written catalog", (t)
   for (const script of [
     "sync-model-pricing.mjs",
     "generate-api-model-metadata.mjs",
+    "fetch-text.mjs",
   ]) {
     copyFileSync(
       new URL(script, import.meta.url),

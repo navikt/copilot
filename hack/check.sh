@@ -15,6 +15,7 @@ section skills mise run skills:lint -- -q
 section hooks mise run hooks:test
 section native-plugin mise run native-plugin:check
 section pricing mise run --continue-on-error pricing:test ::: pricing:check
+section sync-fetch mise run sync-fetch:test
 section models mise run --continue-on-error models:test ::: models:check
 section benchmark mise run benchmark:check
 section nav-pilot mise run nav-pilot:check

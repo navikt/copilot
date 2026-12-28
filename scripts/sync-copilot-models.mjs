@@ -26,6 +26,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { fetchText } from "./fetch-text.mjs";
+
 const CATALOG_URL = "https://models.dev/api.json";
 const PROVIDER_ID = "github-copilot";
 const GO_FILE = new URL(
@@ -255,17 +257,11 @@ ${retired}}
 `;
 }
 
-async function fetchCatalog() {
-  const res = await fetch(CATALOG_URL);
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${CATALOG_URL}`);
-  return res.json();
-}
-
 async function main() {
   const checkOnly = process.argv.includes("--check");
 
   console.log(`Fetching model catalog from ${CATALOG_URL} ...`);
-  const catalog = await fetchCatalog();
+  const catalog = JSON.parse(await fetchText(CATALOG_URL));
   const catalogEntries = parseCatalog(catalog);
   const table = buildTable(catalogEntries);
   const newContent = generateGo(table);

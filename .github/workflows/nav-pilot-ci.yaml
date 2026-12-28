@@ -14,6 +14,7 @@ on:
       - 'scripts/*.bats'
       - 'scripts/skill-selvutlosning-probe.sh'
       - '.github/workflows/copilot-customization-sync.yml'
+      - '.github/workflows/pricing-sync.yaml'
       - 'skills/**'
       - 'agents/**'
       - '.nav-pilot/**'
@@ -47,6 +48,7 @@ on:
       - 'scripts/*.bats'
       - 'scripts/skill-selvutlosning-probe.sh'
       - '.github/workflows/copilot-customization-sync.yml'
+      - '.github/workflows/pricing-sync.yaml'
       - 'skills/**'
       - 'agents/**'
       - '.nav-pilot/**'
@@ -200,7 +202,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Run BATS
-        run: mise exec -- bats scripts/install.bats scripts/publish-release.bats scripts/sync-pr-body.bats scripts/skill-selvutlosning-probe.bats scripts/skill-utlosning-eval.bats scripts/nav-pilot-golden.bats scripts/obs-query.bats scripts/mcp-compliance-next-version.bats cli/mcp-compliance/resolve-version.bats
+        run: mise exec -- bats scripts/install.bats scripts/publish-release.bats scripts/sync-pr-body.bats scripts/pricing-sync-alert.bats scripts/skill-selvutlosning-probe.bats scripts/skill-utlosning-eval.bats scripts/nav-pilot-golden.bats scripts/obs-query.bats scripts/mcp-compliance-next-version.bats cli/mcp-compliance/resolve-version.bats
 
   e2e-install:
     name: E2E test install.sh
