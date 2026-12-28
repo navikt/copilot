@@ -703,7 +703,8 @@ const OpenCode2MiseInstall = "mise x node@24 -- mise use -g opencode@" + OpenCod
 func OpenCode2InstallHint() string {
 	path, _ := exec.LookPath("opencode")
 	resolved, _ := filepath.EvalSymlinks(path)
-	if domain.PkgOwner(path) == domain.PkgBrew {
+	shim := filepath.Base(resolved) == "mise"
+	if !shim && domain.PkgOwner(path) == domain.PkgBrew {
 		keg := "opencode"
 		if m := brewKegPattern.FindStringSubmatch(resolved); m != nil {
 			keg = m[1]
@@ -714,10 +715,17 @@ func OpenCode2InstallHint() string {
 	if _, err := exec.LookPath("mise"); err == nil && hostOS == "linux" {
 		install = OpenCode2MiseInstall
 	}
+	tool := ""
+	if shim || strings.Contains(resolved, "/mise/installs/") {
+		tool = openCodeMiseTool(resolved, shim)
+	}
 	switch {
-	case hostOS == "linux" && strings.Contains(resolved, "/mise/installs/opencode/"):
-		return install
-	case strings.Contains(resolved, "node_modules"):
+	case tool == "opencode":
+		return OpenCode2MiseInstall
+	case tool != "" && tool != "node":
+		// mise would keep putting this tool's opencode first on PATH.
+		return "mise unuse -g " + tool + " && " + install
+	case tool == "node", strings.Contains(resolved, "node_modules"):
 		// opencode-ai owns the bin link; installing over it fails with EEXIST.
 		return "npm uninstall -g opencode-ai && " + install
 	case strings.Contains(resolved, "/.opencode/bin/"):
@@ -725,6 +733,21 @@ func OpenCode2InstallHint() string {
 		return "rm ~/.opencode/bin/opencode && " + install
 	}
 	return install
+}
+
+// openCodeMiseTool is the mise tool that provides opencode, such as "node" for
+// an npm install under mise's node, or "" when mise does not say. A shim is a
+// symlink to the mise binary, which need not be on PATH itself.
+func openCodeMiseTool(resolved string, shim bool) string {
+	mise := "mise"
+	if shim {
+		mise = resolved
+	}
+	out, err := runStagedProbe(clientProbeTimeout, mise, "which", "--plugin", "opencode")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 // OpenCodeLoggedIn reports whether opencode has a GitHub Copilot credential,

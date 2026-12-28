@@ -158,6 +158,24 @@ func TestInstallOpenCodeFailures(t *testing.T) {
 	}
 }
 
+func TestOpenCodeForSetupMiseNotActivated(t *testing.T) {
+	isolatedConfig(t)
+	bin := t.TempDir()
+	if err := testhome.WriteExec(filepath.Join(bin, "mise"), "#!/bin/sh\nexit 0\n"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	prev, prevAsk := installGOOS, askInstallOpenCode
+	t.Cleanup(func() { installGOOS, askInstallOpenCode = prev, prevAsk })
+	installGOOS = "linux"
+	askInstallOpenCode = func(string) (bool, error) { return true, nil }
+	var client string
+	stdout, _ := captureRun(t, func() { client, _ = opencodeForSetup() })
+	if client != "copilot" || !strings.Contains(stdout, "activate mise (https://mise.jdx.dev/getting-started.html#activate-mise), open a new terminal, then run nav-pilot config set client opencode") || strings.Contains(stdout, "opencode is not installed") {
+		t.Errorf("client %q, output %q; want copilot and how to activate mise", client, stdout)
+	}
+}
+
 // TestOpenCodeInstallCommandOtherOS: opencode 2 runs only on macOS and Linux,
 // so elsewhere nothing is installed, even with npm on PATH.
 func TestOpenCodeInstallCommandOtherOS(t *testing.T) {

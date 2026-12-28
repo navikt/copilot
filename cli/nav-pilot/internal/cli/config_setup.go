@@ -452,6 +452,11 @@ func opencodeForSetup() (string, error) {
 		if install {
 			if err := installOpenCode(cmd); err != nil {
 				fmt.Fprintf(os.Stderr, "%s %s: %v\n", yellow("⚠"), cmd, err)
+				if errors.Is(err, errOpenCodeOffPath) && cmd == providerpkg.OpenCode2MiseInstall {
+					fmt.Printf("  mise installed opencode, but mise is not activated in this shell, so nav-pilot will use GitHub Copilot. To use opencode: activate mise (https://mise.jdx.dev/getting-started.html#activate-mise), open a new terminal, then run %s\n",
+						bold("nav-pilot config set client opencode"))
+					return "copilot", nil
+				}
 			} else {
 				fmt.Printf("  %s opencode installed\n", green("✓"))
 				return "opencode", nil
@@ -476,6 +481,8 @@ func opencodeForSetup() (string, error) {
 	return "copilot", nil
 }
 
+var errOpenCodeOffPath = errors.New("opencode is still not on PATH")
+
 // installOpenCode runs cmd, one of opencodeInstallCommand's package-manager
 // commands (fixed strings, no shell), and checks that opencode is then on PATH.
 func installOpenCode(cmd string) error {
@@ -486,7 +493,7 @@ func installOpenCode(cmd string) error {
 		return err
 	}
 	if !opencodeInstalled() {
-		return errors.New("opencode is still not on PATH")
+		return errOpenCodeOffPath
 	}
 	return nil
 }
