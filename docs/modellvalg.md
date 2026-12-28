@@ -1180,7 +1180,7 @@ med oppgaven.
 | ------------------------------------------ | ----- | ------ | ------------------------------ |
 | GPT-5.6 Sol, kampanje (utløpt 3. sep 2026) | $2.00 | $10.00 | 2,73                           |
 | Claude Sonnet 4.6                          | $3.00 | $15.00 | 4,09                           |
-| Kimi K3                                    | $3.00 | $15.00 | 4,09                           |
+| Kimi K3, siste pris (ute av prislista)     | $3.00 | $15.00 | 4,09                           |
 | GPT-5.6 Sol, listepris i dag               | $4.00 | $20.00 | 5,45                           |
 | Claude Opus 4.7 / 4.8 / 5                  | $5.00 | $25.00 | 6,82                           |
 
@@ -1204,15 +1204,28 @@ heller ikke modellen disse agentene erstatter.
 
 ### Kostnadsregelen peker ikke på Sol
 
-Regelen «når sikkerhet ikke skiller dem, avgjør kostnad» velger ikke Sol. Til
-listepris ligger Sol på 5,45 blandet, mens GPT-5.3-Codex ligger på 2,86 og Kimi
-K3 på 4,09. Begge er Powerful-modeller, og begge er billigere enn Sol. Fulgt
-bokstavelig peker regelen på en av dem, ikke på Sol.
+Regelen «når sikkerhet ikke skiller dem, avgjør kostnad» velger ikke GPT-5.6
+Sol. Til listepris ligger Sol på 5,45 blandet. Da byttet ble gjort i august
+2026, lå GPT-5.3-Codex på 2,86 og Kimi K3 på 4,09. Begge var Powerful-modeller,
+og begge var billigere enn listeprisen på Sol.
 
 Sammenlikningen med Gemini 3.1 Pro (2,91) sto her fram til 5. september 2026.
-Den modellen er borte fra GitHubs prisliste, og Google har ingen Powerful-modell
-igjen der. Konklusjonen står likevel: det finnes fortsatt billigere
-Powerful-modeller enn Sol.
+Verken den eller Kimi K3 er i GitHubs prisliste lenger. I prislista fra 22.
+desember 2026 koster GPT-5.6 Sol det samme som før, og disse Powerful-modellene
+er billigere ved 10:1:
+
+| Modell                                   | Input | Output | Blandet $/1M ved 10:1 (anslag) |
+| ---------------------------------------- | ----- | ------ | ------------------------------ |
+| MAI Code 2, kampanje t.o.m. 16. mai 2027 | $0.50 | $2.50  | 0,68                           |
+| MAI Code 2, ordinær pris                 | $1.00 | $5.00  | 1,36                           |
+| GPT-6 Sol, GPT-6.1 Sol og GPT-6.2 Sol    | $2.00 | $10.00 | 2,73                           |
+| Kimi K3.1 Pro                            | $2.00 | $10.00 | 2,73                           |
+| GPT-5.3-Codex                            | $1.75 | $14.00 | 2,86                           |
+
+Googles Powerful-modell, Gemini 4 Carbon, koster $4.00 / $20.00. Det gir 5,45,
+altså likt med GPT-5.6 Sol. Konklusjonen står: det finnes fortsatt billigere
+Powerful-modeller enn GPT-5.6 Sol. Tabellen sammenlikner bare pris og er ingen
+anbefaling.
 
 Sol er valgt fordi den er nærmeste erstatter for Opus i resonneringssjiktet.
 **Det er en vurdering, ikke en måling.** Vi har ingen tall som viser at Sol
