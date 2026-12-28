@@ -75,9 +75,9 @@ export const NAV_PILOT_MODEL_CHOICES: NavPilotModelChoice[] = [
     purpose: "Rask oppretting av Aksel-komponenter",
     primary: "Gemini 4 Neon",
     fallbacks: [],
-    summary: "Ikke målt på Aksel-komponenter. Erstatter Gemini 3.8 Flash, som GitHub har fjernet.",
+    summary: "Ikke målt på Aksel-komponenter. Overtar oppgaven etter Gemini 3.8 Flash, som GitHub har fjernet.",
     reason:
-      "Vi har ikke målt Gemini 4 Neon på å lage Aksel-komponenter. Den erstatter Gemini 3.8 Flash, som GitHub har fjernet fra Copilot. På low besto den 30 av 30 sjekker i kodesuiten 7. desember 2026 (3 oppgaver, 5 kjøringer hver), men ingen av oppgavene gjaldt Aksel. Den koster mer enn Gemini 3.8 Flash gjorde.",
+      "Vi har ikke målt Gemini 4 Neon på å lage Aksel-komponenter. Den overtar oppgaven etter Gemini 3.8 Flash, som GitHub har fjernet fra Copilot. På low besto den 30 av 30 sjekker i kodesuiten 7. desember 2026 (3 oppgaver, 5 kjøringer hver), men ingen av oppgavene gjaldt Aksel. Den koster mer enn Gemini 3.8 Flash gjorde.",
     source: "https://github.com/navikt/copilot/tree/main/docs/golden-baselines/2026-12-07-neon-vs-opus",
   },
 ];
