@@ -24,5 +24,5 @@ overrides:
   "brace-expansion@<1.1.21": "1.1.21"
   # Dependabot alert #243, #247-#250 og #344: vite; vitest tillater ^8.0.0, men pnpm løfter ikke låsen av seg selv
   "vite@<8.1.7": "8.1.7"
-  # Dependabot alert #277, #299 og #311: minimatch; fork-ts-checker-webpack-plugin@9.2 ber om ^9, men bruker bare den navngitte minimatch()-eksporten, som 11.x har
+  # Dependabot alert #277, #299 og #311: minimatch; eslint@10 og @typescript-eslint/typescript-estree@8 tillater ^11.0.5 og ^11.0.1, som også dekker sårbare 11.x-versjoner
   "minimatch@>=9.0.0 <11.0.10": "11.0.10"

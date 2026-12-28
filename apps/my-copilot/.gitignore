@@ -28,6 +28,7 @@ package-lock.json
 # production
 /build
 /storybook-static/
+/.storybook/storybook.lock
 
 # misc
 .DS_Store
