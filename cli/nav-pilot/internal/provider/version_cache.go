@@ -30,6 +30,9 @@ func binaryKey(bin string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		p = r
 	}
+	if filepath.Base(p) == "mise" {
+		return "" // a shim: the mise binary stays the same when the tool is upgraded
+	}
 	fi, err := os.Stat(p)
 	if err != nil || !fi.Mode().IsRegular() {
 		return ""
