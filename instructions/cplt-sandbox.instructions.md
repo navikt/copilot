@@ -11,5 +11,5 @@ Applies only when `$__CPLT_WRAPPED` is set. Otherwise ignore this file.
 - Never run plain `git worktree add`. It aborts mid-checkout on protected files and can land in scratch.
 - Scratch and `$TMPDIR` are deleted when the session ends. Use them for helpers only, never for worktrees or unfinished work.
 - `git clone` or `git init` inside the project fails, because cplt protects new `.git` config and hooks. For a read-only copy, clone into `$TMPDIR`. For a repo to work in, ask the user to clone it outside cplt and start a session there.
-- When cplt refuses a command, build or test, report the refusal and the fix it names, then stop. Do not retry or route around it, such as `gh api` after a refused `git push`.
+- When cplt refuses a command, build or test, use the command it suggests, or report the refusal and fix, then stop. Never route around it, e.g. `gh api` after a refused `git push`.
 - MockK and Mockito need `sandbox.allow_jvm_attach`, Gradle `sandbox.allow_localhost_any`. Only the user sets these.

@@ -4,7 +4,7 @@ Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger 
 
 ## 2026-12-28
 
-- Når cplt blokkerer en kommando, et bygg eller en test, sier agenten hva som ble stoppet og hvilken innstilling som trengs, og stopper der. Den prøver ikke igjen, og den pusher ikke via `gh api` når `git push` er avvist.
+- Når cplt blokkerer en kommando, et bygg eller en test, bruker agenten kommandoen cplt foreslår, eller sier hva som ble stoppet og hvilken løsning cplt peker på. Den prøver ikke å omgå sperren, for eksempel med `gh api` når cplt har avvist `git push`. Agenten vet også hvilke innstillinger MockK, Mockito og Gradle trenger. Bare du kan endre dem.
 
 ## 2026-12-14
 
