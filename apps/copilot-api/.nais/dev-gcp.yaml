@@ -20,3 +20,4 @@ budget_raises_open: "false"
 budget_test_users: "einarbj,MauriceLouis"
 # Seat cleanup NaisJob: "true" removes seats, anything else is a dry run.
 seat_cleanup_remove: "false"
+seat_cleanup_schedule: "0 0 31 2 *"
