@@ -627,6 +627,10 @@ func buildLeanAGENTSmd(globalSections []InstructionSection, refs []InstructionRe
 		}
 		buf.WriteString("## " + s.Name + "\n\n")
 		body := strings.TrimSpace(string(s.Body))
+		// The file's own title repeats the section heading above.
+		if title, rest, _ := strings.Cut(body, "\n"); strings.EqualFold(strings.TrimSpace(title), "# "+s.Name) {
+			body = strings.TrimSpace(rest)
+		}
 		buf.WriteString(body)
 		buf.WriteByte('\n')
 	}
@@ -636,7 +640,6 @@ func buildLeanAGENTSmd(globalSections []InstructionSection, refs []InstructionRe
 			buf.WriteString("\n---\n\n")
 		}
 		buf.WriteString("## Context Loading\n\n")
-		buf.WriteString("Load instruction files on a **need-to-know basis** only — do not preemptively load all references.\n")
 		buf.WriteString("Use the Read tool to load the relevant file when about to write or review matching code:\n\n")
 		for _, ref := range refs {
 			// The description is what tells the model when a file matters,

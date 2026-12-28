@@ -1,6 +1,6 @@
 ---
 name: Database Migration Standards
-description: "Standarder for databasemigrasjoner med Flyway (db/migration) og Go-migreringer (migrations): navnekonvensjoner, sikre endringer og idempotente skript."
+description: "Standarder for databasemigrasjoner med Flyway og Go-migreringer: navnekonvensjoner, sikre endringer og idempotente skript."
 applyTo: "**/db/migration/**,**/migrations/**/*.sql"
 ---
 

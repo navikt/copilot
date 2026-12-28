@@ -252,7 +252,7 @@
         "migrations"
       ],
       "filePath": "instructions/database.instructions.md",
-      "contentHash": "1f455c63cab6c85282aa08eb9af08391f5e88f657b1d403eebd47305535c4dfd",
+      "contentHash": "dc7f50e8d664e640e410f6af06375827fcaa99460d74ee961a9997cc9ef4d814",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/database.instructions.md"
     },
@@ -262,7 +262,7 @@
       "displayName": "Bevisst KI-bruk",
       "description": "Regler for bevisst KI-bruk som alltid gjelder: lære eller gjøre og risiko for hver del av planen, kontrollspørsmål, spør før full delegering. Hele rammeverket ligger i deliberate-ai-use-skillen",
       "filePath": "instructions/deliberate-ai-use.instructions.md",
-      "contentHash": "a0f816ce098e9c6efb269b53e7857ca4445f9c39b069eb11d8ae31b23295c51f",
+      "contentHash": "4111c9c245d84564e4672f23ba349d28ba88dbaea364b35a007a91f722726465",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md"
     },
@@ -362,7 +362,7 @@
       "displayName": "Output Style",
       "description": "Felles skriveregler for output: lengde, tetthet, tegnsetting og presedens over bevisst KI-bruk. Ordlistene over KI-markører ligger i klarsprak-skillen.",
       "filePath": "instructions/output-style.instructions.md",
-      "contentHash": "02de78cdde7bbc37ca09c1d64cd7620ccdd228ebf51bf69f501e9a390020d245",
+      "contentHash": "6cddf177344976fa415495feb440769d5b1d386baa7d5ecadbc9a8efc9f63961",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/output-style.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/output-style.instructions.md"
     },
@@ -411,7 +411,7 @@
         "vulnerability"
       ],
       "filePath": "instructions/security-owasp.instructions.md",
-      "contentHash": "2b46ac936bb39bc5b04cdc474dd7038df4d637eb0a98548176a4dedd8fbc0dba",
+      "contentHash": "d635a962f2495c1c0ec1ff4ee4941696dd106bb11bec23d6ce93e2ebb6219a4b",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/security-owasp.instructions.md"
     },
@@ -426,7 +426,7 @@
         "backend"
       ],
       "filePath": "instructions/testing-kotlin.instructions.md",
-      "contentHash": "d892b1c1280eab35cff6821aefffa6ac5eeed857ce6b45184d5a121068a6e137",
+      "contentHash": "6cbb67b6f26aac5a725eec59b9ec6d5dd622348ec483b01ea8490adad382edc8",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-kotlin.instructions.md"
     },
@@ -442,7 +442,7 @@
         "quality"
       ],
       "filePath": "instructions/testing-typescript.instructions.md",
-      "contentHash": "257ccf9c1d34e1f286cbae008e1eb1588628c13c9d08645d58f530110277a114",
+      "contentHash": "bf18c1c4bd9356feea307ff2c8a93f54f2502c692f298ea8e4cbcba9fa805ae0",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md"
     },
@@ -457,7 +457,7 @@
         "backend"
       ],
       "filePath": "instructions/testing.instructions.md",
-      "contentHash": "925032d6de1e3ed96636b8bfa2dcac249b156d68786cd63f39c66cdbcf7f5bc4",
+      "contentHash": "b0d39acb7dcef3ce8a9106f88f210e0c8347cac1a6967471eff5568e2e354076",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing.instructions.md"
     }
