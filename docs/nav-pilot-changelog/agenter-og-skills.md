@@ -2,6 +2,10 @@
 
 Endringer i agenter, skills, instruksjoner, prompts og samlinger, med målinger av agentoppsettet.
 
+## 2026-12-28
+
+- Når cplt blokkerer en kommando, et bygg eller en test, bruker agenten kommandoen cplt foreslår, eller sier hva som ble stoppet og hvilken løsning cplt peker på. Den prøver ikke å omgå sperren, for eksempel med `gh api` når cplt har avvist `git push`. Agenten vet også hvilke innstillinger MockK, Mockito og Gradle trenger. Bare du kan endre dem.
+
 ## 2026-12-14
 
 - `/security-triage` tar med vurderte Nais-funn fra første oppslag. Rapporten skiller tidligere vurderinger fra bevis på at et funn er rettet.

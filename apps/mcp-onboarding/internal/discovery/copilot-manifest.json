@@ -237,7 +237,7 @@
       "displayName": "cplt-sandkasse",
       "description": "Regler for agenter som kjører i cplt: worktrees via cplt worktree add, ikke arbeid i scratch, ikke omgå avslag.",
       "filePath": "instructions/cplt-sandbox.instructions.md",
-      "contentHash": "1bdc91c4acca0f19cc35eb8d77ab618276c31b3a98c10654284c003ac3517fb6",
+      "contentHash": "a8eb1a5f7fcf2916afc7be023b3cd2b91e078c84d6d01d9cd1747cf905363d98",
       "installUrl": "vscode:chat-instructions/install?url=https://raw.githubusercontent.com/navikt/copilot/main/instructions/cplt-sandbox.instructions.md",
       "rawUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/cplt-sandbox.instructions.md"
     },
