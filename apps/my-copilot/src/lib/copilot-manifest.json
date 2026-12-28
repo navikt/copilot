@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-28T21:40:31.808Z",
+  "generatedAt": "2026-12-28T22:18:56.724Z",
   "items": [
     {
       "id": "accessibility-agent",
@@ -447,7 +447,7 @@
       "filePath": ".github/instructions/cplt-sandbox.instructions.md",
       "repoPath": "instructions/cplt-sandbox.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/cplt-sandbox.instructions.md",
-      "contentHash": "a8eb1a5f7fcf2916afc7be023b3cd2b91e078c84d6d01d9cd1747cf905363d98",
+      "contentHash": "3f481cf344f74f018316ff01e0d0e8685f4fdd1369bbf5de1747cdb12aea5ef3",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fcplt-sandbox.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fcplt-sandbox.instructions.md",
       "applyTo": "**",
@@ -479,7 +479,7 @@
       "filePath": ".github/instructions/deliberate-ai-use.instructions.md",
       "repoPath": "instructions/deliberate-ai-use.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/deliberate-ai-use.instructions.md",
-      "contentHash": "4111c9c245d84564e4672f23ba349d28ba88dbaea364b35a007a91f722726465",
+      "contentHash": "03521fdce4bba50e132268d20a01b7757abefaa135e4405f6d550e9e39965859",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdeliberate-ai-use.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Fdeliberate-ai-use.instructions.md",
       "applyTo": "**",
@@ -694,7 +694,7 @@
       "filePath": ".github/instructions/testing-typescript.instructions.md",
       "repoPath": "instructions/testing-typescript.instructions.md",
       "rawGitHubUrl": "https://raw.githubusercontent.com/navikt/copilot/main/instructions/testing-typescript.instructions.md",
-      "contentHash": "bf18c1c4bd9356feea307ff2c8a93f54f2502c692f298ea8e4cbcba9fa805ae0",
+      "contentHash": "bbe239cf6fb77e459d8799314545041252d282fc67e488b93b9e992154c5ac10",
       "installUrl": "/install/instructions?url=vscode%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "insidersInstallUrl": "/install/instructions?url=vscode-insiders%3Achat-instructions%2Finstall%3Furl%3Dhttps%3A%2F%2Fraw.githubusercontent.com%2Fnavikt%2Fcopilot%2Fmain%2Finstructions%2Ftesting-typescript.instructions.md",
       "applyTo": "**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"

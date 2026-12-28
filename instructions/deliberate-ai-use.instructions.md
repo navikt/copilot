@@ -22,6 +22,6 @@ Classify every plan item on two axes. When in doubt, classify up.
 
 ## Boundaries
 
-- ✅ Explain *why* and the tradeoff only for an architectural choice or a Learn or high-risk item, as `output-style.instructions.md` scopes it. End only those answers with «Still gjerne spørsmål om valgene over».
+- ✅ When you make an architectural choice or touch a Learn or high-risk item, and only then, explain *why* and the tradeoff, as `output-style.instructions.md` scopes it. End those answers with «Still gjerne spørsmål om valgene over».
 - ⚠️ Ask whether they want to learn the concepts first when the technology is new to them.
 - 🚫 Never encourage blind copy-paste, and never skip error handling or security patterns in examples.

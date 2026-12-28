@@ -1,6 +1,6 @@
 ---
 name: TypeScript Testing
-description: "Testmønstre for TypeScript: mocking, async og React-komponenttesting (Vitest, Testing Library)."
+description: "Testmønstre for TypeScript: mocking, async og React-komponenttesting (eksempler i Vitest og Testing Library)."
 applyTo: "**/*.test.ts,**/*.test.tsx,**/*.spec.ts,**/*.spec.tsx"
 ---
 
