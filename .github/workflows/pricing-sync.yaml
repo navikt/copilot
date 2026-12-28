@@ -353,7 +353,8 @@ jobs:
   # sat behind main until someone noticed. So: arm auto-merge on every open
   # sync PR (the merge queue takes it once required checks pass), open or
   # update an `observability` issue when a job failed, and when a sync PR has
-  # been open for more than a day.
+  # been open for more than a day. It closes that issue when all three jobs
+  # succeeded and no sync PR is that old.
   #
   # Slack is not used: no Actions secret for a webhook exists in this repo. To
   # post to #github-copilot-alerts, add a secret and one `curl` step here.
@@ -391,34 +392,53 @@ jobs:
             gh pr merge "$n" --auto || echo "::warning::Could not arm auto-merge on #$n"
           done
 
-      - name: Open or update an alert issue
+      # scripts/pricing-sync-alert.bats runs the script between the markers.
+      - name: Open, update or close the alert issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # alert-script-start
           set -euo pipefail
           body="$RUNNER_TEMP/alert.md"
+          lookup_failed=""
           : > "$body"
           case " $RESULTS " in
             *" failure "*|*" cancelled "*) echo "A model sync job failed: $RUN_URL" >> "$body" ;;
           esac
           for b in chore/model-pricing-sync chore/model-picker-sync chore/local-models-sync; do
             export b
-            line=$(gh pr list --head "$b" --state open --json number,createdAt \
-              --jq '.[] | select((now - (.createdAt | fromdateiso8601)) > 86400) | "Sync PR #\(.number) (\($ENV.b)) has been open for more than 24 hours."' 2>/dev/null || true)
+            if ! line=$(gh pr list --head "$b" --state open --json number,createdAt \
+              --jq '.[] | select((now - (.createdAt | fromdateiso8601)) > 86400) | "Sync PR #\(.number) (\($ENV.b)) has been open for more than 24 hours."'); then
+              echo "::warning::Could not look up sync PRs on $b"
+              lookup_failed=1
+              continue
+            fi
             [ -z "$line" ] || echo "$line" >> "$body"
           done
-          [ -s "$body" ] || exit 0
+          # Only three times "success" counts: skipped, cancelled or a failed
+          # lookup means we do not know, so an open alert stays open.
+          if [ ! -s "$body" ] && { [ "$RESULTS" != "success success success" ] || [ -n "$lookup_failed" ]; }; then
+            echo "Nothing to report, but not every check gave an answer ($RESULTS). Leaving any open alert as it is."
+            exit 0
+          fi
+          export title="Synk av modeller og priser trenger oppmerksomhet"
+          n=$(gh issue list --label observability --state open --search "$title in:title" --json number,title,author \
+            --jq '[.[] | select(.title == $ENV.title and .author.login == "app/github-actions")][0].number // empty')
+          if [ ! -s "$body" ]; then
+            [ -n "$n" ] || exit 0
+            gh issue close "$n" --comment "Alle tre sjekkene er grønne, og ingen synk-PR er eldre enn ett døgn. Lukker varselet. [Workflow-kjøring]($RUN_URL)"
+            exit 0
+          fi
           gh label create observability --force >/dev/null 2>&1 || true
-          title="Synk av modeller og priser trenger oppmerksomhet"
-          n=$(gh issue list --label observability --state open --search "$title in:title" --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then
             gh issue comment "$n" --body-file "$body"
           else
             gh issue create --title "$title" --label observability --body-file "$body"
           fi
+          # alert-script-end
 
       - name: Open or update issues for expired promotions
         env:

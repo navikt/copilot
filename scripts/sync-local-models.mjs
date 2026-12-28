@@ -29,6 +29,7 @@ import {
   buildReports,
   buildTable,
 } from "../apps/my-copilot/src/lib/local-models-manifest.ts";
+import { fetchText } from "./fetch-text.mjs";
 
 const OUT_FILE = new URL(
   "../apps/my-copilot/src/lib/local-models.json",
@@ -42,11 +43,9 @@ function render(table) {
 async function main() {
   const checkOnly = process.argv.includes("--check");
   const [manifest, capabilities, reports] = await Promise.all(
-    [MANIFEST_URL, CAPABILITIES_URL, REPORTS_URL].map(async (url) => {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-      return res.json();
-    }),
+    [MANIFEST_URL, CAPABILITIES_URL, REPORTS_URL].map(async (url) =>
+      JSON.parse(await fetchText(url)),
+    ),
   );
   const next = render({
     ...buildTable(manifest, capabilities),

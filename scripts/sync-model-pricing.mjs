@@ -52,13 +52,9 @@ import { execFileSync } from "node:child_process";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// --- Fetch and parse ---
+import { fetchText } from "./fetch-text.mjs";
 
-async function fetchPricingPage() {
-  const res = await fetch(PRICING_URL);
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching pricing page`);
-  return res.text();
-}
+// --- Parse ---
 
 /**
  * Parse HTML tables into structured pricing data.
@@ -472,7 +468,7 @@ async function main() {
   const checkOnly = process.argv.includes("--check");
 
   console.log("Fetching pricing data from GitHub docs...");
-  const html = await fetchPricingPage();
+  const html = await fetchText(PRICING_URL);
   const models = parsePricingTables(html);
 
   const targetPath = fileURLToPath(TARGET_FILE);
