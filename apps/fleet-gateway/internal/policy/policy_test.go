@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -100,19 +102,11 @@ func TestExtractJSONRPCAudit_BatchNameCannotForgeEntries(t *testing.T) {
 // for a filled 16 MiB slice at -cpu 1). The bound it guards is what the scan
 // keeps reachable; the retained-buffer control below proves it sees that.
 //
-// Objects allocated while a GC is marking count as live for that cycle, so a
-// busy machine can still add floating garbage to one run. That error only
-// ever adds, while what f retains shows in every run, so the minimum of three
-// runs is the estimate.
+// Objects allocated while a GC is marking count as live for that cycle, and on
+// a busy machine marking lags far behind the allocating scan: the same scan
+// that retains nothing has read +18 MiB. So it must run under inSTWGCProcess,
+// where nothing allocates during marking and every reading is exact.
 func peakLiveHeap(f func()) uint64 {
-	m := peakLiveHeapOnce(f)
-	for range 2 {
-		m = min(m, peakLiveHeapOnce(f))
-	}
-	return m
-}
-
-func peakLiveHeapOnce(f func()) uint64 {
 	defer debug.SetGCPercent(debug.SetGCPercent(1))
 	sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 	read := func() uint64 { metrics.Read(sample); return sample[0].Value.Uint64() }
@@ -151,7 +145,30 @@ func peakLiveHeapOnce(f func()) uint64 {
 	return 0
 }
 
+// inSTWGCProcess reports whether this process marks with the world stopped.
+// If not, it runs the calling test in one that does and reports its result:
+// the runtime reads gcstoptheworld only at start.
+func inSTWGCProcess(t *testing.T) bool {
+	t.Helper()
+	const setting = "gcstoptheworld=1"
+	godebug := os.Getenv("GODEBUG")
+	if strings.Contains(godebug, setting) {
+		return true
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v") //nolint:gosec // re-runs this test binary
+	cmd.Env = append(os.Environ(), "GODEBUG="+strings.TrimPrefix(godebug+","+setting, ","))
+	out, err := cmd.CombinedOutput()
+	t.Logf("%s", out)
+	if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Errorf("run with %s: %v", setting, err)
+	}
+	return false
+}
+
 func TestExtractJSONRPCAudit_BoundedHeap(t *testing.T) {
+	if !inSTWGCProcess(t) {
+		return
+	}
 	fill := func(open, member, sep, end string) []byte {
 		n := (maxMCPRequestBodyBytes - len(open) - len(end)) / (len(member) + len(sep))
 		return []byte(open + strings.Repeat(member+sep, n-1) + member + end)
@@ -194,15 +211,13 @@ func TestExtractJSONRPCAudit_BoundedHeap(t *testing.T) {
 	}
 	// Control: one 16 MiB buffer that is still reachable when f returns must
 	// read over 8 MiB, so a single large retained allocation is not missed.
-	// Each run keeps its own buffer: reusing one variable left the previous
-	// run's buffer in the next run's baseline, so min-of-3 read +0.0 MiB.
-	var kept [][]byte
+	var kept []byte
 	if big := peakLiveHeap(func() {
 		buf := make([]byte, 16<<20)
 		for i := range buf {
 			buf[i] = 1
 		}
-		kept = append(kept, buf)
+		kept = buf
 	}); big <= 8<<20 {
 		t.Errorf("control: retained 16 MiB buffer read +%.1f MiB, want > 8 MiB", float64(big)/(1<<20))
 	}

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/navikt/copilot/fleet-gateway-runtime/internal/vertexproxy"
@@ -733,52 +734,55 @@ func (a *scriptedAuthz) Revalidate(ctx context.Context, _ vertexproxy.Grant) err
 }
 
 // runWatch starts watch on a live lease with scaled timings and returns when ctx was cancelled (zero: not within d).
-func runWatch(t *testing.T, delay func() time.Duration, d time.Duration) (start time.Time, cancelled time.Duration) {
+// It runs on synctest's fake clock: on the real one a wake-up 10 ms late on a busy machine is a missed deadline.
+func runWatch(t *testing.T, delay func() time.Duration, d time.Duration) (cancelled time.Duration) {
 	t.Helper()
-	fastRevalidate(t)
-	a := &scriptedAuthz{delay: delay}
-	gr, _ := a.Authorize(context.Background(), vertexproxy.Actor{}, "")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var streaming atomic.Bool
-	start = time.Now()
-	stop := watch(ctx, cancel, a, gr, start, nil, &streaming)
-	defer stop()
-	select {
-	case <-ctx.Done():
-		return start, time.Since(start)
-	case <-time.After(d):
-		return start, 0
-	}
+	synctest.Test(t, func(t *testing.T) {
+		fastRevalidate(t)
+		a := &scriptedAuthz{delay: delay}
+		gr, _ := a.Authorize(context.Background(), vertexproxy.Actor{}, "")
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var streaming atomic.Bool
+		start := time.Now()
+		stop := watch(ctx, cancel, a, gr, start, nil, &streaming)
+		defer stop()
+		select {
+		case <-ctx.Done():
+			cancelled = time.Since(start)
+		case <-time.After(d):
+		}
+	})
+	return cancelled
 }
 
 // Guard: healthy revalidations answering in 35-40 ms (lookups every 50 ms) never cancel. A schedule that counts from the
 // previous answer, not from a fixed start, drifts past the 100 ms window and fails this.
 func TestWatchJitteredHealthyKeepsStream(t *testing.T) {
 	var n atomic.Int32
-	_, c := runWatch(t, func() time.Duration { return time.Duration(35+5*(n.Add(1)%2)) * time.Millisecond }, 1500*time.Millisecond)
+	c := runWatch(t, func() time.Duration { return time.Duration(35+5*(n.Add(1)%2)) * time.Millisecond }, 1500*time.Millisecond)
 	if c != 0 {
 		t.Errorf("cancelled after %s", c)
 	}
 }
 
-// Guard: the freshness deadline is enforced on time. A lookup that never answers cancels at 100 ms (one
-// interval), within a tight bound; polling or a missing timer misses it.
+// Guard: the freshness deadline is enforced on time. A lookup that never answers cancels at exactly 100 ms
+// (one interval); polling or a missing timer misses it.
 func TestWatchDeadlineTight(t *testing.T) {
-	_, c := runWatch(t, func() time.Duration { return time.Hour }, 2*time.Second)
-	if c < 95*time.Millisecond || c > 150*time.Millisecond {
-		t.Errorf("cancelled after %s, want about 100 ms", c)
+	c := runWatch(t, func() time.Duration { return time.Hour }, 2*time.Second)
+	if c != 100*time.Millisecond {
+		t.Errorf("cancelled after %s, want 100 ms", c)
 	}
 }
 
 // Guard: a success that arrives after the deadline cancels; it does not refresh a stale call.
 func TestWatchLateSuccessCancels(t *testing.T) {
-	_, c := runWatch(t, func() time.Duration { return 30 * time.Millisecond }, time.Second)
+	c := runWatch(t, func() time.Duration { return 30 * time.Millisecond }, time.Second)
 	if c != 0 {
 		t.Fatalf("on-time answers cancelled after %s", c)
 	}
-	_, c = runWatch(t, func() time.Duration { return 70 * time.Millisecond }, time.Second)
-	if c == 0 || c > 150*time.Millisecond {
-		t.Errorf("late answer: cancelled after %s", c)
+	c = runWatch(t, func() time.Duration { return 70 * time.Millisecond }, time.Second)
+	if c != 100*time.Millisecond {
+		t.Errorf("late answer: cancelled after %s, want 100 ms", c)
 	}
 }
