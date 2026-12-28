@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { TerminalIcon, MonitorIcon } from "@navikt/aksel-icons";
 import {
   InteractiveSetupWizard,

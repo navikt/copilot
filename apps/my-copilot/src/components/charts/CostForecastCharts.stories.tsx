@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from "@storybook/nextjs";
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Box } from "@navikt/ds-react";
 import { CostForecastCharts } from "./CostForecastCharts";
 import type { AdminMonth, CostForecast } from "@/lib/types";
