@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-29
+
+- [TELEMETRY.md](../../cli/nav-pilot/TELEMETRY.md) sa at telemetrien ville bli obligatorisk eller slått av når piloten er over i Q4 2026. Det stemmer ikke lenger. Telemetrien blir fortsatt på som standard, og du kan fortsatt slå den av med `DO_NOT_TRACK=1` eller `NAV_PILOT_TELEMETRY_ENABLED=false`. Det er ikke satt noen dato for når piloten er over, og nav-pilot oppfører seg som før (#3144).
+
 ## 2026-12-28
 
 - GitHub har faset ut Gemini 3.8 Flash, Kimi K3 og MAI-Code-1.1-Flash. Er en av dem modellen din, starter nav-pilot nå med Gemini 4 Hydrogen, Kimi K3.1 Pro eller MAI Code 2 Flash i stedet. Gemini 4 Hydrogen koster dobbelt så mye som Gemini 3.8 Flash: $1.50 inn og $7.50 ut per million tokens, mot kampanjeprisen $0.75 og $3.75. De to andre etterfølgerne koster mindre enn modellene de erstatter. Vil du bruke en annen modell, velger du den med `nav-pilot config set model <id>`. Det gjelder både `model` i konfigurasjonen, `--model` og modellen i agentfiler, i alle klienter. Har du valgt modellen selv, med `model` eller `--model`, får du beskjed i terminalen med kommandoen som oppdaterer valget. nav-pilot endrer ikke konfigurasjonen din.
