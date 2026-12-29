@@ -31,11 +31,11 @@ const VERDICTS: Verdict[] = [
   {
     task: "Mekanisk endring i flere filer",
     verdict:
-      "Blir i skyen. Målingene holdt kvalitetsgrensen (35 av 35), men vi bestemte 23. oktober 2026 at skymodellen gjør dette selv",
+      "Delegeres ikke. Målingene holdt kvalitetsgrensen (35 av 35), men vi bestemte 23. oktober 2026 at skymodellen gjør dette selv",
   },
   {
     task: "Endre én fil",
-    verdict: "Godkjent for delegering. Modellen for 64 GB er også godkjent som hovedagent",
+    verdict: "Godkjent for delegering",
   },
   {
     task: "Lage en ny fil",
@@ -51,7 +51,7 @@ const VERDICTS: Verdict[] = [
   },
   {
     task: "Svare på spørsmål om kodebasen",
-    verdict: "Ikke godkjent for delegering. Modellen for 64 GB og Qwen3.8-27B-OptiQ er godkjent som hovedagent",
+    verdict: "Ikke godkjent for delegering",
   },
   { task: "Feilsøke og rette en feil", verdict: "Målt, men ingen modell er godkjent ennå" },
   { task: "decide: forklarer commit-meldingen hvorfor?", verdict: "Varsler i commit-hooken" },
@@ -192,16 +192,12 @@ export default function LokalModellForklaring() {
               ).
             </li>
             <li>
-              Qwen 3.8-modellene og modellen for 64 GB er ikke godkjent for delegering. Med dem stoppes ingenting.
-              Modellen for 64 GB er godkjent for svar om kode og endringer i én fil når den selv er hovedagent: 96 av 96
-              og 124 av 128. Qwen3.8-27B-OptiQ er godkjent for svar om kode som hovedagent: 33 av 33 (
-              <a
-                href="https://github.com/navikt/mlx-workspace/blob/main/manifest/capabilities.json"
-                className={linkClass}
-              >
-                manifestet etter målingene 12. oktober 2026
+              De valgfrie modellene for Macer med 64 GB er ikke godkjent for delegering. Med dem stoppes ingenting. Hva
+              de er godkjent for når de selv er hovedagent, står i{" "}
+              <a href="#malte-grenser" className={linkClass}>
+                tabellen under
               </a>
-              ).
+              .
             </li>
             <li>
               En modell på egen LLM-server er ikke målt. Hovedagenten får beskjed om ikke å sende den noe, og ingenting
@@ -226,7 +222,7 @@ export default function LokalModellForklaring() {
           </BodyLong>
           <ScrollRegion label="Tabell: hva den lokale modellen klarer">
             <Table size="small" className="table-stack w-full" role="table">
-              <HeaderRow stack cells={["Oppgave", "Vurdering"]} />
+              <HeaderRow stack cells={["Oppgave", "Delegering og decide"]} />
               <TableBody role="rowgroup">
                 {VERDICTS.map((v) => (
                   <TableRow role="row" key={v.task}>

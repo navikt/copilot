@@ -140,7 +140,7 @@ nav-pilot config set model <id>       # velg modell`}
           </BodyLong>
           <CodeBlock compact>
             {`nav-pilot alpha local models
-nav-pilot alpha local use qwen3.8-27b-optiq-4bit
+nav-pilot alpha local use qwen3.6-35b-a3b-8bit   # krever 64 GB minne
 nav-pilot alpha local init      # laster ned vektene hvis de mangler, og starter
 nav-pilot alpha local restart   # hvis serveren allerede kjører en annen modell`}
           </CodeBlock>
@@ -164,6 +164,15 @@ nav-pilot alpha local restart   # hvis serveren allerede kjører en annen modell
             <code className={code}>purge</code> fjerner Python-miljøet, den valgte modellen og modeller manifestet har
             erstattet. <code className={code}>purge --all</code> fjerner alle. Ingenting slettes før du legger til{" "}
             <code className={code}>--yes</code>.
+          </BodyLong>
+          <BodyLong>
+            Qwen3.8-27B ble tatt ut av manifestet 12. desember 2026. Hadde du valgt den, bruker nav-pilot
+            standardmodellen og sier fra når du kjører <code className={code}>init</code> eller{" "}
+            <code className={code}>start</code>. Velg en annen med <code className={code}>use</code>.{" "}
+            <code className={code}>purge</code> fjerner ikke lenger vektene til Qwen3.8-27B. Slett dem selv: mappene som
+            begynner med <code className={code}>models--mlx-community--Qwen3.8-27B</code> i{" "}
+            <code className={code}>~/.cache/huggingface/hub</code>, eller i <code className={code}>hub</code> under{" "}
+            <code className={code}>HF_HOME</code> hvis du har satt den.
           </BodyLong>
           <LinkableHeading id="modell-64-gb" size="small" level="3">
             Større modell for Macer med 64 GB

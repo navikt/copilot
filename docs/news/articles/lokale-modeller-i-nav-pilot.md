@@ -13,6 +13,8 @@ tags:
   - alpha
 ---
 
+> **Oppdatert 29. desember 2026:** nav-pilot tilbyr ikke lenger Qwen3.8-27B. Kommandoene som velger den, virker ikke lenger. Resten av teksten er slik den var da den ble skrevet. Se [modellene du kan velge](/nav-pilot/referanse#lokale-modeller).
+
 **Siste tall:** Tallene under er fra da saken ble skrevet. Oppdaterte målinger står på [Lokale modeller](/innsikt/lokale-modeller#godkjent-for).
 
 Med `nav-pilot alpha local` kan du kjøre en modell fra Qwen-familien på din egen maskin. Vi prøver lokal delegering for å redusere credit-forbruket, men labmålingene viser at det ikke lønner seg på alle oppgaver.

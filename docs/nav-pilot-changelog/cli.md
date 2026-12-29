@@ -4,6 +4,7 @@ Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integ
 
 ## 2026-12-29
 
+- De lokale modellene `qwen3.8-27b-optiq-4bit` og `qwen3.8-27b-8bit-mlx` er tatt ut, også av modellista som følger med nav-pilot. Har du valgt en av dem, bruker nav-pilot standardmodellen og sier fra når du kjører `nav-pilot alpha local init` eller `start`. Konfigurasjonen din endres ikke. Velg en annen modell med `nav-pilot alpha local use <key>`. Er vektene til den nye modellen ikke lastet ned, kjører du `nav-pilot alpha local init` etterpå. `nav-pilot alpha local purge` fjerner ikke vektene til de gamle modellene. Slett selv mappene som begynner med `models--mlx-community--Qwen3.8-27B` i `~/.cache/huggingface/hub`, eller i `hub` under `HF_HOME` hvis du har satt den (#3935).
 - [TELEMETRY.md](../../cli/nav-pilot/TELEMETRY.md) sa at telemetrien ville bli obligatorisk eller slått av når piloten er over i Q4 2026. Det stemmer ikke lenger. Telemetrien blir fortsatt på som standard, og du kan fortsatt slå den av med `DO_NOT_TRACK=1` eller `NAV_PILOT_TELEMETRY_ENABLED=false`. Det er ikke satt noen dato for når piloten er over, og nav-pilot oppfører seg som før (#3144).
 
 ## 2026-12-28

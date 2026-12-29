@@ -486,7 +486,7 @@ client = "copilot"
 # local-model manifest calls its default. This is not the session model: the
 # model key picks that, and the two are set independently.
 # Default: unset
-# local_model = "mlx-community/Qwen3.8-27B-4bit"
+# local_model = "mlx-community/Qwen3.6-35B-A3B-8bit"
 
 # Your own OpenAI-compatible server instead of the managed one: Ollama,
 # llama-server, LM Studio or vLLM (alpha, unsupported, unmeasured). nav-pilot

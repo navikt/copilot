@@ -146,15 +146,15 @@ func listModels(ctx context.Context, base string, timeout time.Duration) ([]stri
 	return ids, strings.HasPrefix(resp.Header.Get("Server"), "BaseHTTP/"), nil
 }
 
-// knownGood maps model names to the models nav-pilot's own manifest runs,
-// best first. A name matches when it contains every part, case-insensitively,
+// knownGood maps model names to the models nav-pilot's own manifest runs or
+// ran, best first. A name matches when it contains every part, case-insensitively,
 // so an Ollama tag (qwen3.6:35b), a GGUF file name and an HF repo all do.
 var knownGood = []struct {
 	Match *regexp.Regexp
 	Why   string
 }{
 	{regexp.MustCompile(`qwen3\.6.*(^|[^0-9])35b`), "Qwen3.6-35B-A3B, the model nav-pilot's own MLX setup runs by default"},
-	{regexp.MustCompile(`qwen3\.8.*(^|[^0-9])27b`), "Qwen3.8-27B, in nav-pilot's MLX manifest; dense, so slower on most machines"},
+	{regexp.MustCompile(`qwen3\.8.*(^|[^0-9])27b`), "Qwen3.8-27B, measured by Nav but no longer in nav-pilot's MLX manifest; dense, so slower on most machines"},
 }
 
 // ollamaRecommended is what setup offers to pull when Ollama has nothing

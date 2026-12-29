@@ -12,6 +12,8 @@ tags:
   - alpha
 ---
 
+> **Oppdatert 29. desember 2026:** nav-pilot tilbyr ikke lenger Qwen3.8-27B. Kommandoene som velger den, virker ikke lenger. Resten av teksten er slik den var da den ble skrevet. Se [modellene du kan velge](/nav-pilot/referanse#lokale-modeller).
+
 **Siste tall:** Tallene under er fra da saken ble skrevet. Oppdaterte målinger står på [Lokale modeller](/innsikt/lokale-modeller#malt-decide).
 
 En agentsesjon resonnerer i mange steg før den svarer. I en hook eller et skript trenger du ofte bare et raskt ja eller nei. `nav-pilot alpha decide` stiller den lokale modellen et flervalgsspørsmål. Svaret er en sannsynlighet for hvert alternativ, ikke tekst. Her spør vi om en commit-melding fra navikt/copilot forklarer hvorfor endringen ble gjort:
