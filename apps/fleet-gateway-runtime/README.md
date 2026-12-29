@@ -42,7 +42,7 @@ Run the tests with `mise run test` in this directory.
 
 ## MCP proxy (#3747)
 
-`internal/mcpproxy` is the agent's MCP path. Off unless `FLEET_MCP_PROXY=on`; unset or empty is off, any other value fails startup. With it on, startup also fails outside `dev-gcp`, without `ACTOR_JWT_ISSUER`, with `ACTOR_JWT_MCP_AUDIENCE` empty, padded with spaces or equal to `ACTOR_JWT_AUDIENCE`, with a `FLEET_GATEWAY_URL` that is neither exactly `http://fleet-gateway` (in-cluster, behind a Cilium policy) nor a bare `https://` origin (no path, query, fragment or userinfo), or when the issuer cannot be read. The manifest does not turn it on.
+`internal/mcpproxy` is the agent's MCP path. Off unless `FLEET_MCP_PROXY=on`; unset or empty is off, any other value fails startup. With it on, startup also fails outside `dev-gcp`, without `ACTOR_JWT_ISSUER`, with `ACTOR_JWT_MCP_AUDIENCE` empty, padded with spaces or equal to `ACTOR_JWT_AUDIENCE`, or when the issuer cannot be read. Each cluster also has a compiled-in pin (`mcpPins` in `mcp.go`): `FLEET_GATEWAY_URL` and `ACTOR_JWT_MCP_AUDIENCE` must equal it exactly, and a cluster without a pin refuses. In `dev-gcp` the pin is `http://fleet-gateway` (in-cluster, behind a Cilium policy) and `https://fleet-gateway-runtime.intern.dev.nav.no`. The pin lives in code so that only a reviewed change can send actor JWTs elsewhere. The manifest does not turn it on.
 
 - The sandbox calls `GET|POST|DELETE /mcp/<namespace>/<name>` with its actor JWT in `Authorization`. Each segment is a DNS label; encoded paths are 404, any query is 400, other methods 405.
 - The token must have `aud` exactly `[ACTOR_JWT_MCP_AUDIENCE]`, so a token for the Vertex proxy gets 401 here and the reverse. Otherwise the same checks as the Vertex proxy (`lib/actorjwt`).
