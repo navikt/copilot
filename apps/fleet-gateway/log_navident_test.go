@@ -19,7 +19,7 @@ func TestLogsCarryUserKeyNotNAVident(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	te := withLockoutKey(t, newTestEnv(t))
+	te := withLockoutKey(t, newClientEncryptedTestEnv(t, "k1:"+testKeyBase64(t, false)))
 	issued := "sess-1"
 	setUpstreamSessionID(te, &issued)
 
@@ -54,8 +54,8 @@ func TestLogsCarryUserKeyNotNAVident(t *testing.T) {
 	mcpPost(te, token, "")
 	check("session cap", "mcp session bind skipped: per-user cap reached", "", "user_key", "Z123456")
 
-	if status, _ := te.refresh(refresh); status != http.StatusOK {
-		t.Fatalf("refresh: %d", status)
+	if status, body := te.refresh(refresh); status != http.StatusOK {
+		t.Fatalf("refresh: %d %v", status, body)
 	}
 	check("refresh", "audit refresh", "ok", "user_key", "Z123456")
 
