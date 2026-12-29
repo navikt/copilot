@@ -403,7 +403,8 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 				})
 				return
 			}
-			if found {
+			switch {
+			case found:
 				if string(owner) != sessionOwner {
 					outcome = "mcp_session_mismatch"
 					slog.Warn("mcp session id belongs to another user",
@@ -417,7 +418,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 					return
 				}
 				ownsReqSession = true
-			} else if rc.Agent {
+			case rc.Agent:
 				// An agent may only use sessions bound to its own run; an unbound
 				// id could be another caller's live upstream session.
 				outcome = "mcp_session_mismatch"
@@ -426,7 +427,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 					"message": "Mcp-Session-Id is not bound to this agent run",
 				})
 				return
-			} else {
+			default:
 				// Nobody is known to own it, so it could be another person's live
 				// session. 404 is how MCP tells the client to initialize again.
 				outcome = "mcp_session_unbound"

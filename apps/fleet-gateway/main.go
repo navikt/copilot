@@ -656,7 +656,7 @@ func printUserKeys(in io.Reader, out io.Writer, lockoutKey string) error {
 	lines := bufio.NewScanner(in)
 	for lines.Scan() {
 		if ident := strings.ToUpper(strings.TrimSpace(lines.Text())); ident != "" {
-			if _, err := fmt.Fprintln(out, userKeyWith([]byte(key), ident), ident); err != nil {
+			if _, err := fmt.Fprintln(out, userKeyWith([]byte(key), ident), ident); err != nil { //nolint:gosec // terminal output, not HTML
 				return err
 			}
 		}
