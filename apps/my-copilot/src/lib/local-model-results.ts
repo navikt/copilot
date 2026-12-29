@@ -137,7 +137,7 @@ export const WORKER_RESULTS: ResultSet = {
       task: "Endre én fil, de to letteste trinnene",
       result:
         "13 og 10 av 16 på første forsøk, 16 av 16 med inntil to nye forsøk. Med retry2 12. oktober 2026: 48 av 48, 11 av dem først etter et nytt forsøk. Derfor gir nav-pilot nå også et nytt forsøk når modellen endrer en fil. Modellen for 64 GB er godkjent for endringer i én fil når den selv er hovedagent: 124 av 128.",
-      verdict: "Ikke godkjent for delegering ennå",
+      verdict: "Godkjent for delegering",
     },
     {
       task: "Lage en ny fil, med retry2",
@@ -148,13 +148,13 @@ export const WORKER_RESULTS: ResultSet = {
     {
       task: "Svare på spørsmål om kodebasen",
       result:
-        "18 av 40 (skymodellen: 40 av 40). Modellen for 64 GB og Qwen3.8-27B-OptiQ er godkjent for svar når de selv er hovedagent: 96 av 96 og 33 av 33 etter målingene 12. oktober 2026.",
+        "18 av 40 (skymodellen: 40 av 40). Modellen for 64 GB er godkjent for svar når den selv er hovedagent: 96 av 96 etter målingene 12. oktober 2026. Qwen3.8-27B-OptiQ besto 33 av 33, men nav-pilot tilbyr den ikke lenger.",
       verdict: "Blir i skyen",
     },
     {
       task: "Feilsøke og rette en feil, letteste trinn",
       result:
-        "12. oktober 2026: 4 av 10 (skymodellen Sonnet 5.5: 10 av 10). Qwen3.8-27B i 8 bit og Qwen3.8-27B-OptiQ besto 10 av 10, modellen for 64 GB 9 av 10.",
+        "12. oktober 2026: 4 av 10 (skymodellen Sonnet 5.5: 10 av 10). Qwen3.8-27B i 8 bit og Qwen3.8-27B-OptiQ besto 10 av 10, modellen for 64 GB 9 av 10. nav-pilot tilbyr ikke lenger Qwen3.8-modellene.",
       verdict: "Blir i skyen. Ingen modell er godkjent ennå",
     },
   ],

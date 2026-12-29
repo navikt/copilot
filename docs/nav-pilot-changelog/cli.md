@@ -2,6 +2,10 @@
 
 Endringer i installasjon, synkronisering, oppstart, klienter, telemetri og integrasjonene med cplt og MCP.
 
+## 2026-12-29
+
+- De lokale modellene `qwen3.8-27b-optiq-4bit` og `qwen3.8-27b-8bit-mlx` er tatt ut, også av modellista som følger med nav-pilot. Har du valgt en av dem, bruker nav-pilot standardmodellen og sier fra når du kjører `nav-pilot alpha local init` eller `start`. Konfigurasjonen din endres ikke. Velg en annen modell med `nav-pilot alpha local use <key>`. Er vektene til den nye modellen ikke lastet ned, kjører du `nav-pilot alpha local init` etterpå. `nav-pilot alpha local purge` fjerner ikke vektene til de gamle modellene. Slett selv mappene som begynner med `models--mlx-community--Qwen3.8-27B` i `~/.cache/huggingface/hub`, eller i `hub` under `HF_HOME` hvis du har satt den (#3935).
+
 ## 2026-12-28
 
 - GitHub har faset ut Gemini 3.8 Flash, Kimi K3 og MAI-Code-1.1-Flash. Er en av dem modellen din, starter nav-pilot nå med Gemini 4 Hydrogen, Kimi K3.1 Pro eller MAI Code 2 Flash i stedet. Gemini 4 Hydrogen koster dobbelt så mye som Gemini 3.8 Flash: $1.50 inn og $7.50 ut per million tokens, mot kampanjeprisen $0.75 og $3.75. De to andre etterfølgerne koster mindre enn modellene de erstatter. Vil du bruke en annen modell, velger du den med `nav-pilot config set model <id>`. Det gjelder både `model` i konfigurasjonen, `--model` og modellen i agentfiler, i alle klienter. Har du valgt modellen selv, med `model` eller `--model`, får du beskjed i terminalen med kommandoen som oppdaterer valget. nav-pilot endrer ikke konfigurasjonen din.
