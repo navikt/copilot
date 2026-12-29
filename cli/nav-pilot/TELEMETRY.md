@@ -311,9 +311,11 @@ Klassifisering prioriterer:
 
 ## 3. Hvordan brukes det?
 
-### Aktivering (pilot-fase)
+<a id="aktivering-pilot-fase"></a>
 
-Telemetri er **aktivert som standard** i pilot-fase.
+### Aktivering
+
+Telemetri er **på som standard** i release-bygg. Du kan slå den av, se [Deaktivering](#deaktivering).
 
 ```bash
 nav-pilot install nav-pilot
@@ -538,6 +540,9 @@ For å **deaktivere telemetri**:
 ```bash
 # Eksplisitt av
 export NAV_PILOT_TELEMETRY_ENABLED=0
+
+# Virker også, og gjelder andre verktøy som følger DO_NOT_TRACK
+export DO_NOT_TRACK=1
 ```
 
 For å **permanent deaktivere** (foreslått for CI/automatisering):
@@ -569,7 +574,7 @@ NAV_PILOT_TELEMETRY_DEV=1 nav-pilot list
 ## FAQ
 
 **Sender nav-pilot data når telemetri er deaktivert?**  
-Nei. Hvis `NAV_PILOT_TELEMETRY_ENABLED` settes til `0`/`off`, kjører en no-op telemetry recorder. Null overhead.
+Nei. Hvis `NAV_PILOT_TELEMETRY_ENABLED` settes til `0`, `false`, `no` eller `off`, eller `DO_NOT_TRACK` settes til `1`, kjører en no-op telemetry recorder. Null overhead.
 
 **Hva om standard-endpoint ikke er nåbar?**  
 Telemetri logger en advarsel og feiler gracefully. Kommandoer kjører fortsatt normalt.
@@ -588,8 +593,8 @@ env:
   NAV_PILOT_TELEMETRY_ENABLED: "0"
 ```
 
-**Når avsluttes pilot-programmet?**  
-Planlagt: Q4 2026. Da blir telemetri gjort obligatorisk (eller stilt av). Pilot-brukere får varsel.
+**Hva skjer med telemetrien etter piloten?**  
+Den blir fortsatt på som standard, og du kan fortsatt slå den av. Det er ikke satt noen dato for når piloten er over. Før det skjer, oppdaterer vi dokumentasjonen og varsler dere som bruker nav-pilot fra før.
 
 ---
 

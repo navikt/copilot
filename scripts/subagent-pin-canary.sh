@@ -14,7 +14,9 @@
 set -uo pipefail
 
 PARENT_MODEL=${PARENT_MODEL:-gpt-6-luna}
-CHILD_MODEL=${CHILD_MODEL:-gpt-5.6-luna}
+# Must be enabled in Nav (else the CLI falls back to the parent model without
+# failing the run) and differ from PARENT_MODEL (else the check cannot fail).
+CHILD_MODEL=${CHILD_MODEL:-claude-haiku-5.5}
 
 token=${COPILOT_GITHUB_TOKEN:-${GH_TOKEN:-$(gh auth token 2>/dev/null)}}
 [ -n "$token" ] || { echo "canary: no token (set COPILOT_GITHUB_TOKEN or log in with gh)" >&2; exit 2; }
