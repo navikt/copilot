@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/navikt/copilot/cli/nav-pilot/internal/local"
@@ -86,13 +87,18 @@ func openCodeHostEnv(env []string) []string {
 	return out
 }
 
-// readCapped reads at most limit bytes of path; more is an error.
+// readCapped reads at most limit bytes of a regular file; more is an error.
+// It does not follow a link or block on a FIFO swapped in after the caller's
+// Lstat.
 func readCapped(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
