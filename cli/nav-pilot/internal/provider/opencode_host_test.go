@@ -237,3 +237,32 @@ func TestReadOpenCodeUsageHostileGitFile(t *testing.T) {
 		})
 	}
 }
+
+// The state a FIFO or link swapped in between findGitDir's Lstat and the open
+// leaves readCapped in: it returns an error, and does not block or follow.
+func TestReadCappedRefusesSwappedGitFile(t *testing.T) {
+	dir := t.TempDir()
+	pipe, link := filepath.Join(dir, "pipe"), filepath.Join(dir, "link")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Skipf("mkfifo unsupported here: %v", err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("gitdir: x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{pipe, link} {
+		done := make(chan error, 1)
+		go func() { _, err := readCapped(p, 4<<10); done <- err }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("readCapped(%s) = nil error", filepath.Base(p))
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("readCapped hung on %s", filepath.Base(p))
+		}
+	}
+}
