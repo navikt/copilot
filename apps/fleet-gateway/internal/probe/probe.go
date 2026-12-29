@@ -83,6 +83,7 @@ type Handler struct {
 	limiter                    *ratelimit.Limiter
 	cluster                    string
 	exchange                   Exchange
+	userKey                    func(navIdent string) string
 	texas, upstream            *http.Client
 	validate                   func(raw, namespace string) (*url.URL, error)
 	timeout                    time.Duration
@@ -97,8 +98,9 @@ type Config struct {
 	AllowedAzp    string // expected azp: my-copilot's client id
 	Members       Members
 	Limiter       *ratelimit.Limiter
-	Cluster       string   // NAIS_CLUSTER_NAME, the cluster of every probed app
-	Exchange      Exchange // OBO exchange shared with the route proxy
+	Cluster       string                       // NAIS_CLUSTER_NAME, the cluster of every probed app
+	Exchange      Exchange                     // OBO exchange shared with the route proxy
+	UserKey       func(navIdent string) string // keyed hash for the audit line, which every team can read
 	Now           func() time.Time
 }
 
@@ -108,15 +110,15 @@ type Exchange func(ctx context.Context, userToken, target, app string) (string, 
 // New returns the handler, or an error when any required field is empty.
 func New(c Config) (*Handler, error) {
 	if c.IntrospectURL == "" || c.Issuer == "" || c.Audience == "" || c.AllowedAzp == "" || c.Members == nil || c.Limiter == nil ||
-		c.Cluster == "" || c.Exchange == nil {
-		return nil, errors.New("probe: introspection URL, issuer, audience, allowed azp, members, limiter, cluster and exchange are required")
+		c.Cluster == "" || c.Exchange == nil || c.UserKey == nil {
+		return nil, errors.New("probe: introspection URL, issuer, audience, allowed azp, members, limiter, cluster, exchange and user key are required")
 	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
 	return &Handler{
 		introspectURL: c.IntrospectURL, issuer: c.Issuer, audience: c.Audience, allowAzp: c.AllowedAzp,
-		members: c.Members, limiter: c.Limiter, now: c.Now, cluster: c.Cluster, exchange: c.Exchange,
+		members: c.Members, limiter: c.Limiter, now: c.Now, cluster: c.Cluster, exchange: c.Exchange, userKey: c.UserKey,
 		texas:    &http.Client{Timeout: 5 * time.Second},
 		upstream: newUpstreamClient(privateOnly),
 		validate: routing.ValidateUpstreamURL,
@@ -193,7 +195,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var subject, team, host, outcome, class, aadsts string
 	tools, nxdomain := 0, false
 	defer func() {
-		audit.Log(slog.LevelInfo, "audit probe", outcome, "subject", audit.Sanitize(subject), "team", audit.Sanitize(team),
+		userKey := ""
+		if subject != "" {
+			userKey = h.userKey(subject)
+		}
+		audit.Log(slog.LevelInfo, "audit probe", outcome, "user_key", userKey, "team", audit.Sanitize(team),
 			"upstream_host", audit.Sanitize(host), "class", class, "aadsts", aadsts,
 			"nxdomain", nxdomain, "tools", tools, "duration_ms", h.now().Sub(start).Milliseconds())
 	}()

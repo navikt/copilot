@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/navikt/copilot/fleet-gateway/internal/metrics"
+	"github.com/navikt/copilot/fleet-gateway/internal/routing"
 )
 
 type fakeFleetControl struct {
@@ -129,14 +132,16 @@ func TestSnapshotDataClassLenient(t *testing.T) {
 	classified["data_class"] = "Fortrolig"
 	classified["tool_risk"] = "malformed"
 	malformed["data_class"] = json.Number("1e400")
+	empty := snapRoute("delta")
+	empty["data_class"] = ""
 	malformed["tool_risk"] = map[string]string{"whoami": "read"}
 	null["data_class"] = nil
-	f.body = snapBody(1, classified, malformed, missing, null)
+	f.body = snapBody(1, classified, malformed, missing, null, empty)
 
 	gw.syncRoutes(context.Background(), src)
 	routes := gw.table().Routes
-	if len(routes) != 4 {
-		t.Fatalf("snapshot loaded %d routes, want 4", len(routes))
+	if len(routes) != 5 {
+		t.Fatalf("snapshot loaded %d routes, want 5", len(routes))
 	}
 	if got := routes[0].DataClass; got != "Fortrolig" {
 		t.Errorf("classified route DataClass = %q, want Fortrolig", got)
@@ -144,11 +149,10 @@ func TestSnapshotDataClassLenient(t *testing.T) {
 	if got := routes[1].DataClass; got != "unknown" || routes[1].ToolRisk["whoami"] != "read" {
 		t.Errorf("malformed data_class: DataClass = %q, tool_risk = %v; want unknown class and whoami=read", got, routes[1].ToolRisk)
 	}
-	if got := routes[2].DataClass; got != "" {
-		t.Errorf("missing data_class: DataClass = %q, want empty", got)
-	}
-	if got := routes[3].DataClass; got != "" {
-		t.Errorf("null data_class: DataClass = %q, want empty", got)
+	for i, name := range map[int]string{2: "missing", 3: "null", 4: "empty"} {
+		if got := routes[i].DataClass; got != "unknown" {
+			t.Errorf("%s data_class: DataClass = %q, want unknown", name, got)
+		}
 	}
 }
 
@@ -511,5 +515,45 @@ func TestRouteSyncDisabledRouteNeedsNoTools(t *testing.T) {
 				t.Fatalf("disabled route = %d, want 503", rec.Code)
 			}
 		})
+	}
+}
+
+// A route from fleet-control without data_class must not let confidential
+// writes through (#3685). TestConfidentialRisk_EndToEnd has the Git-route control.
+func TestSnapshotWithoutDataClassRefusesWrite(t *testing.T) {
+	missing, null := primaryRoute(), primaryRoute()
+	null["data_class"] = nil
+	for name, route := range map[string]map[string]any{"missing": missing, "null": null} {
+		t.Run(name, func(t *testing.T) {
+			route["tools"] = []string{"put"}
+			route["tool_risk"] = map[string]string{"put": "write"}
+			f := newFakeFleetControl(t)
+			f.body = snapBody(1, route)
+			fcGateway, src := fleetControlGateway(t, f)
+			fcGateway.syncRoutes(context.Background(), src)
+			got := fcGateway.table().Routes[0]
+			setup := func(gw *Gateway) {
+				gw.cfg.RiskEnforcement = "enforce"
+				gw.cfg.Routes[0].AllowedTools = got.AllowedTools
+				gw.cfg.Routes[0].ToolRisk = got.ToolRisk
+				gw.cfg.Routes[0].DataClass = got.DataClass
+			}
+			body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"put"}}`
+			if _, forwarded, code, _ := auditRisk(t, body, setup, nil); code != http.StatusForbidden || forwarded != nil {
+				t.Fatalf("code=%d forwarded=%q, want 403 and nothing upstream", code, forwarded)
+			}
+		})
+	}
+}
+
+func TestSwapRoutesWarnsAboutUnclassifiedRoutes(t *testing.T) {
+	gw := newTestEnv(t).gw
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	gw.swapRoutes([]routing.Route{{Route: "/mcp/a/unclassified", DataClass: "unknown"}, {Route: "/mcp/a/open", DataClass: "Aapen"}})
+	if out := buf.String(); !strings.Contains(out, "without a known data_class") || !strings.Contains(out, "/mcp/a/unclassified") || strings.Contains(out, "/mcp/a/open") {
+		t.Fatalf("want one warning naming only the unclassified route, got %q", out)
 	}
 }

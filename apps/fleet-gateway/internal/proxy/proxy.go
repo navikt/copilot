@@ -226,13 +226,21 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 
 		requestID := rand.Text()
 
+		// Logs carry this instead of the NAVident: every team can read them (#3681).
+		subjectKey := func() string {
+			if caller.Subject == "" {
+				return ""
+			}
+			return g.MCPSessionUserKey(caller.Subject)
+		}
+
 		// One OpenID AuthZEN-shaped record per decision (owner decision 2026-11-18, #2342).
 		// decision is true only when the gateway's own checks let the request through;
 		// context.outcome tells what happened after that.
 		defer func() {
 			metrics.ObserveMCPRequest(route, outcome, decision, decisionReason, toolName, rawTool, streamed, g.Now().Sub(start))
 			audit.LogMCP(audit.MCP{
-				Caller: caller,
+				Caller: caller, UserKey: subjectKey(),
 				Method: rpcMethod, Tool: toolName,
 				Route: strings.TrimPrefix(route.Route, "/mcp/"), Backend: route.Target,
 				RequestID: requestID, HTTPMethod: r.Method,
@@ -399,7 +407,7 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 				if string(owner) != sessionOwner {
 					outcome = "mcp_session_mismatch"
 					slog.Warn("mcp session id belongs to another user",
-						"navident", audit.Sanitize(caller.Subject),
+						"user_key", subjectKey(),
 						"route", route.Route,
 					)
 					httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
@@ -416,6 +424,15 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{
 					"error":   "forbidden",
 					"message": "Mcp-Session-Id is not bound to this agent run",
+				})
+				return
+			} else {
+				// Nobody is known to own it, so it could be another person's live
+				// session. 404 is how MCP tells the client to initialize again.
+				outcome = "mcp_session_unbound"
+				httpx.WriteJSON(w, http.StatusNotFound, map[string]string{
+					"error":   "session_not_found",
+					"message": "Mcp-Session-Id is unknown or expired; start a new MCP session",
 				})
 				return
 			}
@@ -694,16 +711,22 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 		if mcpSessionTTL <= 0 {
 			mcpSessionTTL = DefaultSessionMaxAge
 		}
-		bindMCPSession := func(id string) {
+		// bindMCPSession reports whether id now belongs to the caller.
+		bindMCPSession := func(id string) bool {
 			key := route.Route + "\n" + id
 			// Never take over an id another user already owns.
 			owner, found, getErr := g.Store.Get(r.Context(), session.KindMCPSession, key)
 			if getErr != nil || (found && string(owner) != sessionOwner) {
 				slog.Warn("mcp session bind skipped", "route", route.Route, "owned_by_other", found, "error", getErr)
-				return
+				reason := metrics.BindOwnedByOther
+				if getErr != nil {
+					reason = metrics.BindStoreError
+				}
+				metrics.ObserveMCPSessionBindFailure(reason)
+				return false
 			}
 			if found {
-				return // already ours; skipping keeps the per-user count exact
+				return true // already ours; skipping keeps the per-user count exact
 			}
 			// Count live rows: a counter drifted when session rows expired without decrementing.
 			// shortcut: count-then-put is not atomic across pods, so the cap is approximate; fine as defence in depth.
@@ -711,17 +734,21 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			count, cntErr := g.Store.CountPrefix(r.Context(), session.KindMCPSessionUser, userKey+":")
 			if cntErr != nil {
 				slog.Warn("mcp session bind skipped: count failed", "route", route.Route, "error", cntErr)
-				return
+				metrics.ObserveMCPSessionBindFailure(metrics.BindStoreError)
+				return false
 			}
 			if count >= g.Cfg.MCPSessionUserCap {
-				slog.Warn("mcp session bind skipped: per-user cap reached", "route", route.Route, "navident", audit.Sanitize(caller.Subject))
-				return
+				slog.Warn("mcp session bind skipped: per-user cap reached", "route", route.Route, "user_key", userKey)
+				metrics.ObserveMCPSessionBindFailure(metrics.BindUserCap)
+				return false
 			}
 			if putErr := g.Store.Put(r.Context(), session.KindMCPSession, key, []byte(sessionOwner), mcpSessionTTL); putErr != nil {
 				slog.Warn("mcp session bind failed", "route", route.Route, "error", putErr)
-				return
+				metrics.ObserveMCPSessionBindFailure(metrics.BindStoreError)
+				return false
 			}
 			_ = g.Store.Put(r.Context(), session.KindMCPSessionUser, userKey+":"+key, []byte("1"), mcpSessionTTL)
+			return true
 		}
 		// A terminated session frees its binding and the user's slot under the cap.
 		if r.Method == http.MethodDelete && ownsReqSession && resp.StatusCode < 300 {
@@ -735,15 +762,28 @@ func (g *Handler) MCP(route routing.Route) http.HandlerFunc {
 			}
 		}
 		// Bind only ids the upstream issued on a successful response (MCP streamable HTTP).
-		// A client-supplied id is never bound; an unbound one passes through for stateless upstreams.
+		// A client-supplied id is never bound.
 		// A DELETE ends the session, so an id echoed on its response is not bound again.
 		// The binding waits until the reply is accepted, so a 502 below leaves none.
+		// The client only gets ids it owns: an unbound one would be refused on the next
+		// request, and without an id the reply still works for stateless upstreams (#3687).
 		bindUpstreamSessions := func() {
-			if resp.StatusCode < 300 && r.Method != http.MethodDelete {
-				for _, id := range resp.Header.Values("Mcp-Session-Id") {
-					if id != "" && len(id) <= maxMCPSessionIDBytes {
-						bindMCPSession(id)
-					}
+			issued := resp.Header.Values("Mcp-Session-Id")
+			resp.Header.Del("Mcp-Session-Id")
+			if r.Method == http.MethodDelete {
+				return
+			}
+			for _, id := range issued {
+				switch {
+				case id == "":
+				case ownsReqSession && id == reqSessionID:
+					resp.Header.Add("Mcp-Session-Id", id)
+				case resp.StatusCode >= 300:
+				case len(id) > maxMCPSessionIDBytes:
+					slog.Warn("mcp session bind skipped: id too long", "route", route.Route)
+					metrics.ObserveMCPSessionBindFailure(metrics.BindIDTooLong)
+				case bindMCPSession(id):
+					resp.Header.Add("Mcp-Session-Id", id)
 				}
 			}
 		}

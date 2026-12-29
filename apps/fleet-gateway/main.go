@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -160,7 +161,8 @@ func newGateway(cfg *Config, now func() time.Time) (*Gateway, error) {
 			Exchange: func(ctx context.Context, userToken, target, app string) (string, error) {
 				return teamtoken.ExchangeOBO(ctx, cfg.HTTPClient, cfg.TexasExchangeEndpoint, target, app, userToken)
 			},
-			Now: now,
+			UserKey: func(navIdent string) string { return userKeyWith(mcpUserKey, navIdent) },
+			Now:     now,
 		})
 		if err != nil {
 			if ownedStore {
@@ -536,6 +538,13 @@ func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "lockout" {
 		os.Exit(runLockout(os.Args[2:]))
 	}
+	if len(os.Args) == 2 && os.Args[1] == "user-key" {
+		if err := printUserKeys(os.Stdin, os.Stdout, os.Getenv("LOCKOUT_KEY")); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	cfg, err := loadConfigFromEnv()
 	if err != nil {
@@ -635,6 +644,24 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("Server shutdown failed", "error", err)
 	}
+}
+
+// printUserKeys lets an operator match user_key in the logs to a person. It reads
+// NAVidents from stdin because exec arguments end up in the cluster's audit log.
+func printUserKeys(in io.Reader, out io.Writer, lockoutKey string) error {
+	key := strings.TrimSpace(lockoutKey)
+	if key == "" {
+		return errors.New("user-key: LOCKOUT_KEY is not set")
+	}
+	lines := bufio.NewScanner(in)
+	for lines.Scan() {
+		if ident := strings.ToUpper(strings.TrimSpace(lines.Text())); ident != "" {
+			if _, err := fmt.Fprintln(out, userKeyWith([]byte(key), ident), ident); err != nil {
+				return err
+			}
+		}
+	}
+	return lines.Err()
 }
 
 func parseLockoutArgs(args []string) (undo bool, operator, navIdent string, err error) {

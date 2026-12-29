@@ -397,11 +397,11 @@ func minTime(a, b time.Time) time.Time {
 // HandleRefreshTokenGrant handles grant_type=refresh_token.
 func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request, bad func(int, string, string)) {
 	outcome := "ok"
-	navIdent := ""
+	userKey := ""
 	// Bounded: the value is client-supplied and not yet validated.
 	clientID := r.PostFormValue("client_id")
 	defer func() {
-		audit.Log(slog.LevelInfo, "audit refresh", outcome, "navident", sanitizeLogValue(navIdent), "client_id", truncateLogValue(clientID, maxLogClientIDLen))
+		audit.Log(slog.LevelInfo, "audit refresh", outcome, "user_key", userKey, "client_id", truncateLogValue(clientID, maxLogClientIDLen))
 	}()
 
 	rawRT := r.PostFormValue("refresh_token")
@@ -436,7 +436,7 @@ func (g *Server) HandleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		bad(http.StatusBadRequest, "invalid_grant", "invalid refresh token")
 		return
 	}
-	navIdent = payload.NAVIdent
+	userKey = g.userKey(payload.NAVIdent)
 
 	if clientID != payload.ClientID {
 		outcome = "client_mismatch"

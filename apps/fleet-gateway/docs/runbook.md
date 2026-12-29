@@ -33,16 +33,26 @@ curl -s -o /dev/null -w '%{http_code}\n' $URL/health $URL/ready
 kubectl -n $NS logs -l app=fleet-gateway --prefix --tail=-1 --since=30m | grep '"audit '
 ```
 
-Audit lines: `audit mcp` in OpenID AuthZEN shape (`subject.id` NAVident, `resource.id` route, `action.properties.tool`, `decision.decision`, `decision.context.reason`, `context.outcome`; see the README), `audit login`, `audit refresh`, `audit dcr`. A killed route logs `route disabled by kill switch`. Logs are ordinary stdout. Owner decision 2026-11-18: audit lines go to Loki; retention measured at 90 days or more, but the limit is not confirmed by the platform team. The record also carries agentgateway's names (`jwt.sub`, `mcp.method.name`, `gen_ai.tool.name`, `route`, `request.id`, `http.method`) until 2027-01-31, when the AuthZEN duplicates may be removed (README, "agentgateway field names"). Write new queries against the new names. Loki's `json` parser turns dots into underscores:
+Audit lines: `audit mcp` in OpenID AuthZEN shape (`subject.id` user key, `resource.id` route, `action.properties.tool`, `decision.decision`, `decision.context.reason`, `context.outcome`; see the README), `audit login`, `audit refresh`, `audit dcr`. A killed route logs `route disabled by kill switch`. Logs are ordinary stdout. Owner decision 2026-11-18: audit lines go to Loki; retention measured at 90 days or more, but the limit is not confirmed by the platform team. The record also carries agentgateway's names (`jwt.sub`, `mcp.method.name`, `gen_ai.tool.name`, `route`, `request.id`, `http.method`) until 2027-01-31, when the AuthZEN duplicates may be removed (README, "agentgateway field names"). Write new queries against the new names. Loki's `json` parser turns dots into underscores:
 
 ```logql
 # Calls by one user
-{service_name="fleet-gateway"} |= "audit mcp" | json | jwt_sub="Z123456"
+{service_name="fleet-gateway"} |= "audit mcp" | json | jwt_sub="<user key>"
 # Denied tool calls per tool
 sum by (gen_ai_tool_name) (count_over_time({service_name="fleet-gateway"} |= "audit mcp" | json | mcp_method_name="tools/call" | decision_decision="false" [1h]))
 ```
 
 The stream selector (`service_name`) is not yet verified against the Nais Loki labels: check it after the drill and correct it here.
+
+## Find the person behind a user key
+
+The logs hold a user key, never a NAVident (#3681). To get the key of one or more people, send their NAVidents on stdin; the command prints `<user key> <NAVident>` per line:
+
+```sh
+echo <NAVident> | kubectl exec -i -n copilot deploy/fleet-gateway -- /app/main user-key
+```
+
+A key cannot be turned back into a NAVident. To find who a key belongs to, send the people it could be and look for the key in the output. Do not put NAVidents on the command line: `kubectl exec` arguments are logged. Lines from before the change hold the NAVident itself.
 
 ## Usage statistics
 
@@ -149,7 +159,7 @@ Effect:
 - Remembered consent is deleted lazily on the next login.
 - Other users are unaffected.
 
-The command writes the record and queues an audit entry in Postgres. Within about 30 s, the running gateway writes the `audit lockout` line (`outcome=ok`, `action=lock`, `user_key`, `operator`, `at`) to stdout / Loki, where you can grep for it as in [Health and logs](#health-and-logs); plaintext `NAVident` is never logged. The lockout lasts until undone (no expiry); also block the user in Entra if they should not regain access later.
+The command writes the record and queues an audit entry in Postgres. Within about 30 s, the running gateway writes the `audit lockout` line (`outcome=ok`, `action=lock`, `user_key`, `operator` as a user key, `at`) to stdout / Loki, where you can grep for it as in [Health and logs](#health-and-logs); plaintext `NAVident` is never logged. The lockout lasts until undone (no expiry); also block the user in Entra if they should not regain access later.
 
 To undo a lockout:
 
@@ -201,7 +211,7 @@ Snapshot contract rule: for one release the gateway accepts the snapshot both wi
 
 ## Tool risk: report before enforce (#2964)
 
-The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would otherwise be refused on risk, counts risk decisions in `fleet_gateway_risk_decisions_total`, and writes `risk` and `risk_decision` in the `audit mcp` line. Writes on routes with any class other than `Aapen` and `Intern`, or with an unreadable `data_class`, are `would_deny` for every caller, including calls with unknown risk and batches containing a tool call. An empty classification, as on Git-file routes, adds no restriction.
+The gateway runs with `RISK_ENFORCEMENT=report`: it forwards calls that would otherwise be refused on risk, counts risk decisions in `fleet_gateway_risk_decisions_total`, and writes `risk` and `risk_decision` in the `audit mcp` line. Writes on routes with any class other than `Aapen` and `Intern`, or whose `data_class` from fleet-control is missing, empty or unreadable (#3685), are `would_deny` for every caller, including calls with unknown risk and batches containing a tool call. An empty classification on a Git-file route adds no restriction. `routes without a known data_class` in the logs names the routes that need a class.
 
 - What would be refused: `sum by (route, tool, risk, caller_kind) (increase(fleet_gateway_risk_decisions_total{decision="would_deny"}[1d]))`
 - Search the logs for `risk_decision=would_deny`.
@@ -322,7 +332,7 @@ Break `fleet_gateway_mcp_requests_total` down by route and outcome, then read th
 
 More than 20 `user_cap` or `user_sse_cap` answers in 15 minutes on one route. Users get `429` with `Retry-After: 1` when they hold more than `MCP_MAX_IN_FLIGHT_PER_USER` (default 8) requests or `MCP_MAX_SSE_PER_USER` (default 4) streams at once on one pod. Warning only: the client retries and the SLO does not count it.
 
-1. Find who: search the `audit mcp` lines for the route with outcome `user_cap` or `user_sse_cap`. One user or many?
+1. Find who: search the `audit mcp` lines for the route with outcome `user_cap` or `user_sse_cap`. One user or many? See [Find the person behind a user key](#find-the-person-behind-a-user-key).
 2. One user: usually a client or agent firing calls in parallel. Ask them to lower the parallelism; if it is abuse, see "Lock out one user".
 3. Many users, or a slow upstream: requests hold slots longer. Check the route's latency. If normal use needs more, raise `MCP_MAX_IN_FLIGHT_PER_USER` (or `MCP_MAX_SSE_PER_USER`) in the manifest; it stays capped by `MCP_MAX_IN_FLIGHT`.
 

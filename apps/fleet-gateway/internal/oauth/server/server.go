@@ -53,6 +53,7 @@ type Deps struct {
 	Entra        *entra.Client
 	Table        func() *routing.Table
 	UserRevoked  func(ctx context.Context, navIdent string, issuedAt time.Time) (bool, error)
+	UserKey      func(navIdent string) string // keyed hash for logs, which every team can read
 }
 
 // Server holds the OAuth handlers. main builds one per request from its current
@@ -68,6 +69,7 @@ type Server struct {
 	entra        *entra.Client
 	table        func() *routing.Table
 	userRevoked  func(ctx context.Context, navIdent string, issuedAt time.Time) (bool, error)
+	userKey      func(navIdent string) string
 }
 
 // New returns a Server over d.
@@ -75,7 +77,7 @@ func New(d Deps) *Server {
 	return &Server{
 		cfg: d.Cfg, now: d.Now, store: d.Store, rtKeys: d.RTKeys, cimdCache: d.CIMDCache,
 		rateLimitLog: d.RateLimitLog, refreshWait: d.RefreshWait, entra: d.Entra,
-		table: d.Table, userRevoked: d.UserRevoked,
+		table: d.Table, userRevoked: d.UserRevoked, userKey: d.UserKey,
 	}
 }
 

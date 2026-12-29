@@ -33,7 +33,7 @@ Expected: login succeeds, `whoami` returns your NAVident.
 kubectl -n $NS logs -l app=fleet-gateway --prefix --tail=-1 --since=10m | grep '"audit mcp"' | tail -5
 ```
 
-Expected: lines with your NAVident in `subject.id`, `resource.id` `copilot/onboarding`, `decision.decision` `true` and `context.outcome` `ok`. Note `context.protocol_version` and `context.mcp_headers` for each client (Copilot CLI, OpenCode): they show which MCP revision it sends.
+Expected: lines with your user key in `subject.id` ([how to get it](runbook.md#find-the-person-behind-a-user-key)), `resource.id` `copilot/onboarding`, `decision.decision` `true` and `context.outcome` `ok`. Note `context.protocol_version` and `context.mcp_headers` for each client (Copilot CLI, OpenCode): they show which MCP revision it sends.
 
 ## 3. Pod restart keeps the session
 
@@ -85,18 +85,18 @@ kubectl --context dev-gcp -n $NS logs -l app=fleet-gateway --prefix --tail=-1 --
 
 Redeploy main to dev afterwards. Global switch: `GATEWAY_DISABLED=true` stops all routes. Know the rollback path before using it.
 
-## 7. Logs: NAVident only, no tokens
+## 7. Logs: user keys only, no NAVident, no tokens
 
 ```sh
 kubectl -n $NS logs -l app=fleet-gateway --prefix --tail=-1 --since=1h > /tmp/fgw.log
 grep -c '"audit mcp"' /tmp/fgw.log
 grep -E -i 'eyJ[A-Za-z0-9_-]{10,}|bearer [A-Za-z0-9._~+/=-]{10,}|"(access_token|refresh_token|client_secret|id_token)":"|[A-Za-z0-9_-]{100,}' /tmp/fgw.log | wc -l
-grep -E -o '"navident":"[^"]*"' /tmp/fgw.log | sort -u
+grep -E -c '"[A-Za-z][0-9]{6}"' /tmp/fgw.log
 grep -E -o '"subject":\{"type":"user","id":"[^"]*"' /tmp/fgw.log | sort -u
 rm /tmp/fgw.log
 ```
 
-Expected: audit count above 0. The token grep prints `0`: no JWT (`eyJ...`), no bearer value, no JSON field holding a token, and no long base64url run such as a sealed or Entra refresh token. Field names like `refresh_token_received` do not match. Any match is a leak until shown otherwise. The navident and `subject.id` values are only NAVidents (one letter, six digits). No e-mail, name or token in any line.
+Expected: audit count above 0. The token grep prints `0`: no JWT (`eyJ...`), no bearer value, no JSON field holding a token, and no long base64url run such as a sealed or Entra refresh token. Field names like `refresh_token_received` do not match. Any match is a leak until shown otherwise. The NAVident grep prints `0`, and the `subject.id` values are 64 hex characters. No e-mail, name, NAVident or token in any line.
 
 ## Result
 

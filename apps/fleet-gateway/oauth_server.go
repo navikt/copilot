@@ -46,6 +46,7 @@ func (g *Gateway) oauth() *server.Server {
 		Entra:        g.entra,
 		Table:        g.table,
 		UserRevoked:  g.userRevoked,
+		UserKey:      g.mcpSessionUserKey,
 	})
 }
 

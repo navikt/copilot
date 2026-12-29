@@ -256,7 +256,18 @@ func (g *Gateway) syncRoutes(ctx context.Context, f *fleetControlRoutes) {
 	f.storePending = !g.storeSnapshot(ctx, f)
 }
 
+const unknownDataClass = "unknown"
+
 func (g *Gateway) swapRoutes(routes []routing.Route) {
+	var unclassified []string
+	for _, r := range routes {
+		if r.DataClass == unknownDataClass {
+			unclassified = append(unclassified, r.Route)
+		}
+	}
+	if len(unclassified) > 0 {
+		slog.Warn("routes without a known data_class: writes count as confidential", "routes", unclassified, "risk_enforcement", g.cfg.RiskEnforcement)
+	}
 	rt := routing.NewTable(routes)
 	rt.PrimaryResource = g.table().PrimaryResource // parseSnapshot checked it is in routes
 	previous := g.routeTable.Swap(rt)
@@ -409,8 +420,13 @@ func snapshotRoutes(snap routesSnapshot) ([]routing.Route, error) {
 
 // decodeToolRisk reads each route's tool_risk leniently (#2964): a missing or
 // malformed map, or a non-string value, leaves the tool unknown, which counts
-// as write. It never rejects a snapshot.
+// as write. It never rejects a snapshot. data_class is "unknown" unless the
+// route has a non-empty string: "" would turn the confidential-write check off
+// for an older fleet-control that omits the field (#3685).
 func decodeToolRisk(raw []byte, snap *routesSnapshot) {
+	for i := range snap.Routes {
+		snap.Routes[i].dataClass = unknownDataClass
+	}
 	var doc struct {
 		Routes []json.RawMessage `json:"routes"`
 	}
@@ -424,10 +440,9 @@ func decodeToolRisk(raw []byte, snap *routesSnapshot) {
 		}
 		if json.Unmarshal(route, &classification) == nil && classification.DataClass != nil {
 			var dataClass string
-			if json.Unmarshal(classification.DataClass, &dataClass) != nil {
-				dataClass = "unknown"
+			if json.Unmarshal(classification.DataClass, &dataClass) == nil && dataClass != "" {
+				snap.Routes[i].dataClass = dataClass
 			}
-			snap.Routes[i].dataClass = dataClass
 		}
 		var r struct {
 			ToolRisk   map[string]any `json:"tool_risk"`
