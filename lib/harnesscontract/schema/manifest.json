@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/manifest.json",
+  "title": "OUTDIR/manifest.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifestVersion", "artifacts"],
+  "properties": {
+    "manifestVersion": {"const": 1},
+    "artifacts": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "kind", "mediaType", "sha256", "size"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1, "not": {"pattern": "(^/|^\\.\\.?(/|$)|/\\.\\.?(/|$)|\\\\|^manifest\\.json$)"}},
+          "kind": {"enum": ["File", "Data", "Proposal"]},
+          "proposalType": {"enum": ["Data", "Patch"]},
+          "mediaType": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "size": {"type": "integer", "minimum": 0, "maximum": 20971520},
+          "schema": {"type": "string", "minLength": 1}
+        },
+        "if": {"properties": {"kind": {"const": "Proposal"}}},
+        "then": {"required": ["proposalType"]},
+        "else": {"not": {"required": ["proposalType"]}}
+      }
+    }
+  }
+}

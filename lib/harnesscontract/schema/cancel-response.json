@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fleet.nav.no/schemas/harness/v1/cancel-response.json",
+  "title": "POST /cancel 202 response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["state"],
+  "properties": {"state": {"enum": ["cancelling", "finished"]}}
+}

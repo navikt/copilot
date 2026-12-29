@@ -64,6 +64,7 @@ updates:
       - "/cli/mcp-compliance"
       - "/cli/nav-pilot"
       - "/lib/actorjwt"
+      - "/lib/harnesscontract"
       - "/lib/mcpkit"
       - "/scripts/generate-docs"
       - "/scripts/generate-retired"
