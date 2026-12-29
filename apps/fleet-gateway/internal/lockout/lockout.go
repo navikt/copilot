@@ -297,6 +297,7 @@ func (m *Manager) DrainAudit(ctx context.Context) int {
 	}
 	loggedIDs := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
+		e.Operator = m.MCPSessionUserKey(e.Operator)
 		audit.LogLockout(e)
 		loggedIDs[e.ID] = struct{}{}
 	}

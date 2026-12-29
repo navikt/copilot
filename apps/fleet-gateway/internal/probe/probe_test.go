@@ -159,7 +159,8 @@ func newHandler(t *testing.T, up *fakeUpstream, o opts) *Handler {
 		IntrospectURL: newTexas(t, o.claims, o.texas), Issuer: testIssuer, Audience: testAud, AllowedAzp: testAzp,
 		Members: o.members, Limiter: ratelimit.New(o.limit, 1000, time.Minute, 100, func() time.Time { return testNow }),
 		Cluster: "dev-gcp", Exchange: fakeExchange(o.targets, o.xerr),
-		Now: func() time.Time { return testNow },
+		UserKey: func(string) string { return testUserKey },
+		Now:     func() time.Time { return testNow },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +170,8 @@ func newHandler(t *testing.T, up *fakeUpstream, o opts) *Handler {
 	}
 	return h
 }
+
+const testUserKey = "key-of-the-caller"
 
 func do(h http.Handler, token, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/probe/v1/tools", strings.NewReader(body))
@@ -621,6 +624,9 @@ func TestProbeLogsFailureClass(t *testing.T) {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &m); err != nil || m["msg"] != "audit probe" {
 			t.Fatalf("last log line %q is not the audit line", lines[len(lines)-1])
+		}
+		if m["user_key"] != testUserKey || strings.Contains(buf.String(), "Z123456") {
+			t.Fatalf("audit line must carry the user key and never the NAVident: %s", buf.String())
 		}
 		buf.Reset()
 		return m

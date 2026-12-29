@@ -52,6 +52,11 @@ var (
 		Help: "Time spent requesting and reading an OBO or M2M token from Texas.",
 	}, []string{"outcome"})
 
+	mcpSessionBindFailures = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "fleet_gateway_mcp_session_bind_failures_total",
+		Help: "New MCP sessions that could not be bound to their caller, so the session id was withheld.",
+	}, []string{"reason"})
+
 	sessionPostgresDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "fleet_gateway_session_postgres_duration_seconds",
 		Help: "Time spent in Postgres session-store operations, including pool waits and transactions.",
@@ -199,6 +204,19 @@ func ObserveRiskDecision(route routing.Route, rawTool string, risk policy.Risk, 
 	riskDecisions.WithLabelValues(route.Route, tool, risk.String(), callerKind, decision).Inc()
 }
 
+// Reasons a new MCP session could not be bound to its caller.
+const (
+	BindStoreError   = "store_error"
+	BindOwnedByOther = "owned_by_other"
+	BindUserCap      = "user_cap"
+	BindIDTooLong    = "id_too_long"
+)
+
+// ObserveMCPSessionBindFailure expects one of the Bind reasons.
+func ObserveMCPSessionBindFailure(reason string) {
+	mcpSessionBindFailures.WithLabelValues(reason).Inc()
+}
+
 // ObserveHTTPRequest counts one answered request by status code and shed reason.
 func ObserveHTTPRequest(code int, reason string) {
 	httpRequests.WithLabelValues(strconv.Itoa(code), reason).Inc()
@@ -222,6 +240,9 @@ func Init(routes []routing.Route) {
 	}
 	for _, reason := range []string{"user_cap", "user_sse_cap"} {
 		httpRequests.WithLabelValues("429", reason)
+	}
+	for _, reason := range []string{BindStoreError, BindOwnedByOther, BindUserCap, BindIDTooLong} {
+		mcpSessionBindFailures.WithLabelValues(reason)
 	}
 	for _, step := range []string{"metadata", "code_redeem", "introspection"} {
 		IDPErrors.WithLabelValues(step)

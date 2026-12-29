@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -37,7 +38,7 @@ func flatAudit(e map[string]any) map[string]any {
 		decision = "allow"
 	}
 	return map[string]any{
-		"navident":        get("subject", "id"),
+		"subject":         get("subject", "id"),
 		"client_id":       get("subject", "properties", "client_id"),
 		"method":          get("action", "name"),
 		"tool":            get("action", "properties", "tool"),
@@ -52,6 +53,10 @@ func flatAudit(e map[string]any) map[string]any {
 		"raw":             e,
 	}
 }
+
+var userKeyRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func isUserKey(v any) bool { return userKeyRE.MatchString(fmt.Sprint(v)) }
 
 // auditPost sends body through the gateway and returns the audit entry and the
 // body upstream received.
@@ -164,8 +169,8 @@ func TestAuditMCP_ToolName_LogInjection(t *testing.T) {
 	if !strings.HasPrefix(tool, `"evil\n{`) {
 		t.Fatalf("unexpected sanitised tool %q", tool)
 	}
-	if audit["navident"] != "Z123456" {
-		t.Fatalf("navident overwritten: %v", audit["navident"])
+	if !isUserKey(audit["subject"]) {
+		t.Fatalf("subject overwritten: %v", audit["subject"])
 	}
 	if string(got) != body {
 		t.Fatal("upstream body changed")
@@ -255,11 +260,11 @@ func TestAuditMCP_AuthZENShape(t *testing.T) {
 	want := `{"action":{"name":"tools/call","properties":{"tool":"delete"}},` +
 		`"context":{"duration_ms":0,"header_mismatch":true,"http_method":"POST","mcp_headers":{"method":false,"name":true},"outcome":"tool_denied","protocol_version":"2026-07-28","request_id":"ID","scan_incomplete":false},` +
 		`"decision":{"context":{"reason":"not_listed"},"decision":false},` +
-		`"gen_ai.tool.name":"delete","http.method":"POST","jwt.sub":"Z123456","level":"INFO","mcp.method.name":"tools/call","msg":"audit mcp","request.id":"ID",` +
+		`"gen_ai.tool.name":"delete","http.method":"POST","jwt.sub":"` + fmt.Sprint(audit["subject"]) + `","level":"INFO","mcp.method.name":"tools/call","msg":"audit mcp","request.id":"ID",` +
 		`"resource":{"id":"team-etterlevelse/etterlevelse","properties":{"backend":"dev-gcp:team-etterlevelse:nav-etterlevelse-mcp"},"type":"mcp_route"},"route":"team-etterlevelse/etterlevelse",` +
-		`"subject":{"id":"Z123456","properties":{"actor":{"id":"` + fmt.Sprint(audit["client_id"]) + `","type":"oauth_client"},` +
+		`"subject":{"id":"` + fmt.Sprint(audit["subject"]) + `","properties":{"actor":{"id":"` + fmt.Sprint(audit["client_id"]) + `","type":"oauth_client"},` +
 		`"assurance":"session","client_id":"` + fmt.Sprint(audit["client_id"]) + `","issuer":"fleet-gateway"},"type":"user"}}`
-	if audit["client_id"] == "" || string(got) != want {
+	if audit["client_id"] == "" || !isUserKey(audit["subject"]) || string(got) != want {
 		t.Errorf("audit record\n got %s\nwant %s", got, want)
 	}
 }
@@ -271,9 +276,9 @@ func TestAuditMCP_ActorIgnoresClientHeaders(t *testing.T) {
 			"X-Client-Id": {"evil-agent"}, "X-Navident": {"X999999"}})
 	props := audit["raw"].(map[string]any)["subject"].(map[string]any)["properties"].(map[string]any)
 	actor := props["actor"].(map[string]any)
-	if code != http.StatusOK || audit["navident"] != "Z123456" || actor["id"] != props["client_id"] ||
+	if code != http.StatusOK || !isUserKey(audit["subject"]) || actor["id"] != props["client_id"] ||
 		!strings.HasSuffix(fmt.Sprint(actor["id"]), "/oauth-client.json") {
-		t.Errorf("code %d, subject %v, actor %v, client_id %v", code, audit["navident"], actor, props["client_id"])
+		t.Errorf("code %d, subject %v, actor %v, client_id %v", code, audit["subject"], actor, props["client_id"])
 	}
 }
 

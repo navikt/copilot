@@ -24,6 +24,7 @@ func Sanitize(s string) string {
 // AuthZEN Access Evaluation shape (owner decision 2026-11-18, #2342).
 type MCP struct {
 	Caller          identity.Caller // zero when the request had no valid session
+	UserKey         string          // keyed hash of Caller.Subject, logged instead of the NAVident (#3681)
 	Method, Tool    string
 	Route, Backend  string // Route without the /mcp/ prefix
 	RequestID       string
@@ -70,10 +71,10 @@ func LogMCP(m MCP) {
 	// properties.client_id predates the actor group and stays for existing
 	// queries; actor is who acted for the subject (#2582). No token is logged.
 	if c := m.Caller; c.Subject != "" {
-		attrs = append(attrs, "jwt.sub", Sanitize(c.Subject))
+		attrs = append(attrs, "jwt.sub", m.UserKey)
 		attrs = append(attrs, slog.Group("subject",
 			"type", "user",
-			"id", Sanitize(c.Subject),
+			"id", m.UserKey,
 			slog.Group("properties",
 				"client_id", Sanitize(c.Actor),
 				slog.Group("actor", "type", c.ActorType, "id", Sanitize(c.Actor)),
@@ -131,6 +132,7 @@ type LockoutEntry struct {
 }
 
 // LogLockout emits the `audit lockout` line for a drained outbox entry.
+// Operator must already be a user key: every team can read the line (#3681).
 func LogLockout(e LockoutEntry) {
 	Log(slog.LevelInfo, "audit lockout", "ok",
 		"id", e.ID,

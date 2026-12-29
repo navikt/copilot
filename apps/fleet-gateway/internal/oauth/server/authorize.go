@@ -589,7 +589,7 @@ func (g *Server) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Prompt == "none" {
-		audit.Log(slog.LevelInfo, "audit login", "consent_required", "navident", navIdent, "client_id", p.ClientID, "resource", p.Resource)
+		audit.Log(slog.LevelInfo, "audit login", "consent_required", "user_key", g.userKey(navIdent), "client_id", p.ClientID, "resource", p.Resource)
 		back(url.Values{"error": {"consent_required"}})
 		return
 	}
@@ -631,7 +631,7 @@ func (g *Server) issueCode(w http.ResponseWriter, r *http.Request, p *oauth.Pend
 		return
 	}
 
-	audit.Log(slog.LevelInfo, "audit login", "ok", "navident", issued.Session.NAVIdent, "client_id", p.ClientID, "resource", p.Resource, "refresh_token_received", issued.EntraRT != "" || issued.Session.RefreshToken != "")
+	audit.Log(slog.LevelInfo, "audit login", "ok", "user_key", g.userKey(issued.Session.NAVIdent), "client_id", p.ClientID, "resource", p.Resource, "refresh_token_received", issued.EntraRT != "" || issued.Session.RefreshToken != "")
 	g.redirectToClient(w, r, p, url.Values{"code": {gwCode}})
 }
 

@@ -2,13 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 func mcpPost(te *testEnv, token, sessionID string) *httptest.ResponseRecorder {
@@ -42,19 +47,170 @@ func setUpstreamSessionID(te *testEnv, id *string) {
 	})
 }
 
-func TestMCPSession_ClientSuppliedIDsAreNeverBound(t *testing.T) {
+func bindMCPSessionFor(te *testEnv, id string) {
+	te.t.Helper()
+	if err := te.gw.store.Put(context.Background(), kindMCPSession, "/mcp/team-etterlevelse/etterlevelse\n"+id, []byte(te.navIdent), time.Hour); err != nil {
+		te.t.Fatalf("bind %s: %v", id, err)
+	}
+}
+
+// An id nobody is bound to may be another person's live session (#3687). 404
+// is the MCP signal to initialize again, which must then work.
+func TestMCPSession_UnboundIDIsRefusedAndRecoverable(t *testing.T) {
 	te := newTestEnv(t)
-	none := ""
-	setUpstreamSessionID(te, &none) // stateless upstream: 2xx, no session header
+	var hits atomic.Int32
+	issued := "issued-after-404"
+	te.upstreamServer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Mcp-Session-Id", issued)
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+	})
 	token := te.obtainAccessTokenForResource(te.resource)
-	for i := range 20 {
-		id := fmt.Sprintf("random-%d", i)
-		if rec := mcpPost(te, token, id); rec.Code != http.StatusOK {
-			t.Fatalf("unbound client id must pass through, got %d (%s)", rec.Code, rec.Body.String())
+	rec := mcpPost(te, token, "unbound")
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "start a new MCP session") {
+		t.Fatalf("got %d %s, want 404 telling the client to start a new session", rec.Code, rec.Body.String())
+	}
+	if code := mcpDelete(te, token, "unbound"); code != http.StatusNotFound {
+		t.Fatalf("DELETE of an unbound session: got %d, want 404", code)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("upstream got %d calls with an unbound id", n)
+	}
+	if _, found := mcpBound(te, "unbound"); found {
+		t.Fatal("a client-supplied id created a binding")
+	}
+	rec = mcpPost(te, token, "")
+	if got := rec.Header().Get("Mcp-Session-Id"); rec.Code != http.StatusOK || got != issued {
+		t.Fatalf("new session: got %d id %q", rec.Code, got)
+	}
+	if rec = mcpPost(te, token, issued); rec.Code != http.StatusOK {
+		t.Fatalf("new session in use: got %d", rec.Code)
+	}
+}
+
+var errBindStore = errors.New("store down")
+
+// failingBindStore fails one store operation of the session binding.
+type failingBindStore struct {
+	SessionStore
+	op string
+}
+
+func (s failingBindStore) Get(ctx context.Context, kind, key string) ([]byte, bool, error) {
+	if s.op == "get" && kind == kindMCPSession {
+		return nil, false, errBindStore
+	}
+	return s.SessionStore.Get(ctx, kind, key)
+}
+
+func (s failingBindStore) CountPrefix(ctx context.Context, kind, prefix string) (int, error) {
+	if s.op == "count" {
+		return 0, errBindStore
+	}
+	return s.SessionStore.CountPrefix(ctx, kind, prefix)
+}
+
+func (s failingBindStore) Put(ctx context.Context, kind, key string, val []byte, ttl time.Duration) error {
+	if s.op == "put" && kind == kindMCPSession {
+		return errBindStore
+	}
+	return s.SessionStore.Put(ctx, kind, key, val, ttl)
+}
+
+func bindFailures(t *testing.T, reason string) float64 {
+	t.Helper()
+	mfs, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		if mf.GetName() != "fleet_gateway_mcp_session_bind_failures_total" {
+			continue
 		}
-		if _, found := mcpBound(te, id); found {
-			t.Fatalf("client-supplied id %q created a binding", id)
+		for _, m := range mf.GetMetric() {
+			if m.GetLabel()[0].GetValue() == reason {
+				return m.GetCounter().GetValue()
+			}
 		}
+	}
+	return 0
+}
+
+// A session that cannot be bound is never handed out, and is counted (#3687).
+func TestMCPSession_UnboundUpstreamIDIsWithheld(t *testing.T) {
+	failing := func(op string) func(*testEnv) {
+		return func(te *testEnv) {
+			te.gw.store = failingBindStore{te.gw.store, op}
+			te.handler = te.gw.routes()
+		}
+	}
+	for _, tc := range []struct {
+		name, reason, id string
+		setup            func(*testEnv)
+	}{
+		{"lookup fails", "store_error", "s1", failing("get")},
+		{"count fails", "store_error", "s1", failing("count")},
+		{"write fails", "store_error", "s1", failing("put")},
+		{"user has 64 sessions", "user_cap", "s1", func(te *testEnv) {
+			te.gw.cfg.MCPSessionUserCap = 64
+			for i := range 64 {
+				key := fmt.Sprintf("%s:/mcp/team-etterlevelse/etterlevelse\nold-%d", te.gw.mcpSessionUserKey(te.navIdent), i)
+				if err := te.gw.store.Put(context.Background(), kindMCPSessionUser, key, []byte("1"), time.Hour); err != nil {
+					te.t.Fatal(err)
+				}
+			}
+		}},
+		{"owned by another user", "owned_by_other", "s1", func(te *testEnv) {
+			caller := te.navIdent
+			te.navIdent = "B654321"
+			bindMCPSessionFor(te, "s1")
+			te.navIdent = caller
+		}},
+		{"id too long", "id_too_long", strings.Repeat("x", 5000), func(*testEnv) {}},
+	} {
+		for _, contentType := range []string{"application/json", "text/event-stream"} {
+			t.Run(tc.name+" "+contentType, func(t *testing.T) {
+				te := newTestEnv(t)
+				te.upstreamServer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", contentType)
+					w.Header().Set("Mcp-Session-Id", tc.id)
+					_, _ = w.Write([]byte("{}"))
+				})
+				token := te.obtainAccessTokenForResource(te.resource)
+				tc.setup(te)
+				before := bindFailures(t, tc.reason)
+				rec := mcpPost(te, token, "")
+				if rec.Code != http.StatusOK {
+					t.Fatalf("got %d", rec.Code)
+				}
+				if got := rec.Header().Values("Mcp-Session-Id"); len(got) != 0 {
+					t.Errorf("client got unbound session id %q", got)
+				}
+				if d := bindFailures(t, tc.reason) - before; d != 1 {
+					t.Errorf("bind failures{reason=%s} grew by %v, want 1", tc.reason, d)
+				}
+			})
+		}
+	}
+}
+
+// Error replies are not bound, so a new id on them is withheld; the caller's own id stays.
+func TestMCPSession_ErrorReplyKeepsOnlyOwnID(t *testing.T) {
+	te := newTestEnv(t)
+	id := "new-id"
+	te.upstreamServer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Mcp-Session-Id", id)
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	token := te.obtainAccessTokenForResource(te.resource)
+	bindMCPSessionFor(te, "own-id")
+	if got := mcpPost(te, token, "own-id").Header().Get("Mcp-Session-Id"); got != "" {
+		t.Errorf("client got unbound id %q from an error reply", got)
+	}
+	id = "own-id"
+	if got := mcpPost(te, token, "own-id").Header().Get("Mcp-Session-Id"); got != "own-id" {
+		t.Errorf("own id on an error reply = %q", got)
 	}
 }
 

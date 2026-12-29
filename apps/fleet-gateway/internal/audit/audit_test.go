@@ -28,17 +28,17 @@ func capture(t *testing.T, f func()) string {
 // Golden lines: the shape before the move to this package (README, runbook).
 func TestLogMCP_Golden(t *testing.T) {
 	got := capture(t, func() {
-		LogMCP(MCP{Caller: identity.Caller{Issuer: "fleet-gateway", Subject: "Z1\n", Actor: "c\r", ActorType: "oauth_client", Assurance: "session"}, Method: "tools/call", Tool: "x\r", Route: "team/app", Backend: "b",
+		LogMCP(MCP{Caller: identity.Caller{Issuer: "fleet-gateway", Subject: "Z1\n", Actor: "c\r", ActorType: "oauth_client", Assurance: "session"}, UserKey: "k1", Method: "tools/call", Tool: "x\r", Route: "team/app", Backend: "b",
 			RequestID: "ID", HTTPMethod: "POST", HeaderMismatch: true, ProtocolVersion: "2026-07-28", HasMcpName: true,
 			Outcome: "tool_denied", DurationMS: 3, Decision: "deny", DecisionReason: "not_listed"})
 	})
 	want := `{"action":{"name":"tools/call","properties":{"tool":"x"}},` +
 		`"context":{"duration_ms":3,"header_mismatch":true,"http_method":"POST","mcp_headers":{"method":false,"name":true},"outcome":"tool_denied","protocol_version":"2026-07-28","request_id":"ID","scan_incomplete":false},` +
 		`"decision":{"context":{"reason":"not_listed"},"decision":false},` +
-		`"gen_ai.tool.name":"x","http.method":"POST","jwt.sub":"Z1","level":"INFO","mcp.method.name":"tools/call","msg":"audit mcp",` +
+		`"gen_ai.tool.name":"x","http.method":"POST","jwt.sub":"k1","level":"INFO","mcp.method.name":"tools/call","msg":"audit mcp",` +
 		`"request.id":"ID",` +
 		`"resource":{"id":"team/app","properties":{"backend":"b"},"type":"mcp_route"},"route":"team/app",` +
-		`"subject":{"id":"Z1","properties":{"actor":{"id":"c","type":"oauth_client"},"assurance":"session","client_id":"c","issuer":"fleet-gateway"},"type":"user"}}`
+		`"subject":{"id":"k1","properties":{"actor":{"id":"c","type":"oauth_client"},"assurance":"session","client_id":"c","issuer":"fleet-gateway"},"type":"user"}}`
 	if got != want {
 		t.Errorf("\n got %s\nwant %s", got, want)
 	}

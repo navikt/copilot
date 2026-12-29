@@ -217,6 +217,7 @@ func TestProxy_OBO_Headers_StreamableHTTP_SSE_Limits_And_Redirects(t *testing.T)
 	req.Header.Set("Keep-Alive", "timeout=5")
 	req.Header.Set("X-Hop-Custom", "should-be-stripped")
 	req.Header.Set("Proxy-Authorization", "Basic abc")
+	bindMCPSessionFor(te, "client-sess-1")
 	req.Header.Set("Mcp-Session-Id", "client-sess-1")
 	rec := httptest.NewRecorder()
 	te.handler.ServeHTTP(rec, req)
@@ -699,8 +700,8 @@ func TestAuditMCP_LogsFields_BoundsMethod_And_NoSecretsOrArgs(t *testing.T) {
 	if foundAudit == nil {
 		t.Fatalf("expected 'audit mcp' log entry, got logs:\n%s", logBuf.String())
 	}
-	if foundAudit["navident"] != "Z123456" {
-		t.Fatalf("expected navident=Z123456, got %v", foundAudit["navident"])
+	if want := te.gw.mcpSessionUserKey("Z123456"); foundAudit["subject"] != want {
+		t.Fatalf("expected subject=%s, got %v", want, foundAudit["subject"])
 	}
 	if foundAudit["client_id"] != te.clientID {
 		t.Fatalf("expected client_id=%q, got %v", te.clientID, foundAudit["client_id"])
@@ -770,6 +771,7 @@ func TestProxy_StrictHeaderAllowlists(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+gwToken)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	bindMCPSessionFor(te, "cli-sess-1")
 	req.Header.Set("Mcp-Session-Id", "cli-sess-1")
 	req.Header.Set("Mcp-Protocol-Version", "2025-03-26")
 	req.Header.Set("Last-Event-ID", "ev-1")

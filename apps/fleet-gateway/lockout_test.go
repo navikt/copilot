@@ -25,6 +25,9 @@ import (
 // Generated per run so no key-shaped literal lives in the source.
 var testLockoutKey = rand.Text() + rand.Text() // 52 chars; LOCKOUT_KEY needs >= 32
 
+// logKey is what the logs show for ident when testLockoutKey is configured.
+func logKey(ident string) string { return userKeyWith([]byte(testLockoutKey), ident) }
+
 func withLockoutKey(t *testing.T, te *testEnv) *testEnv {
 	t.Helper()
 	te.gw.store.Close()
@@ -295,7 +298,7 @@ func TestLockout_Postgres(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("expected 1 audit log line after Postgres drain, got %d (%s)", len(lines), buf.String())
 	}
-	if lines[0]["msg"] != "audit lockout" || lines[0]["action"] != "lock" || lines[0]["operator"] != "op-pg" {
+	if lines[0]["msg"] != "audit lockout" || lines[0]["action"] != "lock" || lines[0]["operator"] != logKey("op-pg") {
 		t.Fatalf("unexpected Postgres audit line: %v", lines[0])
 	}
 	assertValidAuditID(t, lines[0]["id"])
@@ -572,7 +575,7 @@ func TestLockout_Postgres_OutboxSurvivesRestart(t *testing.T) {
 	metrics.LockoutAuditOutboxPending.Set(-1)
 	after.drainLockoutAudit(ctx)
 	lines := parseJSONLogLines(t, buf.Bytes())
-	if len(lines) != 1 || lines[0]["action"] != "lock" || lines[0]["operator"] != "op-before" {
+	if len(lines) != 1 || lines[0]["action"] != "lock" || lines[0]["operator"] != logKey("op-before") {
 		t.Fatalf("drain after restart logged %v, want the lock queued before shutdown", lines)
 	}
 	if got := testutil.ToFloat64(metrics.LockoutAuditOutboxPending); got != 0 {
@@ -647,7 +650,7 @@ func TestLockout_DrainAudit(t *testing.T) {
 	} {
 		got := lines[i]
 		if got["msg"] != "audit lockout" || got["outcome"] != "ok" || got["action"] != want.action ||
-			got["user_key"] != wantKey || got["operator"] != want.operator || got["at"] == nil {
+			got["user_key"] != wantKey || got["operator"] != logKey(want.operator) || got["at"] == nil {
 			t.Fatalf("line %d mismatch: got %v, want action=%s operator=%s user_key=%s", i, got, want.action, want.operator, wantKey)
 		}
 		seenIDs = append(seenIDs, assertValidAuditID(t, got["id"]))
@@ -1014,7 +1017,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 
 		gw.drainLockoutAudit(ctx)
 		lines1 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines1) != 1 || lines1[0]["action"] != "lock" || lines1[0]["operator"] != "op-first" {
+		if len(lines1) != 1 || lines1[0]["action"] != "lock" || lines1[0]["operator"] != logKey("op-first") {
 			t.Fatalf("first drain expected only op-first, got %s", buf.String())
 		}
 		id1 := assertValidAuditID(t, lines1[0]["id"])
@@ -1022,7 +1025,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 		buf.Reset()
 		gw.drainLockoutAudit(ctx)
 		lines2 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines2) != 1 || lines2[0]["action"] != "undo" || lines2[0]["operator"] != "op-between" {
+		if len(lines2) != 1 || lines2[0]["action"] != "undo" || lines2[0]["operator"] != logKey("op-between") {
 			t.Fatalf("second drain expected op-between, got %s", buf.String())
 		}
 		id2 := assertValidAuditID(t, lines2[0]["id"])
@@ -1061,7 +1064,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 
 		gw.drainLockoutAudit(ctx)
 		lines := parseJSONLogLines(t, buf.Bytes())
-		if len(lines) != 1 || lines[0]["msg"] != "audit lockout" || lines[0]["id"] != "" || lines[0]["operator"] != "op-legacy" {
+		if len(lines) != 1 || lines[0]["msg"] != "audit lockout" || lines[0]["id"] != "" || lines[0]["operator"] != logKey("op-legacy") {
 			t.Fatalf("legacy audit drain lines: got %s", buf.String())
 		}
 		if _, ok, err := store.Get(ctx, kindAuditOutbox, lockoutAuditOutboxKey); err != nil || ok {
@@ -1108,7 +1111,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 		buf.Reset()
 		gw.drainLockoutAudit(ctx)
 		lines2 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines2) != 1 || lines2[0]["msg"] != "audit lockout" || lines2[0]["operator"] != "op-del-fail" {
+		if len(lines2) != 1 || lines2[0]["msg"] != "audit lockout" || lines2[0]["operator"] != logKey("op-del-fail") {
 			t.Fatalf("expected retry drain to log op-del-fail, got %s", buf.String())
 		}
 		if gotID := assertValidAuditID(t, lines2[0]["id"]); gotID != id1 {
@@ -1154,7 +1157,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 		buf.Reset()
 		gw.drainLockoutAudit(ctx)
 		lines2 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines2) != 2 || lines2[0]["operator"] != "op-put-fail-1" || lines2[1]["operator"] != "op-put-fail-2" {
+		if len(lines2) != 2 || lines2[0]["operator"] != logKey("op-put-fail-1") || lines2[1]["operator"] != logKey("op-put-fail-2") {
 			t.Fatalf("expected both entries preserved for next drain, got %s", buf.String())
 		}
 		if _, ok, err := base.Get(ctx, kindAuditOutbox, lockoutAuditOutboxKey); err != nil || ok {
@@ -1195,14 +1198,14 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 
 		gw.drainLockoutAudit(ctx)
 		lines1 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines1) != 1 || lines1[0]["operator"] != "op-first" {
+		if len(lines1) != 1 || lines1[0]["operator"] != logKey("op-first") {
 			t.Fatalf("first drain expected only op-first (no re-log on CAS retry), got %s", buf.String())
 		}
 
 		buf.Reset()
 		gw.drainLockoutAudit(ctx)
 		lines2 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines2) != 2 || lines2[0]["operator"] != "op-between-1" || lines2[1]["operator"] != "op-between-2" {
+		if len(lines2) != 2 || lines2[0]["operator"] != logKey("op-between-1") || lines2[1]["operator"] != logKey("op-between-2") {
 			t.Fatalf("second drain expected both interleaved entries, got %s", buf.String())
 		}
 		if _, ok, err := base.Get(ctx, kindAuditOutbox, lockoutAuditOutboxKey); err != nil || ok {
@@ -1253,7 +1256,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 			ops[op] = true
 			assertValidAuditID(t, l["id"])
 		}
-		if !ops["op-conc-1"] || !ops["op-conc-2"] {
+		if !ops[logKey("op-conc-1")] || !ops[logKey("op-conc-2")] {
 			t.Fatalf("expected both op-conc-1 and op-conc-2, got %v", ops)
 		}
 		if _, ok, err := store.Get(ctx, kindAuditOutbox, lockoutAuditOutboxKey); err != nil || ok {
@@ -1303,7 +1306,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 
 		gw.drainLockoutAudit(ctx)
 		lines := parseJSONLogLines(t, buf.Bytes())
-		if len(lines) != 2 || lines[0]["operator"] != "op-legacy-sealed" || lines[1]["operator"] != "op-new-after-legacy" {
+		if len(lines) != 2 || lines[0]["operator"] != logKey("op-legacy-sealed") || lines[1]["operator"] != logKey("op-new-after-legacy") {
 			t.Fatalf("expected both legacy sealed and appended entries drained, got %s", buf.String())
 		}
 		if _, ok, err := store.Get(ctx, kindAuditOutbox, lockoutAuditOutboxKey); err != nil || ok {
@@ -1317,7 +1320,7 @@ func runLockoutFingerprintAndAuditContract(t *testing.T, newStore func(t *testin
 		buf.Reset()
 		gw.drainLockoutAudit(ctx)
 		lines2 := parseJSONLogLines(t, buf.Bytes())
-		if len(lines2) != 1 || lines2[0]["operator"] != "op-legacy-sealed" {
+		if len(lines2) != 1 || lines2[0]["operator"] != logKey("op-legacy-sealed") {
 			t.Fatalf("expected direct drain of legacy sealed outbox, got %s", buf.String())
 		}
 		if _, ok, err := store.Get(ctx, kindAuditOutbox, lockoutAuditOutboxKey); err != nil || ok {
