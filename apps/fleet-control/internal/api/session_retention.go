@@ -64,7 +64,7 @@ func (d *DB) SweepSessionRetention(ctx context.Context) (RetentionResult, error)
 const liveRun = `NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_uid = s.uid AND r.state IN ('Queued', 'Running'))`
 
 // blankContentBatch nulls title and message and empties event data and input request arguments.
-// Type, time, ids, hashes and sizes stay (part 10). Arguments become ” and data '{}' rather than
+// Type, time, ids, hashes and sizes stay (part 10). Arguments become '' and data '{}' rather than
 // NULL, so the NOT NULL columns and the readers of every image in a rolling deploy keep working.
 func (d *DB) blankContentBatch(ctx context.Context, total *RetentionResult) (int, error) {
 	var n int
