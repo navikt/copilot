@@ -24,7 +24,9 @@ overrides:
   "brace-expansion@<1.1.21": "1.1.21"
   # Dependabot alert #243, #247-#250 og #344: vite; vitest tillater ^8.0.0, men pnpm løfter ikke låsen av seg selv
   "vite@<8.1.7": "8.1.7"
-  # Dependabot alert #277, #299 og #311: minimatch; eslint@10 og @typescript-eslint/typescript-estree@8 tillater ^11.0.5 og ^11.0.1, som også dekker sårbare 11.x-versjoner
-  "minimatch@>=9.0.0 <11.0.10": "11.0.10"
+  # Dependabot alert #277, #299, #311, #355, #357 og #358: minimatch; eslint@10 og @typescript-eslint/typescript-estree@8 tillater ^11.0.5 og ^11.0.1, som også dekker sårbare 11.x-versjoner
+  "minimatch@>=9.0.0 <11.0.25": "11.0.30"
   # GHSA-37g9-w4hg-h9qr: ws, minneutmattelse via pong-svar; happy-dom tillater ^8, men pnpm løfter ikke låsen av seg selv
   "ws@>=8.0.0 <8.23.0": "8.23.4"
+  # Dependabot alert #356: ua-parser-js, ReDoS; gjelder bare 1.x
+  "ua-parser-js@>=1.0.0 <1.0.42": "1.0.42"
